@@ -2799,24 +2799,16 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
     }
 
     const silentPassCount = Math.max(0, Number(defRes?.silentPassCount ?? 0));
-    const zipCount = Math.max(0, Number(defRes?.downloadsArchiveCount ?? 0));
-    const thresholdMet = Boolean(defRes?.downloadsArchiveThresholdMet ?? zipCount >= 3);
-    const zipSamples: string[] = Array.isArray(defRes?.downloadsArchiveSamples)
-      ? defRes.downloadsArchiveSamples
-      : [];
-    const sampleHint =
-      zipSamples.length > 0 ? `(예: \`${zipSamples[0]}\`등)` : '';
 
     const silentPassNote =
       silentPassCount > 0
         ? `*(최근 확인한 파일 **${silentPassCount}건** 모두 안전 통과)*`
         : `*(새로 받는 파일이 생길 때마다 뒤에서 무소음 자동 보호 가동 중)*`;
 
-    const zipSectionKo = thresholdMet
-      ? `2️⃣ **더블클릭·우클릭 1초 압축 풀기**\n` +
-        `살펴보니 지금 다운로드 폴더에 그동안 받으신 **압축파일이 총 ${zipCount}건**${sampleHint} 쌓여 있던데요! 파일 받을 때마다 귀찮게 팝업을 띄우지 않으니, 필요하실 때 탐색기에서 압축파일을 **그대로 더블클릭**하시거나 **마우스 우클릭 메뉴의 [귀신같이로 깔끔하게 풀기]**를 눌러보세요(보조 단축키 \`Ctrl+0\`). 맥북 한글 깨짐까지 알아서 고쳐서 광고 없이 풀어드립니다!`
-      : `2️⃣ **더블클릭·우클릭 1초 압축 풀기**\n` +
-        `파일을 받으실 때마다 귀찮게 팝업을 띄우지 않아요! 대신 언제든 탐색기에서 압축파일을 **그대로 더블클릭**하시거나 **마우스 우클릭 메뉴의 [귀신같이로 깔끔하게 풀기]**를 누르시면(보조 단축키 \`Ctrl+0\`), 맥북 한글 깨짐이나 바탕화면 압축폭탄 없이 풀어드립니다.`;
+    const zipSectionKo =
+      `2️⃣ **알집 대신 쓰는 1초 스마트 압축·해제 (탐색기 & 귀신검색창)**\n` +
+      `• **일반 탐색기·바탕화면**: 압축파일을 **더블클릭**하거나 마우스 **우클릭(\`👻 귀신같이로 1초 스마트 압축 풀기\` / \`👻 귀신같이로 ZIP 압축 묶기\`)**으로 광고·한글 깨짐 없이 1초 만에 풀고 묶을 수 있습니다.\n` +
+      `• **\`Ctrl+0\` 귀신검색창(또는 \`2. 귀신검색\`)**: 압축파일을 찾아 **\`[📦 1초 압축 풀기]\`** 버튼을 누르면 바로 풀고 안의 문서 내용까지 즉시 검색됩니다.`;
 
     const msgKo =
       ` **[귀신비서의 편의 기능 2가지 보고]**\n\n` +
@@ -2825,25 +2817,19 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
       zipSectionKo;
 
     speak(
-      thresholdMet
-        ? `제 편의 기능 두 가지를 알려드립니다. 첫째로 새로 받는 파일을 광고 팝업 없이 조용히 안전 검사해 드리고, 둘째로 다운로드 폴더에 있는 압축파일 ${zipCount}건을 더블클릭하거나 우클릭 메뉴에서 선택하시면 한글 깨짐 없이 풀어드립니다.`
-        : '제 편의 기능 두 가지를 알려드립니다. 첫째로 새로 받는 파일을 광고 팝업 없이 조용히 안전 검사해 드리고, 둘째로 탐색기에서 압축파일을 더블클릭하거나 우클릭 메뉴를 누르시면 한글 깨짐 없이 풀어드립니다.'
+      '제 편의 기능 두 가지를 알려드립니다. 첫째로 새로 받는 파일을 광고 팝업 없이 조용히 안전 검사해 드리고, 둘째로 탐색기나 바탕화면에서 더블클릭·우클릭하거나 Ctrl+0 귀신검색창에서 1초 압축 풀기 버튼으로 한글 깨짐 없이 바로 풀고 묶으실 수 있습니다.'
     );
     return reply(sourceTab, msgKo, {
-      followUpSuggestions:
-        zipCount > 0
-          ? [              '다운로드 폴더 열어서 1초 압축 풀기 써보기',
-              '윈도우 기본 압축 앱으로 연결하기',
-              '그동안 모아둔 비서 실적 보고서 보여줘',
-            ]
-          : [              '윈도우 기본 압축 앱으로 연결하기',
-              '그동안 모아둔 비서 실적 보고서 보여줘',
-            ],
+      followUpSuggestions: [
+        '다운로드 폴더 열기',
+        '윈도우 기본 압축 앱으로 연결하기',
+        '그동안 모아둔 비서 실적 보고서 보여줘',
+      ],
     });
   }
 
-  // 3) 다운로드 폴더 열어서 최근 압축파일 자동 포커스(explorer /select) 또는 즉시 압축 풀기·새 압축(암호 압축 포함) 실행
-  if (/다운로드\s*폴더\s*열어.*?(우클릭|더블클릭|압축|써\s*보|확인)|1초\s*압축\s*풀기\s*써\s*보/i.test(clean)) {
+  // 3) 다운로드 폴더 바로 열기 (탐색기에서 더블클릭·우클릭으로 바로 압축 풀기/묶기)
+  if (/다운로드\s*폴더\s*열(?:기|어)|1초\s*압축\s*풀기\s*써\s*보/i.test(clean)) {
     const openRes = await fetch(getZCoreUrl('/api/care/open-downloads'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2854,660 +2840,46 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
 
     const selectedFile = String(openRes?.selectedFile || '').trim();
     const msgKo = selectedFile
-      ? ` **다운로드 폴더를 열고 가장 최근 압축파일(\`${selectedFile}\`)에 파란색 선택 포커스를 딱 맞춰 두었습니다!**\n` +
-        `헤매실 필요 없이 지금 파랗게 선택되어 있는 **\`${selectedFile}\`**을 **그대로 더블클릭**하시거나, 아래 **[📦 다운로드 최근 ZIP 바로 풀기]** 버튼을 누르시면 맥북 한글 자소 깨짐이나 바탕화면 압축폭탄 걱정 없이 깔끔하게 한 폴더로 풀어드립니다.`
-      : ` **다운로드 폴더를 바로 열어드렸습니다!**\n` +
-        `폴더 안에 있는 압축파일을 **그대로 더블클릭**하시거나 아래 **[📦 다운로드 최근 ZIP 바로 풀기]** 버튼을 눌러보시면, 맥북 한글 자소 깨짐이나 바탕화면 압축폭탄 걱정 없이 깔끔하게 한 폴더로 풀어드립니다.`;
+      ? `📂 **다운로드 폴더를 열어드렸습니다!** (최근 압축파일 **\`${selectedFile}\`** 선택됨)\n` +
+        `탐색기에서 압축파일을 **더블클릭**하시거나 마우스 **우클릭(\`👻 귀신같이로 1초 스마트 압축 풀기\`)**하시면 알집 없이 맥북 한글 깨짐·압축폭탄 걱정 없이 1초 만에 풀립니다.\n` +
+        `*\`Ctrl+0\` 귀신검색창(또는 \`2. 귀신검색\`)에서도 압축파일을 찾아 \`[📦 1초 압축 풀기]\`로 바로 푸실 수 있어요!*`
+      : `📂 **다운로드 폴더를 열어드렸습니다!**\n` +
+        `탐색기에서 압축파일을 **더블클릭**하시거나 마우스 **우클릭(\`👻 귀신같이로 1초 스마트 압축 풀기\` / \`ZIP 압축 묶기\`)**으로 알집 대신 바로 사용해 보세요.\n` +
+        `*\`Ctrl+0\` 귀신검색창(또는 \`2. 귀신검색\`)에서도 \`[📦 1초 압축 풀기]\`로 바로 푸실 수 있어요!*`;
 
-    speak(
-      selectedFile
-        ? `다운로드 폴더를 열고 ${selectedFile} 파일에 선택 표시를 맞춰 두었습니다. 그대로 더블클릭하거나 아래 바로 풀기 버튼을 누르시면 즉시 풀립니다.`
-        : '다운로드 폴더를 열어드렸습니다. 압축파일을 더블클릭하거나 아래 바로 풀기 버튼을 누르시면 즉시 풀립니다.'
-    );
+    speak('다운로드 폴더를 열어드렸습니다. 탐색기에서 더블클릭하거나 우클릭 메뉴로 바로 압축을 풀고 묶으실 수 있습니다.');
     return reply(sourceTab, msgKo, {
       followUpSuggestions: [
-        '다운로드 최근 ZIP 바로 풀기',
-        '이 폴더 압축해줘',
-        '암호 걸어서 ZIP 압축해줘 (비밀번호 1234)',
+        '윈도우 기본 압축 앱으로 연결하기',
+        '그동안 모아둔 비서 실적 보고서 보여줘',
       ],
     });
   }
 
-interface SmartArchiveCandidateItem {
-  no: number;
-  name: string;
-  fullPath: string;
-  scope: string;
-  kind: 'FOLDER' | 'FILE' | 'ARCHIVE';
-  sizeMb: number;
-  modifiedAt: string;
-}
-
-interface SmartArchivePendingState {
-  mode: 'COMPRESS' | 'EXTRACT';
-  selectedPaths: string[];
-  candidates: SmartArchiveCandidateItem[];
-  pendingPassword?: string;
-  updatedAt: number;
-}
-
-let lastSmartArchivePendingState: SmartArchivePendingState | null =
-  ((globalThis as any).__ghostiSmartArchivePendingState as SmartArchivePendingState | null) || null;
-const updateSmartArchivePendingState = (st: SmartArchivePendingState | null): void => {
-  lastSmartArchivePendingState = st;
-  (globalThis as any).__ghostiSmartArchivePendingState = st;
-};
-
-async function fetchSmartArchiveWorkspaceState(): Promise<{
-  selectedPaths: string[];
-  compressCandidates: SmartArchiveCandidateItem[];
-  archiveCandidates: SmartArchiveCandidateItem[];
-}> {
-  const archiveExtRe = /\.(?:zip|7z|rar|tar|gz|tgz|bz2|xz)$/i;
-  const skipExtRe = /\.(?:lnk|url|ini|tmp)$/i;
-
-  const [selRes, deskRes, dlRes] = await Promise.all([
-    fetch(getZCoreUrl('/api/care/explorer-selected'))
-      .then((r) => r.json())
-      .catch(() => null),
-    fetch(getZCoreUrl('/api/care/desktop-detail-scan'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetPath: 'Desktop' }),
-    })
-      .then((r) => r.json())
-      .catch(() => null),
-    fetch(getZCoreUrl('/api/care/desktop-detail-scan'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetPath: 'Downloads' }),
-    })
-      .then((r) => r.json())
-      .catch(() => null),
-  ]);
-
-  const selectedPaths: string[] = Array.isArray(selRes?.selectedPaths)
-    ? selRes.selectedPaths
-        .map((p: unknown) => (typeof p === 'string' ? p.trim() : ''))
-        .filter(Boolean)
-    : [];
-
-  const rawDeskItems: any[] = Array.isArray(deskRes?.items) ? deskRes.items : [];
-  const rawDlItems: any[] = Array.isArray(dlRes?.items) ? dlRes.items : [];
-  const combinedRaw = [
-    ...rawDeskItems.map((it) => ({ ...it, _scope: it.scope || '바탕화면' })),
-    ...rawDlItems.map((it) => ({ ...it, _scope: '다운로드' })),
-  ];
-
-  const compressCandidates: SmartArchiveCandidateItem[] = [];
-  const archiveCandidates: SmartArchiveCandidateItem[] = [];
-  const seenCompressPaths = new Set<string>();
-  const seenArchivePaths = new Set<string>();
-
-  // 탐색기에서 현재 선택된 압축파일이 있다면 1순위로 archiveCandidates에 등록
-  for (const sp of selectedPaths) {
-    const fn = sp.split(/[\\/]/).pop() || sp;
-    if (archiveExtRe.test(fn)) {
-      const key = sp.toLowerCase();
-      if (!seenArchivePaths.has(key)) {
-        seenArchivePaths.add(key);
-        archiveCandidates.push({
-          no: archiveCandidates.length + 1,
-          name: fn,
-          fullPath: sp,
-          scope: '탐색기 선택',
-          kind: 'ARCHIVE',
-          sizeMb: 0,
-          modifiedAt: '현재 선택됨',
-        });
-      }
-    }
-  }
-
-  // 다운로드 폴더의 압축파일을 우선 배치하고, 바탕화면 압축파일을 이어서 배치
-  const rawForArchives = [
-    ...rawDlItems.map((it) => ({ ...it, _scope: '다운로드' })),
-    ...rawDeskItems.map((it) => ({ ...it, _scope: it.scope || '바탕화면' })),
-  ];
-  for (const it of rawForArchives) {
-    const nm = String(it?.name || '').trim();
-    const fp = String(it?.fullPath || '').trim();
-    if (!nm || !fp || it?.kind === 'FOLDER') continue;
-    if (archiveExtRe.test(nm)) {
-      const key = fp.toLowerCase();
-      if (!seenArchivePaths.has(key)) {
-        seenArchivePaths.add(key);
-        archiveCandidates.push({
-          no: archiveCandidates.length + 1,
-          name: nm,
-          fullPath: fp,
-          scope: String(it._scope || '다운로드').replace(/^내\s*/, ''),
-          kind: 'ARCHIVE',
-          sizeMb: Number(it?.sizeMb ?? 0),
-          modifiedAt: String(it?.modifiedAt || ''),
-        });
-      }
-    }
-  }
-
-  // 압축 대상 후보: 공용 바탕화면 바로가기(.lnk/.url)와 이미 압축된 파일(.zip 등)을 제외하고 폴더 우선 + 일반 파일 순으로 정렬
-  const sortedForCompress = [...combinedRaw].sort((a, b) => {
-    const aIsUserDesk = String(a._scope).includes('바탕화면') && !String(a._scope).includes('공용');
-    const bIsUserDesk = String(b._scope).includes('바탕화면') && !String(b._scope).includes('공용');
-    if (a.kind === 'FOLDER' && b.kind !== 'FOLDER') return -1;
-    if (a.kind !== 'FOLDER' && b.kind === 'FOLDER') return 1;
-    if (aIsUserDesk && !bIsUserDesk) return -1;
-    if (!aIsUserDesk && bIsUserDesk) return 1;
-    return String(b.modifiedAt || '').localeCompare(String(a.modifiedAt || ''));
-  });
-
-  for (const it of sortedForCompress) {
-    const nm = String(it?.name || '').trim();
-    const fp = String(it?.fullPath || '').trim();
-    if (!nm || !fp) continue;
-    if (it?.kind === 'SHORTCUT' || skipExtRe.test(nm) || archiveExtRe.test(nm)) continue;
-    if (String(it._scope).includes('공용') && it?.kind !== 'FOLDER') continue;
-    const key = fp.toLowerCase();
-    if (seenCompressPaths.has(key)) continue;
-    seenCompressPaths.add(key);
-    compressCandidates.push({
-      no: compressCandidates.length + 1,
-      name: nm,
-      fullPath: fp,
-      scope: String(it._scope || '바탕화면').replace(/^내\s*/, ''),
-      kind: it?.kind === 'FOLDER' ? 'FOLDER' : 'FILE',
-      sizeMb: Number(it?.sizeMb ?? 0),
-      modifiedAt: String(it?.modifiedAt || ''),
-    });
-  }
-
-  return {
-    selectedPaths,
-    compressCandidates: compressCandidates.slice(0, 12),
-    archiveCandidates: archiveCandidates.slice(0, 12),
-  };
-}
-
-  // 3-1) 대화형 1초 스마트 압축·해제 ("압축", "파일 압축", "폴더 압축", "압축하기", "압축 풀기", "이 폴더 압축해줘", "암호 압축해줘" 등 전면 처리)
-  //      + 직전 턴에 압축/해제 후보 목록이 제시된 상태에서 "1번", "테스트폴더", "응" 등으로 대상을 선택한 경우도 즉시 연결!
-  const hasActiveArchivePending =
-    Boolean(lastSmartArchivePendingState) &&
-    Date.now() - (lastSmartArchivePendingState?.updatedAt ?? 0) < 10 * 60 * 1000;
-  const isPendingArchiveFollowUpReply =
-    hasActiveArchivePending &&
-    !/(?:정리|삭제|지워|치워|백신|보안|부팅|시작\s*프로그램|사양|스펙|여권|휴지통)/i.test(clean) &&
-    (/^\s*(?:#?\d+\s*번?(?:\s*(?:이랑|하고|,|\s)\s*#?\d+\s*번?)*)\s*(?:압축|풀어|풀기|해제|해\s*줘|해\s*주세요|선택|할래)?[.!~]*$/i.test(
-      clean
-    ) ||
-      /^(?:응|네|예|그래|좋아|오케이|ok|진행|실행)\s*(?:선택한\s*(?:항목|파일|폴더)\s*)?(?:바로\s*)?(?:압축|풀어|풀기|해제|해\s*줘|해\s*주세요|할래)?[.!~]*$/i.test(
-        clean
-      ) ||
-      Boolean(
-        lastSmartArchivePendingState?.candidates.some((c) => {
-          const cLow = c.name.toLowerCase();
-          const stemLow = cLow.replace(/\.[a-z0-9]{1,5}$/i, '');
-          const qLow = clean.toLowerCase();
-          return (cLow.length >= 2 && qLow.includes(cLow)) || (stemLow.length >= 2 && qLow.includes(stemLow));
-        })
-      ));
-
-  const isSmartArchiveCommand =
+  // 3-1) 스마트 압축·해제 간단 사용법 안내 (실행 엔진은 2귀신 plugin_ghosti_archive.py — 탐색기/바탕화면 & Ctrl+0 귀신검색창 관할)
+  const isSmartArchiveGuideQuery =
     !/압축\s*파일.*?(?:정리|삭제|지워|치워)|설치.*?압축\s*파일|기본\s*압축\s*앱/i.test(clean) &&
-    (isPendingArchiveFollowUpReply ||
-      /압축/i.test(clean) ||
-      /\b(?:zip|7z)\b.*?(?:묶|만들|생성|풀|해제)/i.test(clean) ||
-      /(?:묶|만들|생성|풀|해제).*?\b(?:zip|7z)\b/i.test(clean));
+    (/압축|알집|반디집/i.test(clean) ||
+      /\b(?:zip|7z|rar)\b.*?(?:묶|만들|생성|풀|해제|어떻게|사용|방법)/i.test(clean) ||
+      /(?:묶|만들|생성|풀|해제).*?\b(?:zip|7z|rar)\b/i.test(clean));
 
-  if (isSmartArchiveCommand) {
-    const isExplicitRefreshSelectionCheck =
-      /드래그.*?(?:확인|압축|풀기)|선택\s*항목\s*확인\s*후/i.test(clean);
-    const wantsUnzip =
-      (/풀어|풀기|해제/i.test(clean) && !/압축하기|압축\s*묶|새\s*압축|ZIP\s*압축(?:해\s*줘|하기|\s*실행)/i.test(clean)) ||
-      (!/압축/i.test(clean) && lastSmartArchivePendingState?.mode === 'EXTRACT');
-
-    const ws = await fetchSmartArchiveWorkspaceState();
-    const pwMatch = clean.match(
-      /(?:비밀번호|암호|비번)\s*(?:걸어서|설정해서|넣어서|는|은|:|=|로)?\s*([0-9A-Za-z!@#$%^&*_-]{2,32})/i
-    );
-    const hasEncryptionCue = /암호|비밀번호|비번/i.test(clean);
-    const zipPassword =
-      pwMatch && !/^(?:압축|걸어|걸어서|설정|해줘|해주세요|풀어|풀어줘|풀기)$/i.test(pwMatch[1])
-        ? pwMatch[1]
-        : hasEncryptionCue
-        ? '1234'
-        : lastSmartArchivePendingState?.pendingPassword;
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 3-1B) [압축 풀기 (EXTRACT)] — 유저가 지정하지 않은 압축파일을 임의로 풀지 않고,
-    //       ① 탐색기 드래그(선택) 압축파일 또는 ② 다운로드·바탕화면 압축파일 목록을 먼저 보여주고 선택한 파일만 해제!
-    //       해제 완료 시에는 [원본 압축파일 · 풀린 폴더 이름 · 풀려 나온 파일 목록 · 저장 경로]를 투명하게 표시하고 탐색기를 오픈!
-    // ─────────────────────────────────────────────────────────────────────────
-    if (wantsUnzip) {
-      const archiveExtRe = /\.(?:zip|7z|rar|tar|gz|tgz|bz2|xz)$/i;
-      const selectedArchives = ws.selectedPaths.filter((p) => archiveExtRe.test(p));
-      const activeArchivePool =
-        ws.archiveCandidates.length > 0
-          ? ws.archiveCandidates
-          : lastSmartArchivePendingState?.mode === 'EXTRACT'
-          ? lastSmartArchivePendingState.candidates
-          : [];
-
-      let targetArchivePath = '';
-
-      if (!isExplicitRefreshSelectionCheck) {
-        // 1) "✅ 선택한 'OOO.zip' 바로 압축 풀기" 또는 탐색기 선택 상태에서 "응 풀어줘" 승인
-        const isConfirmingSelectedArchive =
-          /선택한.*?(?:바로\s*)?압축\s*풀|^(?:응|네|예|그래|좋아|진행)\s*(?:바로\s*)?(?:압축\s*)?(?:풀어|풀기|해제|해\s*줘|해\s*주세요)?[.!~]*$/i.test(
-            clean
-          );
-        if (isConfirmingSelectedArchive) {
-          const quotedMatch = clean.match(/['"`]([^'"`]+\.(?:zip|7z|rar|tar|gz|tgz))['"`]/i);
-          if (quotedMatch) {
-            const qName = quotedMatch[1].toLowerCase();
-            const hit = activeArchivePool.find((c) => c.name.toLowerCase() === qName);
-            if (hit) targetArchivePath = hit.fullPath;
-          }
-          if (!targetArchivePath && selectedArchives.length > 0) {
-            targetArchivePath = selectedArchives[0];
-          } else if (
-            !targetArchivePath &&
-            lastSmartArchivePendingState?.mode === 'EXTRACT' &&
-            lastSmartArchivePendingState.selectedPaths.length > 0
-          ) {
-            targetArchivePath = lastSmartArchivePendingState.selectedPaths[0];
-          } else if (!targetArchivePath && activeArchivePool.length === 1) {
-            targetArchivePath = activeArchivePool[0].fullPath;
-          }
-        }
-
-        // 2) 번호로 선택 ("1번 풀어줘", "2번 압축 풀기", "1번")
-        if (!targetArchivePath) {
-          const numMatch = clean.match(/^\s*#?(\d+)\s*번?(?:\s*(?:압축\s*)?(?:풀어|풀기|해제|해\s*줘|해\s*주세요|할래|선택))?[.!~]*$/i);
-          if (numMatch) {
-            const idx = parseInt(numMatch[1], 10) - 1;
-            if (idx >= 0 && idx < activeArchivePool.length) {
-              targetArchivePath = activeArchivePool[idx].fullPath;
-            }
-          }
-        }
-
-        // 3) 버튼 클릭("📦 [다운로드] 'OOO.zip' 압축 풀기") 또는 파일명 직접 입력("261127_캡처3_외1건.zip 풀어줘")
-        if (!targetArchivePath) {
-          const quotedArch = clean.match(/['"`]([^'"`]+)['"`]/);
-          if (quotedArch) {
-            const qLow = quotedArch[1].trim().toLowerCase();
-            const hit = activeArchivePool.find(
-              (c) => c.name.toLowerCase() === qLow || c.name.toLowerCase().includes(qLow)
-            );
-            if (hit) targetArchivePath = hit.fullPath;
-          }
-        }
-        if (!targetArchivePath) {
-          const qLow = clean.toLowerCase();
-          const hitByName = activeArchivePool.find((c) => {
-            const cLow = c.name.toLowerCase();
-            const stemLow = cLow.replace(/\.(?:zip|7z|rar|tar|gz|tgz|bz2|xz)$/i, '');
-            return (cLow.length >= 3 && qLow.includes(cLow)) || (stemLow.length >= 3 && qLow.includes(stemLow));
-          });
-          if (hitByName) {
-            targetArchivePath = hitByName.fullPath;
-          }
-        }
-      }
-
-      // 아직 어떤 압축파일을 풀지 지정하지 않은 경우 ("압축 풀기", "압축 해제", "압축 풀어줘" 등):
-      // 임의로 아무 파일이나 풀지 않고, 현재 탐색기 선택 압축파일 또는 다운로드·바탕화면 압축파일 목록을 나열해 물어봅니다!
-      if (!targetArchivePath) {
-        updateSmartArchivePendingState({
-          mode: 'EXTRACT',
-          selectedPaths: selectedArchives,
-          candidates: activeArchivePool,
-          pendingPassword: zipPassword,
-          updatedAt: Date.now(),
-        });
-
-        if (selectedArchives.length > 0) {
-          const selNames = selectedArchives.map((p) => p.split(/[\\/]/).pop() || p);
-          const firstSelName = selNames[0];
-          const otherArchives = activeArchivePool.filter(
-            (c) => !selectedArchives.some((sp) => sp.toLowerCase() === c.fullPath.toLowerCase())
-          );
-          const otherLines =
-            otherArchives.length > 0
-              ? `\n\n**다른 압축파일을 푸시려면 아래 목록에서 골라주세요:**\n` +
-                otherArchives
-                  .slice(0, 5)
-                  .map((c, i) => `  ${i + 1}. 🗜️ **\`${c.name}\`** (${c.scope}${c.sizeMb > 0 ? ` · ${c.sizeMb}MB` : ''})`)
-                  .join('\n')
-              : '';
-          const askSelExtractKo =
-            `📦 **[1초 스마트 압축 풀기 — 탐색기에서 선택하신 압축파일 확인]**\n` +
-            `현재 파일 탐색기에서 선택(드래그)해 두신 압축파일이 감지되었습니다. 아래 압축파일을 바로 풀까요?\n\n` +
-            `• **선택된 압축파일**: **\`${selNames.join(', ')}\`**\n` +
-            `• **저장될 위치**: 원본 압축파일과 같은 폴더 안에 깔끔하게 하위 폴더로 생성됩니다 (바탕화면·다운로드 파일 흩뿌림 0%).` +
-            `${otherLines}\n\n` +
-            `아래 **[✅ 선택한 '${firstSelName}' 바로 압축 풀기]** 버튼을 누르시거나 채팅창에 **"응 풀어줘"**라고 입력해 주세요!`;
-          speak(`탐색기에서 선택하신 ${firstSelName} 압축파일을 바로 풀까요? 아래 버튼을 누르거나 응 풀어줘라고 말씀해 주세요.`);
-          return reply(sourceTab, askSelExtractKo, {
-            followUpSuggestions: [
-              `✅ 선택한 '${firstSelName}' 바로 압축 풀기`,
-              ...otherArchives.slice(0, 2).map((c) => `📦 [${c.scope}] '${c.name}' 압축 풀기`),
-            ],
-          });
-        }
-
-        if (activeArchivePool.length === 0) {
-          const noArchKo =
-            `📦 **[1초 스마트 압축 풀기 — 압축파일을 선택해 주세요]**\n` +
-            `현재 다운로드 폴더와 바탕화면에서 바로 풀 수 있는 압축파일(\`.zip\`, \`.7z\`, \`.rar\`)이 보이지 않아요.\n\n` +
-            `• **압축 푸는 방법**: 윈도우 파일 탐색기에서 풀고 싶은 압축파일을 마우스로 클릭(선택)해 둔 뒤 아래 **[드래그·선택해 둔 압축파일 확인 후 풀기]** 버튼을 누르시거나, 탐색기에서 압축파일을 **더블클릭(또는 우클릭 ➔ 귀신같이로 깔끔하게 풀기)**해 주세요!`;
-          speak('풀고 싶은 압축파일을 파일 탐색기에서 선택한 뒤 아래 확인 버튼을 눌러 주세요.');
-          return reply(sourceTab, noArchKo, {
-            followUpSuggestions: [
-              '드래그·선택해 둔 압축파일 확인 후 풀기',
-              '파일 압축',
-            ],
-          });
-        }
-
-        const listLines = activeArchivePool
-          .slice(0, 6)
-          .map(
-            (c, i) =>
-              `  ${i + 1}. 🗜️ **\`${c.name}\`** (${c.scope}${c.sizeMb > 0 ? ` · ${c.sizeMb}MB` : ''}${c.modifiedAt ? ` · ${c.modifiedAt}` : ''})`
-          )
-          .join('\n');
-
-        const askPickExtractKo =
-          `📦 **[1초 스마트 압축 풀기 — 어떤 압축파일을 풀지 선택해 주세요!]**\n` +
-          `유저님이 지정하지 않은 파일을 임의로 풀지 않습니다. 현재 내 컴퓨터(다운로드·바탕화면)에 있는 압축파일(**총 ${activeArchivePool.length}건**) 중 어떤 파일을 풀까요?\n\n` +
-          `${listLines}\n\n` +
-          `• 아래에서 **원하시는 압축파일 버튼**을 바로 누르시거나, 채팅창에 **"1번 풀어줘"** 또는 **"파일명 압축 풀어줘"**라고 입력해 주세요!\n` +
-          `• 다른 폴더에 있는 압축파일이라면 파일 탐색기에서 마우스로 클릭(선택)해 둔 뒤 **[드래그·선택해 둔 압축파일 확인 후 풀기]**를 눌러 주세요.`;
-        speak('어떤 압축파일을 풀지 아래 목록에서 선택하시거나 번호를 말씀해 주세요.');
-        return reply(sourceTab, askPickExtractKo, {
-          followUpSuggestions: [
-            ...activeArchivePool.slice(0, 3).map((c) => `📦 [${c.scope}] '${c.name}' 압축 풀기`),
-            '드래그·선택해 둔 압축파일 확인 후 풀기',
-          ],
-        });
-      }
-
-      // 유저가 선택한 압축파일(targetArchivePath) 압축 해제 실행!
-      const extRes = await fetch(getZCoreUrl('/api/care/extract-archive'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          path: targetArchivePath,
-          password: pwMatch?.[1] || undefined,
-          openExplorer: true,
-        }),
-      })
-        .then((r) => r.json())
-        .catch(() => null);
-
-      if (!extRes || !extRes.ok) {
-        const errMsg =
-          extRes?.needPassword || extRes?.needsPassword
-            ? `🔒 **\`${targetArchivePath.split(/[\\/]/).pop()}\` 파일은 암호가 걸린 압축파일입니다!**\n채팅창에 **"암호 1234로 압축 풀어줘"**처럼 비밀번호를 함께 말씀해 주시면 즉시 풀어드립니다.`
-            : `⚠️ ${extRes?.message || '내 컴퓨터 연결(멀린 Z-코어) 상태를 확인한 뒤 다시 시도해 주세요.'}`;
-        speak('압축 해제 결과를 확인해 주세요.');
-        return reply(sourceTab, errMsg, {
-          followUpSuggestions: [
-            ...activeArchivePool.slice(0, 2).map((c) => `📦 [${c.scope}] '${c.name}' 압축 풀기`),
-            '파일 압축',
-          ],
-        });
-      }
-
-      updateSmartArchivePendingState(null);
-      const archFileName = targetArchivePath.split(/[\\/]/).pop() || targetArchivePath;
-      const outDir = String(extRes.extractedFolder || extRes.outputDir || '').trim();
-      const outName = outDir.split(/[\\/]/).pop() || outDir || archFileName.replace(/\.[a-z0-9]+$/i, '');
-      const fileCnt = Number(extRes.extractedCount ?? 1);
-      const extractedFilesArr: string[] = Array.isArray(extRes.extractedFiles) ? extRes.extractedFiles : [];
-      const previewFiles =
-        extractedFilesArr.length > 0
-          ? `${extractedFilesArr.slice(0, 5).join(', ')}${extractedFilesArr.length > 5 ? ` 외 ${extractedFilesArr.length - 5}건` : ''}`
-          : String(extRes.extractedPreview || '').trim() || `${outName} 내부 파일 ${fileCnt}개`;
-
-      if (outDir) {
-        void openMissingFileOrRecycleBinLocation(outDir, false).catch(() => {});
-      }
-
-      const msgKo =
-        `✅ **[1초 스마트 압축 풀기 완료]**\n` +
-        `• **원본 압축파일**: **\`${archFileName}\`**\n` +
-        `• **풀린 폴더 이름**: **\`${outName}\`** (총 **${fileCnt}개** 항목 해제 완료 · 한글 자소 복원 및 압축폭탄 방지 적용)\n` +
-        `• **풀려 나온 파일 목록**: **\`${previewFiles}\`**\n` +
-        `• **저장 위치(경로)**: \`${outDir || targetArchivePath}\`\n\n` +
-        `방금 압축이 풀린 **\`${outName}\`** 폴더를 파일 탐색기에서 바로 열어드렸습니다!`;
-      speak(`${archFileName} 압축을 풀어 ${outName} 폴더를 열어드렸습니다.`);
-      return reply(sourceTab, msgKo, {
-        followUpSuggestions: [
-          '파일 압축',
-          ...activeArchivePool
-            .filter((c) => c.fullPath.toLowerCase() !== targetArchivePath.toLowerCase())
-            .slice(0, 2)
-            .map((c) => `📦 [${c.scope}] '${c.name}' 압축 풀기`),
-        ],
-      });
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 3-1C) [새 ZIP 압축 / 암호 압축 (COMPRESS)] — 유저가 지정하지 않은 바탕화면·다운로드 파일을
-    //       절대 임의로 묶어 압축하지 않습니다!
-    //       ① 탐색기에 드래그(선택)된 파일들이 있으면 파일명을 먼저 나열해 압축 여부를 확인받고,
-    //       ② 선택된 파일이 없으면 바탕화면·다운로드의 실제 폴더·파일 후보를 나열해 유저가 직접 고르게 합니다!
-    // ─────────────────────────────────────────────────────────────────────────
-    const activeCompressPool =
-      ws.compressCandidates.length > 0
-        ? ws.compressCandidates
-        : lastSmartArchivePendingState?.mode === 'COMPRESS'
-        ? lastSmartArchivePendingState.candidates
-        : [];
-
-    let targetCompressPaths: string[] = [];
-
-    if (!isExplicitRefreshSelectionCheck) {
-      // 1) 탐색기에서 드래그(선택)한 항목 확인 후 "✅ 선택한 항목 바로 ZIP 압축 실행" / "🔒 선택한 항목 암호 ZIP 압축" / "응 압축해줘"
-      const isConfirmingExplorerSelection =
-        /선택한\s*항목.*?(?:ZIP\s*압축|압축\s*실행|암호\s*ZIP)|^(?:응|네|예|그래|좋아|진행)\s*(?:선택한\s*(?:항목|파일|폴더)\s*)?(?:바로\s*)?(?:ZIP\s*)?(?:압축)?(?:해\s*줘|해\s*주세요|실행|할래)?[.!~]*$/i.test(
-          clean
-        );
-      if (isConfirmingExplorerSelection) {
-        if (ws.selectedPaths.length > 0) {
-          targetCompressPaths = ws.selectedPaths;
-        } else if (
-          lastSmartArchivePendingState?.mode === 'COMPRESS' &&
-          lastSmartArchivePendingState.selectedPaths.length > 0
-        ) {
-          targetCompressPaths = lastSmartArchivePendingState.selectedPaths;
-        }
-      }
-
-      // 2) 번호로 선택 ("1번 압축해줘", "1번이랑 2번 압축해줘", "1번", "2번 암호 걸어서 압축해줘")
-      if (targetCompressPaths.length === 0) {
-        const isNumberSelectionTurn =
-          /^\s*(?:#?\d+\s*번?(?:\s*(?:이랑|하고|과|와|,|\s)\s*#?\d+\s*번?)*)\s*(?:암호.*?)?(?:ZIP\s*)?(?:압축|해\s*줘|해\s*주세요|할래|선택|묶어\s*줘)?[.!~]*$/i.test(
-            clean
-          ) || /(?:^|\s)\d+\s*번\s*(?:폴더|파일|항목)?\s*(?:암호.*?)?(?:ZIP\s*)?압축/i.test(clean);
-        if (isNumberSelectionTurn) {
-          const nums = Array.from(clean.matchAll(/(\d+)\s*번?/g))
-            .map((m) => parseInt(m[1], 10))
-            .filter((n) => n >= 1 && n <= activeCompressPool.length && n !== 1234);
-          const picked = nums
-            .map((n) => activeCompressPool[n - 1]?.fullPath)
-            .filter((p): p is string => Boolean(p));
-          if (picked.length > 0) {
-            targetCompressPaths = Array.from(new Set(picked));
-          }
-        }
-      }
-
-      // 3) 후보 버튼 클릭("📁 [바탕화면] '테스트폴더' ZIP 압축해줘") 또는 구체적 폴더·파일 이름 지정("테스트폴더 압축해줘")
-      if (targetCompressPaths.length === 0) {
-        const quotedTarget = clean.match(/['"`]([^'"`]+)['"`]/);
-        if (quotedTarget) {
-          const qLow = quotedTarget[1].trim().toLowerCase();
-          const hit = activeCompressPool.find(
-            (c) => c.name.toLowerCase() === qLow || c.name.toLowerCase().includes(qLow)
-          );
-          if (hit) {
-            targetCompressPaths = [hit.fullPath];
-          }
-        }
-      }
-      if (targetCompressPaths.length === 0) {
-        const qLow = clean.toLowerCase();
-        const matchedByName = activeCompressPool.filter((c) => {
-          const cLow = c.name.toLowerCase();
-          const stemLow = cLow.replace(/\.[a-z0-9]{1,5}$/i, '');
-          return (cLow.length >= 2 && qLow.includes(cLow)) || (stemLow.length >= 2 && qLow.includes(stemLow));
-        });
-        if (matchedByName.length > 0) {
-          targetCompressPaths = matchedByName.map((c) => c.fullPath);
-        }
-      }
-    }
-
-    // 아직 어떤 파일이나 폴더를 압축할지 지정/확인되지 않은 경우:
-    // 절대 임의로 바탕화면·다운로드 파일을 섞어 압축하지 않고,
-    // ① 탐색기 드래그 선택 파일이 있으면 파일명을 나열해 물어보고, ② 없으면 바탕화면·다운로드 후보 목록을 나열해 선택하게 합니다!
-    if (targetCompressPaths.length === 0) {
-      updateSmartArchivePendingState({
-        mode: 'COMPRESS',
-        selectedPaths: ws.selectedPaths,
-        candidates: activeCompressPool,
-        pendingPassword: zipPassword,
-        updatedAt: Date.now(),
-      });
-
-      if (ws.selectedPaths.length > 0) {
-        const selLines = ws.selectedPaths
-          .slice(0, 8)
-          .map((p, idx) => {
-            const fn = p.split(/[\\/]/).pop() || p;
-            const parentLbl = /desktop|바탕\s*화면/i.test(p)
-              ? '바탕화면'
-              : /downloads|다운로드/i.test(p)
-              ? '다운로드'
-              : p.split(/[\\/]/).slice(-2, -1)[0] || '탐색기';
-            return `  ${idx + 1}. **\`${fn}\`** (${parentLbl})`;
-          })
-          .join('\n');
-        const moreCnt = ws.selectedPaths.length > 8 ? `\n  *(외 ${ws.selectedPaths.length - 8}건)*` : '';
-        const encNotice = hasEncryptionCue
-          ? `\n• **암호 압축 준비**: 비밀번호 **\`${zipPassword || '1234'}\`**(AES-256) 적용 대기 중`
-          : '';
-
-        const askConfirmSelectedKo =
-          `📦 **[1초 스마트 ZIP 압축 — 드래그(선택)해 두신 파일 확인]**\n` +
-          `현재 파일 탐색기에서 아래 **총 ${ws.selectedPaths.length}개 항목**을 선택해 두셨어요. 이 항목들을 ZIP 파일로 압축할까요?\n\n` +
-          `${selLines}${moreCnt}${encNotice}\n\n` +
-          `• **위 선택 항목을 압축하시려면**: 아래 **[✅ 선택한 항목 바로 ZIP 압축 실행]** 또는 **[🔒 선택한 항목 암호 ZIP 압축 (비밀번호 1234)]** 버튼을 누르시거나 채팅창에 **"응 압축해줘"**라고 입력해 주세요!\n` +
-          `• **다른 폴더나 파일을 압축하시려면**: 아래 후보 버튼을 누르시거나 파일명을 말씀해 주세요.`;
-        speak(
-          `현재 파일 탐색기에서 선택하신 ${ws.selectedPaths.length}개 항목을 확인했습니다. 이 항목들을 압축할지 아래 버튼을 눌러 선택해 주세요.`
-        );
-        return reply(sourceTab, askConfirmSelectedKo, {
-          followUpSuggestions: [
-            '✅ 선택한 항목 바로 ZIP 압축 실행',
-            '🔒 선택한 항목 암호 ZIP 압축 (비밀번호 1234)',
-            ...activeCompressPool
-              .slice(0, 2)
-              .map((c) => `${c.kind === 'FOLDER' ? '📁' : '📄'} [${c.scope}] '${c.name}' ZIP 압축해줘`),
-          ],
-        });
-      }
-
-      const candidateLines =
-        activeCompressPool.length > 0
-          ? activeCompressPool
-              .slice(0, 6)
-              .map(
-                (c, i) =>
-                  `  ${i + 1}. ${c.kind === 'FOLDER' ? '📁 폴더' : '📄 파일'} **\`${c.name}\`** (${c.scope}${
-                    c.sizeMb > 0 ? ` · ${c.sizeMb}MB` : ''
-                  })`
-              )
-              .join('\n')
-          : '  *(현재 바탕화면·다운로드에서 바로 선택 가능한 일반 폴더·파일이 없습니다)*';
-
-      const topCand = activeCompressPool[0];
-      const askWhichFileToZipKo =
-        `📦 **[1초 스마트 ZIP 압축 — 어떤 폴더나 파일을 압축할지 선택해 주세요!]**\n` +
-        `유저님이 지정하지 않은 파일들을 비서가 임의로 묶어 압축하지 않습니다. 아래 **2가지 방법** 중 편한 방식으로 압축할 대상을 골라주세요!\n\n` +
-        `1️⃣ **파일 탐색기에서 마우스로 드래그(선택)해 둔 상태로 압축하기**:\n` +
-        `  파일 탐색기 창에서 압축할 파일·폴더들을 마우스로 드래그(선택)해 놓은 뒤 아래 **[드래그해 둔 선택 항목 확인 후 압축하기]** 버튼을 누르시면, 비서가 선택된 파일명을 먼저 나열해 보여드리고 확인 후 압축합니다.\n\n` +
-        `2️⃣ **아래 내 컴퓨터(바탕화면·다운로드) 항목 중 직접 골라 압축하기** *(아래 버튼 클릭 또는 \`"1번 압축해줘"\`, \`"폴더명 압축해줘"\` 입력)*:\n` +
-        `${candidateLines}`;
-      speak('지정하지 않은 파일을 임의로 압축하지 않습니다. 아래 목록에서 압축할 폴더나 파일을 선택하시거나, 파일 탐색기에서 드래그해 선택한 뒤 확인 버튼을 눌러 주세요.');
-      return reply(sourceTab, askWhichFileToZipKo, {
-        followUpSuggestions: [
-          ...activeCompressPool
-            .slice(0, 2)
-            .map((c) => `${c.kind === 'FOLDER' ? '📁' : '📄'} [${c.scope}] '${c.name}' ZIP 압축해줘`),
-          ...(topCand ? [`🔒 [${topCand.scope}] '${topCand.name}' 암호 ZIP 압축 (비밀번호 1234)`] : []),
-          '드래그해 둔 선택 항목 확인 후 압축하기',
-        ],
-      });
-    }
-
-    // 유저가 명확히 지정·승인한 targetCompressPaths만 정확히 ZIP 압축 실행!
-    const zipRes = await fetch(getZCoreUrl('/api/care/create-zip'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        paths: targetCompressPaths,
-        password: zipPassword,
-        openExplorer: true,
-      }),
-    })
-      .then((r) => r.json())
-      .catch(() => null);
-
-    if (!zipRes || !zipRes.ok) {
-      const failKo = `⚠️ ${zipRes?.message || '내 컴퓨터 연결(멀린 Z-코어)을 확인한 뒤 다시 눌러주세요.'}`;
-      speak(failKo);
-      return reply(sourceTab, failKo, {
-        followUpSuggestions: [
-          '드래그해 둔 선택 항목 확인 후 압축하기',
-          '압축 풀기',
-        ],
-      });
-    }
-
-    updateSmartArchivePendingState(null);
-    const zName = String(zipRes.zipName || '새_압축파일.zip');
-    const zPath = String(zipRes.zipPath || '');
-    const addedCnt = Number(zipRes.addedCount ?? 1);
-    const isEnc = Boolean(zipRes.encrypted);
-    const srcList: string[] = Array.isArray(zipRes.sourceNames)
-      ? zipRes.sourceNames
-      : targetCompressPaths.map((p) => p.split(/[\\/]/).pop() || p);
-    const srcHint = srcList.length > 0 ? srcList.join(', ') : zName;
-
-    if (zPath) {
-      void openMissingFileOrRecycleBinLocation(zPath, false).catch(() => {});
-    }
-
+  if (isSmartArchiveGuideQuery) {
     const msgKo =
-      `✅ **[${isEnc ? '🔒 AES-256 암호 ZIP 압축' : '📦 1초 스마트 ZIP 압축'} 생성 완료]**\n` +
-      `• **선택하신 압축 대상**: **\`${srcHint}\`** (총 **${addedCnt}개** 파일 포함)\n` +
-      `• **생성된 압축파일**: **\`${zName}\`**\n` +
-      (isEnc ? `• **적용된 암호**: \`${zipPassword}\` (AES-256 표준 암호화 적용)\n` : '') +
-      `• **저장 위치(경로)**: \`${zPath}\`\n\n` +
-      `방금 만들어진 **\`${zName}\`** 파일 위치로 파일 탐색기를 바로 열어드렸습니다!`;
+      `📦 **[알집 대신 쓰는 1초 스마트 압축·해제 사용법]**\n\n` +
+      `귀신비서 채팅창에서 따로 파일을 고르실 필요 없이, 평소 쓰시던 **탐색기·바탕화면**이나 **귀신검색창**에서 바로 쓰시면 돼요!\n\n` +
+      `1️⃣ **일반 윈도우 탐색기 · 바탕화면에서 바로 쓰기 (알집 완전 대체)**\n` +
+      `• **압축 풀기**: 압축파일(\`.zip\`, \`.7z\`, \`.rar\` 등)을 **더블클릭**하거나 마우스 **우클릭 ➔ \`👻 귀신같이로 1초 스마트 압축 풀기\`** (맥북 한글 깨짐 자동 복원 · 암호 압축 완벽 지원)\n` +
+      `• **압축 묶기**: 파일·폴더를 드래그해 마우스 **우클릭 ➔ \`👻 귀신같이로 ZIP 압축 묶기\`** (여러 개 선택해도 1개의 깔끔한 ZIP으로 자동 병합)\n\n` +
+      `2️⃣ **\`Ctrl+0\` 귀신검색창 (또는 \`2. 귀신검색\`)에서 바로 풀고 검색하기**\n` +
+      `• \`Ctrl+0\`으로 압축파일을 찾은 뒤 **\`[📦 1초 압축 풀기]\`** 버튼을 누르면 즉시 안전 폴더에 풀리고, 방금 풀린 내부 문서·사진까지 바로 검색됩니다!`;
+
     speak(
-      isEnc
-        ? `선택하신 ${srcHint} 항목을 비밀번호 ${zipPassword}번으로 암호 압축해 ${zName} 파일을 만들고 폴더를 열어드렸습니다.`
-        : `선택하신 ${srcHint} 항목을 압축해 ${zName} 파일을 만들고 폴더를 열어드렸습니다.`
+      '압축과 해제는 평소 쓰시는 탐색기나 바탕화면에서 알집 대신 더블클릭이나 마우스 우클릭으로 바로 쓰실 수 있고, Ctrl+0 귀신검색창에서도 1초 압축 풀기 버튼으로 바로 푸실 수 있습니다.'
     );
     return reply(sourceTab, msgKo, {
       followUpSuggestions: [
-        `📦 '${zName}' 압축 풀기`,
-        '다른 파일·폴더 더 압축하기',
+        '다운로드 폴더 열기',
+        '윈도우 기본 압축 앱으로 연결하기',
       ],
     });
   }
@@ -3522,11 +2894,12 @@ async function fetchSmartArchiveWorkspaceState(): Promise<{
 
     const msgKo =
       ` **윈도우 [기본 앱] 설정 화면을 바로 열어드렸습니다!**\n` +
-      `기존에 다른 압축 프로그램이 연결되어 있던 경우, 검색창에 **\`.zip\`**을 입력해 **『귀신같이 (Ghosti)』**로 한 번만 바꿔주시면 앞으로 모든 압축파일을 더블클릭 한 번에 광고 없이 푸실 수 있습니다. *(탐색기 우클릭 메뉴 [귀신같이로 깔끔하게 풀기]는 설정 변경 없이도 지금 바로 작동합니다!)*`;
+      `기존에 다른 압축 프로그램이 연결되어 있던 경우, 검색창에 **\`.zip\`**을 입력해 **『귀신같이 (Ghosti)』**로 한 번만 바꿔주시면 앞으로 모든 압축파일을 탐색기에서 더블클릭 한 번에 광고 없이 푸실 수 있습니다. *(탐색기 우클릭 메뉴 \`👻 귀신같이로 1초 스마트 압축 풀기\`는 설정 변경 없이도 지금 바로 작동합니다!)*`;
 
-    speak('윈도우 기본 앱 설정 화면을 열어드렸습니다. 점 집 확장자를 귀신같이로 선택하시면 더블클릭 한 번으로 바로 풀립니다.');
+    speak('윈도우 기본 앱 설정 화면을 열어드렸습니다. 점 집 확장자를 귀신같이로 선택하시면 탐색기에서 더블클릭 한 번으로 바로 풀립니다.');
     return reply(sourceTab, msgKo, {
-      followUpSuggestions: [        '다운로드 폴더 열어서 1초 압축 풀기 써보기',
+      followUpSuggestions: [
+        '다운로드 폴더 열기',
         '그동안 모아둔 비서 실적 보고서 보여줘',
       ],
     });
@@ -3534,7 +2907,8 @@ async function fetchSmartArchiveWorkspaceState(): Promise<{
 
   // 4) 실적을 모아서 한 번씩 생색내기 (누적 비서 실적 보고서)
   if (/(비서\s*실적|실적\s*보고서|그동안\s*모아둔.*?실적|수호\s*장부|수호\s*히스토리|뒤에서\s*뭐\s*했어)/i.test(clean)) {
-    const [secRes, defRes] = await Promise.all([      fetch(getZCoreUrl('/api/care/security-services/status'))
+    const [secRes, defRes] = await Promise.all([
+      fetch(getZCoreUrl('/api/care/security-services/status'))
         .then((r) => r.json())
         .catch(() => null),
       fetch(getZCoreUrl('/api/care/defender/history'))
@@ -3545,7 +2919,6 @@ async function fetchSmartArchiveWorkspaceState(): Promise<{
     const sleepCount = Math.max(0, Number(secRes?.weeklyReport?.sleepCount ?? 0));
     const savedRamMb = Math.max(0, Number(secRes?.weeklyReport?.savedRamMb ?? 0));
     const silentPassCount = Math.max(0, Number(defRes?.silentPassCount ?? 0));
-    const zipCount = Math.max(0, Number(defRes?.downloadsArchiveCount ?? secRes?.downloadsArchiveCount ?? 0));
 
     const sleepSummary =
       sleepCount > 0
@@ -3559,8 +2932,7 @@ async function fetchSmartArchiveWorkspaceState(): Promise<{
     const msgKo =
       ` **[귀신비서가 뒤에서 조용히 챙겨드린 누적 실적 보고]**\n\n` +
       `•  **안 쓰는 은행·관공서 보안프로그램 자동 재우기**: ${sleepSummary}\n` +
-      `•  **새로 받은 파일·문서 조용히 안전 검사**: ${guardSummary}\n` +
-      `•  **다운로드 폴더 압축파일 파악**: 현재 압축파일 **${zipCount}건** 확인됨 (탐색기 **더블클릭 · 우클릭 메뉴**로 1초 해제 지원)\n\n` +
+      `•  **새로 받은 파일·문서 조용히 안전 검사**: ${guardSummary}\n\n` +
       `평소에는 작업에 방해되지 않도록 시끄러운 알림창 없이 뒤에서 묵묵히 처리하고, 이렇게 필요하실 때 정직하게 보고드리겠습니다!`;
 
     speak(
@@ -3569,8 +2941,9 @@ async function fetchSmartArchiveWorkspaceState(): Promise<{
         : `현재 불필요한 은행 보안프로그램은 없으며, 새로 받은 파일 ${silentPassCount}건을 광고 팝업 없이 안전 검사했습니다.`
     );
     return reply(sourceTab, msgKo, {
-      followUpSuggestions: [        '다운로드 폴더 열어서 1초 압축 풀기 써보기',
+      followUpSuggestions: [
         '지금 은행 업무 볼 거라 보안프로그램 깨워줘',
+        '다운로드 폴더 열기',
       ],
     });
   }

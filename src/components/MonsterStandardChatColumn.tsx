@@ -621,51 +621,6 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
             ];
           });
         });
-    } else if (
-      // [Stage 2: 호흡 분리 후 다음번 진입 시 — 다운로드 폴더 압축파일 최소 3건 이상(>=3) 누적 시 압축 풀기 안내]
-      !isMobileOrStore &&
-      zCoreBridge.isConnected &&
-      !turn.nextState.awaitingNickname &&
-      (turn.nextState.consents?.bankSecurityAutoSleep || turn.nextState.bankSleepIntroShownAt) &&
-      !turn.nextState.hiddenSuperpowersShown
-    ) {
-      void fetch(getZCoreUrl('/api/care/security-services/status'))
-        .then((r) => r.json())
-        .catch(() => null)
-        .then((secRes) => {
-          const curSt = loadGhostSecretaryState();
-          if (curSt.hiddenSuperpowersShown) return;
-          const zipCount = Number(secRes?.downloadsArchiveCount ?? 0);
-          if (zipCount < 3) return; // 최소 3건 이상 쌓였을 때만 알람 발동
-          const zipSamples: string[] = Array.isArray(secRes?.downloadsArchiveSamples)
-            ? secRes.downloadsArchiveSamples
-            : [];
-          const sampleHint = zipSamples.length > 0 ? ` (예: \`${zipSamples[0]}\` 등)` : '';
-          const nickLabel = curSt.nickname ? `${curSt.nickname}님, ` : '';
-          saveGhostSecretaryState({
-            ...curSt,
-            hiddenSuperpowersShown: true,
-          });
-          setSharedMonsterMessages((prev) => {
-            if (prev.some((m) => m.id.startsWith('secretary_superpower_zip_intro_'))) return prev;
-            return [
-              ...prev,
-              {
-                id: `secretary_superpower_zip_intro_${Date.now()}`,
-                role: 'assistant',
-                timestamp: nowTimeKo(),
-                sourceTab: 'trash',
-                text:
-                  `${nickLabel}다운로드 폴더에 압축파일${sampleHint}이 **총 ${zipCount}건** 쌓여 있습니다.\n` +
-                  `사진 정리·속도 관리 외에도 **파일 보호 기능과 더블클릭·우클릭 압축 해제 기능**을 함께 사용할 수 있습니다. 사용 방법을 안내해 드릴까요?`,
-                followUpSuggestions: [
-                  '응, 편의 기능 두 가지 알려줘',
-                  '다운로드 폴더 열어서 압축 풀기 써볼래',
-                ],
-              },
-            ];
-          });
-        });
     }
     // 같은 계정의 다른 기기(PC ↔ 모바일)에서 등록한 여권(실명 + 128차원 얼굴 벡터)은 질문 없이 물밑에서 자동 동기화 및 로컬 사진첩 즉시 매칭
     void pullGhostPassportsFromCloud(secretaryOwnerEmail()).then((pulled) => {

@@ -1127,7 +1127,7 @@ function classifySuggestionIntentKey(raw: string): string | null {
   if (/(?:편의\s*기능|초능력).*?(?:알려|설명)/i.test(s)) return 'SUPERPOWERS_GUIDE';
   if (/(?:실적\s*보고서|모아둔.*?실적|뒤에서\s*뭐\s*했)/i.test(s)) return 'SECRETARY_REPORT';
   if (/기본\s*압축\s*앱.*?(?:연결|설정)/i.test(s)) return 'DEFAULT_ZIP_APP';
-  if (/다운로드\s*폴더\s*열어.*?압축|1초\s*압축\s*풀기\s*써/i.test(s)) return 'OPEN_DOWNLOADS_UNZIP';
+  if (/다운로드\s*폴더\s*열(?:기|어)/i.test(s)) return 'OPEN_DOWNLOADS_FOLDER';
   return null;
 }
 
@@ -1639,10 +1639,10 @@ export function resolveGhostSecretaryTurn(
         text: `${nickPrefix}광고 창이 뜨는 사설 무료 백신을 따로 까실 필요 없어요! 귀신비서가 윈도우 공식 순정 백신(Windows Defender)을 통합 관제하여 실시간 보호 점검과 새로 내려받는 설치파일(.exe/.msi/.zip) 무소음 자동 경호를 챙겨드립니다.`,
       };
     }
-    if (/(알집|반디집|압축\s*파일|암호\s*압축|\bzip\b|\b7z\b).*?(풀|압축|돼|가능|없어도)/i.test(q)) {
+    if (/(알집|반디집|압축\s*파일|암호\s*압축|\bzip\b|\b7z\b).*?(풀|압축|돼|가능|없어도|어떻게|사용|방법)/i.test(q)) {
       return {
         id: 'faq_smart_zip_archive',
-        text: `${nickPrefix}네, 광고 없는 [📦 1초 스마트 압축·해제] 기능이 무료로 기본 내장되어 있어요! 탐색기에서 더블클릭이나 우클릭 한 번으로 깔끔하게 압축을 풀고, 비밀번호가 걸린 암호 ZIP 압축도 바로 만드실 수 있습니다.`,
+        text: `${nickPrefix}네, 광고 없는 [📦 1초 스마트 압축·해제] 기능이 무료로 기본 내장되어 있어요! 일반 윈도우 탐색기나 바탕화면에서 알집 대신 더블클릭·우클릭(\`👻 귀신같이로 1초 스마트 압축 풀기\` / \`ZIP 압축 묶기\`)으로 바로 사용하시거나, \`Ctrl+0\` 귀신검색창(또는 \`2. 귀신검색\`)에서 \`[📦 1초 압축 풀기]\` 버튼으로 즉시 풀고 안의 문서 내용까지 바로 검색하실 수 있습니다.`,
       };
     }
 
