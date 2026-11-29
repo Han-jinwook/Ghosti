@@ -1520,6 +1520,12 @@ export const App: React.FC = () => {
             onEnterWorkspace={handleEnterWorkspace}
             isDevAuthorized={isDevAuthorized}
           />
+          {selectedPhoto && <PhotoDetailModal />}
+          {selectedDocModal && <LocalDocPreviewModal />}
+          {selectedVideoModal && <VideoScenePreviewModal />}
+          {ocrModalPhoto && (
+            <GhostPhotoOcrTeleportModal photo={ocrModalPhoto} onClose={() => setOcrModalPhoto(null)} />
+          )}
         </Suspense>
       ) : (
         <>

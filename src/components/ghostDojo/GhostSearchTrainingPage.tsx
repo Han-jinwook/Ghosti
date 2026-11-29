@@ -1022,14 +1022,14 @@ const VirtualMonitorSimulator: React.FC<{
   );
 };
 
-export const GhostSearchTrainingPage: React.FC = () => {
-  const [connected, setConnected] = useState(zCoreBridge.isConnected);
+export const GhostSearchInteractiveDojoExperience: React.FC<{
+  pendingQuery?: string;
+  monitorSectionRef?: React.RefObject<HTMLElement | null>;
+}> = ({
+  pendingQuery = '',
+  monitorSectionRef,
+}) => {
   const [isStep1Done, setIsStep1Done] = useState<boolean>(() => Boolean(loadDojoProgress().basics.b1));
-  const [pendingQuery] = useState(() => consumePendingGhostSearchQuery());
-  const [realPopupToast, setRealPopupToast] = useState<string | null>(null);
-  const [isLaunchingRealWindow, setIsLaunchingRealWindow] = useState(false);
-  const monitorSectionRef = useRef<HTMLElement | null>(null);
-  const isLaunchingRef = useRef(false);
 
   useEffect(() => {
     const syncStep1 = () => {
@@ -1042,6 +1042,46 @@ export const GhostSearchTrainingPage: React.FC = () => {
       window.removeEventListener('storage', syncStep1);
     };
   }, []);
+
+  const markStep = (id: GameStepId) => {
+    markGhostDojoStep(id);
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* 1단계 · 단축키 호출 연습 (미연결 시에도 100% 자유 체험) */}
+      <section className="flex flex-col gap-2">
+        <GhostSuperpowerDojo variant="basics" />
+      </section>
+
+      {/* 2단계 · 4가지 핵심 기능 × 귀신검색창 미리보기 일체형 체험 스테이지 */}
+      <section
+        ref={monitorSectionRef}
+        className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4"
+      >
+        <GhostSearchDojoStampBoard
+          variant="full"
+          embeddedInCard={true}
+          locked={!isStep1Done}
+        />
+
+        <VirtualMonitorSimulator
+          onStep={markStep}
+          initialQuery={pendingQuery}
+          locked={!isStep1Done}
+        />
+      </section>
+    </div>
+  );
+};
+
+export const GhostSearchTrainingPage: React.FC = () => {
+  const [connected, setConnected] = useState(zCoreBridge.isConnected);
+  const [pendingQuery] = useState(() => consumePendingGhostSearchQuery());
+  const [realPopupToast, setRealPopupToast] = useState<string | null>(null);
+  const [isLaunchingRealWindow, setIsLaunchingRealWindow] = useState(false);
+  const monitorSectionRef = useRef<HTMLElement | null>(null);
+  const isLaunchingRef = useRef(false);
 
   const markStep = (id: GameStepId) => {
     markGhostDojoStep(id);
@@ -1143,9 +1183,14 @@ export const GhostSearchTrainingPage: React.FC = () => {
         {/* 1단: 귀신검색 정체성 슬로건 + '귀신검색창' 호출 안내 */}
         <div className="flex flex-wrap items-center justify-between gap-3 cursor-default">
           <div className="flex flex-col gap-1.5">
-            <h1 className="text-[22px] sm:text-[25px] font-extrabold tracking-tight text-slate-900">
-              귀신검색
-            </h1>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h1 className="text-[22px] sm:text-[25px] font-extrabold tracking-tight text-slate-900">
+                귀신검색
+              </h1>
+              <span className="text-[14px] sm:text-[15.5px] font-bold text-teal-800">
+                (바탕화면·작업 중 어디서든 바로 불러 쓰는 연습 공간)
+              </span>
+            </div>
             <p className="text-[15px] sm:text-[16px] font-bold text-slate-800 leading-snug">
               파일 이름 몰라도 열지 않고 1초 소환 — 계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 찾아줍니다.
             </p>
@@ -1174,28 +1219,11 @@ export const GhostSearchTrainingPage: React.FC = () => {
           </div>
         )}
 
-        {/* 2단: 1단계 · 단축키 호출 연습 (미연결 시에도 100% 자유 체험) */}
-        <section className="flex flex-col gap-2">
-          <GhostSuperpowerDojo variant="basics" />
-        </section>
-
-        {/* 3단: 2단계 · 4가지 핵심 기능 × 귀신검색창 미리보기 일체형 체험 스테이지 */}
-        <section
-          ref={monitorSectionRef}
-          className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4"
-        >
-          <GhostSearchDojoStampBoard
-            variant="full"
-            embeddedInCard={true}
-            locked={!isStep1Done}
-          />
-
-          <VirtualMonitorSimulator
-            onStep={markStep}
-            initialQuery={pendingQuery}
-            locked={!isStep1Done}
-          />
-        </section>
+        {/* 2~3단: 1단계 단축키 호출 연습 + 2단계 4가지 핵심 기능 × 귀신검색창 미리보기 일체형 체험 스테이지 */}
+        <GhostSearchInteractiveDojoExperience
+          pendingQuery={pendingQuery}
+          monitorSectionRef={monitorSectionRef}
+        />
 
         {/* 4단: 최하단 마무리 배너 — 샘플 체험 후 내 컴퓨터 실전 연결 유도 */}
         {!connected ? (

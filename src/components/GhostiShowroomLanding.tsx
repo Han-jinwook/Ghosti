@@ -30,6 +30,7 @@ import {
 } from './showroom/showroomDataAndUtils';
 import { ShowroomLowerSections } from './showroom/ShowroomLowerSections';
 import { ShowroomSecretaryDemo } from './showroom/ShowroomSecretaryDemo';
+import { GhostSearchInteractiveDojoExperience } from './ghostDojo/GhostSearchTrainingPage';
 
 export { PATENTS_FILED, OFFICIAL_LAUNCH_LIVE, type ShortsItem } from './showroom/showroomDataAndUtils';
 
@@ -251,7 +252,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
     search: {
       label: '귀신검색',
       title: '2. 귀신검색',
-      priceNote: '평생 0원',
+      priceNote: '평생 0원 · 바탕화면·작업 중 어디서든 바로 불러 쓰는 연습 공간',
       headline: '파일 이름 몰라도, 열지 않고 1초 소환',
       subline: '계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 아기귀신 호출(Ctrl+0)로 열지 않고 1초 만에 찾아줍니다.',
     },
@@ -670,28 +671,6 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                   </p>
                 </div>
               </div>
-              {activeMainTab === 'search' && (
-                <div className="flex items-center gap-1.5 shrink-0 bg-white/85 p-1 rounded-xl border border-[#FDBA74]">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectWeaponChip('video')}
-                    className={`px-3 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors cursor-pointer ${
-                      demoTab === 'video' ? 'bg-[#FED7AA] text-[#9A3412] border border-[#FB923C] shadow-2xs' : 'text-slate-700 hover:bg-[#FFF3E6]'
-                    }`}
-                  >
-                    동영상 장면 · 글자
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectWeaponChip('doc')}
-                    className={`px-3 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors cursor-pointer ${
-                      demoTab === 'doc' ? 'bg-[#FED7AA] text-[#9A3412] border border-[#FB923C] shadow-2xs' : 'text-slate-700 hover:bg-[#FFF3E6]'
-                    }`}
-                  >
-                    문서 본문 · 영수증
-                  </button>
-                </div>
-              )}
             </div>
 
             {activeMainTab !== 'paid' && (() => {
@@ -782,6 +761,9 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                   {/* 우측 클리어파일 본문 보드 (선택된 탭 내용만 깔끔하게 단독 펼침 — 중복 탭 뱃지 완전 제거) */}
                   <div className="flex-1 min-w-0 flex flex-col justify-between rounded-2xl bg-white border border-slate-300 p-5 sm:p-7 shadow-md space-y-6 relative z-10">
                     {fileBinderSubTab === 'experience' && (
+                      activeMainTab === 'search' ? (
+                        <GhostSearchInteractiveDojoExperience />
+                      ) : (
                       <>
                         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
                           <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
@@ -1068,6 +1050,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
               </div>
             )}
                       </>
+                      )
                     )}
 
                     {/* 탭 2: 실전 활용 사례 (Before vs After) */}
