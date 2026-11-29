@@ -1431,22 +1431,21 @@ const SmartArchiveDojoSection: React.FC<{
                     )}
                   </div>
 
-                  {/* 우측: 풀리기 전 안내 또는 풀린 직후 바탕화면에 생성된 새 폴더 + 탐색기 창 */}
+                  {/* 우측: 풀리기 전 가벼운 말풍선 안내 또는 풀린 직후 바탕화면에 생성된 새 폴더 + 탐색기 창 */}
                   {!extracted ? (
-                    <div className="flex-1 max-w-[360px] rounded-xl bg-black/50 backdrop-blur-md border border-white/15 p-4 text-white flex flex-col gap-3 shadow-xl">
-                      <div className="text-[13px] font-bold text-teal-300">
-                        👆 왼쪽 바탕화면의 ZIP 파일을 누르거나 우클릭 메뉴의 [귀신같이 여기에 풀기]를 눌러보세요!
+                    <div className="relative max-w-[290px] sm:mt-4 rounded-2xl bg-amber-50/95 text-slate-800 border border-amber-200 px-3.5 py-2.5 shadow-md flex flex-col gap-1">
+                      {/* 왼쪽을 가리키는 말풍선 꼬리 */}
+                      <span
+                        aria-hidden="true"
+                        className="hidden md:block absolute -left-2 top-5 w-3.5 h-3.5 bg-amber-50/95 border-l border-b border-amber-200 rotate-45"
+                      />
+                      <div className="text-[12px] font-extrabold text-amber-950 flex items-center gap-1.5">
+                        <span>💬</span>
+                        <span>왼쪽 우클릭 메뉴의 [귀신같이 여기에 풀기]를 눌러보세요!</span>
                       </div>
-                      <p className="text-[11.5px] text-zinc-300 leading-relaxed">
-                        무거운 압축 프로그램 창이 열리지 않고, 바탕화면 바로 옆에 깔끔한 새 폴더가 0.1초 만에 생성됩니다.
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        ZIP 아이콘을 더블클릭하거나 메뉴를 누르면 바탕화면에 새 폴더로 바로 풀립니다.
                       </p>
-                      <button
-                        type="button"
-                        onClick={handleExtractDemo}
-                        className="w-full py-2.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 text-[12.5px] font-extrabold shadow-md cursor-pointer transition-all"
-                      >
-                        {extractAnim ? '바탕화면에 푸는 중...' : '📦 지금 바탕화면에 1초 압축 풀기'}
-                      </button>
                     </div>
                   ) : (
                     <div className="flex-1 w-full max-w-[440px] flex flex-col gap-2.5">
@@ -1592,22 +1591,21 @@ const SmartArchiveDojoSection: React.FC<{
                     )}
                   </div>
 
-                  {/* 우측: 묶이기 전 안내 또는 바탕화면에 즉시 생성된 ZIP 아이콘 */}
+                  {/* 우측: 묶이기 전 가벼운 말풍선 안내 또는 바탕화면에 즉시 생성된 ZIP 아이콘 */}
                   {!zipped ? (
-                    <div className="flex-1 max-w-[340px] rounded-xl bg-black/50 backdrop-blur-md border border-white/15 p-4 text-white flex flex-col gap-3 shadow-xl">
-                      <div className="text-[13px] font-bold text-teal-300">
-                        👆 바탕화면에서 묶을 파일을 고르고 우클릭 메뉴의 [귀신같이 ZIP 묶기]를 눌러보세요!
+                    <div className="relative max-w-[290px] sm:mt-4 rounded-2xl bg-amber-50/95 text-slate-800 border border-amber-200 px-3.5 py-2.5 shadow-md flex flex-col gap-1">
+                      {/* 왼쪽을 가리키는 말풍선 꼬리 */}
+                      <span
+                        aria-hidden="true"
+                        className="hidden md:block absolute -left-2 top-5 w-3.5 h-3.5 bg-amber-50/95 border-l border-b border-amber-200 rotate-45"
+                      />
+                      <div className="text-[12px] font-extrabold text-amber-950 flex items-center gap-1.5">
+                        <span>💬</span>
+                        <span>왼쪽 우클릭 메뉴의 [귀신같이 ZIP 묶기]를 눌러보세요!</span>
                       </div>
-                      <p className="text-[11.5px] text-zinc-300 leading-relaxed">
-                        파일 이름을 일일이 입력할 필요 없이 오늘 날짜가 붙은 <strong>{zipResultName}</strong> 파일이 바탕화면에 바로 생성됩니다.
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        파일 이름을 입력할 필요 없이 오늘 날짜가 붙은 <strong>{zipResultName}</strong> 파일로 바로 묶입니다.
                       </p>
-                      <button
-                        type="button"
-                        onClick={handleZipDemo}
-                        className="w-full py-2.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 text-[12.5px] font-extrabold shadow-md cursor-pointer transition-all"
-                      >
-                        {zipAnim ? '바탕화면에 묶는 중...' : '🗜️ 지금 바탕화면에 1초 ZIP 묶기'}
-                      </button>
                     </div>
                   ) : (
                     <div className="flex-1 max-w-[360px] rounded-xl bg-emerald-950/85 backdrop-blur-md border-2 border-emerald-400/70 p-4 text-white flex flex-col items-center text-center gap-2.5 shadow-2xl">
