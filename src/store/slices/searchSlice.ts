@@ -220,12 +220,34 @@ function sanitizeSharedPhotoPrivacy(photo: PhotoItem): PhotoItem {
 }
 
 function isolatePersonalPhotos(items: PhotoItem[]): PhotoItem[] {
-  return items.filter(
+  const base = items.filter(
     (p) =>
       !String(p.id || '').startsWith('shared_host_') &&
       !String(p.id || '').startsWith('shared_added_') &&
       !p.sharedLoungeType
   );
+  // 공유방 원본 동기화 폴더(Ghosti_Shared_Rooms) 내 사진 중:
+  // 1) 타인이 올려 받아둔 사진은 2. 귀신검색(Ctrl+0)에서 100% 검색 노출하고,
+  // 2) 내 개인 폴더 사진이 0 Byte 하드링크로 함께 들어 있는 경우에만 개인 폴더 원본 1장으로 병합(중복 카드 방지)
+  const personalNonRoomDhashes = new Set<string>();
+  const personalNonRoomNameSizes = new Set<string>();
+  for (const p of base) {
+    const fp = String(p.fullPath || '');
+    if (/[\\/]ghosti_shared_rooms(?:[\\/]|$)/i.test(fp)) continue;
+    if (p.dhash && p.dhash !== '0') personalNonRoomDhashes.add(String(p.dhash));
+    if (p.size > 35_000) personalNonRoomNameSizes.add(`${p.name.toLowerCase()}__${p.size}`);
+  }
+  return base.filter((p) => {
+    const fp = String(p.fullPath || '');
+    if (!/[\\/]ghosti_shared_rooms(?:[\\/]|$)/i.test(fp)) return true;
+    if (p.dhash && p.dhash !== '0' && personalNonRoomDhashes.has(String(p.dhash))) {
+      return false;
+    }
+    if (p.size > 35_000 && personalNonRoomNameSizes.has(`${p.name.toLowerCase()}__${p.size}`)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 export const createSearchSlice: StateCreator<

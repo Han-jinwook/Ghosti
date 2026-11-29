@@ -54,6 +54,7 @@ interface GuestPreviewPhotoDto {
   roomId: string;
   uploaderEmail?: string;
   uploaderNickname: string;
+  dhash64?: string | null;
   thumbWebpUrl: string;
   captionKo?: string;
   keywordsKo?: string[];
@@ -62,6 +63,8 @@ interface GuestPreviewPhotoDto {
   shotPlaceDisplay?: string | null;
   widthPx?: number;
   heightPx?: number;
+  originalByteSize?: number;
+  hasOriginalExif?: boolean;
   createdAt?: string;
   feedTrack?: 'memories_1989' | 'recent_now' | null;
   heartCount?: number;
@@ -513,10 +516,15 @@ function dtoToPhotoItem(
   const kwTags = kwList.slice(0, 6).map((k) => (k.startsWith('#') ? k : `#${k}`));
   const mergedTags = Array.from(new Set([...personTags, ...kwTags, '#공유사진방']));
 
+  const origBytes = Number(dto.originalByteSize || 0);
   return {
     id: `shared_sb_${dto.id}`,
     name: `shared_${dto.id.slice(0, 8)}.webp`,
-    size: 13_500,
+    size: origBytes > 0 ? origBytes : 13_500,
+    widthPx: dto.widthPx && dto.widthPx > 0 ? dto.widthPx : undefined,
+    heightPx: dto.heightPx && dto.heightPx > 0 ? dto.heightPx : undefined,
+    hasOriginalExif: dto.hasOriginalExif,
+    dhash: dto.dhash64 ? String(dto.dhash64) : undefined,
     date: dateLabel,
     mtimeMs: createdMs,
     thumbUrl: dto.thumbWebpUrl,
@@ -1054,7 +1062,7 @@ export async function fetchScopedSharedRoomPhotos(opts: {
   }
 
   const baseSelectCols =
-    'id, room_id, uploader_email, uploader_nickname, thumb_webp_url, caption_ko, keywords_ko, face_person_names, shot_date_display, shot_place_display, width_px, height_px, created_at';
+    'id, room_id, uploader_email, uploader_nickname, dhash_64, thumb_webp_url, caption_ko, keywords_ko, face_person_names, shot_date_display, shot_place_display, width_px, height_px, original_byte_size, has_original_exif, created_at';
   let queryRes = await authed
     .from('ghosti_room_shared_photos')
     .select(`${baseSelectCols}, feed_track`)
@@ -1110,6 +1118,9 @@ export async function fetchScopedSharedRoomPhotos(opts: {
             .trim()
             .toLowerCase() || undefined,
           uploaderNickname: String(row.uploader_nickname || '멤버'),
+          dhash64: (row as Record<string, unknown>).dhash_64
+            ? String((row as Record<string, unknown>).dhash_64)
+            : null,
           thumbWebpUrl: String(row.thumb_webp_url || ''),
           captionKo: String(row.caption_ko || ''),
           keywordsKo: Array.isArray(row.keywords_ko) ? (row.keywords_ko as string[]) : [],
@@ -1120,6 +1131,8 @@ export async function fetchScopedSharedRoomPhotos(opts: {
           shotPlaceDisplay: (row.shot_place_display as string | null) || null,
           widthPx: Number(row.width_px || 0),
           heightPx: Number(row.height_px || 0),
+          originalByteSize: Number((row as Record<string, unknown>).original_byte_size || 0),
+          hasOriginalExif: Boolean((row as Record<string, unknown>).has_original_exif),
           createdAt: createdStr,
           feedTrack:
             (row as Record<string, unknown>).feed_track === 'memories_1989' ||
@@ -1243,7 +1256,48 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
   const validUuid =
     jwtClaims?.sub && /^[0-9a-f-]{36}$/i.test(jwtClaims.sub) ? jwtClaims.sub : null;
 
+  const candidateDhashes = Array.from(
+    new Set(opts.photos.map((p) => (p.dhash ? String(p.dhash).trim() : '')).filter(Boolean))
+  );
+  const existingRoomByDhash = new Map<
+    string,
+    {
+      id: string;
+      widthPx: number;
+      heightPx: number;
+      originalByteSize: number;
+      hasOriginalExif: boolean;
+      createdAt: string;
+    }
+  >();
+  if (candidateDhashes.length > 0) {
+    const { data: existingRows } = await authed
+      .from('ghosti_room_shared_photos')
+      .select('id, dhash_64, width_px, height_px, original_byte_size, has_original_exif, created_at')
+      .eq('room_id', opts.roomId)
+      .eq('is_hidden_by_master', false)
+      .in('dhash_64', candidateDhashes);
+    if (Array.isArray(existingRows)) {
+      for (const er of existingRows) {
+        const dh = String((er as Record<string, unknown>).dhash_64 || '').trim();
+        if (!dh || !er?.id) continue;
+        existingRoomByDhash.set(dh, {
+          id: String(er.id),
+          widthPx: Number((er as Record<string, unknown>).width_px || 0),
+          heightPx: Number((er as Record<string, unknown>).height_px || 0),
+          originalByteSize: Number((er as Record<string, unknown>).original_byte_size || 0),
+          hasOriginalExif: Boolean((er as Record<string, unknown>).has_original_exif),
+          createdAt: String((er as Record<string, unknown>).created_at || ''),
+        });
+      }
+    }
+  }
+
+  const resolvedTrack =
+    opts.feedTrack || (opts.loungeType === 'club' ? 'recent_now' : 'memories_1989');
   const rowsToInsert: Array<Record<string, unknown>> = [];
+  const upgradedItems: PhotoItem[] = [];
+
   for (const p of opts.photos) {
     const compressed = await compressPhotoTo13KbWebpDataUrl(p);
     if (!compressed.thumbWebpUrl) continue;
@@ -1260,91 +1314,158 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
         ...(p.tags || []).map((t) => t.replace(/^#/, '')),
       ])
     ).slice(0, 20);
+    const newW = compressed.widthPx || Number(p.widthPx || 0);
+    const newH = compressed.heightPx || Number(p.heightPx || 0);
+    const newBytes = Number(p.size || 0);
+    const newHasExif = Boolean(p.date || p.locationKo);
+    const cleanDh = p.dhash ? String(p.dhash).trim() : '';
+
+    const existingMatch = cleanDh ? existingRoomByDhash.get(cleanDh) : undefined;
+    if (existingMatch) {
+      const oldPixels = existingMatch.widthPx * existingMatch.heightPx;
+      const newPixels = newW * newH;
+      const isHigherQuality =
+        (newPixels > oldPixels && (newHasExif || !existingMatch.hasOriginalExif)) ||
+        (newHasExif && !existingMatch.hasOriginalExif && newPixels >= oldPixels) ||
+        (oldPixels === 0 && newPixels > 0) ||
+        (newPixels === oldPixels && newHasExif && newBytes > existingMatch.originalByteSize);
+
+      if (isHigherQuality && !opts.preserveOriginalUploader) {
+        const upg = await callGhostiServerBridge<{ upgraded?: boolean }>('photo_upgrade_higher_quality', {
+          roomId: opts.roomId,
+          existingPhotoId: existingMatch.id,
+          thumbWebpUrl: compressed.thumbWebpUrl,
+          widthPx: newW,
+          heightPx: newH,
+          originalByteSize: newBytes,
+          hasOriginalExif: newHasExif,
+          uploaderNickname: itemUploaderNick,
+          shotDateDisplay: p.date || undefined,
+          shotPlaceDisplay: p.locationKo || undefined,
+          captionKo: p.captionKo || undefined,
+        });
+        if (upg.ok && upg.upgraded) {
+          upgradedItems.push(
+            dtoToPhotoItem(
+              {
+                id: existingMatch.id,
+                roomId: opts.roomId,
+                uploaderEmail: cleanEmail,
+                uploaderNickname: itemUploaderNick,
+                dhash64: cleanDh,
+                thumbWebpUrl: compressed.thumbWebpUrl,
+                captionKo: p.captionKo || '',
+                keywordsKo: kw,
+                facePersonNames: personNames,
+                shotDateDisplay: p.date || null,
+                shotPlaceDisplay: p.locationKo || null,
+                widthPx: newW,
+                heightPx: newH,
+                originalByteSize: newBytes,
+                hasOriginalExif: newHasExif,
+                createdAt: existingMatch.createdAt || new Date().toISOString(),
+                feedTrack: resolvedTrack,
+              },
+              opts.loungeType,
+              opts.familyRoom,
+              cleanEmail
+            )
+          );
+        }
+      }
+      continue;
+    }
 
     rowsToInsert.push({
       room_id: opts.roomId,
       uploader_user_id: validUuid,
       uploader_email: cleanEmail,
       uploader_nickname: itemUploaderNick,
-      dhash_64: p.dhash || null,
+      dhash_64: cleanDh || null,
       thumb_webp_url: compressed.thumbWebpUrl,
       caption_ko: p.captionKo || '',
       keywords_ko: kw,
       face_person_names: personNames,
       shot_date_display: p.date || null,
       shot_place_display: p.locationKo || null,
-      width_px: compressed.widthPx,
-      height_px: compressed.heightPx,
-      original_byte_size: p.size || 0,
-      has_original_exif: Boolean(p.date || p.locationKo),
+      width_px: newW,
+      height_px: newH,
+      original_byte_size: newBytes,
+      has_original_exif: newHasExif,
       feed_track:
         opts.feedTrack ||
         p.sharedFeedTrack ||
-        (opts.loungeType === 'club' ? 'recent_now' : 'memories_1989'),
+        resolvedTrack,
     });
   }
 
-  if (rowsToInsert.length === 0) {
+  if (rowsToInsert.length === 0 && upgradedItems.length === 0) {
     return { ok: false, uploadedPhotos: [], error: 'NO_VALID_PHOTOS' };
   }
 
-  const baseInsertSelect =
-    'id, room_id, uploader_email, uploader_nickname, thumb_webp_url, caption_ko, keywords_ko, face_person_names, shot_date_display, shot_place_display, width_px, height_px, created_at';
-  let insertRes = await authed
-    .from('ghosti_room_shared_photos')
-    .insert(rowsToInsert)
-    .select(`${baseInsertSelect}, feed_track`);
-
-  if (insertRes.error && /feed_track/i.test(String(insertRes.error.message || ''))) {
-    const fallbackRows = rowsToInsert.map(({ feed_track: _omit, ...rest }) => rest);
-    insertRes = (await authed
+  let insertedPhotos: PhotoItem[] = [];
+  if (rowsToInsert.length > 0) {
+    const baseInsertSelect =
+      'id, room_id, uploader_email, uploader_nickname, dhash_64, thumb_webp_url, caption_ko, keywords_ko, face_person_names, shot_date_display, shot_place_display, width_px, height_px, original_byte_size, has_original_exif, created_at';
+    let insertRes = await authed
       .from('ghosti_room_shared_photos')
-      .insert(fallbackRows)
-      .select(baseInsertSelect)) as unknown as typeof insertRes;
+      .insert(rowsToInsert)
+      .select(`${baseInsertSelect}, feed_track`);
+
+    if (insertRes.error && /feed_track/i.test(String(insertRes.error.message || ''))) {
+      const fallbackRows = rowsToInsert.map(({ feed_track: _omit, ...rest }) => rest);
+      insertRes = (await authed
+        .from('ghosti_room_shared_photos')
+        .insert(fallbackRows)
+        .select(baseInsertSelect)) as unknown as typeof insertRes;
+    }
+
+    const { data, error } = insertRes;
+    if ((error || !Array.isArray(data)) && upgradedItems.length === 0) {
+      return { ok: false, uploadedPhotos: [], error: error?.message || 'INSERT_FAILED' };
+    }
+    if (Array.isArray(data)) {
+      insertedPhotos = data.map((row) =>
+        dtoToPhotoItem(
+          {
+            id: String(row.id),
+            roomId: String(row.room_id),
+            uploaderEmail:
+              String((row as Record<string, unknown>).uploader_email || cleanEmail)
+                .trim()
+                .toLowerCase() || undefined,
+            uploaderNickname: String(row.uploader_nickname || cleanNick),
+            dhash64: (row as Record<string, unknown>).dhash_64
+              ? String((row as Record<string, unknown>).dhash_64)
+              : null,
+            thumbWebpUrl: String(row.thumb_webp_url || ''),
+            captionKo: String(row.caption_ko || ''),
+            keywordsKo: Array.isArray(row.keywords_ko) ? (row.keywords_ko as string[]) : [],
+            facePersonNames: Array.isArray(row.face_person_names)
+              ? (row.face_person_names as string[])
+              : [],
+            shotDateDisplay: (row.shot_date_display as string | null) || null,
+            shotPlaceDisplay: (row.shot_place_display as string | null) || null,
+            widthPx: Number(row.width_px || 0),
+            heightPx: Number(row.height_px || 0),
+            originalByteSize: Number((row as Record<string, unknown>).original_byte_size || 0),
+            hasOriginalExif: Boolean((row as Record<string, unknown>).has_original_exif),
+            createdAt: String(row.created_at || ''),
+            feedTrack:
+              (row as Record<string, unknown>).feed_track === 'memories_1989' ||
+              (row as Record<string, unknown>).feed_track === 'recent_now'
+                ? ((row as Record<string, unknown>).feed_track as 'memories_1989' | 'recent_now')
+                : resolvedTrack,
+          },
+          opts.loungeType,
+          opts.familyRoom,
+          cleanEmail
+        )
+      );
+    }
   }
 
-  const { data, error } = insertRes;
-
-  if (error || !Array.isArray(data)) {
-    return { ok: false, uploadedPhotos: [], error: error?.message || 'INSERT_FAILED' };
-  }
-
-  const resolvedTrack =
-    opts.feedTrack || (opts.loungeType === 'club' ? 'recent_now' : 'memories_1989');
-
-  const uploadedPhotos = data.map((row) =>
-    dtoToPhotoItem(
-      {
-        id: String(row.id),
-        roomId: String(row.room_id),
-        uploaderEmail:
-          String((row as Record<string, unknown>).uploader_email || cleanEmail)
-            .trim()
-            .toLowerCase() || undefined,
-        uploaderNickname: String(row.uploader_nickname || cleanNick),
-        thumbWebpUrl: String(row.thumb_webp_url || ''),
-        captionKo: String(row.caption_ko || ''),
-        keywordsKo: Array.isArray(row.keywords_ko) ? (row.keywords_ko as string[]) : [],
-        facePersonNames: Array.isArray(row.face_person_names)
-          ? (row.face_person_names as string[])
-          : [],
-        shotDateDisplay: (row.shot_date_display as string | null) || null,
-        shotPlaceDisplay: (row.shot_place_display as string | null) || null,
-        widthPx: Number(row.width_px || 0),
-        heightPx: Number(row.height_px || 0),
-        createdAt: String(row.created_at || ''),
-        feedTrack:
-          (row as Record<string, unknown>).feed_track === 'memories_1989' ||
-          (row as Record<string, unknown>).feed_track === 'recent_now'
-            ? ((row as Record<string, unknown>).feed_track as 'memories_1989' | 'recent_now')
-            : resolvedTrack,
-      },
-      opts.loungeType,
-      opts.familyRoom,
-      cleanEmail
-    )
-  );
-
+  const uploadedPhotos = [...upgradedItems, ...insertedPhotos];
   await upsertMemberLocalRoomPhotos(cleanEmail, opts.roomId, uploadedPhotos);
 
   return { ok: true, uploadedPhotos };

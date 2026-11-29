@@ -260,8 +260,10 @@ export const LoungeFeedContextBanner: React.FC = () => {
     const rawDir = (opts.customDirOverride ?? downloadDirPath).trim();
     const effectiveCustomDir = rawDir.startsWith('내 PC [사진]') ? '' : rawDir;
     const itemsPayload = visibleRoomPhotos.slice(0, 300).map((p) => ({
+      id: p.id,
       name: p.name,
       originalName: p.name,
+      originalByteSize: p.size || 0,
       fullPath: p.fullPath || '',
       fullUrl: p.fullUrl || '',
       thumbUrl: p.thumbUrl || '',

@@ -666,6 +666,7 @@ export function clusterPhotosIntoDuplicateGroups(
   const candidates = photos.filter(
     (p) =>
       !p.quarantined &&
+      !isRemoteOrSharedPhotoItem(p) &&
       !p.userKeptAsBest &&
       p.dhash &&
       p.dhash.length === 16 &&
@@ -1555,19 +1556,11 @@ export async function auditRealPcPhotosAndCluster(
   const run = async (): Promise<{ updatedPhotos: PhotoItem[]; duplicateGroups: DuplicateGroup[] }> => {
     const isSample = (name: string) =>
       /^(IMG_2025|PET_2025|TRV_2025|DOC_2025|MEMO_2025|Screenshot_2025|BLUR_2025)/.test(name);
-    const isRemoteOrShared = (p: PhotoItem) => {
-      const id = String(p.id || '');
-      const fp = String(p.fullPath || '');
-      return (
-        id.startsWith('shadow-remote-') ||
-        id.startsWith('shared_sb_') ||
-        id.startsWith('shared_added_') ||
-        /^s:[\\/]/i.test(fp)
-      );
-    };
 
     const cloned = photos.map((p) => ({ ...p, tags: [...(p.tags || [])] }));
-    const realCandidates = cloned.filter((p) => !p.quarantined && !isSample(p.name) && !isRemoteOrShared(p));
+    const realCandidates = cloned.filter(
+      (p) => !p.quarantined && !isSample(p.name) && !isRemoteOrSharedPhotoItem(p)
+    );
     if (realCandidates.length === 0) {
       setPcOpticalAuditInProgress(false);
       return { updatedPhotos: cloned, duplicateGroups: [] };
@@ -1655,9 +1648,9 @@ export async function auditRealPcPhotosAndCluster(
       }
 
       const clustered = clusterPhotosIntoDuplicateGroups(
-        cloned.filter((p) => !isSample(p.name) && !isRemoteOrShared(p))
+        cloned.filter((p) => !isSample(p.name) && !isRemoteOrSharedPhotoItem(p))
       );
-      const remoteOrSharedKept = cloned.filter((p) => isRemoteOrShared(p));
+      const remoteOrSharedKept = cloned.filter((p) => isRemoteOrSharedPhotoItem(p));
       saveSessionCachedPcCleanupSnapshot(clustered.updatedPhotos, clustered.duplicateGroups);
       return {
         updatedPhotos:
@@ -2034,6 +2027,40 @@ export function isShowroomSamplePhotoName(name: string): boolean {
   return SHOWROOM_SAMPLE_PHOTO_NAME_RE.test(String(name || ''));
 }
 
+function readConfiguredSharedRoomSyncDirsLower(): string[] {
+  if (typeof window === 'undefined') return [];
+  const out: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('ghosti_shared_sync_dir_v1_')) continue;
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { customDir?: string };
+      const cd = String(parsed?.customDir || '').trim();
+      if (cd && !cd.startsWith('내 PC [사진]')) {
+        out.push(cd.replace(/[\\/]+$/, '').toLowerCase());
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+
+export function isSharedRoomSyncedFolderPhoto(p: Pick<PhotoItem, 'fullPath'> | null | undefined): boolean {
+  const fp = String(p?.fullPath || '').trim();
+  if (!fp) return false;
+  if (/[\\/]ghosti_shared_rooms(?:[\\/]|$)/i.test(fp)) return true;
+  const fpLow = fp.toLowerCase();
+  for (const dirLow of readConfiguredSharedRoomSyncDirsLower()) {
+    if (fpLow === dirLow || fpLow.startsWith(`${dirLow}\\`) || fpLow.startsWith(`${dirLow}/`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isRemoteOrSharedPhotoItem(p: PhotoItem): boolean {
   const id = String(p?.id || '');
   const fp = String(p?.fullPath || '');
@@ -2041,7 +2068,8 @@ export function isRemoteOrSharedPhotoItem(p: PhotoItem): boolean {
     id.startsWith('shadow-remote-') ||
     id.startsWith('shared_sb_') ||
     id.startsWith('shared_added_') ||
-    /^s:[\\/]/i.test(fp)
+    /^s:[\\/]/i.test(fp) ||
+    isSharedRoomSyncedFolderPhoto(p)
   );
 }
 

@@ -6696,59 +6696,156 @@ def _resolve_shared_room_sync_dir(room_label: str, custom_dir: str = "") -> Path
         return fallback
 
 
-def _save_shared_room_items_to_dir(target_dir: Path, items: list[Any]) -> int:
-    import base64
+def _link_or_copy_local_original(src_p: Path, dest: Path) -> bool:
+    """내 PC에 이미 존재하는 원본 사진은 OS 하드링크(os.link, 추가 디스크 용량 0 Byte)를 최우선 생성합니다."""
     import shutil
+
+    try:
+        if src_p.resolve() == dest.resolve():
+            return True
+    except Exception:
+        pass
+    try:
+        if dest.exists():
+            dest.unlink()
+    except Exception:
+        pass
+    try:
+        os.link(str(src_p), str(dest))
+        _PHOTO_PATH_INDEX[dest.name] = dest
+        return True
+    except Exception:
+        try:
+            shutil.copy2(str(src_p), str(dest))
+            _PHOTO_PATH_INDEX[dest.name] = dest
+            return True
+        except Exception:
+            return False
+
+
+def _save_shared_room_items_to_dir(
+    target_dir: Path,
+    items: list[Any],
+    tunnel_url: str = "",
+    photo_tunnel_key: str = "",
+    peers: list[Any] | None = None,
+) -> Dict[str, Any]:
+    import urllib.parse
     import urllib.request
 
     saved = 0
+    hardlinked = 0
+    already_synced = 0
+    pending_host = 0
+    saved_files: list[Dict[str, str]] = []
+
+    peer_list: list[tuple[str, str]] = []
+    clean_t_url = (tunnel_url or "").strip().rstrip("/")
+    clean_t_key = (photo_tunnel_key or "").strip()
+    if clean_t_url and clean_t_key:
+        peer_list.append((clean_t_url, clean_t_key))
+    if isinstance(peers, list):
+        for p_entry in peers:
+            if not isinstance(p_entry, dict):
+                continue
+            pu = str(p_entry.get("tunnelUrl") or "").strip().rstrip("/")
+            pk = str(p_entry.get("photoTunnelKey") or "").strip()
+            if pu and pk and (pu, pk) not in peer_list:
+                peer_list.append((pu, pk))
+
     for idx, it in enumerate(items[:300]):
         if not isinstance(it, dict):
             continue
-        raw_name = os.path.basename(str(it.get("name") or f"shared_photo_{idx + 1:03d}.jpg").strip())
+        item_id = str(it.get("id") or "")
+        raw_name = os.path.basename(str(it.get("originalName") or it.get("name") or f"shared_photo_{idx + 1:03d}.jpg").strip())
         safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", raw_name).strip("._ ")
         if not safe_name:
             safe_name = f"shared_photo_{idx + 1:03d}.jpg"
         if not Path(safe_name).suffix:
             safe_name = f"{safe_name}.jpg"
+        try:
+            orig_byte_size = int(it.get("originalByteSize") or it.get("size") or 0)
+        except Exception:
+            orig_byte_size = 0
+
         dest = target_dir / safe_name
-        if dest.exists() and dest.stat().st_size > 0:
+        if dest.exists() and dest.stat().st_size > 35_000:
+            _PHOTO_PATH_INDEX[dest.name] = dest
+            already_synced += 1
+            saved_files.append({"id": item_id, "savedPath": str(dest), "fileName": dest.name})
             continue
 
         full_path = str(it.get("fullPath") or "").strip()
-        if full_path:
-            src_p = Path(full_path)
-            if src_p.exists() and src_p.is_file():
-                try:
-                    shutil.copy2(str(src_p), str(dest))
-                    saved += 1
-                    continue
-                except Exception:
-                    pass
+        src_p: Optional[Path] = Path(full_path) if full_path else _resolve_listed_photo(raw_name)
+        if src_p is not None and src_p.exists() and src_p.is_file():
+            if dest.suffix.lower() == ".webp" and src_p.suffix.lower() != ".webp":
+                dest = target_dir / f"{dest.stem}{src_p.suffix.lower()}"
+            if _link_or_copy_local_original(src_p, dest):
+                saved += 1
+                hardlinked += 1
+                saved_files.append({"id": item_id, "savedPath": str(dest), "fileName": dest.name})
+                continue
 
-        url_cand = str(it.get("fullUrl") or it.get("thumbUrl") or "").strip()
-        if url_cand.startswith("data:image/") and "," in url_cand:
+        downloaded_original = False
+        orig_query_name = os.path.basename(str(it.get("originalName") or raw_name).strip())
+        for t_url, t_key in peer_list:
             try:
-                b64_part = url_cand.split(",", 1)[1]
-                raw_bytes = base64.b64decode(b64_part)
-                if raw_bytes:
-                    dest.write_bytes(raw_bytes)
-                    saved += 1
-                    continue
+                ep = f"{t_url}/__club/original-file?name={urllib.parse.quote(orig_query_name)}&origSize={orig_byte_size}"
+                req = urllib.request.Request(
+                    ep,
+                    headers={
+                        "User-Agent": "MerlinZCore/2.14",
+                        "X-Ghosti-Photo-Key": t_key,
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    if 200 <= getattr(resp, "status", 200) < 300:
+                        raw_bytes = resp.read()
+                        if raw_bytes and len(raw_bytes) > 0:
+                            final_dest = dest
+                            ctype = str(resp.headers.get("Content-Type") or "").lower()
+                            if final_dest.suffix.lower() == ".webp":
+                                if "jpeg" in ctype or "jpg" in ctype:
+                                    final_dest = target_dir / f"{final_dest.stem}.jpg"
+                                elif "png" in ctype:
+                                    final_dest = target_dir / f"{final_dest.stem}.png"
+                            tmp_dest = final_dest.with_name(f".{final_dest.name}.tmp")
+                            tmp_dest.write_bytes(raw_bytes)
+                            os.replace(tmp_dest, final_dest)
+                            _PHOTO_PATH_INDEX[final_dest.name] = final_dest
+                            saved += 1
+                            saved_files.append({"id": item_id, "savedPath": str(final_dest), "fileName": final_dest.name})
+                            downloaded_original = True
+                            break
             except Exception:
-                pass
-        elif url_cand.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
+                continue
+        if downloaded_original:
+            continue
+
+        url_cand = str(it.get("fullUrl") or "").strip()
+        if url_cand.startswith(("http://127.0.0.1:", "http://localhost:")) and "thumb=1" not in url_cand:
             try:
-                req = urllib.request.Request(url_cand, headers={"User-Agent": "MerlinZCore/2.12"})
+                req = urllib.request.Request(url_cand, headers={"User-Agent": "MerlinZCore/2.14"})
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     raw_bytes = resp.read()
-                if raw_bytes:
+                if raw_bytes and len(raw_bytes) > 0:
                     dest.write_bytes(raw_bytes)
+                    _PHOTO_PATH_INDEX[dest.name] = dest
                     saved += 1
+                    saved_files.append({"id": item_id, "savedPath": str(dest), "fileName": dest.name})
                     continue
             except Exception:
                 pass
-    return saved
+
+        pending_host += 1
+
+    return {
+        "saved": saved,
+        "hardlinked": hardlinked,
+        "alreadySynced": already_synced,
+        "pendingHost": pending_host,
+        "savedFiles": saved_files,
+    }
 
 
 def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
@@ -6757,23 +6854,37 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
     room_label = str(payload.get("roomLabel") or payload.get("roomTitle") or "가족_모임_공유방").strip()
     custom_dir = str(payload.get("customDir") or payload.get("targetPath") or "").strip()
     open_explorer = bool(payload.get("openExplorer"))
+    sync_now = bool(payload.get("syncBeforeOpen"))
+    tunnel_url = str(payload.get("tunnelUrl") or "").strip()
+    photo_tunnel_key = str(payload.get("photoTunnelKey") or "").strip()
+    peers = payload.get("peers") if isinstance(payload.get("peers"), list) else []
     raw_items = payload.get("items")
     items = raw_items if isinstance(raw_items, list) else []
 
     target_dir = _resolve_shared_room_sync_dir(room_label, custom_dir)
 
-    if open_explorer:
+    if open_explorer and not sync_now:
         zos.open_file_location_on_interactive_desktop(target_dir, mode="open_file_location")
 
+    stats: Dict[str, Any] = {"saved": 0, "hardlinked": 0, "alreadySynced": 0, "pendingHost": 0, "savedFiles": []}
     if items:
-        if open_explorer:
+        if open_explorer and not sync_now:
             threading.Thread(
                 target=_save_shared_room_items_to_dir,
-                args=(target_dir, items),
+                args=(target_dir, items, tunnel_url, photo_tunnel_key, peers),
                 daemon=True,
             ).start()
         else:
-            _save_shared_room_items_to_dir(target_dir, items)
+            stats = _save_shared_room_items_to_dir(
+                target_dir, items, tunnel_url, photo_tunnel_key, peers
+            )
+
+    if open_explorer and sync_now:
+        saved_list = stats.get("savedFiles") or []
+        if len(saved_list) == 1 and saved_list[0].get("savedPath"):
+            zos.open_file_location_on_interactive_desktop(Path(saved_list[0]["savedPath"]), mode="open_file_location")
+        else:
+            zos.open_file_location_on_interactive_desktop(target_dir, mode="open_file_location")
 
     try:
         file_count = sum(1 for p in target_dir.iterdir() if p.is_file())
@@ -6785,6 +6896,12 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
         "downloadDir": str(target_dir),
         "opened": open_explorer,
         "fileCount": file_count,
+        "savedCount": stats["saved"],
+        "hardlinkedCount": stats.get("hardlinked", 0),
+        "alreadySyncedCount": stats["alreadySynced"],
+        "pendingHostCount": stats["pendingHost"],
+        "waitingForHostPc": stats["pendingHost"] > 0,
+        "savedFiles": stats.get("savedFiles", []),
     }
 
 

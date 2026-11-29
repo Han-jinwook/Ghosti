@@ -96,9 +96,12 @@ export const FreePhotoShareOverlays: React.FC = () => {
       sharedRoomAddedPhotos,
     });
     const existingSharedNameSizes = new Set(currentRoomCorpus.map((p) => `${p.name}__${p.size}`));
-    const existingDhashSizes = new Set(
-      currentRoomCorpus.filter((p) => p.dhash).map((p) => `${p.dhash}__${p.size}`)
-    );
+    const existingMaxSizeByDhash = new Map<string, number>();
+    for (const ep of currentRoomCorpus) {
+      if (!ep.dhash) continue;
+      const prevMax = existingMaxSizeByDhash.get(String(ep.dhash)) || 0;
+      if ((ep.size || 0) > prevMax) existingMaxSizeByDhash.set(String(ep.dhash), ep.size || 0);
+    }
     const recentSet = new Set(recentPickedNames);
     return photos.filter(
       (p) =>
@@ -106,7 +109,11 @@ export const FreePhotoShareOverlays: React.FC = () => {
         !p.isVaultDocument &&
         (!p.trashCategory || recentSet.has(p.name)) &&
         !existingSharedNameSizes.has(`${p.name}__${p.size}`) &&
-        !(p.dhash && existingDhashSizes.has(`${p.dhash}__${p.size}`)) &&
+        !(
+          p.dhash &&
+          existingMaxSizeByDhash.has(String(p.dhash)) &&
+          (p.size || 0) <= (existingMaxSizeByDhash.get(String(p.dhash)) || 0) * 1.1
+        ) &&
         !/^(IMG_2025|PET_2025|TRV_2025|DOC_2025|MEMO_2025|Screenshot_2025|BLUR_2025)/.test(p.name)
     );
   }, [

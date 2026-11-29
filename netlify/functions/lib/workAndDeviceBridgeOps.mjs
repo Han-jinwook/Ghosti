@@ -4786,12 +4786,15 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!isHigherQuality) {
       return { status: 200, body: { ok: true, upgraded: false, reason: 'EXISTING_ALREADY_HIGHER_OR_EQUAL' } };
     }
+    const cleanUpgraderNick = String(body.uploaderNickname || '').trim();
     const patchBody = {
       thumb_webp_url: String(body.thumbWebpUrl || ''),
       width_px: newW,
       height_px: newH,
       original_byte_size: newBytes,
       has_original_exif: newHasExif,
+      ...(access.email ? { uploader_email: String(access.email).trim().toLowerCase() } : {}),
+      ...(cleanUpgraderNick ? { uploader_nickname: cleanUpgraderNick } : {}),
       ...(body.shotDateDisplay ? { shot_date_display: String(body.shotDateDisplay) } : {}),
       ...(body.shotPlaceDisplay ? { shot_place_display: String(body.shotPlaceDisplay) } : {}),
       ...(body.captionKo ? { caption_ko: String(body.captionKo) } : {}),

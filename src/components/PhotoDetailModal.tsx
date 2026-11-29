@@ -11,6 +11,8 @@ import {
 import { recognizeDataUrlWithPaddleOcr } from '../services/ai/aiPaddleOcrEngine';
 import { copyTextSafeToClipboard } from '../services/proFeatureGate';
 import { getZCoreUrl, zCoreBridge } from '../services/zCoreBridge';
+import { fetchSharedPhotoRoomTunnel } from '../services/sharedPhotoRoomSupabase';
+import { useCustomFamilyRoomSlots } from '../domains/free_photo_share/customFamilyRoomSlots';
 import type { PhotoItem } from '../types/saysee';
 
 type ContextTab = 'same-day' | 'similar-visual' | 'drill-down';
@@ -205,10 +207,192 @@ export const PhotoDetailModal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ContextTab>('same-day');
   const [drillQuery, setDrillQuery] = useState('');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [resolvedOriginalUrlByPhotoId, setResolvedOriginalUrlByPhotoId] = useState<Record<string, string>>({});
+  const [resolvedLocalPathByPhotoId, setResolvedLocalPathByPhotoId] = useState<Record<string, string>>({});
+  const [loadingSingleOriginal, setLoadingSingleOriginal] = useState(false);
+  const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
   const isSharedLounge =
     activeLoungeType === 'family' ||
     activeLoungeType === 'club' ||
     activeLoungeType === 'student';
+  const isThumbnailOnlySharedPhoto = Boolean(
+    isSharedLounge &&
+      selectedPhoto &&
+      !resolvedOriginalUrlByPhotoId[selectedPhoto.id] &&
+      (String(selectedPhoto.fullUrl || '').startsWith('data:image/') ||
+        String(selectedPhoto.id || '').startsWith('shared_sb_'))
+  );
+
+  const resolveSingleSharedOriginal = useCallback(
+    async (mode: 'view' | 'save') => {
+      if (!selectedPhoto) return;
+      if (isGuestPreviewMode) {
+        triggerGuestJoinWall('고화질 원본 보기 및 저장');
+        return;
+      }
+      setLoadingSingleOriginal(true);
+      try {
+        const stateNow = useSaySeeStore.getState();
+        const roomId =
+          selectedPhoto.sharedRoomId ||
+          activeJoinedRoomMeta?.roomId ||
+          stateNow.activeSharedRoomId ||
+          '';
+        const familyLabel = getFamilyRoomDisplayName(activeFamilyRoom).replace(/방$/, '');
+        const roomFolderLabel =
+          activeJoinedRoomMeta?.roomTitle ||
+          (activeLoungeType === 'family'
+            ? `${familyLabel}_가족방`
+            : activeLoungeType === 'club'
+            ? '동호회_모임방'
+            : '동창회_추억방');
+        const syncScope = roomId || `${activeLoungeType}_${activeFamilyRoom}`;
+        let customDir = '';
+        try {
+          const savedCfg = localStorage.getItem(`ghosti_shared_sync_dir_v1_${syncScope}`);
+          if (savedCfg) {
+            const parsed = JSON.parse(savedCfg) as { customDir?: string };
+            const cd = String(parsed.customDir || '').trim();
+            if (cd && !cd.startsWith('내 PC [사진]')) customDir = cd;
+          }
+        } catch {
+          /* ignore */
+        }
+
+        const tunnelInfo = roomId
+          ? await fetchSharedPhotoRoomTunnel(roomId)
+          : { ok: false, tunnelUrl: '', photoTunnelKey: '', hostOnline: false, peers: [] };
+
+        // 1) PC 로컬 엔진(Z-코어) 연결 시: 첫 1장 저장/원본보기 순간부터 전용 방 폴더(Ghosti_Shared_Rooms\<방이름>)를 즉시 생성해 원본 보관!
+        if (zCoreBridge.isConnected) {
+          const resp = await fetch(getZCoreUrl('/__club/download-originals'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              openExplorer: mode === 'save',
+              syncBeforeOpen: true,
+              roomLabel: roomFolderLabel,
+              customDir,
+              tunnelUrl: tunnelInfo.tunnelUrl,
+              photoTunnelKey: tunnelInfo.photoTunnelKey,
+              peers: tunnelInfo.peers,
+              items: [
+                {
+                  id: selectedPhoto.id,
+                  name: selectedPhoto.name,
+                  originalName: selectedPhoto.name,
+                  originalByteSize: selectedPhoto.size || 0,
+                  fullPath: resolvedLocalPathByPhotoId[selectedPhoto.id] || selectedPhoto.fullPath || '',
+                  fullUrl: selectedPhoto.fullUrl || '',
+                  thumbUrl: selectedPhoto.thumbUrl || '',
+                },
+              ],
+            }),
+          });
+          if (resp.ok) {
+            const data = (await resp.json().catch(() => null)) as {
+              ok?: boolean;
+              downloadDir?: string;
+              pendingHostCount?: number;
+              savedFiles?: Array<{ id?: string; savedPath?: string; fileName?: string }>;
+            } | null;
+            const firstSaved = data?.savedFiles?.[0];
+            if (data?.ok && firstSaved?.fileName && firstSaved?.savedPath) {
+              const localPreviewUrl = getZCoreUrl(
+                `/__photos/file?p=${encodeURIComponent(firstSaved.fileName)}&rev=${Date.now()}`
+              );
+              setResolvedOriginalUrlByPhotoId((prev) => ({
+                ...prev,
+                [selectedPhoto.id]: localPreviewUrl,
+              }));
+              setResolvedLocalPathByPhotoId((prev) => ({
+                ...prev,
+                [selectedPhoto.id]: firstSaved.savedPath!,
+              }));
+              setActionNotice(
+                mode === 'save'
+                  ? `전용 폴더(${data.downloadDir})를 준비하고 고화질 원본 1장을 저장해 열었습니다.`
+                  : `전용 폴더(${data.downloadDir})에 고화질 원본을 받아 선명한 화질로 전환했습니다.`
+              );
+              return;
+            }
+            if (data?.ok && Number(data.pendingHostCount || 0) > 0) {
+              setActionNotice(
+                `전용 폴더(${data.downloadDir})를 미리 생성했습니다. 원본을 올린 가족 기기가 연결되면 고화질 원본을 불러올 수 있습니다.`
+              );
+              return;
+            }
+          }
+        }
+
+        // 2) 모바일/웹(Z-코어 미연결) 환경: 직통 HTTPS 터널에서 해당 1장만 고화질 원본 스트리밍
+        const peerCandidates: Array<{ url: string; key: string }> = [];
+        if (tunnelInfo.tunnelUrl && tunnelInfo.photoTunnelKey) {
+          peerCandidates.push({ url: tunnelInfo.tunnelUrl.replace(/\/+$/, ''), key: tunnelInfo.photoTunnelKey });
+        }
+        for (const p of tunnelInfo.peers || []) {
+          if (p.tunnelUrl && p.photoTunnelKey) {
+            const cleanU = p.tunnelUrl.replace(/\/+$/, '');
+            if (!peerCandidates.some((x) => x.url === cleanU)) {
+              peerCandidates.push({ url: cleanU, key: p.photoTunnelKey });
+            }
+          }
+        }
+        for (const cand of peerCandidates) {
+          try {
+            const ep = `${cand.url}/__club/original-file?name=${encodeURIComponent(
+              selectedPhoto.name
+            )}&origSize=${Number(selectedPhoto.size || 0)}&photoKey=${encodeURIComponent(
+              cand.key
+            )}&inline=1`;
+            const r = await fetch(ep);
+            if (r.ok) {
+              const blob = await r.blob();
+              if (blob.size > 0) {
+                const objUrl = URL.createObjectURL(blob);
+                setResolvedOriginalUrlByPhotoId((prev) => ({
+                  ...prev,
+                  [selectedPhoto.id]: objUrl,
+                }));
+                if (mode === 'save') {
+                  const ext = blob.type.includes('png') ? '.png' : '.jpg';
+                  const dlName = selectedPhoto.name.replace(/\.webp$/i, ext);
+                  const a = document.createElement('a');
+                  a.href = objUrl;
+                  a.download = dlName;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setActionNotice(`'${dlName}' 고화질 원본(${(blob.size / 1024 / 1024).toFixed(2)}MB)을 저장했습니다.`);
+                } else {
+                  setActionNotice('원본 보유 기기에서 고화질 원본을 직접 불러와 선명하게 표시합니다.');
+                }
+                return;
+              }
+            }
+          } catch {
+            /* try next peer */
+          }
+        }
+
+        setActionNotice(
+          '현재 원본을 보유한 가족 기기가 오프라인 상태여서 미리보기 화질로 표시됩니다. 연결 시 고화질 원본을 바로 볼 수 있습니다.'
+        );
+      } finally {
+        setLoadingSingleOriginal(false);
+      }
+    },
+    [
+      selectedPhoto,
+      isGuestPreviewMode,
+      triggerGuestJoinWall,
+      activeJoinedRoomMeta,
+      getFamilyRoomDisplayName,
+      activeFamilyRoom,
+      activeLoungeType,
+      resolvedLocalPathByPhotoId,
+    ]
+  );
   const isHiddenInLounge = Boolean(
     selectedPhoto && (sharedRoomSoftDeletedMap[selectedPhoto.id] || selectedPhoto.quarantined)
   );
@@ -499,23 +683,45 @@ export const PhotoDetailModal: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
-            <a
-              href={isGuestPreviewMode ? '#guest-join-wall' : selectedPhoto.fullUrl}
-              download={isGuestPreviewMode ? undefined : selectedPhoto.name}
-              onClick={(e) => {
-                if (isGuestPreviewMode) {
-                  e.preventDefault();
-                  triggerGuestJoinWall('원본 저장');
-                  return;
-                }
-                setActionNotice(
-                  `'${selectedPhoto.name}' 원본(${(selectedPhoto.size / 1024 / 1024).toFixed(2)}MB) 다운로드를 시작했습니다.`
-                );
-              }}
-              className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-            >
-              <span>원본 저장</span>
-            </a>
+            {isSharedLounge && isThumbnailOnlySharedPhoto && (
+              <button
+                type="button"
+                disabled={loadingSingleOriginal}
+                onClick={() => void resolveSingleSharedOriginal('view')}
+                className="px-3 py-1.5 rounded-lg bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#FDBA74] text-[#9A3412] text-[12px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <span>{loadingSingleOriginal ? '원본 불러오는 중...' : '고화질 원본 보기'}</span>
+              </button>
+            )}
+
+            {isSharedLounge && (isThumbnailOnlySharedPhoto || resolvedOriginalUrlByPhotoId[selectedPhoto.id]) ? (
+              <button
+                type="button"
+                disabled={loadingSingleOriginal}
+                onClick={() => void resolveSingleSharedOriginal('save')}
+                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <span>{loadingSingleOriginal ? '원본 저장 중...' : '원본 저장'}</span>
+              </button>
+            ) : (
+              <a
+                href={isGuestPreviewMode ? '#guest-join-wall' : selectedPhoto.fullUrl}
+                download={isGuestPreviewMode ? undefined : selectedPhoto.name}
+                onClick={(e) => {
+                  if (isGuestPreviewMode) {
+                    e.preventDefault();
+                    triggerGuestJoinWall('원본 저장');
+                    return;
+                  }
+                  setActionNotice(
+                    `'${selectedPhoto.name}' 원본(${(selectedPhoto.size / 1024 / 1024).toFixed(2)}MB) 다운로드를 시작했습니다.`
+                  );
+                }}
+                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <span>원본 저장</span>
+              </a>
+            )}
 
             {canHideOrDeleteInSharedLounge && (
               <>
@@ -848,9 +1054,15 @@ export const PhotoDetailModal: React.FC = () => {
             className="md:col-span-7 relative rounded-xl overflow-hidden bg-zinc-950 border border-slate-200 min-h-[220px] max-h-[380px] flex items-center justify-center"
           >
             <img
-              src={selectedPhoto.fullUrl}
+              src={resolvedOriginalUrlByPhotoId[selectedPhoto.id] || selectedPhoto.fullUrl}
               alt={selectedPhoto.name}
-              crossOrigin={selectedPhoto.fullUrl?.startsWith('http://127.0.0.1') ? 'anonymous' : undefined}
+              crossOrigin={
+                (resolvedOriginalUrlByPhotoId[selectedPhoto.id] || selectedPhoto.fullUrl)?.startsWith(
+                  'http://127.0.0.1'
+                )
+                  ? 'anonymous'
+                  : undefined
+              }
               className="max-h-[380px] w-auto object-contain"
             />
             {photoNavList.length >= 2 && (

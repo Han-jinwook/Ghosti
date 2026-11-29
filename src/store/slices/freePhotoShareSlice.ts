@@ -1219,12 +1219,21 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       targetLounge,
       targetFeedTrack
     );
-    const existingDhashes = new Set(
-      currentTrackCorpus.filter((p) => p.dhash).map((p) => String(p.dhash))
-    );
+    const existingByDhash = new Map<string, PhotoItem>();
+    for (const ep of currentTrackCorpus) {
+      if (ep.dhash) existingByDhash.set(String(ep.dhash), ep);
+    }
     const pickedRaw = state.photos.filter((p) => {
       if (!idSet.has(p.id)) return false;
-      if (p.dhash && existingDhashes.has(String(p.dhash))) return false;
+      if (p.dhash && existingByDhash.has(String(p.dhash))) {
+        const prev = existingByDhash.get(String(p.dhash))!;
+        const prevPixels = Number(prev.widthPx || 0) * Number(prev.heightPx || 0);
+        const candPixels = Number(p.widthPx || 0) * Number(p.heightPx || 0);
+        const canUpgradeToHigherRes =
+          (candPixels > 0 && candPixels > prevPixels) ||
+          Number(p.size || 0) > Number(prev.size || 0) * 1.1;
+        return canUpgradeToHigherRes;
+      }
       return true;
     });
 
@@ -1318,7 +1327,9 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         latestState.sharedRoomSoftDeletedMap,
         latestState.sharedRoomStickOverlayMap
       );
-      const nextAdded = [...overlaidUploaded, ...existingInSameRoom, ...otherRoomsPhotos];
+      const uploadedIdSet = new Set(overlaidUploaded.map((p) => p.id));
+      const dedupedExistingInSameRoom = existingInSameRoom.filter((p) => !uploadedIdSet.has(p.id));
+      const nextAdded = [...overlaidUploaded, ...dedupedExistingInSameRoom, ...otherRoomsPhotos];
       persistSharedRoomAddedPhotos(nextAdded);
 
       storeSharedRefs.activeSharedRoomId = targetRoomId;

@@ -6831,19 +6831,54 @@ def ensure_photo_room_outbound_tunnel(data: Dict[str, Any] | None = None) -> Dic
         return {"ok": False, "tunnelUrl": "", "photoTunnelKey": photo_key, "error": str(exc)}
 
 
+def _link_or_copy_local_original(src_p: Path, dest: Path) -> bool:
+    """내 PC에 이미 존재하는 원본 사진은 윈도우 NTFS/OS 하드링크(os.link, 추가 디스크 용량 0 Byte)를 최우선 생성하고,
+    다른 드라이브 간 이동(EXDEV) 등 하드링크 불가 환경에서만 안전하게 copy2로 폴백합니다."""
+    import shutil
+
+    try:
+        if src_p.resolve() == dest.resolve():
+            return True
+    except Exception:
+        pass
+    try:
+        if dest.exists():
+            dest.unlink()
+    except Exception:
+        pass
+    try:
+        os.link(str(src_p), str(dest))
+        _PHOTO_PATH_INDEX[dest.name] = dest
+        return True
+    except Exception:
+        try:
+            shutil.copy2(str(src_p), str(dest))
+            _PHOTO_PATH_INDEX[dest.name] = dest
+            return True
+        except Exception:
+            return False
+
+
 def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple[Optional[Path], str, int]:
     """외부 터널 경유 타 멤버 요청 시 방장/업로더 PC의 실제 고화질 원본 사진 파일만 안전하게 해석합니다."""
     import mimetypes
 
     params = qp or {}
     raw_name = os.path.basename(str(params.get("name") or "").strip())
-    if not raw_name or ".." in raw_name:
+    try:
+        orig_size = int(params.get("origSize") or 0)
+    except Exception:
+        orig_size = 0
+
+    if not raw_name and orig_size <= 0:
+        return (None, "application/octet-stream", 400)
+    if ".." in raw_name:
         return (None, "application/octet-stream", 400)
 
-    # 1순위: 로컬 사진 인덱스
-    cand = _resolve_listed_photo(raw_name)
+    # 1순위: 로컬 사진 인덱스 파일명 직접 매칭
+    cand = _resolve_listed_photo(raw_name) if raw_name else None
     # 2순위: 사진 공유 원본 동기화 폴더(Pictures\Ghosti_Shared_Rooms\*)
-    if cand is None:
+    if cand is None and raw_name:
         try:
             shared_root = safe.known_folder("pictures") / "Ghosti_Shared_Rooms"
             if shared_root.exists():
@@ -6851,6 +6886,19 @@ def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple
                     if sub_f.is_file() and sub_f.suffix.lower() in _IMAGE_EXTS:
                         cand = sub_f
                         break
+        except Exception:
+            pass
+    # 3순위: DB 행이 shared_<id>.webp 형태일 때 원본 바이트 크기(origSize > 35KB) 정밀 대조
+    if cand is None and orig_size > 35_000:
+        try:
+            for indexed_p in list(_PHOTO_PATH_INDEX.values()):
+                if (
+                    indexed_p.is_file()
+                    and indexed_p.suffix.lower() in _IMAGE_EXTS
+                    and indexed_p.stat().st_size == orig_size
+                ):
+                    cand = indexed_p
+                    break
         except Exception:
             pass
     if cand is None or not cand.exists() or not cand.is_file():
@@ -6867,16 +6915,17 @@ def _save_shared_room_items_to_dir(
     tunnel_url: str = "",
     photo_tunnel_key: str = "",
     peers: list[Any] | None = None,
-) -> Dict[str, int]:
-    """[정공법] 내 PC 원본 복사 또는 방장/업로더 PC 듀얼 직통 HTTPS 터널에서만 진짜 고화질 원본(5~20MB)을 저장합니다.
-    13KB 썸네일(data:image/webp 등)은 절대 원본인 것처럼 저장하지 않으며, 방장 PC 오프라인 시 pendingCount로 정직 보고합니다."""
-    import shutil
+) -> Dict[str, Any]:
+    """[정공법] 내 PC 원본은 0 Byte 하드링크(os.link)로 연결하고, 타인 원본은 듀얼 직통 HTTPS 터널에서 진짜 고화질 원본(5~20MB)만 저장합니다.
+    13KB 썸네일(data:image/webp 등)은 절대 원본인 것처럼 저장하지 않으며, 방장/업로더 PC 오프라인 시 pendingCount로 정직 보고합니다."""
     import urllib.parse
     import urllib.request
 
     saved = 0
+    hardlinked = 0
     already_synced = 0
     pending_host = 0
+    saved_files: list[Dict[str, str]] = []
 
     peer_list: list[tuple[str, str]] = []
     clean_t_url = (tunnel_url or "").strip().rstrip("/")
@@ -6895,39 +6944,66 @@ def _save_shared_room_items_to_dir(
     for idx, it in enumerate(items[:300]):
         if not isinstance(it, dict):
             continue
-        raw_name = os.path.basename(str(it.get("name") or f"shared_photo_{idx + 1:03d}.jpg").strip())
+        item_id = str(it.get("id") or "")
+        raw_name = os.path.basename(str(it.get("originalName") or it.get("name") or f"shared_photo_{idx + 1:03d}.jpg").strip())
         safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", raw_name).strip("._ ")
         if not safe_name:
             safe_name = f"shared_photo_{idx + 1:03d}.jpg"
         if not Path(safe_name).suffix:
             safe_name = f"{safe_name}.jpg"
+        try:
+            orig_byte_size = int(it.get("originalByteSize") or it.get("size") or 0)
+        except Exception:
+            orig_byte_size = 0
+
         dest = target_dir / safe_name
-        # 이미 저장된 고화질 파일(> 35KB)이면 스킵
+        # 이미 저장된 고화질 파일(> 35KB)이면 스킵 (확장자 변환본 .jpg/.png 포함 확인)
+        existing_dest: Optional[Path] = None
         if dest.exists() and dest.stat().st_size > 35_000:
+            existing_dest = dest
+        elif safe_name.lower().endswith(".webp"):
+            stem_base = safe_name[:-5]
+            for ext_cand in (".jpg", ".jpeg", ".png", ".heic"):
+                alt_dest = target_dir / f"{stem_base}{ext_cand}"
+                if alt_dest.exists() and alt_dest.stat().st_size > 35_000:
+                    existing_dest = alt_dest
+                    break
+        if existing_dest is not None:
+            _PHOTO_PATH_INDEX[existing_dest.name] = existing_dest
             already_synced += 1
+            saved_files.append({"id": item_id, "savedPath": str(existing_dest), "fileName": existing_dest.name})
             continue
 
-        # 1순위: 내 PC에 실제 원본 파일(fullPath 또는 _PHOTO_PATH_INDEX)이 존재하면 즉시 원본 복사
+        # 1순위: 내 PC에 실제 원본 파일(fullPath / 파일명 / 바이트크기 일치)이 존재하면 0 Byte OS 하드링크 연결
         full_path = str(it.get("fullPath") or "").strip()
         src_p: Optional[Path] = Path(full_path) if full_path else _resolve_listed_photo(raw_name)
+        if (src_p is None or not src_p.exists()) and orig_byte_size > 35_000:
+            for cand_p in list(_PHOTO_PATH_INDEX.values()):
+                try:
+                    if cand_p.is_file() and cand_p.suffix.lower() in _IMAGE_EXTS and cand_p.stat().st_size == orig_byte_size:
+                        src_p = cand_p
+                        break
+                except Exception:
+                    continue
         if src_p is not None and src_p.exists() and src_p.is_file():
-            try:
-                shutil.copy2(str(src_p), str(dest))
+            if dest.suffix.lower() == ".webp" and src_p.suffix.lower() != ".webp":
+                dest = target_dir / f"{dest.stem}{src_p.suffix.lower()}"
+            if _link_or_copy_local_original(src_p, dest):
                 saved += 1
+                hardlinked += 1
+                saved_files.append({"id": item_id, "savedPath": str(dest), "fileName": dest.name})
                 continue
-            except Exception:
-                pass
 
         # 2순위: 방장/업로더 PC 듀얼 직통 HTTPS 터널에서 진짜 고화질 원본 스트리밍 다운로드
         downloaded_original = False
         orig_query_name = os.path.basename(str(it.get("originalName") or raw_name).strip())
         for t_url, t_key in peer_list:
             try:
-                ep = f"{t_url}/__club/original-file?name={urllib.parse.quote(orig_query_name)}"
+                ep = f"{t_url}/__club/original-file?name={urllib.parse.quote(orig_query_name)}&origSize={orig_byte_size}"
                 req = urllib.request.Request(
                     ep,
                     headers={
-                        "User-Agent": "MerlinZCore/2.13",
+                        "User-Agent": "MerlinZCore/2.14",
                         "X-Ghosti-Photo-Key": t_key,
                     },
                 )
@@ -6935,10 +7011,21 @@ def _save_shared_room_items_to_dir(
                     if 200 <= getattr(resp, "status", 200) < 300:
                         raw_bytes = resp.read()
                         if raw_bytes and len(raw_bytes) > 0:
-                            tmp_dest = dest.with_name(f".{dest.name}.tmp")
+                            ctype = str(resp.headers.get("Content-Type") or "").lower()
+                            final_dest = dest
+                            if final_dest.suffix.lower() == ".webp":
+                                if "jpeg" in ctype or "jpg" in ctype:
+                                    final_dest = target_dir / f"{final_dest.stem}.jpg"
+                                elif "png" in ctype:
+                                    final_dest = target_dir / f"{final_dest.stem}.png"
+                                elif "heic" in ctype:
+                                    final_dest = target_dir / f"{final_dest.stem}.heic"
+                            tmp_dest = final_dest.with_name(f".{final_dest.name}.tmp")
                             tmp_dest.write_bytes(raw_bytes)
-                            os.replace(tmp_dest, dest)
+                            os.replace(tmp_dest, final_dest)
+                            _PHOTO_PATH_INDEX[final_dest.name] = final_dest
                             saved += 1
+                            saved_files.append({"id": item_id, "savedPath": str(final_dest), "fileName": final_dest.name})
                             downloaded_original = True
                             break
             except Exception:
@@ -6951,12 +7038,14 @@ def _save_shared_room_items_to_dir(
         url_cand = str(it.get("fullUrl") or "").strip()
         if url_cand.startswith(("http://127.0.0.1:", "http://localhost:")) and "thumb=1" not in url_cand:
             try:
-                req = urllib.request.Request(url_cand, headers={"User-Agent": "MerlinZCore/2.13"})
+                req = urllib.request.Request(url_cand, headers={"User-Agent": "MerlinZCore/2.14"})
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     raw_bytes = resp.read()
                 if raw_bytes and len(raw_bytes) > 0:
                     dest.write_bytes(raw_bytes)
+                    _PHOTO_PATH_INDEX[dest.name] = dest
                     saved += 1
+                    saved_files.append({"id": item_id, "savedPath": str(dest), "fileName": dest.name})
                     continue
             except Exception:
                 pass
@@ -6964,7 +7053,13 @@ def _save_shared_room_items_to_dir(
         # 방장/업로더 PC가 꺼져 있거나 아직 터널 미연결인 경우: 13KB 썸네일 대신 정직하게 대기 카운트 기록
         pending_host += 1
 
-    return {"saved": saved, "alreadySynced": already_synced, "pendingHost": pending_host}
+    return {
+        "saved": saved,
+        "hardlinked": hardlinked,
+        "alreadySynced": already_synced,
+        "pendingHost": pending_host,
+        "savedFiles": saved_files,
+    }
 
 
 def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
@@ -6981,12 +7076,13 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
 
     target_dir = _resolve_shared_room_sync_dir(room_label, custom_dir)
 
-    if open_explorer:
+    if open_explorer and not bool(payload.get("syncBeforeOpen")):
         zos.open_file_location_on_interactive_desktop(target_dir, mode="open_file_location")
 
-    stats = {"saved": 0, "alreadySynced": 0, "pendingHost": 0}
+    stats: Dict[str, Any] = {"saved": 0, "hardlinked": 0, "alreadySynced": 0, "pendingHost": 0, "savedFiles": []}
+    sync_now = bool(payload.get("syncBeforeOpen"))
     if items:
-        if open_explorer:
+        if open_explorer and not sync_now:
             threading.Thread(
                 target=_save_shared_room_items_to_dir,
                 args=(target_dir, items, tunnel_url, photo_tunnel_key, peers),
@@ -6996,6 +7092,13 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
             stats = _save_shared_room_items_to_dir(
                 target_dir, items, tunnel_url, photo_tunnel_key, peers
             )
+
+    if open_explorer and sync_now:
+        saved_list = stats.get("savedFiles") or []
+        if len(saved_list) == 1 and saved_list[0].get("savedPath"):
+            zos.open_file_location_on_interactive_desktop(Path(saved_list[0]["savedPath"]), mode="open_file_location")
+        else:
+            zos.open_file_location_on_interactive_desktop(target_dir, mode="open_file_location")
 
     try:
         file_count = sum(1 for p in target_dir.iterdir() if p.is_file())
@@ -7008,9 +7111,11 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
         "opened": open_explorer,
         "fileCount": file_count,
         "savedCount": stats["saved"],
+        "hardlinkedCount": stats.get("hardlinked", 0),
         "alreadySyncedCount": stats["alreadySynced"],
         "pendingHostCount": stats["pendingHost"],
         "waitingForHostPc": stats["pendingHost"] > 0,
+        "savedFiles": stats.get("savedFiles", []),
     }
 
 

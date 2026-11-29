@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.31"
+CORE_VERSION = "2.14.32"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1125,10 +1125,11 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 try:
                     data_bytes = f_path.read_bytes()
                     encoded_name = urllib.parse.quote(f_path.name)
+                    disp = "inline" if str(qp.get("inline") or "") in ("1", "true") else "attachment"
                     self.send_response(200)
                     self.send_header("Content-Type", mime)
                     self.send_header("Content-Length", str(len(data_bytes)))
-                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{encoded_name}")
+                    self.send_header("Content-Disposition", f"{disp}; filename*=UTF-8''{encoded_name}")
                     self._write_cors_headers(expose_range=False)
                     self.end_headers()
                     self.wfile.write(data_bytes)
