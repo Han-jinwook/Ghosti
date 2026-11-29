@@ -372,11 +372,18 @@ export const ShowroomSecretaryDemo: React.FC = () => {
 
   const [photoTab, setPhotoTab] = useState<PhotoTabId>('duplicate');
   const [trashedPhotoIds, setTrashedPhotoIds] = useState<string[]>([]);
+  const [checkedPhotoIds, setCheckedPhotoIds] = useState<string[]>(() =>
+    SAMPLE_PHOTO_CARDS.filter((p) => p.tab !== 'duplicate' && !p.best).map((p) => p.id)
+  );
   const [selectedBestByGroup, setSelectedBestByGroup] = useState<Record<string, string>>({
     'set-1': 'dup-1c',
     'set-2': 'dup-2a',
     'set-3': 'dup-3b',
   });
+
+  const togglePhotoCheck = (id: string) => {
+    setCheckedPhotoIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
   const isPhotoKept = (p: SamplePhotoCard): boolean => {
     if (p.tab === 'duplicate' && p.groupId) {
@@ -429,17 +436,28 @@ export const ShowroomSecretaryDemo: React.FC = () => {
 
   const activePhotos = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === photoTab);
   const activePhotoCandidates = activePhotos.filter((p) => !isPhotoKept(p));
-  const activePhotoTrashedCount = activePhotoCandidates.filter((p) => trashedPhotoIds.includes(p.id)).length;
+  const activePhotoTrashedList = activePhotoCandidates.filter((p) => trashedPhotoIds.includes(p.id));
+  const activePhotoCheckedPending =
+    photoTab === 'duplicate'
+      ? activePhotoCandidates.filter((p) => !trashedPhotoIds.includes(p.id))
+      : activePhotoCandidates.filter((p) => checkedPhotoIds.includes(p.id) && !trashedPhotoIds.includes(p.id));
   const allActivePhotosTrashed =
-    activePhotoCandidates.length > 0 && activePhotoTrashedCount === activePhotoCandidates.length;
+    activePhotoCandidates.length > 0 && activePhotoTrashedList.length === activePhotoCandidates.length;
 
   const handleToggleTrashActivePhotos = () => {
-    const ids = activePhotoCandidates.map((p) => p.id);
     if (allActivePhotosTrashed) {
+      const ids = activePhotoCandidates.map((p) => p.id);
       setTrashedPhotoIds((prev) => prev.filter((id) => !ids.includes(id)));
-    } else {
-      setTrashedPhotoIds((prev) => Array.from(new Set([...prev, ...ids])));
+      return;
     }
+    const targetIds = activePhotoCheckedPending.map((p) => p.id);
+    if (targetIds.length === 0) return;
+    setTrashedPhotoIds((prev) => Array.from(new Set([...prev, ...targetIds])));
+  };
+
+  const handleRestoreActiveTabPhotos = () => {
+    const ids = activePhotoCandidates.map((p) => p.id);
+    setTrashedPhotoIds((prev) => prev.filter((id) => !ids.includes(id)));
   };
 
   const handleToggleTrashGroup = (groupId: string) => {
@@ -713,21 +731,39 @@ export const ShowroomSecretaryDemo: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p className="text-[12.5px] text-slate-600 break-keep">
               {photoTab === 'duplicate' && '3개 연사 세트마다 가장 선명한 원본 1장을 자동 추천합니다. 다른 사진을 클릭해 보존할 원본을 직접 바꿀 수도 있습니다.'}
-              {photoTab === 'memo' && '지나간 주차장·택배·영수증만 골라 정리하며, 사업자등록증 등 중요 서류는 자동 보호합니다.'}
-              {photoTab === 'screenshot' && '앨범을 어지럽히는 쇼핑·배달 화면 캡처만 따로 모아 한 번에 정리합니다.'}
-              {photoTab === 'blurry' && '초점이 나가거나 흔들린 오촬영 사진만 선별해 용량을 확보합니다.'}
+              {photoTab === 'memo' && '지우지 말아야 할 사진은 클릭해 체크를 해제할 수 있으며, 중요 서류는 자동 보호됩니다.'}
+              {photoTab === 'screenshot' && '보관할 스크린샷은 체크를 해제하고 필요한 사진만 골라 휴지통으로 보낼 수 있습니다.'}
+              {photoTab === 'blurry' && '초점이 나가거나 흔들린 사진 중 정리할 사진만 직접 체크해 휴지통으로 보냅니다.'}
             </p>
-            <button
-              type="button"
-              onClick={handleToggleTrashActivePhotos}
-              className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[12.5px] transition-colors cursor-pointer shrink-0"
-            >
-              {allActivePhotosTrashed
-                ? '↩ 전체 휴지통에서 1초 복원'
-                : photoTab === 'duplicate'
-                ? `3세트 후보 ${activePhotoCandidates.length}장 한 번에 정리`
-                : `후보 ${activePhotoCandidates.length}장 휴지통으로 정리`}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={!allActivePhotosTrashed && activePhotoCheckedPending.length === 0}
+                onClick={handleToggleTrashActivePhotos}
+                className={`px-3.5 py-2 rounded-lg font-semibold text-[12.5px] transition-colors shrink-0 ${
+                  allActivePhotosTrashed || activePhotoCheckedPending.length > 0
+                    ? 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer'
+                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                }`}
+              >
+                {allActivePhotosTrashed
+                  ? '↩ 전체 휴지통에서 1초 복원'
+                  : photoTab === 'duplicate'
+                  ? `3세트 후보 ${activePhotoCheckedPending.length}장 한 번에 정리`
+                  : activePhotoCheckedPending.length > 0
+                  ? `선택한 ${activePhotoCheckedPending.length}장 휴지통으로 정리`
+                  : '정리할 사진을 체크해 주세요'}
+              </button>
+              {!allActivePhotosTrashed && activePhotoTrashedList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRestoreActiveTabPhotos}
+                  className="px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                >
+                  ↩ {activePhotoTrashedList.length}장 1초 복원
+                </button>
+              )}
+            </div>
           </div>
 
           {photoTab === 'duplicate' ? (
@@ -815,15 +851,22 @@ export const ShowroomSecretaryDemo: React.FC = () => {
               {activePhotos.map((shot) => {
                 const kept = isPhotoKept(shot);
                 const isMovedToTrash = !kept && trashedPhotoIds.includes(shot.id);
+                const isChecked = !kept && !isMovedToTrash && checkedPhotoIds.includes(shot.id);
                 return (
                   <div
                     key={shot.id}
+                    onClick={() => {
+                      if (kept || isMovedToTrash) return;
+                      togglePhotoCheck(shot.id);
+                    }}
                     className={`relative rounded-lg overflow-hidden border bg-white transition-all ${
                       kept
                         ? 'border-2 border-teal-600'
                         : isMovedToTrash
                         ? 'border-slate-200 opacity-40 grayscale'
-                        : 'border-slate-200'
+                        : isChecked
+                        ? 'border-2 border-[#FB923C] cursor-pointer shadow-2xs'
+                        : 'border-slate-200 hover:border-slate-400 cursor-pointer'
                     }`}
                   >
                     <div className="relative aspect-[16/11] w-full overflow-hidden">
@@ -832,9 +875,23 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                         alt={shot.label}
                         className={`w-full h-full object-cover ${shot.imgClass || ''}`}
                       />
-                      {kept && (
+                      {kept ? (
                         <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[10.5px] font-semibold">
-                          보존
+                          자동 보호
+                        </span>
+                      ) : !isMovedToTrash ? (
+                        <span
+                          className={`absolute top-1.5 left-1.5 w-5 h-5 rounded flex items-center justify-center text-[11px] font-bold border shadow-2xs ${
+                            isChecked
+                              ? 'bg-teal-600 text-white border-teal-600'
+                              : 'bg-white/90 text-slate-400 border-slate-300'
+                          }`}
+                        >
+                          {isChecked ? '✓' : ''}
+                        </span>
+                      ) : (
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-900/70 text-white text-[10.5px] font-medium">
+                          휴지통
                         </span>
                       )}
                     </div>
@@ -842,7 +899,9 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                       <div className="text-[11.5px] font-semibold text-slate-800 truncate">
                         {isMovedToTrash ? '휴지통 이동됨' : shot.label}
                       </div>
-                      <div className="text-[10.5px] text-slate-500 truncate">{shot.sub}</div>
+                      <div className="text-[10.5px] text-slate-500 truncate">
+                        {kept ? shot.sub : isMovedToTrash ? '1초 복원 가능' : isChecked ? '정리 선택됨' : '보관(선택 해제)'}
+                      </div>
                     </div>
                   </div>
                 );
