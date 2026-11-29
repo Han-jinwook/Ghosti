@@ -266,56 +266,128 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
 
       {activeShortsModal && (
         <div
-          className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 pt-safe pb-safe"
+          className="fixed inset-0 z-[100] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 pt-safe pb-safe"
           onClick={closeActiveModals}
         >
           <div
-            className="relative w-full max-w-sm rounded-2xl bg-white border border-slate-300 p-4 sm:p-5 shadow-xl flex flex-col justify-between max-h-[90dvh] overflow-y-auto"
+            className="relative w-full max-w-[380px] rounded-2xl bg-slate-950 border border-slate-700/80 p-3 shadow-2xl flex flex-col gap-3 max-h-[94dvh]"
             onClick={(e) => e.stopPropagation()}
           >
-            <button
-              type="button"
-              onClick={closeActiveModals}
-              className="absolute top-3.5 right-3.5 w-8 h-8 shrink-0 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center text-sm font-medium z-20 cursor-pointer"
+            <div
+              data-keep-dark="true"
+              className="relative aspect-[9/16] max-h-[76dvh] w-full mx-auto rounded-xl overflow-hidden bg-black"
             >
-              ✕
-            </button>
-
-            <div>
-              <div className="flex items-center gap-2 mb-3 pr-9">
-                <span className="px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-900 text-[12px] font-semibold">
-                  {activeShortsModal.tag}
-                </span>
-              </div>
-
               {activeShortsModal.youtubeId ? (
-                <div
-                  data-keep-dark="true"
-                  className="relative aspect-[9/16] max-h-[68dvh] mx-auto rounded-xl overflow-hidden bg-black border border-slate-200 mb-3"
-                >
-                  <iframe
-                    src={`https://www.youtube.com/embed/${activeShortsModal.youtubeId}?autoplay=1&rel=0&playsinline=1&loop=1&playlist=${activeShortsModal.youtubeId}`}
-                    title={activeShortsModal.title}
-                    className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    allowFullScreen
-                  />
-                </div>
+                <iframe
+                  src={`https://www.youtube.com/embed/${activeShortsModal.youtubeId}?autoplay=1&mute=0&loop=1&playlist=${activeShortsModal.youtubeId}&playsinline=1&rel=0&modestbranding=1`}
+                  title={activeShortsModal.title}
+                  className="w-full h-full border-0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
               ) : activeShortsModal.videoUrl ? (
-                <div
-                  data-keep-dark="true"
-                  className="relative aspect-[9/16] max-h-[68dvh] mx-auto rounded-xl overflow-hidden bg-black border border-slate-200 mb-3"
-                >
-                  <video
-                    src={activeShortsModal.videoUrl}
-                    controls
-                    autoPlay
-                    playsInline
-                    loop
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+                <video
+                  src={activeShortsModal.videoUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  loop
+                  className="w-full h-full object-cover"
+                />
               ) : null}
+
+              {/* 썬드리머 동일 쇼츠 오버레이: 중앙 클릭(재생/일시정지)은 pointer-events-none으로 통과 */}
+              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 z-10">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={closeActiveModals}
+                    aria-label="닫기"
+                    className="pointer-events-auto w-8 h-8 rounded-full bg-black/65 hover:bg-black/85 border border-white/20 text-white flex items-center justify-center text-sm font-bold cursor-pointer transition-colors"
+                  >
+                    ✕
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {activeShortsModal.publishedAt && (
+                      <span className="px-2 py-0.5 rounded-md bg-black/70 border border-white/15 text-white text-[11px] font-medium">
+                        {activeShortsModal.publishedAt}
+                      </span>
+                    )}
+                    {typeof activeShortsModal.views === 'number' && activeShortsModal.views > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-md bg-red-600 text-white text-[11px] font-bold shadow-xs">
+                        🔥 {activeShortsModal.views.toLocaleString()}회 시청
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {activeShortsModal.youtubeId && (
+                  <div className="pointer-events-auto self-end flex flex-col items-center gap-3 pb-12">
+                    <a
+                      href={`https://www.youtube.com/shorts/${activeShortsModal.youtubeId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="유튜브에서 좋아요 누르기"
+                      className="flex flex-col items-center gap-0.5 text-white drop-shadow"
+                    >
+                      <span className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 border border-white/25 flex items-center justify-center text-[17px] transition-colors">
+                        👍
+                      </span>
+                      <span className="text-[11px] font-bold">
+                        {(activeShortsModal.likes ?? 0).toLocaleString()}
+                      </span>
+                    </a>
+                    <a
+                      href={`https://www.youtube.com/shorts/${activeShortsModal.youtubeId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="유튜브에서 댓글 보기"
+                      className="flex flex-col items-center gap-0.5 text-white drop-shadow"
+                    >
+                      <span className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 border border-white/25 flex items-center justify-center text-[16px] transition-colors">
+                        💬
+                      </span>
+                      <span className="text-[11px] font-bold">
+                        {(activeShortsModal.comments ?? 0).toLocaleString()}
+                      </span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const shareUrl = `https://www.youtube.com/shorts/${activeShortsModal.youtubeId}`;
+                        if (navigator.clipboard?.writeText) {
+                          void navigator.clipboard.writeText(shareUrl);
+                        }
+                        const el = document.getElementById('ghosti-shorts-share-label');
+                        if (el) {
+                          el.textContent = '복사됨!';
+                          window.setTimeout(() => {
+                            if (el) el.textContent = '공유';
+                          }, 1800);
+                        }
+                      }}
+                      title="유튜브 쇼츠 링크 복사"
+                      className="flex flex-col items-center gap-0.5 text-white drop-shadow cursor-pointer"
+                    >
+                      <span className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 border border-white/25 flex items-center justify-center text-[16px] transition-colors">
+                        🔗
+                      </span>
+                      <span id="ghosti-shorts-share-label" className="text-[11px] font-bold">
+                        공유
+                      </span>
+                    </button>
+                    <a
+                      href={`https://www.youtube.com/shorts/${activeShortsModal.youtubeId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="유튜브 쇼츠에서 직접 보기"
+                      className="w-10 h-10 rounded-full bg-red-600 hover:bg-red-700 border border-white/30 text-white flex items-center justify-center text-[14px] font-bold shadow-md transition-colors"
+                    >
+                      ▶
+                    </a>
+                  </div>
+                )}
+              </div>
             </div>
 
             <button
@@ -324,7 +396,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                 closeActiveModals();
                 setTimeout(() => scrollToEmailBox(), 80);
               }}
-              className="w-full py-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[13.5px] cursor-pointer transition-colors"
+              className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[13.5px] cursor-pointer transition-colors"
             >
               {verifiedUserEmail ? '✓ 출시 알림 예약됨 (다른 기능 둘러보기)' : '출시 알림 신청하기'}
             </button>

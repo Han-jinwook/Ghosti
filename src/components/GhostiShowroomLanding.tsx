@@ -708,6 +708,10 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                   ? shortsList.filter((s) => s.category === 'clean')
                   : activeMainTab === 'search'
                   ? shortsList.filter((s) => s.category === 'video' || s.category === 'doc')
+                  : activeMainTab === 'share'
+                  ? shortsList.filter((s) => s.category === 'share').length > 0
+                    ? shortsList.filter((s) => s.category === 'share')
+                    : shortsList
                   : shortsList;
               const shareJobCases =
                 activeMainTab === 'share'
@@ -1208,7 +1212,17 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                                       className="absolute inset-0 w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-300"
                                     />
                                   ) : null}
-                                  <div data-keep-dark="true" className="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors" />
+                                  <div data-keep-dark="true" className="absolute inset-0 bg-black/30 group-hover:bg-black/15 transition-colors" />
+                                  {typeof item.views === 'number' && item.views > 0 && (
+                                    <span className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9.5px] font-bold shadow-xs">
+                                      🔥 {item.views.toLocaleString()}회
+                                    </span>
+                                  )}
+                                  {item.publishedAt && (
+                                    <span className="absolute bottom-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-black/75 text-white/95 text-[9px] font-medium">
+                                      {item.publishedAt}
+                                    </span>
+                                  )}
                                   <div className="relative z-10 w-9 h-9 rounded-full bg-white/95 flex items-center justify-center text-slate-900 text-xs font-bold shadow-md">
                                     ▶
                                   </div>

@@ -8,8 +8,8 @@ export interface GhostiShowroomLandingProps {
 
 export interface ShortsItem {
   id: string;
-  category: 'video' | 'doc' | 'clean';
-  searchKeyword?: '귀신비서' | '귀신검색';
+  category: 'video' | 'doc' | 'clean' | 'share';
+  searchKeyword?: '귀신비서' | '귀신검색' | '사진 공유';
   title: string;
   hookTime: string;
   hookLine: string;
@@ -20,6 +20,9 @@ export interface ShortsItem {
   videoUrl?: string;
   thumbnailBg: string;
   publishedAt?: string;
+  views?: number;
+  likes?: number;
+  comments?: number;
   isNew?: boolean;
 }
 
@@ -37,6 +40,10 @@ export const DEFAULT_SHORTS_DATA: ShortsItem[] = [
     youtubeId: '_nZRnipuiuw',
     videoUrl: '/showroom/shorts/ghosti_short_sc552_1793284451.mp4',
     thumbnailBg: 'from-slate-900 via-slate-800 to-slate-900',
+    publishedAt: '2026.11.08',
+    views: 90,
+    likes: 2,
+    comments: 0,
     isNew: true,
   },
   {
@@ -52,6 +59,10 @@ export const DEFAULT_SHORTS_DATA: ShortsItem[] = [
     youtubeId: 'zeOS7G54Leo',
     videoUrl: '/showroom/shorts/ghosti_short_sc555_1793284492.mp4',
     thumbnailBg: 'from-slate-900 via-slate-800 to-slate-900',
+    publishedAt: '2026.11.07',
+    views: 419,
+    likes: 2,
+    comments: 0,
     isNew: true,
   },
   {
@@ -67,6 +78,10 @@ export const DEFAULT_SHORTS_DATA: ShortsItem[] = [
     youtubeId: 'ajAdvM6eDrk',
     videoUrl: '/showroom/shorts/ghosti_short_sc558_261106.mp4',
     thumbnailBg: 'from-slate-900 via-slate-800 to-slate-900',
+    publishedAt: '2026.11.06',
+    views: 158,
+    likes: 5,
+    comments: 0,
     isNew: true,
   },
   {
@@ -79,8 +94,49 @@ export const DEFAULT_SHORTS_DATA: ShortsItem[] = [
     solutionLine: '은행 보안프로그램과 불필요한 캐시를 먼저 찾아 추천해 드리며, 내가 확인한 뒤에만 지우지 않고 절전 전환하거나 안전하게 정리합니다.',
     recommendedKeyword: '귀신같이 귀신비서',
     tag: '귀신비서 · PC 상태 점검',
+    youtubeId: 'QTYSVMOzBmc',
     videoUrl: '/showroom/shorts/ghosti_백신돌려도PC폰이느_261110.mp4',
     thumbnailBg: 'from-slate-900 via-slate-800 to-slate-900',
+    publishedAt: '2026.11.11',
+    views: 126,
+    likes: 1,
+    comments: 0,
+    isNew: true,
+  },
+  {
+    id: 'clean-673',
+    category: 'clean',
+    searchKeyword: '귀신비서',
+    title: '부모님 폰 수상한 청소앱 구출 & 가짜 광고앱·중복 사진 1초 정리',
+    hookTime: '00:00 ~ 00:03',
+    hookLine: '유료 결제를 유도하는 가짜 청소·백신 앱이 부모님 스마트폰을 느리게 만듭니다.',
+    solutionLine: '안드로이드 폰의 수상한 청소앱과 안 쓰는 앱을 먼저 찾아 추천해 드리고, 내가 확인한 뒤 안전하게 정리합니다. (아이폰은 사진 정리 전용)',
+    recommendedKeyword: '귀신같이 귀신비서',
+    tag: '귀신비서 · 폰 청소앱 구출',
+    youtubeId: 'tYgXiU4bhGY',
+    thumbnailBg: 'from-slate-900 via-slate-800 to-slate-900',
+    publishedAt: '2026.11.12',
+    views: 62,
+    likes: 2,
+    comments: 0,
+    isNew: true,
+  },
+  {
+    id: 'share-1296',
+    category: 'share',
+    searchKeyword: '사진 공유',
+    title: '우리 가족 전용 사진방 평생 무료 & 얼굴별 자동 분류 (단톡방 만료 끝)',
+    hookTime: '00:00 ~ 00:03',
+    hookLine: '단톡방에 올린 가족 사진은 화질이 깨지고 2주만 지나면 만료되어 사라집니다.',
+    solutionLine: '내 기기에서 AI가 얼굴별로 자동 추천해 드리고, 내가 확인하면 만료 기간 없는 고화질 원본 가족 사진방으로 평생 무료 공유합니다.',
+    recommendedKeyword: '귀신같이 사진 공유',
+    tag: '사진 공유 · 가족 사진방',
+    youtubeId: '21TVCMA17QE',
+    thumbnailBg: 'from-slate-900 via-slate-800 to-slate-900',
+    publishedAt: '2026.11.10',
+    views: 11,
+    likes: 1,
+    comments: 0,
     isNew: true,
   },
 ];
