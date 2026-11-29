@@ -521,6 +521,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
             {BUCKET_META.map((bk) => {
               const items = SAMPLE_CARE_ITEMS.filter((i) => i.bucket === bk.id);
               const remaining = items.filter((i) => !cleanedIds.includes(i.id)).length;
+              const isDone = remaining === 0;
               const isOpen = activeBucket === bk.id;
               return (
                 <button
@@ -528,9 +529,13 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                   type="button"
                   onClick={() => setActiveBucket(bk.id)}
                   className={`text-left rounded-xl p-3 border transition-all cursor-pointer ${
-                    isOpen
+                    isDone
+                      ? isOpen
+                        ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200/80 shadow-xs'
+                        : 'bg-emerald-50/75 hover:bg-emerald-50 border-emerald-400'
+                      : isOpen
                       ? 'bg-white border-[#FB923C] ring-2 ring-[#FED7AA]/70 shadow-xs'
-                      : 'bg-white/80 hover:bg-white border-slate-200'
+                      : 'bg-white hover:bg-slate-50 border-slate-200'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -538,13 +543,13 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                       {bk.stepNo} {bk.title}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10.5px] font-bold shrink-0 ${
-                        remaining === 0
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
+                        isDone
+                          ? 'bg-emerald-700 text-white shadow-2xs'
+                          : 'bg-white text-slate-600 border border-slate-300'
                       }`}
                     >
-                      {remaining === 0 ? '완료' : `${remaining}건`}
+                      {isDone ? '✓ 완료' : `${remaining}건`}
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-1 truncate">{bk.sub}</div>
@@ -670,15 +675,20 @@ export const ShowroomSecretaryDemo: React.FC = () => {
               const on = photoTab === pt.id;
               const items = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === pt.id && !isPhotoKept(p));
               const rem = items.filter((p) => !trashedPhotoIds.includes(p.id)).length;
+              const isDone = rem === 0;
               return (
                 <button
                   key={pt.id}
                   type="button"
                   onClick={() => setPhotoTab(pt.id)}
                   className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
-                    on
+                    isDone
+                      ? on
+                        ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200/80 shadow-xs'
+                        : 'bg-emerald-50/75 hover:bg-emerald-50 border-emerald-400'
+                      : on
                       ? 'bg-white border-[#FB923C] ring-2 ring-[#FED7AA]/70 shadow-xs'
-                      : 'bg-white/80 hover:bg-white border-slate-200'
+                      : 'bg-white hover:bg-slate-50 border-slate-200'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -686,13 +696,13 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                       {pt.stepNo}. {pt.label}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded text-[10.5px] font-bold ${
-                        rem === 0
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-[#CFFAFE] text-[#155E75] border border-[#22D3EE]'
+                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
+                        isDone
+                          ? 'bg-emerald-700 text-white shadow-2xs'
+                          : 'bg-white text-slate-600 border border-slate-300'
                       }`}
                     >
-                      {rem === 0 ? '완료' : pt.id === 'duplicate' ? `3세트·${rem}장` : `${rem}장`}
+                      {isDone ? '✓ 완료' : pt.id === 'duplicate' ? `3세트·${rem}장` : `${rem}장`}
                     </span>
                   </div>
                 </button>
