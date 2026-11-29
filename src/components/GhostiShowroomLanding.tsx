@@ -254,7 +254,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
       title: '2. 귀신검색',
       priceNote: '평생 0원 · 바탕화면·작업 중 어디서든 바로 불러 쓰는 연습 공간',
       headline: '파일 이름 몰라도, 열지 않고 1초 소환',
-      subline: '계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 아기귀신 호출(Ctrl+0)로 열지 않고 1초 만에 찾아줍니다.',
+      subline: '계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 아기귀신 호출(Ctrl+0)로 바로 찾아줍니다.',
     },
     share: {
       label: '사진 공유',
@@ -1061,9 +1061,11 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                             <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
                               {matchedMenuCase.title}
                             </h2>
-                            <p className="text-[12.5px] text-slate-500 break-keep">
-                              {matchedMenuCase.targetSituation}
-                            </p>
+                            {matchedMenuCase.targetSituation && (
+                              <p className="text-[12.5px] text-slate-500 break-keep">
+                                {matchedMenuCase.targetSituation}
+                              </p>
+                            )}
                           </div>
                         </div>
 
