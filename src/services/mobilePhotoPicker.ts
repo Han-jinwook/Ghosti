@@ -1035,7 +1035,7 @@ export async function analyzeMobilePickedPhotoFiles(
         const lowerName = file.name.toLowerCase();
         const aspectRatio = img.width > 0 ? img.height / img.width : meta.aspect;
         // [기획 정합] 신분증·여권·계약서·세금계산서 등 보관 서류는 스마트 금고 전용(정리·삭제 후보 절대 제외),
-        // 영수증·메모·주차 사진만 ② 주차·영수증·메모 탭 정리 후보로 분류합니다.
+        // 영수증·메모·주차·송장 등 일회성 임시사진만 ② 오래된 메모 · 임시사진 탭 정리 후보로 분류합니다.
         const isPermanentDoc = PERMANENT_DOC_NAME_PATTERN.test(lowerName);
         const isReceiptOrDoc = isPermanentDoc || RECEIPT_MEMO_PARKING_NAME_PATTERN.test(lowerName);
         const isScreenshot =
@@ -1704,7 +1704,7 @@ export async function analyzeNativeGalleryPhotoBatch(
         const aspectRatio = origW > 0 ? origH / origW : meta.aspect;
         const isTallPhoneScreenAspect = aspectRatio >= 1.75 || aspectRatio <= 0.57;
         // [기획 정합] 신분증·여권·계약서·세금계산서 등 보관 서류는 스마트 금고 전용(정리·삭제 후보 절대 제외),
-        // 영수증·메모·주차 사진만 ② 주차·영수증·메모 탭 정리 후보로 분류합니다.
+        // 영수증·메모·주차·송장 등 일회성 임시사진만 ② 오래된 메모 · 임시사진 탭 정리 후보로 분류합니다.
         const isPermanentDoc = PERMANENT_DOC_NAME_PATTERN.test(lowerName);
         const isReceiptOrDoc = isPermanentDoc || RECEIPT_MEMO_PARKING_NAME_PATTERN.test(lowerName);
         // iOS PhotoKit은 캡처 후 정방형·일반 카메라 비율(4:3, 1:1 등)로 크롭한 실사 인물/풍경 사진에도
@@ -2045,6 +2045,181 @@ export function isRemoteOrSharedPhotoItem(p: PhotoItem): boolean {
   );
 }
 
+export type MemoAgeFilter = '1y' | '3m' | 'all';
+
+export const PHOTO_CLEANUP_KEPT_EVENT = 'ghosti_photo_cleanup_kept_updated';
+const PHOTO_CLEANUP_KEPT_STORAGE_KEY = 'ghosti_photo_cleanup_kept_ids_v1';
+
+let _keptPhotoKeysCache: Set<string> | null = null;
+
+function buildPhotoCleanupKeptKeys(
+  photo: Pick<PhotoItem, 'id' | 'fullPath' | 'name' | 'mtimeMs'>
+): string[] {
+  const keys: string[] = [];
+  const fp = String(photo.fullPath || '').trim().toLowerCase();
+  if (fp) keys.push(`fp:${fp}`);
+  const id = String(photo.id || '').trim();
+  if (id) keys.push(`id:${id}`);
+  return keys;
+}
+
+function loadPhotoCleanupKeptKeys(): Set<string> {
+  if (_keptPhotoKeysCache) return _keptPhotoKeysCache;
+  const set = new Set<string>();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(PHOTO_CLEANUP_KEPT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item === 'string' && item) set.add(item);
+          }
+        }
+      }
+    }
+  } catch {
+    /* ignore storage error */
+  }
+  _keptPhotoKeysCache = set;
+  return set;
+}
+
+function persistPhotoCleanupKeptKeys(keys: Set<string>): void {
+  _keptPhotoKeysCache = keys;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      // 최근 최대 10,000건 보관
+      const arr = Array.from(keys);
+      const trimmed = arr.length > 10000 ? arr.slice(arr.length - 10000) : arr;
+      window.localStorage.setItem(PHOTO_CLEANUP_KEPT_STORAGE_KEY, JSON.stringify(trimmed));
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(PHOTO_CLEANUP_KEPT_EVENT));
+    }
+  } catch {
+    /* ignore storage error */
+  }
+}
+
+export function isPhotoCleanupKept(
+  photo: Pick<PhotoItem, 'id' | 'fullPath' | 'name' | 'mtimeMs' | 'userKeptAsBest'>
+): boolean {
+  if (photo.userKeptAsBest) return true;
+  const set = loadPhotoCleanupKeptKeys();
+  if (set.size === 0) return false;
+  return buildPhotoCleanupKeptKeys(photo).some((k) => set.has(k));
+}
+
+export function markPhotosAsCleanupKept(
+  photos: Array<Pick<PhotoItem, 'id' | 'fullPath' | 'name' | 'mtimeMs'>>
+): void {
+  if (!photos || photos.length === 0) return;
+  const set = new Set(loadPhotoCleanupKeptKeys());
+  let changed = false;
+  for (const p of photos) {
+    for (const k of buildPhotoCleanupKeptKeys(p)) {
+      if (!set.has(k)) {
+        set.add(k);
+        changed = true;
+      }
+    }
+  }
+  if (changed) persistPhotoCleanupKeptKeys(set);
+}
+
+export function unmarkPhotosFromCleanupKept(
+  photos: Array<Pick<PhotoItem, 'id' | 'fullPath' | 'name' | 'mtimeMs'>>
+): void {
+  if (!photos || photos.length === 0) return;
+  const set = new Set(loadPhotoCleanupKeptKeys());
+  let changed = false;
+  for (const p of photos) {
+    for (const k of buildPhotoCleanupKeptKeys(p)) {
+      if (set.delete(k)) changed = true;
+    }
+  }
+  if (changed) persistPhotoCleanupKeptKeys(set);
+}
+
+export function clearPhotoCleanupKeptKeys(): void {
+  persistPhotoCleanupKeptKeys(new Set());
+}
+
+export function getPhotoCleanupKeptCount(): number {
+  const set = loadPhotoCleanupKeptKeys();
+  // fp와 id가 함께 저장될 수 있으므로 고유 id/fp 기준 대략 건수 반환
+  let idCount = 0;
+  let fpCount = 0;
+  set.forEach((k) => {
+    if (k.startsWith('id:')) idCount++;
+    else if (k.startsWith('fp:')) fpCount++;
+  });
+  return Math.max(idCount, fpCount);
+}
+
+export function getPhotoElapsedDays(
+  photo: Pick<PhotoItem, 'mtimeMs' | 'date'>,
+  nowMs = Date.now()
+): number {
+  let ts = typeof photo.mtimeMs === 'number' && Number.isFinite(photo.mtimeMs) && photo.mtimeMs > 0
+    ? photo.mtimeMs
+    : 0;
+  if (!ts && photo.date) {
+    const parsed = Date.parse(String(photo.date).replace(/\./g, '-'));
+    if (Number.isFinite(parsed) && parsed > 0) ts = parsed;
+  }
+  if (!ts) return 0;
+  return Math.max(0, Math.floor((nowMs - ts) / 86_400_000));
+}
+
+export function formatPhotoElapsedFactKo(
+  photo: Pick<PhotoItem, 'mtimeMs' | 'date'>,
+  nowMs = Date.now()
+): string {
+  const days = getPhotoElapsedDays(photo, nowMs);
+  if (days >= 365) {
+    const years = Math.floor(days / 365);
+    const months = Math.floor((days % 365) / 30);
+    return months > 0 ? `${years}년 ${months}개월 전 촬영` : `${years}년 전 촬영`;
+  }
+  if (days >= 30) {
+    const months = Math.floor(days / 30);
+    return `${months}개월 전 촬영`;
+  }
+  if (days >= 1) {
+    return `${days}일 전 촬영`;
+  }
+  return '오늘 촬영';
+}
+
+export function isRecentWithin30Days(
+  photo: Pick<PhotoItem, 'mtimeMs' | 'date'>,
+  nowMs = Date.now()
+): boolean {
+  return getPhotoElapsedDays(photo, nowMs) < 30;
+}
+
+export function matchesMemoAgeFilter(
+  photo: Pick<PhotoItem, 'mtimeMs' | 'date'>,
+  filter: MemoAgeFilter = '1y',
+  nowMs = Date.now()
+): boolean {
+  if (filter === 'all') return true;
+  const days = getPhotoElapsedDays(photo, nowMs);
+  if (filter === '1y') return days >= 365;
+  return days >= 90;
+}
+
+export function shouldAutoSelectTrashPhoto(photo: PhotoItem, nowMs = Date.now()): boolean {
+  if (!photo.trashCategory || photo.quarantined) return false;
+  if (isPhotoCleanupKept(photo)) return false;
+  if (matchesPhotoTrashTab(photo, 'memo') && isRecentWithin30Days(photo, nowMs)) {
+    return false;
+  }
+  return true;
+}
+
 export function matchesPhotoTrashTab(photo: PhotoItem, tabKey: string): boolean {
   if (!photo.trashCategory || photo.quarantined) return false;
   if (tabKey === 'all') return true;
@@ -2072,6 +2247,9 @@ export interface LocalPhotoCleanupSummary {
   dupPhotoCount: number;
   dupSetCount: number;
   memoCount: number;
+  memoCount1y: number;
+  memoCount3m: number;
+  memoCountAll: number;
   screenshotCount: number;
   memoAndScreenCount: number;
   blurryCount: number;
@@ -2079,7 +2257,7 @@ export interface LocalPhotoCleanupSummary {
 
 /**
  * 좌측 사진 정리 워크스페이스와 우측 귀신비서 대화창이 1장 오차 없이 동일한 수치를 안내하도록 보장하는 단일 SSOT 집계 함수.
- * - 원격 기기 동기화 썸네일(shadow-remote-*), 공유방 사진, 업무용 S: 드라이브, 쇼룸 샘플 사진을 일관되게 제외합니다.
+ * - 원격 기기 동기화 썸네일(shadow-remote-*), 공유방 사진, 업무용 S: 드라이브, 쇼룸 샘플 사진, 유저가 보존(제외)한 사진을 일관되게 제외합니다.
  */
 export function computeLocalPhotoCleanupSummary(
   photos: PhotoItem[],
@@ -2089,9 +2267,12 @@ export function computeLocalPhotoCleanupSummary(
     isDesktopWebMode?: boolean;
     zConnected?: boolean;
     isRealDeviceModeOverride?: boolean;
+    memoAgeFilter?: MemoAgeFilter;
   }
 ): LocalPhotoCleanupSummary {
   const skippedGroupIds = options?.skippedGroupIds ?? new Set<string>();
+  const memoAgeFilter: MemoAgeFilter = options?.memoAgeFilter ?? '1y';
+  const nowMs = Date.now();
   const localOnlyPhotos = (photos || []).filter((p) => p && !isRemoteOrSharedPhotoItem(p));
   const hasAnyRealUserPhoto = localOnlyPhotos.some((p) => !isShowroomSamplePhotoName(p.name));
 
@@ -2121,9 +2302,25 @@ export function computeLocalPhotoCleanupSummary(
 
   const activeLocalPhotos = displayPhotos.filter((p) => !p.quarantined);
   const quarantinedPhotos = displayPhotos.filter((p) => Boolean(p.quarantined));
-  const activeTrash = displayPhotos.filter(
-    (p) => Boolean(p.trashCategory) && !p.quarantined && !skippedPhotoIds.has(p.id)
+  const rawActiveTrash = displayPhotos.filter(
+    (p) =>
+      Boolean(p.trashCategory) &&
+      !p.quarantined &&
+      !skippedPhotoIds.has(p.id) &&
+      !isPhotoCleanupKept(p)
   );
+
+  const allMemoTrash = rawActiveTrash.filter((p) => matchesPhotoTrashTab(p, 'memo'));
+  const memoCount1y = allMemoTrash.filter((p) => matchesMemoAgeFilter(p, '1y', nowMs)).length;
+  const memoCount3m = allMemoTrash.filter((p) => matchesMemoAgeFilter(p, '3m', nowMs)).length;
+  const memoCountAll = allMemoTrash.length;
+
+  const activeTrash = rawActiveTrash.filter((p) => {
+    if (matchesPhotoTrashTab(p, 'memo')) {
+      return matchesMemoAgeFilter(p, memoAgeFilter, nowMs);
+    }
+    return true;
+  });
   const totalCandidateBytes = activeTrash.reduce((acc, p) => acc + (p.size || 0), 0);
 
   const dupPhotoCount = activeTrash.filter((p) => matchesPhotoTrashTab(p, 'duplicate')).length;
@@ -2138,7 +2335,7 @@ export function computeLocalPhotoCleanupSummary(
       !skippedGroupIds.has(g.groupId) &&
       g.photoIds.some((id) => {
         const ph = photoById.get(id);
-        return Boolean(ph && !ph.quarantined && id !== g.bestPhotoId);
+        return Boolean(ph && !ph.quarantined && !isPhotoCleanupKept(ph) && id !== g.bestPhotoId);
       })
   );
 
@@ -2155,6 +2352,9 @@ export function computeLocalPhotoCleanupSummary(
     dupPhotoCount,
     dupSetCount: activeDuplicateGroups.length,
     memoCount,
+    memoCount1y,
+    memoCount3m,
+    memoCountAll,
     screenshotCount,
     memoAndScreenCount,
     blurryCount,

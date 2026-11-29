@@ -17,11 +17,14 @@ import {
   convertNativeGalleryVideos,
   loadCachedMobileGalleryIndex,
   loadSessionCachedPcCleanupSnapshot,
+  markPhotosAsCleanupKept,
   migrateOpticalSigPhotoId,
   pruneQuarantinedFromDuplicateGroups,
   saveCachedMobileGalleryIndex,
   saveSessionCachedPcCleanupSnapshot,
   scheduleSaveCachedMobileGalleryIndex,
+  shouldAutoSelectTrashPhoto,
+  unmarkPhotosFromCleanupKept,
 } from '../../services/mobilePhotoPicker';
 import {
   isCapacitorIosRuntime,
@@ -269,7 +272,7 @@ export interface AssistantOnboardingSlice {
   lastUndoBatch: UndoQuarantineBatch | null;
   setActiveTrashCategoryFilter: (cat: TrashCategory | 'all' | 'none') => void;
   toggleTrashSelection: (id: string) => void;
-  selectAllTrashInFilter: () => void;
+  selectAllTrashInFilter: (visibleCandidateIds?: string[]) => void;
   clearTrashSelection: () => void;
   pickBestInDuplicateGroup: (
     groupId: string,
@@ -280,7 +283,7 @@ export interface AssistantOnboardingSlice {
     burstPhotos: PhotoItem[],
     keepPhotoId: string
   ) => Promise<void>;
-  moveSelectedToQuarantine: () => Promise<void>;
+  moveSelectedToQuarantine: (visibleCandidateIds?: string[]) => Promise<void>;
   moveAllTrashToQuarantine: () => Promise<void>;
   restoreFromQuarantine: (names: string[], scope?: 'single' | 'all' | 'undo') => Promise<void>;
   syncPhotosAfterExternalRestore: (
@@ -2191,7 +2194,7 @@ export const createAssistantOnboardingSlice: StateCreator<
 
 
   selectedTrashIds: new Set<string>(),
-  activeTrashCategoryFilter: 'duplicate',
+  activeTrashCategoryFilter: 'screenshot',
   quarantineMoving: false,
   quarantineOpKind: 'idle',
   quarantineRestoreScope: 'idle',
@@ -2215,15 +2218,17 @@ export const createAssistantOnboardingSlice: StateCreator<
     });
   },
 
-  selectAllTrashInFilter: () => {
+  selectAllTrashInFilter: (visibleCandidateIds?: string[]) => {
     const { photos, activeTrashCategoryFilter, selectedTrashIds } = get();
     const zConn = zCoreBridge.isConnected;
     const isSample = (name: string) =>
       /^(IMG_2025|PET_2025|TRV_2025|DOC_2025|MEMO_2025|Screenshot_2025|BLUR_2025)/.test(name);
+    const visibleSet = visibleCandidateIds ? new Set(visibleCandidateIds) : null;
     const next = new Set(selectedTrashIds);
     for (const p of photos) {
       if (!p.trashCategory || p.quarantined || activeTrashCategoryFilter === 'none') continue;
       if (zConn && isSample(p.name)) continue;
+      if (visibleSet && !visibleSet.has(p.id)) continue;
       const matches =
         activeTrashCategoryFilter === 'all'
           ? true
@@ -2236,7 +2241,7 @@ export const createAssistantOnboardingSlice: StateCreator<
             p.trashCategory === 'document' ||
             p.trashCategory === 'receipt'
           : p.trashCategory === activeTrashCategoryFilter;
-      if (matches) next.add(p.id);
+      if (matches && shouldAutoSelectTrashPhoto(p)) next.add(p.id);
     }
     set({ selectedTrashIds: next });
   },
@@ -2298,6 +2303,8 @@ export const createAssistantOnboardingSlice: StateCreator<
       if (zCoreBridge.isConnected && !isCapacitorNativeMobileRuntime()) {
         const optimisticMovedSet = new Set<string>(redundantIds);
         const newlyKeptIds = new Set<string>([effectiveKeepId]);
+        const keptPhotoObj = photoMap.get(effectiveKeepId);
+        if (keptPhotoObj) markPhotosAsCleanupKept([keptPhotoObj]);
         const savedBytes = photos
           .filter((p) => optimisticMovedSet.has(p.id))
           .reduce((acc, p) => acc + p.size, 0);
@@ -2346,6 +2353,8 @@ export const createAssistantOnboardingSlice: StateCreator<
 
       const movedSet = new Set<string>(movedList);
       const newlyKeptIds = new Set<string>([effectiveKeepId]);
+      const keptPhotoObj = photoMap.get(effectiveKeepId);
+      if (keptPhotoObj) markPhotosAsCleanupKept([keptPhotoObj]);
       const savedBytes = photos
         .filter((p) => movedSet.has(p.id))
         .reduce((acc, p) => acc + p.size, 0);
@@ -2435,6 +2444,8 @@ export const createAssistantOnboardingSlice: StateCreator<
 
     const movedSet = new Set<string>(movedList);
     const newlyKeptIds = new Set<string>([keepPhotoId]);
+    const keptBurstObj = burstPhotos.find((p) => p.id === keepPhotoId);
+    if (keptBurstObj) markPhotosAsCleanupKept([keptBurstObj]);
     const savedBytes = burstPhotos
       .filter((p) => movedSet.has(p.id))
       .reduce((acc, p) => acc + p.size, 0);
@@ -2459,15 +2470,17 @@ export const createAssistantOnboardingSlice: StateCreator<
     }
   },
 
-  moveSelectedToQuarantine: async () => {
+  moveSelectedToQuarantine: async (visibleCandidateIds?: string[]) => {
     if (!ensureLoginAndZCoreReady('손보기 사진 정리')) return;
     const { selectedTrashIds, photos, activeTrashCategoryFilter } = get();
     const zConn = zCoreBridge.isConnected;
     const isSample = (name: string) =>
       /^(IMG_2025|PET_2025|TRV_2025|DOC_2025|MEMO_2025|Screenshot_2025|BLUR_2025)/.test(name);
-    const scopedPhotos = photos.filter((p) => {
-      if (!selectedTrashIds.has(p.id) || !p.trashCategory || p.quarantined) return false;
+    const visibleSet = visibleCandidateIds ? new Set(visibleCandidateIds) : null;
+    const matchesActiveTab = (p: PhotoItem) => {
+      if (!p.trashCategory || p.quarantined) return false;
       if (zConn && isSample(p.name)) return false;
+      if (visibleSet && !visibleSet.has(p.id)) return false;
       if (activeTrashCategoryFilter === 'all' || activeTrashCategoryFilter === 'none') return true;
       if (
         activeTrashCategoryFilter === 'memo' ||
@@ -2483,7 +2496,9 @@ export const createAssistantOnboardingSlice: StateCreator<
         );
       }
       return p.trashCategory === activeTrashCategoryFilter;
-    });
+    };
+    const visibleTabPhotos = photos.filter(matchesActiveTab);
+    const scopedPhotos = visibleTabPhotos.filter((p) => selectedTrashIds.has(p.id));
     const targetNames = scopedPhotos.map((p) => p.id);
     if (targetNames.length === 0) return;
 
@@ -2526,6 +2541,12 @@ export const createAssistantOnboardingSlice: StateCreator<
     const moveNote = quarantineResultNote('move', moveRes);
 
     const movedSet = new Set<string>(movedList);
+    // [살아남은 사진 영구 보존 제외]: 현재 화면에 노출돼 있었으나 유저가 체크 해제해 살려둔 사진은
+    // 영구 보존 목록에 기록해 이후 재스캔·재실행에서도 다시 정리 후보로 올라오지 않도록 차단합니다.
+    const survivedPhotos = visibleTabPhotos.filter((p) => !movedSet.has(p.id));
+    if (survivedPhotos.length > 0) {
+      markPhotosAsCleanupKept(survivedPhotos);
+    }
     const savedBytes = photos
       .filter((p) => movedSet.has(p.id))
       .reduce((acc, p) => acc + p.size, 0);
@@ -2537,7 +2558,10 @@ export const createAssistantOnboardingSlice: StateCreator<
         savedBytes,
         demo: moveRes.demo,
         actionLabel: '귀신비서 추천 항목 일괄 정리',
-        nonIosToast: `사진 ${movedSet.size}장을 ${moveNote}`,
+        nonIosToast:
+          survivedPhotos.length > 0
+            ? `사진 ${movedSet.size}장을 ${moveNote} (살려둔 ${survivedPhotos.length}장은 다음 스캔에서 자동 제외)`
+            : `사진 ${movedSet.size}장을 ${moveNote}`,
       })
     );
     if (typeof window !== 'undefined') {
@@ -2657,10 +2681,16 @@ export const createAssistantOnboardingSlice: StateCreator<
 
       // [원래 세트 정밀 재결합]: 방금 복원된 사진과 같은 세트였던 보존 사진(originGroupId 일치)만 userKeptAsBest 잠금을 해제해
       // 원래 베스트 컷(isBestInDuplicateGroup=true) 그대로 재결합시키고, 이미 정리가 끝난 다른 세트의 보존 사진은 userKeptAsBest=true를 그대로 유지합니다!
+      const photosToUnkeep: PhotoItem[] = [];
       const unquarantinedPhotos = firstPassPhotos.map((p) => {
-        if (p.quarantined || restoredIdsAfterReplace.has(p.id)) return p;
+        if (restoredIdsAfterReplace.has(p.id)) {
+          photosToUnkeep.push(p);
+          return p;
+        }
+        if (p.quarantined) return p;
         const gId = p.lastDuplicateGroupId || p.duplicateGroupId;
         if (gId && restoredOriginGroupIds.has(gId)) {
+          photosToUnkeep.push(p);
           return {
             ...p,
             userKeptAsBest: false,
@@ -2669,6 +2699,9 @@ export const createAssistantOnboardingSlice: StateCreator<
         }
         return p;
       });
+      if (photosToUnkeep.length > 0) {
+        unmarkPhotosFromCleanupKept(photosToUnkeep);
+      }
 
       // [1장 및 전체 복원 초고속화 — O(N) 0.2ms 단일 패스 증분 재결합]:
       // 1장 복원·전체 복원 모두 전체 사진(수천 장)을 O(N^2)으로 처음부터 재클러스터링하지 않고,

@@ -3,12 +3,17 @@ import { useSaySeeStore } from '../../store/useSaySeeStore';
 import type { PhotoItem, TrashCategory } from '../../types/saysee';
 import {
   PC_OPTICAL_AUDIT_EVENT,
+  PHOTO_CLEANUP_KEPT_EVENT,
   auditRealPcPhotosAndCluster,
   computeLocalPhotoCleanupSummary,
+  formatPhotoElapsedFactKo,
   isPcOpticalAuditInProgress,
+  isRecentWithin30Days,
   isRemoteOrSharedPhotoItem,
   isShowroomSamplePhotoName,
   matchesPhotoTrashTab,
+  shouldAutoSelectTrashPhoto,
+  type MemoAgeFilter,
 } from '../../services/mobilePhotoPicker';
 import {
   zCoreBridge,
@@ -28,7 +33,7 @@ import { PassportRegistrationPanel } from '../PassportRegistrationPanel';
 import { GhostSecretaryFirstGuard } from '../GhostSecretaryFirstGuard';
 
 const TRASH_TABS_4: {
-  key: 'duplicate' | 'memo' | 'screenshot' | 'blurry';
+  key: 'screenshot' | 'memo' | 'blurry' | 'duplicate';
   stepNum: string;
   title: string;
   shortTitle: string;
@@ -36,36 +41,36 @@ const TRASH_TABS_4: {
   subtitle: string;
 }[] = [
   {
-    key: 'duplicate',
+    key: 'screenshot',
     stepNum: '1',
-    title: '중복 · 연사 사진',
-    shortTitle: '중복 · 연사 사진',
-    shortBadge: '중복·연사',
-    subtitle: '원본 1장만 남기고 정리',
+    title: '스크린샷',
+    shortTitle: '스크린샷',
+    shortBadge: '스크린샷',
+    subtitle: '문자·쇼핑·화면 캡처 정리',
   },
   {
     key: 'memo',
     stepNum: '2',
-    title: '주차 · 영수증 · 메모',
-    shortTitle: '주차 · 영수증 · 메모',
-    shortBadge: '메모·영수증',
-    subtitle: '주차장·단기 메모 정리',
-  },
-  {
-    key: 'screenshot',
-    stepNum: '3',
-    title: '스크린샷 · 캡처',
-    shortTitle: '스크린샷 · 캡처',
-    shortBadge: '스크린샷',
-    subtitle: '문자·화면 캡처 정리',
+    title: '오래된 메모 · 임시사진',
+    shortTitle: '오래된 메모 · 임시사진',
+    shortBadge: '임시사진',
+    subtitle: '주차·송장·영수증 등 1년 이상 기본',
   },
   {
     key: 'blurry',
-    stepNum: '4',
+    stepNum: '3',
     title: '흔들림 · 오촬영',
     shortTitle: '흔들림 · 오촬영',
-    shortBadge: '흔들림',
-    subtitle: '흐릿하거나 잘못 찍힌 사진',
+    shortBadge: '흔들림·오촬영',
+    subtitle: '초점 나감·심한 흔들림·검은 화면',
+  },
+  {
+    key: 'duplicate',
+    stepNum: '4',
+    title: '중복 · 연사',
+    shortTitle: '중복 · 연사',
+    shortBadge: '중복·연사',
+    subtitle: '인물·사물 연사 중 베스트 1장만 보존',
   },
 ];
 
@@ -143,10 +148,18 @@ export const Stage1MinimalCarePreview: React.FC = () => {
   const [showAllDupSets, setShowAllDupSets] = useState<boolean>(false);
   const [setJumpInput, setSetJumpInput] = useState<string>('1');
   const [skippedGroupIds, setSkippedGroupIds] = useState<Set<string>>(() => new Set());
+  const [memoAgeFilter, setMemoAgeFilter] = useState<MemoAgeFilter>('1y');
+  const [keptVersion, setKeptVersion] = useState<number>(0);
   const [pausedSnapshot, setPausedSnapshot] = useState<{
     activeTrash: PhotoItem[];
     duplicateGroups: typeof duplicateGroups;
   } | null>(null);
+
+  useEffect(() => {
+    const onKeptChanged = () => setKeptVersion((v) => v + 1);
+    window.addEventListener(PHOTO_CLEANUP_KEPT_EVENT, onKeptChanged);
+    return () => window.removeEventListener(PHOTO_CLEANUP_KEPT_EVENT, onKeptChanged);
+  }, []);
 
   React.useEffect(() => {
     setZConnected(zCoreBridge.isConnected);
@@ -238,8 +251,9 @@ export const Stage1MinimalCarePreview: React.FC = () => {
         isDesktopWebMode,
         zConnected,
         isRealDeviceModeOverride: isRealDeviceMode,
+        memoAgeFilter,
       }),
-    [photos, duplicateGroups, skippedGroupIds, isDesktopWebMode, zConnected, isRealDeviceMode]
+    [photos, duplicateGroups, skippedGroupIds, isDesktopWebMode, zConnected, isRealDeviceMode, memoAgeFilter, keptVersion]
   );
 
   const displayPhotos = liveCleanupSummary.displayPhotos;
@@ -296,7 +310,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
         return;
       }
 
-      let targetTab: TrashCategory = 'duplicate';
+      let targetTab: TrashCategory = 'screenshot';
       if (requestedTab === 'auto') {
         const curState = useSaySeeStore.getState();
         const curActiveTrash = (curState.photos || []).filter((p) => p.trashCategory && !p.quarantined);
@@ -306,16 +320,16 @@ export const Stage1MinimalCarePreview: React.FC = () => {
             return ph && !ph.quarantined && id !== g.bestPhotoId;
           })
         );
-        if (hasDup) {
-          targetTab = 'duplicate';
+        if (curActiveTrash.some((p) => matchesTrashTab(p, 'screenshot'))) {
+          targetTab = 'screenshot';
         } else if (curActiveTrash.some((p) => matchesTrashTab(p, 'memo'))) {
           targetTab = 'memo';
-        } else if (curActiveTrash.some((p) => matchesTrashTab(p, 'screenshot'))) {
-          targetTab = 'screenshot';
         } else if (curActiveTrash.some((p) => matchesTrashTab(p, 'blurry'))) {
           targetTab = 'blurry';
-        } else {
+        } else if (hasDup) {
           targetTab = 'duplicate';
+        } else {
+          targetTab = 'screenshot';
         }
       } else {
         targetTab = requestedTab;
@@ -414,7 +428,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
       void auditRealPcPhotosAndCluster(cur.photos).then(({ updatedPhotos, duplicateGroups: nextGroups }) => {
         const nextTrash = new Set<string>();
         updatedPhotos.forEach((p) => {
-          if (p.trashCategory && !p.quarantined) nextTrash.add(p.id);
+          if (shouldAutoSelectTrashPhoto(p)) nextTrash.add(p.id);
         });
         useSaySeeStore.setState({
           photos: updatedPhotos,
@@ -1455,7 +1469,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     <>
                       <button
                         type="button"
-                        onClick={selectAllTrashInFilter}
+                        onClick={() => selectAllTrashInFilter(realFilteredCandidates.map((p) => p.id))}
                         className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium cursor-pointer"
                       >
                         전체 선택
@@ -1470,7 +1484,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       <button
                         type="button"
                         disabled={activeSelectedPhotos.length === 0 || quarantineMoving}
-                        onClick={() => void moveSelectedToQuarantine()}
+                        onClick={() => void moveSelectedToQuarantine(realFilteredCandidates.map((p) => p.id))}
                         className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold disabled:opacity-40 cursor-pointer"
                       >
                         선택한 {activeSelectedPhotos.length}장 ({fmtMB(selectedBytes)}) 휴지통 이동
@@ -1486,6 +1500,41 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   </button>
                 </div>
               </div>
+
+              {currentTab === 'memo' && (
+                <div className="flex flex-col gap-2 pb-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { key: '1y' as MemoAgeFilter, label: '1년 이상 경과 (기본)', count: liveCleanupSummary.memoCount1y },
+                        { key: '3m' as MemoAgeFilter, label: '3개월 이상 경과', count: liveCleanupSummary.memoCount3m },
+                        { key: 'all' as MemoAgeFilter, label: '전체 보기', count: liveCleanupSummary.memoCountAll },
+                      ] as const
+                    ).map((opt) => {
+                      const active = memoAgeFilter === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setMemoAgeFilter(opt.key)}
+                          className={`px-3 py-1 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-teal-600 text-white border-teal-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label} · {opt.count}장
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[12px] text-slate-500 break-keep">
+                    {memoAgeFilter === 'all'
+                      ? '최근 30일 이내 촬영분은 실수 방지를 위해 기본 체크 해제 상태로 표시됩니다. 체크 해제해 살려둔 사진은 다음 스캔에서 자동 제외됩니다.'
+                      : '신분증·계약서·사업자등록증 등 중요 서류는 자동 보호되며, 체크 해제해 살려둔 사진은 다음 스캔에서 자동 제외됩니다.'}
+                  </p>
+                </div>
+              )}
 
               {filteredCandidates.length > 0 ? (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -1531,9 +1580,18 @@ export const Stage1MinimalCarePreview: React.FC = () => {
 
                           <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75">
                             <span className="text-[10.5px] font-medium text-white">
-                              {tabMeta.shortBadge}
+                              {currentTab === 'memo'
+                                ? formatPhotoElapsedFactKo(photo)
+                                : tabMeta.shortBadge}
                             </span>
                           </div>
+                          {currentTab === 'memo' && isRecentWithin30Days(photo) && (
+                            <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-amber-500/90">
+                              <span className="text-[10px] font-semibold text-white">
+                                최근 30일 이내 · 기본 해제
+                              </span>
+                            </div>
+                          )}
 
                           {!isShowingSamplePreview && (
                             <button

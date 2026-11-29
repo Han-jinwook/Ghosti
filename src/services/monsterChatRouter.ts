@@ -4310,7 +4310,7 @@ export async function processUnifiedMonsterChatQuery(params: {
           focusTab === 'duplicate'
             ? `중복·연사 사진 (${photoSum.dupPhotoCount}장 · ${photoSum.dupSetCount}세트)`
             : focusTab === 'memo'
-            ? `주차·영수증·메모 사진 (${photoSum.memoCount}장)`
+            ? `오래된 메모 · 임시사진 (${photoSum.memoCount}장)`
             : focusTab === 'screenshot'
             ? `스크린샷·캡처 (${photoSum.screenshotCount}장)`
             : focusTab === 'blurry'

@@ -189,6 +189,7 @@ interface SamplePhotoCard {
   img: string;
   imgClass?: string;
   best?: boolean;
+  ageDays?: number;
 }
 
 const SAMPLE_BURST_GROUPS: Array<{ id: string; title: string; date: string }> = [
@@ -292,27 +293,38 @@ const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
     img: '/sample_photos_301/IMG_20250618_1045_아기거실걸음마.jpg',
     imgClass: 'brightness-65 -rotate-2 scale-105',
   },
-  // 2. 주차 · 영수증 · 메모
+  // 2. 오래된 메모 · 임시사진 (추측 문구 0% · 촬영 경과 기간 팩트만 표기)
   {
     id: 'memo-1',
     tab: 'memo',
     label: '주차장 기둥 B2',
-    sub: '30일 경과 메모',
+    sub: '1년 4개월 전 촬영',
     img: '/sample_photos_301/MEMO_202509_1259_주차장_기둥.jpg',
+    ageDays: 485,
   },
   {
     id: 'memo-2',
     tab: 'memo',
-    label: '택배 송장 사진',
-    sub: '배송 완료 메모',
-    img: '/sample_photos_301/MEMO_202509_1261_택배_상자.jpg',
+    label: '식당 종이 영수증',
+    sub: '1년 2개월 전 촬영',
+    img: '/sample_photos_301/IMG_20250802_1002_버거영수증.jpg',
+    ageDays: 430,
   },
   {
     id: 'memo-3',
     tab: 'memo',
-    label: '식당 영수증',
-    sub: '정산 끝난 영수증',
+    label: '택배 송장 사진',
+    sub: '4개월 전 촬영',
+    img: '/sample_photos_301/MEMO_202509_1261_택배_상자.jpg',
+    ageDays: 125,
+  },
+  {
+    id: 'memo-recent',
+    tab: 'memo',
+    label: '최근 식당 영수증',
+    sub: '14일 전 촬영 · 기본 해제',
     img: '/sample_photos_301/IMG_20250802_1002_버거영수증.jpg',
+    ageDays: 14,
   },
   {
     id: 'memo-4',
@@ -322,7 +334,7 @@ const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
     img: '/sample_photos_301/IMG_20250815_1008.jpg',
     best: true,
   },
-  // 3. 스크린샷 · 캡처
+  // 1. 스크린샷
   {
     id: 'scr-1',
     tab: 'screenshot',
@@ -337,7 +349,7 @@ const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
     sub: '정리 후보',
     img: '/sample_photos_301/Screenshot_20250802_1002_배달주문내역.jpg',
   },
-  // 4. 흔들림 · 오촬영
+  // 3. 흔들림 · 오촬영
   {
     id: 'blr-1',
     tab: 'blurry',
@@ -355,10 +367,10 @@ const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
 ];
 
 const PHOTO_TABS_4: Array<{ id: PhotoTabId; stepNo: string; label: string }> = [
-  { id: 'duplicate', stepNo: '1', label: '중복 · 연사' },
-  { id: 'memo', stepNo: '2', label: '주차 · 영수증' },
-  { id: 'screenshot', stepNo: '3', label: '스크린샷' },
-  { id: 'blurry', stepNo: '4', label: '흔들림' },
+  { id: 'screenshot', stepNo: '1', label: '스크린샷' },
+  { id: 'memo', stepNo: '2', label: '오래된 메모 · 임시사진' },
+  { id: 'blurry', stepNo: '3', label: '흔들림 · 오촬영' },
+  { id: 'duplicate', stepNo: '4', label: '중복 · 연사' },
 ];
 
 export const ShowroomSecretaryDemo: React.FC = () => {
@@ -370,10 +382,13 @@ export const ShowroomSecretaryDemo: React.FC = () => {
     Object.fromEntries(SAMPLE_CARE_ITEMS.map((i) => [i.id, i.defaultAction]))
   );
 
-  const [photoTab, setPhotoTab] = useState<PhotoTabId>('duplicate');
+  const [photoTab, setPhotoTab] = useState<PhotoTabId>('screenshot');
+  const [memoAgeFilter, setMemoAgeFilter] = useState<'1y' | '3m' | 'all'>('1y');
   const [trashedPhotoIds, setTrashedPhotoIds] = useState<string[]>([]);
   const [checkedPhotoIds, setCheckedPhotoIds] = useState<string[]>(() =>
-    SAMPLE_PHOTO_CARDS.filter((p) => p.tab !== 'duplicate' && !p.best).map((p) => p.id)
+    SAMPLE_PHOTO_CARDS.filter(
+      (p) => p.tab !== 'duplicate' && !p.best && !(p.ageDays !== undefined && p.ageDays < 30)
+    ).map((p) => p.id)
   );
   const [selectedBestByGroup, setSelectedBestByGroup] = useState<Record<string, string>>({
     'set-1': 'dup-1c',
@@ -434,7 +449,16 @@ export const ShowroomSecretaryDemo: React.FC = () => {
     setCleanedIds([]);
   };
 
-  const activePhotos = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === photoTab);
+  const matchesDemoMemoFilter = (p: SamplePhotoCard, filter: '1y' | '3m' | 'all' = memoAgeFilter): boolean => {
+    if (p.tab !== 'memo' || p.best) return true;
+    if (filter === 'all') return true;
+    const days = p.ageDays ?? 0;
+    return filter === '1y' ? days >= 365 : days >= 90;
+  };
+
+  const activePhotos = SAMPLE_PHOTO_CARDS.filter(
+    (p) => p.tab === photoTab && matchesDemoMemoFilter(p)
+  );
   const activePhotoCandidates = activePhotos.filter((p) => !isPhotoKept(p));
   const activePhotoTrashedList = activePhotoCandidates.filter((p) => trashedPhotoIds.includes(p.id));
   const activePhotoCheckedPending =
@@ -691,7 +715,9 @@ export const ShowroomSecretaryDemo: React.FC = () => {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {PHOTO_TABS_4.map((pt) => {
               const on = photoTab === pt.id;
-              const items = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === pt.id && !isPhotoKept(p));
+              const items = SAMPLE_PHOTO_CARDS.filter(
+                (p) => p.tab === pt.id && !isPhotoKept(p) && matchesDemoMemoFilter(p)
+              );
               const rem = items.filter((p) => !trashedPhotoIds.includes(p.id)).length;
               const isDone = rem === 0;
               return (
@@ -730,10 +756,10 @@ export const ShowroomSecretaryDemo: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p className="text-[12.5px] text-slate-600 break-keep">
-              {photoTab === 'duplicate' && '3개 연사 세트마다 가장 선명한 원본 1장을 자동 추천합니다. 다른 사진을 클릭해 보존할 원본을 직접 바꿀 수도 있습니다.'}
-              {photoTab === 'memo' && '지우지 말아야 할 사진은 클릭해 체크를 해제할 수 있으며, 중요 서류는 자동 보호됩니다.'}
-              {photoTab === 'screenshot' && '보관할 스크린샷은 체크를 해제하고 필요한 사진만 골라 휴지통으로 보낼 수 있습니다.'}
-              {photoTab === 'blurry' && '초점이 나가거나 흔들린 사진 중 정리할 사진만 직접 체크해 휴지통으로 보냅니다.'}
+              {photoTab === 'screenshot' && '보관할 스크린샷은 체크를 해제하고 필요한 사진만 골라 휴지통으로 보냅니다. 살려둔 사진은 다음 스캔에서 자동 제외됩니다.'}
+              {photoTab === 'memo' && '기본은 1년 이상 지난 임시사진만 안전하게 노출하며, 중요 서류는 자동 보호됩니다. 살려둔 사진은 다음 스캔에서 자동 제외됩니다.'}
+              {photoTab === 'blurry' && '초점 나감·심한 흔들림·주머니/바닥 검은 화면 등 명백한 오촬영만 선별해 개별 체크 후 휴지통으로 보냅니다.'}
+              {photoTab === 'duplicate' && '인물·사물 연사 3개 세트마다 가장 선명한 원본 1장을 자동 추천합니다. 다른 사진을 클릭해 보존할 원본을 바꿀 수도 있습니다.'}
             </p>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
@@ -765,6 +791,51 @@ export const ShowroomSecretaryDemo: React.FC = () => {
               )}
             </div>
           </div>
+
+          {photoTab === 'memo' && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    key: '1y' as const,
+                    label: '1년 이상 경과 (기본)',
+                    count: SAMPLE_PHOTO_CARDS.filter((p) => p.tab === 'memo' && !p.best && matchesDemoMemoFilter(p, '1y')).length,
+                  },
+                  {
+                    key: '3m' as const,
+                    label: '3개월 이상 경과',
+                    count: SAMPLE_PHOTO_CARDS.filter((p) => p.tab === 'memo' && !p.best && matchesDemoMemoFilter(p, '3m')).length,
+                  },
+                  {
+                    key: 'all' as const,
+                    label: '전체 보기',
+                    count: SAMPLE_PHOTO_CARDS.filter((p) => p.tab === 'memo' && !p.best).length,
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = memoAgeFilter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setMemoAgeFilter(opt.key)}
+                    className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-teal-600 text-white border-teal-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {opt.label} · {opt.count}장
+                  </button>
+                );
+              })}
+              {memoAgeFilter === 'all' && (
+                <span className="text-[11px] text-amber-700 font-medium">
+                  ※ 최근 30일 이내 촬영분은 실수 방지를 위해 기본 체크 해제 상태입니다.
+                </span>
+              )}
+            </div>
+          )}
 
           {photoTab === 'duplicate' ? (
             <div className="space-y-3">
@@ -900,7 +971,15 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                         {isMovedToTrash ? '휴지통 이동됨' : shot.label}
                       </div>
                       <div className="text-[10.5px] text-slate-500 truncate">
-                        {kept ? shot.sub : isMovedToTrash ? '1초 복원 가능' : isChecked ? '정리 선택됨' : '보관(선택 해제)'}
+                        {kept
+                          ? shot.sub
+                          : isMovedToTrash
+                          ? '1초 복원 가능'
+                          : shot.tab === 'memo'
+                          ? `${shot.sub} · ${isChecked ? '선택됨' : '보관'}`
+                          : isChecked
+                          ? '정리 선택됨'
+                          : '보관(다음 스캔 제외)'}
                       </div>
                     </div>
                   </div>
