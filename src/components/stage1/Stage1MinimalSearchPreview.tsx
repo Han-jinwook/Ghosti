@@ -6,6 +6,7 @@ import {
   groupBurstSearchResults,
   resolveVideoCardThumbUrl,
   stripCollisionKeySuffix,
+  stripKoSearchParticle,
 } from '../../services/aiEngine';
 import {
   buildDocPreviewSnippet,
@@ -352,12 +353,15 @@ export const Stage1MinimalSearchPreview: React.FC<{
       '영상',
       '동영상',
     ]);
-    return rawQuery
+    const rawWords = rawQuery
       .trim()
       .toLowerCase()
       .replace(/[?!.,"'“”‘’()[\]{}]/g, ' ')
       .split(/\s+/)
-      .map((w) => w.replace(/(에서|으로|부터|까지|이랑|하고|에게|께서|이라|란|은|는|이|가|을|를|의|에|로|도|만|와|과)$/u, '').trim())
+      .filter((w) => w.length >= 1);
+    const single = rawWords.length === 1;
+    return rawWords
+      .map((w) => stripKoSearchParticle(w, single).trim())
       .filter((w) => w.length >= 1 && !conversationalStop.has(w));
   }, []);
 

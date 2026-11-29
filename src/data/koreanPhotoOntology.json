@@ -518,6 +518,70 @@
       ]
     },
     {
+      "id": "people.baby_weaning",
+      "category": "people",
+      "triggers": [
+        "턱받이",
+        "이유식",
+        "하이체어",
+        "아기의자",
+        "아기식탁의자",
+        "유아식",
+        "자기주도이유식",
+        "bib",
+        "highchair",
+        "baby food"
+      ],
+      "equivalents": [
+        "턱받이",
+        "실리콘턱받이",
+        "이유식",
+        "유아식",
+        "하이체어",
+        "아기의자"
+      ],
+      "parents": [
+        "아기",
+        "유아",
+        "육아",
+        "식사",
+        "인물"
+      ],
+      "blockWords": []
+    },
+    {
+      "id": "people.baby_milestone",
+      "category": "people",
+      "triggers": [
+        "걸음마",
+        "폴더매트",
+        "놀이매트",
+        "거실매트",
+        "애착인형",
+        "쪽쪽이",
+        "젖병",
+        "보행기",
+        "배밀이",
+        "뒤집기"
+      ],
+      "equivalents": [
+        "걸음마",
+        "첫걸음마",
+        "놀이매트",
+        "폴더매트",
+        "애착인형",
+        "쪽쪽이",
+        "젖병"
+      ],
+      "parents": [
+        "아기",
+        "유아",
+        "육아",
+        "인물"
+      ],
+      "blockWords": []
+    },
+    {
       "id": "people.family_group",
       "category": "people",
       "triggers": [

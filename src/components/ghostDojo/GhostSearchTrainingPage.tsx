@@ -21,7 +21,7 @@ import {
   Stage1MinimalSearchPreview,
 } from '../Stage1MinimalPreview';
 import { maskSensitiveDocText, renderHighlightedDocText } from '../PricingModal';
-import { cleanVideoTimestampLabel, resolveVideoCardThumbUrl } from '../../services/aiEngine';
+import { cleanVideoTimestampLabel, resolveVideoCardThumbUrl, stripKoSearchParticle } from '../../services/aiEngine';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 import {
   jumpToGhostSecretary,
@@ -628,12 +628,14 @@ const VirtualMonitorSimulator: React.FC<{
     window.addEventListener('pointercancel', cleanup);
   };
 
-  const qTokens = sampleQueryText
+  const rawPreviewWords = sampleQueryText
     .trim()
     .toLowerCase()
     .replace(/[?!.,"'“”‘’()[\]{}]/g, ' ')
     .split(/\s+/)
-    .map((w) => w.replace(/(에서|으로|부터|까지|이랑|하고|에게|께서|이라|란|은|는|이|가|을|를|의|에|로|도|만|와|과)$/u, '').trim())
+    .filter((w) => w.length >= 1);
+  const qTokens = rawPreviewWords
+    .map((w) => stripKoSearchParticle(w, rawPreviewWords.length === 1).trim())
     .filter((w) => w.length >= 1 && !['찾아줘', '보여줘', '알려줘', '얼마야', '얼마', '어디', '있는', '나온', '적힌', '파일', '문서', '사진', '영상', '동영상'].includes(w));
 
   const pickBestSampleMatch = <T,>(items: T[], getHay: (it: T) => string): T | undefined => {

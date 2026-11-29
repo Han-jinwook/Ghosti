@@ -34,9 +34,9 @@ export const GHOST_DOJO_STEPS: GhostDojoStepDef[] = [
   {
     id: 'photo_natural',
     shortTitle: '사진 자연어·인물 검색',
-    sampleQuery: '노을 해변 가족',
+    sampleQuery: '아기 이유식 턱받이',
     targetSpace: 'gallery',
-    description: '파일명을 몰라도 "노을 해변 가족"처럼 기억나는 3단어만 치면 원하는 사진 1장을 바로 찾습니다.',
+    description: '파일명을 몰라도 "아기 이유식 턱받이" 3단어만 치면 여러 아기 사진 중 그 순간 1장을 바로 찾습니다.',
   },
   {
     id: 'photo_text',
@@ -206,7 +206,7 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
       if (step.id === 'doc_search') {
         setDemoNotice('일부 단어만 친 "한일 LED 단가" 검색만으로 여러 견적서 중 한일건재 LED 모듈 공급단가(145,000원) 1건을 정확히 찾아냈습니다.');
       } else if (step.id === 'photo_natural') {
-        setDemoNotice('파일명 없이 "노을 해변 가족" 3단어만으로 여러 사진 중 원하는 가족 사진 1장을 정확히 찾아냈습니다.');
+        setDemoNotice('여러 장의 아기 사진(걸음마·낮잠 등) 중에서도 "아기 + 이유식 + 턱받이"가 함께 담긴 순간 1장만 정확히 찾아냈습니다.');
       } else if (step.id === 'photo_text') {
         setDemoNotice('정확한 상호명("수제버거")이나 금액을 몰라도 "버거 + 영수증 + 카드"만으로 결제 영수증(38,500원) 1장을 정확히 찾아냈습니다.');
       } else if (step.id === 'video_text') {
