@@ -270,17 +270,11 @@ export const SampleSharedRoomExperienceCard: React.FC<{
             </p>
           </div>
         </div>
+      </section>
 
-        {/* 방문자 목적별 핵심 행동 버튼 (내 방 만들기 / 샘플 미리보기) */}
-        <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-            className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[13.5px] font-bold shadow-xs cursor-pointer transition-colors"
-          >
-            {primaryCtaLabel}
-          </button>
-
+      {/* 2단: 위 설명 섹션과 분리된 하단 액션 섹션 (좌측: 샘플 미리보기 토글 / 우측 끝: 방 만들기) + 같은 섹션 내 바로 아래 펼침 */}
+      <section className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setShowOnboardingPreview((prev) => !prev)}
@@ -290,15 +284,23 @@ export const SampleSharedRoomExperienceCard: React.FC<{
                 : 'bg-teal-50/80 hover:bg-teal-100/80 border-teal-300 text-teal-900'
             }`}
           >
-            {showOnboardingPreview ? '샘플 가족방 미리보기 접기 ▴' : '온보딩 샘플 가족방 미리보기 ▾'}
+            {showOnboardingPreview
+              ? `샘플 ${dedicatedRoomLabel} 미리보기 접기 ▴`
+              : `온보딩 샘플 ${dedicatedRoomLabel} 미리보기 ▾`}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+            className="ml-auto px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[13.5px] font-bold shadow-xs cursor-pointer transition-colors"
+          >
+            {primaryCtaLabel}
           </button>
         </div>
-      </section>
 
-      {/* 2단: 온보딩 페이지에 구현된 사진 공유 샘플 체험 & Before/After 활용 사례 그대로 펼쳐보기 */}
-      {showOnboardingPreview && (
-        <section className="p-6 sm:p-7 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        {showOnboardingPreview && (
+          <div className="pt-5 border-t border-slate-200 flex flex-col gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[11.5px] font-bold">
@@ -476,16 +478,17 @@ export const SampleSharedRoomExperienceCard: React.FC<{
             <span className="text-[13px] font-semibold text-slate-700 break-keep">
               미리보기로 확인하셨다면, 이제 내 기기에 자동 분류된 사진으로 우리 {roomTypeKo} 사진방을 바로 만들어 보세요.
             </span>
-            <button
-              type="button"
-              onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-              className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[13px] font-bold shadow-xs cursor-pointer transition-colors"
-            >
-              {primaryCtaLabel} →
-            </button>
+              <button
+                type="button"
+                onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[13px] font-bold shadow-xs cursor-pointer transition-colors"
+              >
+                {primaryCtaLabel} →
+              </button>
+            </div>
           </div>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   );
 };
