@@ -583,7 +583,7 @@ export const MobileAppView: React.FC = () => {
           ? { paddingBottom: 'calc(var(--ghosti-kb-inset, 0px) + 28px)' }
           : undefined
       }
-      className={`bg-white text-slate-900 flex flex-col min-h-screen min-h-dvh mx-auto relative ${
+      className={`${activeLoungeType === 'personal' ? 'bg-white' : 'bg-[#D8E1EC]'} text-slate-900 flex flex-col min-h-screen min-h-dvh mx-auto relative ${
         isLandscapeCompact
           ? 'w-full max-w-5xl pb-6'
           : `max-w-xl ${currentSubmenus.length > 0 ? 'pb-24' : 'pb-8'}`
@@ -1035,15 +1035,20 @@ export const MobileAppView: React.FC = () => {
             )
           )}
 
-          {activeLoungeType !== 'personal' && <LoungeFeedContextBanner />}
-
-          {activeLoungeType === 'personal' && <MobileCleanerRescueBanner />}
-
-          {activeLoungeType === 'personal' && <Stage1MinimalCarePreview />}
-
-          {activeLoungeType === 'personal' && <MobileUnusedAppsCleanerCard />}
-
-          {activeLoungeType !== 'work' && <VoiceHeroStage />}
+          {activeLoungeType !== 'personal' && activeLoungeType !== 'work' ? (
+            <div className="p-3.5 rounded-2xl bg-white border border-slate-300 shadow-xs flex flex-col gap-3">
+              <LoungeFeedContextBanner />
+              <VoiceHeroStage />
+            </div>
+          ) : (
+            <>
+              {activeLoungeType !== 'personal' && <LoungeFeedContextBanner />}
+              {activeLoungeType === 'personal' && <MobileCleanerRescueBanner />}
+              {activeLoungeType === 'personal' && <Stage1MinimalCarePreview />}
+              {activeLoungeType === 'personal' && <MobileUnusedAppsCleanerCard />}
+              {activeLoungeType !== 'work' && <VoiceHeroStage />}
+            </>
+          )}
 
           {activeLoungeType === 'personal' &&
             ((hasExecutedUserSearch && Boolean(activeQuery.trim())) ||
@@ -1083,7 +1088,14 @@ export const MobileAppView: React.FC = () => {
               searchSpace === 'video' ||
               searchSpace === 'vault' ||
               (hasExecutedUserSearch && Boolean(activeQuery.trim()))) && (
-          <div id="ghosti-search-results" className="scroll-mt-36">
+          <div
+            id="ghosti-search-results"
+            className={`scroll-mt-36 ${
+              activeLoungeType !== 'personal'
+                ? 'p-3.5 rounded-2xl bg-white border border-slate-300 shadow-xs'
+                : ''
+            }`}
+          >
             {searchSpace === 'video' ? (() => {
               const displayVideos =
                 !hasExecutedUserSearch && matchedVideoScenes.length === 0

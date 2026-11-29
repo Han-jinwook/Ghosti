@@ -13,15 +13,17 @@ export const GhostAssistantPane: React.FC = () => {
   return (
     <>
       {activeLoungeType === 'personal' ? (
-        <>
+        <div className="flex-1 w-full min-h-full bg-[#D8E1EC]">
           <Stage1MinimalCarePreview />
           <div className="w-full max-w-[1640px] mx-auto px-4 sm:px-6 md:px-8 pb-4">
             <MobileCleanerRescueBanner />
           </div>
-        </>
+        </div>
       ) : (
         <GhostSecretaryFirstGuard>
-          <LoungeIndexingWaitingRoom />
+          <div className="flex-1 w-full min-h-full bg-[#D8E1EC]">
+            <LoungeIndexingWaitingRoom />
+          </div>
         </GhostSecretaryFirstGuard>
       )}
     </>

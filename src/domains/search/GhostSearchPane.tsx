@@ -257,7 +257,9 @@ export const GhostSearchPane: React.FC<{
     <>
       {desktopTab === 'trial' && activeLoungeType === 'work' && (
         <GhostSecretaryFirstGuard>
-          <LoungeView />
+          <div className="flex-1 w-full min-h-full bg-[#D8E1EC]">
+            <LoungeView />
+          </div>
         </GhostSecretaryFirstGuard>
       )}
 
@@ -280,32 +282,46 @@ export const GhostSearchPane: React.FC<{
           <GhostSearchTrainingPage />
         ) : (
           <GhostSecretaryFirstGuard>
-            <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-8 flex flex-col gap-6">
-              {activeLoungeType === 'work' ? (
-                <LoungeFeedContextBanner />
-              ) : (
-                <>
-                  <div className="w-full flex flex-col gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 px-0.5">
-                      <h1 className="text-[20px] md:text-[22px] text-slate-900 font-bold tracking-tight">
-                        {activeLoungeType === 'personal'
-                          ? '내 기기 검색'
-                          : activeLoungeType === 'family'
-                          ? `${activeFamilyRoom} 가족 사진방`
-                          : activeLoungeType === 'club'
-                          ? '동호회 · 모임 사진방'
-                          : '동창회 사진방'}
-                      </h1>
+            <div className="flex-1 w-full min-h-full bg-[#D8E1EC]">
+              <main className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-8 pb-20 flex flex-col gap-5">
+                {activeLoungeType === 'work' ? (
+                  <LoungeFeedContextBanner />
+                ) : (
+                  <>
+                    {/* 1단: 공유방 헤더 타이틀 & 한 줄 정체성 설명 (2귀신 UI 스타일) */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-0.5 cursor-default">
+                      <div className="flex flex-col gap-1">
+                        <h1 className="text-[22px] sm:text-[25px] font-extrabold text-slate-900 tracking-tight">
+                          {activeLoungeType === 'personal'
+                            ? '내 기기 검색'
+                            : activeLoungeType === 'family'
+                            ? `${activeFamilyRoom} 가족 사진방`
+                            : activeLoungeType === 'club'
+                            ? '동호회 · 모임 사진방'
+                            : '동창회 사진방'}
+                        </h1>
+                        <p className="text-[14.5px] sm:text-[15.5px] font-bold text-slate-800 leading-snug break-keep">
+                          {activeLoungeType === 'personal'
+                            ? '파일 이름 몰라도 열지 않고 1초 소환 — 사진, 동영상 장면, 문서 본문까지 바로 찾아줍니다.'
+                            : activeLoungeType === 'family'
+                            ? '인원·장수 제한 없이 가족끼리 고화질 원본 그대로 공유하고, 인물·장소·날짜로 1초 만에 찾습니다.'
+                            : activeLoungeType === 'club'
+                            ? '모임·라운딩·여행 고화질 원본 사진과 영상을 한곳에 모아 회원들과 함께 감상하고 검색합니다.'
+                            : '그 시절 추억 사진부터 최근 동창 모임 근황까지, 연도·이름으로 1초 만에 찾아 다 같이 감상합니다.'}
+                        </p>
+                      </div>
                     </div>
 
-                    <LoungeFeedContextBanner />
+                    {/* 2단: 상단 액션·초대·검색 스테이지 화이트 카드 */}
+                    <div className="w-full p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3.5">
+                      <LoungeFeedContextBanner />
 
-                    <VoiceHeroStage />
-                  </div>
+                      <VoiceHeroStage />
+                    </div>
 
-                  {showCanvasResults && (
-                    <div id="ghosti-search-results" className="scroll-mt-20">
-                      {searchSpace === 'video' ? (
+                    {showCanvasResults && (
+                      <div id="ghosti-search-results" className="scroll-mt-20 p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
+                        {searchSpace === 'video' ? (
                         <section className="flex flex-col gap-4">
                           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                             <div className="flex flex-wrap items-center gap-2">
@@ -1004,7 +1020,8 @@ export const GhostSearchPane: React.FC<{
                   )}
                 </>
               )}
-            </main>
+              </main>
+            </div>
           </GhostSecretaryFirstGuard>
         ))
       )}

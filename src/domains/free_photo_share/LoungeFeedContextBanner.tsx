@@ -706,9 +706,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
             >
               <span>{activeJoinedRoomMeta ? '이 초대방 링크 복사' : '가족방 초대 링크 복사'}</span>
             </button>
+            <GhostCastLiveToolbar loungeLabel={`패밀리 [${activeFamilyRoom}]`} />
           </div>
         </div>
-        <GhostCastLiveToolbar loungeLabel={`패밀리 [${activeFamilyRoom}]`} />
         {renderStorageCheckAndSyncDetail()}
       </div>
     );
@@ -898,10 +898,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
             >
               <span>모임방 초대 링크 복사</span>
             </button>
+            <GhostCastLiveToolbar loungeLabel="동호회·모임 사진 공유방" />
           </div>
         </div>
-
-        <GhostCastLiveToolbar loungeLabel="동호회·모임 사진 공유방" />
 
         {/* 남은 용량 대비 가능/불가능 안내 및 내 기기 저장 폴더 열기 */}
         {renderStorageCheckAndSyncDetail()}
@@ -957,10 +956,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
           >
             <span>동창회 초대 링크 복사</span>
           </button>
+          <GhostCastLiveToolbar loungeLabel="동창회 사진 공유방" />
         </div>
       </div>
-
-      <GhostCastLiveToolbar loungeLabel="동창회 사진 공유방" />
 
       {renderStorageCheckAndSyncDetail()}
     </div>

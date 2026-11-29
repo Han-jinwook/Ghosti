@@ -711,9 +711,9 @@ export const LoungeIndexingWaitingRoom: React.FC = () => {
       )}
 
       {/* 새로 올라온 사진 정리함 그리드 */}
-      <section className="flex flex-col gap-3">
+      <section className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <span className="font-headline-sm text-[15.5px] text-white font-bold">
+          <span className="font-headline-sm text-[15.5px] text-slate-900 font-bold">
             최근 올라온 사진 ({queuePhotos.length}장)
           </span>
           <button

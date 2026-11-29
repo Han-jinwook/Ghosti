@@ -73,7 +73,7 @@ export const DeviceIntegrationBeforeAfterShowcase: React.FC<
   return (
     <div
       data-testid="device-integration-before-after-showcase"
-      className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden"
+      className="rounded-2xl bg-white border border-slate-300 shadow-sm overflow-hidden"
     >
       <div
         role="button"

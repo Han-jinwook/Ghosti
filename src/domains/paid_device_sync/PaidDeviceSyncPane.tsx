@@ -12,18 +12,20 @@ export const PaidDeviceSyncPane: React.FC = () => {
   return (
     <>
       {desktopTab === 'sync' && (
-        <main className="flex-1 w-full max-w-[1160px] mx-auto px-5 md:px-8 py-7 flex flex-col gap-4">
-          <GhostSecretaryFirstGuard>
-            {activeLoungeType === 'personal' ? (
-              <>
-                <DeviceIntegrationBeforeAfterShowcase isStoreAppMode={hidePricingForStore} />
+        <div className="flex-1 w-full min-h-full bg-[#D8E1EC]">
+          <main className="w-full max-w-[1160px] mx-auto px-4 sm:px-6 md:px-8 py-6 pb-20 flex flex-col gap-5">
+            <GhostSecretaryFirstGuard>
+              {activeLoungeType === 'personal' ? (
+                <>
+                  <DeviceIntegrationBeforeAfterShowcase isStoreAppMode={hidePricingForStore} />
+                  <LoungeCustomSettingsHeader />
+                </>
+              ) : (
                 <LoungeCustomSettingsHeader />
-              </>
-            ) : (
-              <LoungeCustomSettingsHeader />
-            )}
-          </GhostSecretaryFirstGuard>
-        </main>
+              )}
+            </GhostSecretaryFirstGuard>
+          </main>
+        </div>
       )}
     </>
   );

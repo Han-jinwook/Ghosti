@@ -141,11 +141,11 @@ export const GhostCastLiveToolbar: React.FC<{ loungeLabel?: string }> = () => {
 
   // 2) '사진 공유방(패밀리 / 동호회·동창회)'에서는 [💻 모니터로 크게 보기] + [📡 다 같이 보기] 버튼만 깔끔하게 노출
   return (
-    <div className="w-full flex flex-wrap items-center justify-end gap-1.5">
+    <div className="inline-flex flex-wrap items-center gap-1.5">
       <button
         type="button"
         onClick={() => dispatchGhostCastLiveCommand({ action: 'OPEN_MONITOR_CAST' })}
-        className="px-3 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-cyan-400/40 text-cyan-300 text-[11.5px] font-bold flex items-center gap-1 transition-all cursor-pointer"
+        className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-cyan-400/40 text-cyan-300 text-[11.5px] font-bold flex items-center gap-1 transition-all cursor-pointer"
       >
         <span>모니터로 크게 보기</span>
       </button>
@@ -153,7 +153,7 @@ export const GhostCastLiveToolbar: React.FC<{ loungeLabel?: string }> = () => {
       <button
         type="button"
         onClick={() => dispatchGhostCastLiveCommand({ action: 'TOGGLE_PHOTO_SYNC' })}
-        className={`px-3 py-1 rounded-xl border text-[11.5px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+        className={`px-3 py-2 rounded-xl border text-[11.5px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
           photoSyncActive
             ? 'bg-slate-900 text-white border-emerald-300'
             : syncToolbarStatus.remoteOngoing

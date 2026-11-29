@@ -706,120 +706,122 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
         </div>
       </header>
 
-      {/* 공유 라운지 본문 상단 서브탭 */}
+      {/* 공유 라운지 본문 상단 서브탭 (2귀신 UI와 동일한 본문 바탕색 #D8E1EC 일체화) */}
       {activeLoungeType !== 'personal' && (
-        <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pt-5 pb-1 flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {activeLoungeType === 'family' ? (
-                FAMILY_ROOMS.map((room) => {
-                  const roomActive =
-                    !activeJoinedRoomMeta &&
-                    activeFamilyRoom === room &&
-                    desktopTab === 'dashboard';
-                  return (
-                    <button
-                      key={room}
-                      type="button"
-                      data-own-room={room}
-                      onClick={() => {
-                        selectOwnSharedRoom('family', room);
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
-                        roomActive
-                          ? 'bg-teal-600 text-white border-teal-600 font-semibold'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {room}
-                    </button>
-                  );
-                })
-              ) : (
-                <button
-                  type="button"
-                  data-own-lounge={activeLoungeType}
-                  onClick={() => {
-                    if (activeLoungeType === 'work') {
-                      setDesktopTab('dashboard');
-                    } else {
-                      selectOwnSharedRoom(activeLoungeType);
-                    }
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer ${
-                    !activeJoinedRoomMeta && desktopTab === 'dashboard'
-                      ? 'bg-teal-600 text-white border-teal-600 font-semibold'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  {activeLoungeType === 'work'
-                    ? '업무 공유 (S:)'
-                    : activeLoungeType === 'club'
-                    ? '내 동호회·모임 앨범'
-                    : '내 동창회 앨범'}
-                </button>
-              )}
+        <div className="w-full bg-[#D8E1EC]">
+          <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pt-5 pb-1 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeLoungeType === 'family' ? (
+                  FAMILY_ROOMS.map((room) => {
+                    const roomActive =
+                      !activeJoinedRoomMeta &&
+                      activeFamilyRoom === room &&
+                      desktopTab === 'dashboard';
+                    return (
+                      <button
+                        key={room}
+                        type="button"
+                        data-own-room={room}
+                        onClick={() => {
+                          selectOwnSharedRoom('family', room);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs ${
+                          roomActive
+                            ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        {room}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <button
+                    type="button"
+                    data-own-lounge={activeLoungeType}
+                    onClick={() => {
+                      if (activeLoungeType === 'work') {
+                        setDesktopTab('dashboard');
+                      } else {
+                        selectOwnSharedRoom(activeLoungeType);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer shadow-2xs ${
+                      !activeJoinedRoomMeta && desktopTab === 'dashboard'
+                        ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {activeLoungeType === 'work'
+                      ? '업무 공유 (S:)'
+                      : activeLoungeType === 'club'
+                      ? '내 동호회·모임 앨범'
+                      : '내 동창회 앨범'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                {currentSubmenus
+                  .filter((sub) => !(sub.id === 'trial' && isCurrentLoungeSubscribed))
+                  .map((sub) => {
+                    const isSubActive =
+                      desktopTab === sub.id ||
+                      (sub.id === 'dashboard' && desktopTab === 'trial');
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setDesktopTab(sub.id)}
+                        className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors whitespace-nowrap cursor-pointer shadow-2xs ${
+                          isSubActive
+                            ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        {sub.label}
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-              {currentSubmenus
-                .filter((sub) => !(sub.id === 'trial' && isCurrentLoungeSubscribed))
-                .map((sub) => {
-                  const isSubActive =
-                    desktopTab === sub.id ||
-                    (sub.id === 'dashboard' && desktopTab === 'trial');
+            {activeLoungeType !== 'work' && joinedSharedRooms.length > 0 && (
+              <div
+                aria-label="초대받은 공유방 목록"
+                className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-xl border bg-white/95 border-slate-300 shadow-2xs"
+              >
+                <span className="text-[12px] font-semibold text-slate-600 shrink-0 whitespace-nowrap mr-1">
+                  참여 중인 초대방 ({joinedSharedRooms.length})
+                </span>
+                {joinedSharedRooms.map((jr) => {
+                  const isJoinedActive =
+                    activeJoinedRoomMeta?.roomId === jr.roomId && desktopTab === 'dashboard';
+                  const shortRoomLabel =
+                    jr.loungeType === 'family'
+                      ? jr.familyRoom
+                      : jr.roomTitle.replace(/^[⛰️🎓🏠🏡🌸\s]+/, '').trim() ||
+                        (jr.loungeType === 'club' ? '동호회·모임' : '동창회');
                   return (
                     <button
-                      key={sub.id}
+                      key={jr.roomId}
                       type="button"
-                      onClick={() => setDesktopTab(sub.id)}
-                      className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors whitespace-nowrap cursor-pointer ${
-                        isSubActive
+                      data-joined-room-id={jr.roomId}
+                      onClick={() => selectJoinedSharedRoom(jr)}
+                      className={`px-2.5 py-1 rounded-md text-[12px] font-medium border transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                        isJoinedActive
                           ? 'bg-teal-600 text-white border-teal-600 font-semibold'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
                       }`}
                     >
-                      {sub.label}
+                      {jr.masterNickname} · {shortRoomLabel}
                     </button>
                   );
                 })}
-            </div>
+              </div>
+            )}
           </div>
-
-          {activeLoungeType !== 'work' && joinedSharedRooms.length > 0 && (
-            <div
-              aria-label="초대받은 공유방 목록"
-              className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-lg border bg-slate-50 border-slate-200"
-            >
-              <span className="text-[12px] font-medium text-slate-500 shrink-0 whitespace-nowrap mr-1">
-                참여 중인 초대방 ({joinedSharedRooms.length})
-              </span>
-              {joinedSharedRooms.map((jr) => {
-                const isJoinedActive =
-                  activeJoinedRoomMeta?.roomId === jr.roomId && desktopTab === 'dashboard';
-                const shortRoomLabel =
-                  jr.loungeType === 'family'
-                    ? jr.familyRoom
-                    : jr.roomTitle.replace(/^[⛰️🎓🏠🏡🌸\s]+/, '').trim() ||
-                      (jr.loungeType === 'club' ? '동호회·모임' : '동창회');
-                return (
-                  <button
-                    key={jr.roomId}
-                    type="button"
-                    data-joined-room-id={jr.roomId}
-                    onClick={() => selectJoinedSharedRoom(jr)}
-                    className={`px-2.5 py-1 rounded-md text-[12px] font-medium border transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
-                      isJoinedActive
-                        ? 'bg-teal-600 text-white border-teal-600 font-semibold'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {jr.masterNickname} · {shortRoomLabel}
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
       )}
 
@@ -829,43 +831,45 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
         (() => {
           const inviteMeta = readCurrentInviteDisplayMeta(activeLoungeType, activeFamilyRoom);
           return (
-            <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pt-2">
-              <div className="px-4 py-2.5 rounded-xl border bg-slate-50 border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[12.5px] font-semibold text-slate-900">
-                    {inviteMeta.inviteToken && !inviteMeta.isHostVerified && isLoadingSharedRoomPhotos && !activeSharedRoomId
-                      ? `${inviteMeta.roomTitle} 불러오는 중...`
-                      : `${inviteMeta.hostName} 님의 공유방 (${inviteMeta.roomTitle})`}
-                  </span>
-                  <span className="text-[12px] text-slate-500">
-                    로그인 없이 사진을 둘러볼 수 있습니다.
-                  </span>
-                  {!inviteMeta.hasExplicitUrlInvite && hasAuthenticatedHubAccountSession() && (
-                    <button
-                      type="button"
-                      onClick={() => setIsGuestPreviewMode(false)}
-                      className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-medium cursor-pointer"
-                    >
-                      내 방으로 돌아가기
-                    </button>
-                  )}
-                </div>
+            <div className="w-full bg-[#D8E1EC]">
+              <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pt-2">
+                <div className="px-4 py-2.5 rounded-xl border bg-white border-slate-300 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[12.5px] font-semibold text-slate-900">
+                      {inviteMeta.inviteToken && !inviteMeta.isHostVerified && isLoadingSharedRoomPhotos && !activeSharedRoomId
+                        ? `${inviteMeta.roomTitle} 불러오는 중...`
+                        : `${inviteMeta.hostName} 님의 공유방 (${inviteMeta.roomTitle})`}
+                    </span>
+                    <span className="text-[12px] text-slate-500">
+                      로그인 없이 사진을 둘러볼 수 있습니다.
+                    </span>
+                    {!inviteMeta.hasExplicitUrlInvite && hasAuthenticatedHubAccountSession() && (
+                      <button
+                        type="button"
+                        onClick={() => setIsGuestPreviewMode(false)}
+                        className="px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11.5px] font-medium cursor-pointer"
+                      >
+                        내 방으로 돌아가기
+                      </button>
+                    )}
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    { label: '내 사진 올리기', reason: '내 사진 올리기' },
-                    { label: '원본 일괄 저장', reason: '원본 일괄 저장' },
-                    { label: '새 사진 알림', reason: '새 사진 알림 받기' },
-                  ].map((trig) => (
-                    <button
-                      key={trig.label}
-                      type="button"
-                      onClick={() => triggerGuestJoinWall(trig.reason)}
-                      className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-medium cursor-pointer"
-                    >
-                      {trig.label}
-                    </button>
-                  ))}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: '내 사진 올리기', reason: '내 사진 올리기' },
+                      { label: '원본 일괄 저장', reason: '원본 일괄 저장' },
+                      { label: '새 사진 알림', reason: '새 사진 알림 받기' },
+                    ].map((trig) => (
+                      <button
+                        key={trig.label}
+                        type="button"
+                        onClick={() => triggerGuestJoinWall(trig.reason)}
+                        className="px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11.5px] font-medium cursor-pointer"
+                      >
+                        {trig.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>

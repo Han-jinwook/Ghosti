@@ -160,7 +160,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
 
   return (
     <div
-      className={`rounded-xl bg-white border border-slate-200 flex flex-col gap-3 ${
+      className={`rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3 ${
         compact ? 'p-3.5' : 'p-4 md:p-5'
       }`}
     >

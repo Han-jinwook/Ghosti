@@ -501,15 +501,15 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
       : 'https://ghosti.sundreamer.app/?lounge=personal&tab=sync';
 
     return (
-      <div className="flex flex-col gap-4">
-        {/* 상단 헤더 */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
-          <div>
-            <h1 className="text-[18px] md:text-[20px] font-bold text-slate-900 tracking-tight">
+      <div className="flex flex-col gap-5">
+        {/* 상단 헤더 (2귀신 UI 스타일) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 cursor-default px-0.5">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-[22px] sm:text-[25px] font-extrabold tracking-tight text-slate-900">
               내 기기 통합
             </h1>
-            <p className="text-[13px] text-slate-500 mt-0.5">
-              같은 이메일로 로그인하면 내 PC와 스마트폰이 자동으로 연결됩니다.
+            <p className="text-[14.5px] sm:text-[15.5px] font-bold text-slate-800 leading-snug break-keep">
+              같은 이메일로 로그인하면 내 PC와 스마트폰이 하나로 이어집니다 — 글자·사진 1~2탭 직송부터 원격 문서 소환까지.
             </p>
           </div>
 
@@ -522,10 +522,10 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                 void refreshDeviceIntegrationState();
               }
             }}
-            className={`px-3.5 py-2 rounded-lg text-[12.5px] font-semibold cursor-pointer border transition-colors shrink-0 ${
+            className={`px-4 py-2.5 rounded-lg text-[13px] font-bold cursor-pointer border transition-all shrink-0 shadow-xs ${
               showInlineQrPanel
-                ? 'bg-teal-600 text-white border-teal-600'
-                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200'
+                ? 'bg-teal-600 text-white border-teal-700'
+                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
             }`}
           >
             {showInlineQrPanel ? '모바일 연결 QR 닫기' : '모바일 연결 QR'}
@@ -534,7 +534,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
 
         {/* QR 패널 */}
         {showInlineQrPanel && (
-          <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+          <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
               <div className="w-[88px] h-[88px] rounded-lg bg-white p-1.5 shrink-0 flex items-center justify-center border border-slate-200">
                 <QrCodeSvg value={qrConnectUrl} />
@@ -612,7 +612,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
         )}
 
         {/* 기기 3열 슬롯 카드 */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           {/* 기기 1 */}
           <div
             onClick={() => {
@@ -622,19 +622,19 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                 openZCoreGuideModal();
               }
             }}
-            className={`p-4 rounded-xl bg-white border border-slate-200 flex flex-col justify-between gap-2.5 transition-colors ${
-              isMainPcConnected ? '' : 'hover:border-slate-300 cursor-pointer'
+            className={`p-4 md:p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col justify-between gap-2.5 transition-all ${
+              isMainPcConnected ? '' : 'hover:border-teal-500 hover:shadow-md cursor-pointer'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-semibold text-slate-500">메인 PC</span>
+              <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold">메인 PC</span>
               <span
-                className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold ${
                   isMainPcConnected
-                    ? 'text-teal-700'
+                    ? 'bg-teal-50 text-teal-800 border border-teal-200'
                     : isLoggedInUser
-                    ? 'text-amber-700'
-                    : 'text-slate-400'
+                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                    : 'bg-slate-100 text-slate-500'
                 }`}
               >
                 <span
@@ -643,16 +643,16 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                       ? 'bg-teal-500'
                       : isLoggedInUser
                       ? 'bg-amber-500'
-                      : 'bg-slate-300'
+                      : 'bg-slate-400'
                   }`}
                 />
                 {isMainPcConnected ? '연결됨' : isLoggedInUser ? '엔진 대기' : '미연결'}
               </span>
             </div>
-            <p className="text-[14px] text-slate-900 font-semibold truncate">
+            <p className="text-[15px] text-slate-900 font-extrabold truncate">
               {pcPeers[0]?.display_name || '현재 PC'}
             </p>
-            <span className="text-[12px] text-slate-500">
+            <span className="text-[12.5px] text-slate-600 font-medium">
               {isMainPcConnected
                 ? '사진·문서 검색 및 클립보드 연동됨'
                 : isLoggedInUser
@@ -670,17 +670,17 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
               }
               setShowInlineQrPanel((v) => !v);
             }}
-            className="p-4 rounded-xl bg-white hover:border-slate-300 border border-slate-200 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+            className="p-4 md:p-5 rounded-2xl bg-white hover:border-teal-500 hover:shadow-md border border-slate-300 shadow-sm flex flex-col justify-between gap-2.5 cursor-pointer transition-all"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-semibold text-slate-500">스마트폰</span>
+              <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold">스마트폰</span>
               <span
-                className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold ${
                   realMobileConnected
-                    ? 'text-teal-700'
+                    ? 'bg-teal-50 text-teal-800 border border-teal-200'
                     : isLoggedInUser
-                    ? 'text-amber-700'
-                    : 'text-slate-400'
+                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                    : 'bg-slate-100 text-slate-500'
                 }`}
               >
                 <span
@@ -689,17 +689,17 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                       ? 'bg-teal-500'
                       : isLoggedInUser
                       ? 'bg-amber-500'
-                      : 'bg-slate-300'
+                      : 'bg-slate-400'
                   }`}
                 />
                 {realMobileConnected ? '연결됨' : isLoggedInUser ? '연동 대기' : '미연결'}
               </span>
             </div>
-            <p className="text-[14px] text-slate-900 font-semibold truncate">
+            <p className="text-[15px] text-slate-900 font-extrabold truncate">
               {mobilePeers[0]?.display_name || '모바일 앱'}
             </p>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] text-slate-500">
+              <span className="text-[12.5px] text-slate-600 font-medium">
                 {realMobileConnected
                   ? '사진 백업 및 원격 검색 연동됨'
                   : isLoggedInUser
@@ -736,18 +736,20 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
               setSubPcLinkCopied(true);
               setTimeout(() => setSubPcLinkCopied(false), 3000);
             }}
-            className="p-4 rounded-xl bg-white hover:border-slate-300 border border-slate-200 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+            className="p-4 md:p-5 rounded-2xl bg-white hover:border-teal-500 hover:shadow-md border border-slate-300 shadow-sm flex flex-col justify-between gap-2.5 cursor-pointer transition-all"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-semibold text-slate-500">추가 PC</span>
+              <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold">추가 PC</span>
               <span
-                className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium ${
-                  subPcConnected || subPcLinkCopied ? 'text-teal-700' : 'text-slate-400'
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold ${
+                  subPcConnected || subPcLinkCopied
+                    ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                    : 'bg-slate-100 text-slate-500'
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    subPcConnected || subPcLinkCopied ? 'bg-teal-500' : 'bg-slate-300'
+                    subPcConnected || subPcLinkCopied ? 'bg-teal-500' : 'bg-slate-400'
                   }`}
                 />
                 {subPcLinkCopied
@@ -757,11 +759,11 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                   : '추가 가능'}
               </span>
             </div>
-            <p className="text-[14px] text-slate-900 font-semibold truncate">
+            <p className="text-[15px] text-slate-900 font-extrabold truncate">
               {secondaryPcPeer?.display_name || '회사 · 서브 PC'}
             </p>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] text-slate-500">
+              <span className="text-[12.5px] text-slate-600 font-medium">
                 {subPcLinkCopied
                   ? '다른 PC에서 접속 후 같은 이메일로 로그인하세요'
                   : subPcConnected
@@ -789,7 +791,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
         </div>
 
         {/* 백업 및 동기화 바 */}
-        <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-col gap-3">
+        <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-col gap-0.5">
               <span className="text-[13.5px] text-slate-900 font-semibold">
@@ -1052,7 +1054,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
   if (activeLoungeType === 'family') {
     const FAMILY_ROOMS: FamilyRoomId[] = ['우리집', '본가(친가)', '처가(친정)'];
     return (
-      <div className="p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
+      <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[17px] text-slate-900 font-bold">가족 공유방 관리</h2>
@@ -1147,7 +1149,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
   if (activeLoungeType === 'club' || activeLoungeType === 'student') {
     const isAlumniRoom = activeLoungeType === 'student';
     return (
-      <div className="p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
+      <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[17px] text-slate-900 font-bold">
