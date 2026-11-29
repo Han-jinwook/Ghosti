@@ -1,12 +1,14 @@
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 1PC 단일 계정 점유 · 배포 트랙 이원화)
 
-- **최종 갱신 일시**: 2026-11-28 00:34 (KST)
+- **최종 갱신 일시**: 2026-11-30 02:55 (KST)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.13.50`** (MS 공인 코드서명 `CN=썬드림주식회사` · `https://krc.codesigning.azure.net/` 개통) · Netlify 웹 배포 실시간 최신 번들 빌드 완료 · 양대 모바일 스토어 **`v1.0.129 (129)`**
-- **세션 창 제목**: `4귀신 7종완결체크아웃`
+- **최신 배포 버전**: **`Merlin Z-Core v2.14.32`** (MS 공인 코드서명 `CN=썬드림주식회사` · `https://krc.codesigning.azure.net/` 개통) · Netlify 웹 배포 실시간 최신 번들 빌드 완료 · 양대 모바일 스토어 **`v1.0.131 (131)`**
+- **세션 창 제목**: `4귀신 업무공유UI정돈`
 
-## 1. 금일(2026-11-27) 주요 해결 이슈 및 완료 내역
+## 1. 금일(2026-11-29 ~ 11-30) 주요 해결 이슈 및 완료 내역
+0. **`5. 업무 공유 (S:)` · `3. 사진 공유` · `4. 내 기기 통합` 본문 바탕색(`#D8E1EC`) 및 화이트 카드 입체 대비 정돈 (`40bc3748`)**
+   - `2귀신`(`귀신검색`) UI 톤앤매너에 맞춰 `PaidWorkSharePane.tsx`, `WorkLoungeB2BHub.tsx`, `WorkLoungeBeforeAfterShowcase.tsx`, `WorkLoungeBillingGateBanner.tsx`, `WorkLoungeDocListAndSidePeek.tsx`, `WorkLoungeHostAdminPanels.tsx`, `PaidDeviceSyncPane.tsx`, `GhostSearchPane.tsx` 전반에 본문 배경색(`bg-[#D8E1EC]`)과 순백 카드(`rounded-2xl bg-white border-slate-300 shadow-sm`), 상단 페이지 정체성 타이틀·슬로건을 일관되게 반영.
 1. **업무 공유 누락 7건 멀린님 최종 확정안 정공법 완결 및 엣지 무결성 검증 (`v2.13.50`)**
    - **① 🛡️ 백업 PC(예비 서버 1·2호) 정공법 완결**: 로컬/외장/NAS 및 팀원 PC(1·2호) P2P 단방향 자동 백업 미러링(`mirror-from-tunnel`) + 파일당 최근 5개 버전 타임머신(`_versions/` 보관 및 목록·1클릭 복원 UI) + `<10GB` 사전 경고 및 2호 경로 자동 우회 + Split-Brain 방지를 위한 **`[⚡ 이 백업 PC를 대장 PC로 즉시 승격]` 1클릭 수동 승격**(`promote-master` 로컬 `S:` 마운트·아웃바운드 터널 기동 + 서버 `work_promote_backup_to_master` 전파) 완비.
    - **② `[↩️ 1초 실행 취소(Undo)]` 용량 무관 100% 실물 파일 복원**: `/__work/restore-deleted` + 서버 `work_restore_deleted_file` 연동으로 512KB 초과 대용량 문서 및 원격 삭제 파일까지 OS 휴지통·임시 금고에서 100% 실물 복원 및 재삭제 방지 완비.
