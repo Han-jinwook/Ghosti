@@ -1178,7 +1178,6 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                           <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
                             실제 동작 화면을 짧은 영상으로 바로 확인하세요
                           </h2>
-                          <span className="text-[12px] text-slate-500">클릭 시 즉시 재생</span>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
