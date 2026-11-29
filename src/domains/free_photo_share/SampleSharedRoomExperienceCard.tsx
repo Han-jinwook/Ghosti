@@ -3,6 +3,7 @@ import type { FamilyRoomId, LoungeType } from '../../types/saysee';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 import { parseShareInviteInput } from '../../services/shareInviteDeepLinkBridge';
 import { SHOWROOM_BEFORE_AFTER_MENU_CASES } from '../../components/showroom/showroomDataAndUtils';
+import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
 
 export const SAMPLE_FAMILY_PHOTOS: string[] = [
   'TRV_20250720_1136.jpg',
@@ -80,6 +81,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
   familyRoom: FamilyRoomId;
 }> = ({ loungeType, familyRoom }) => {
   const isLoadingSharedRoomPhotos = useSaySeeStore((s) => s.isLoadingSharedRoomPhotos);
+  const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
   const [showInvitePasteBox, setShowInvitePasteBox] = useState(false);
   const [invitePasteDraft, setInvitePasteDraft] = useState('');
   const [showOnboardingPreview, setShowOnboardingPreview] = useState(false);
@@ -87,19 +89,22 @@ export const SampleSharedRoomExperienceCard: React.FC<{
   const [selectedGroupKey, setSelectedGroupKey] = useState<'summer2024' | 'outing2026'>('summer2024');
   const [pickedSamplePhoto, setPickedSamplePhoto] = useState<string>(SAMPLE_FAMILY_PHOTOS[0]);
 
+  const resolvedFamilyLabel = getFamilyRoomDisplayName(familyRoom);
   const roomTypeKo =
     loungeType === 'club'
       ? '동호회·모임'
       : loungeType === 'student'
       ? '동창회'
-      : `${familyRoom} 가족`;
+      : resolvedFamilyLabel.endsWith('방')
+      ? resolvedFamilyLabel.replace(/방$/, '')
+      : `${resolvedFamilyLabel} 가족`;
 
   const primaryCtaLabel =
     loungeType === 'club'
       ? '자동 분류된 모임 사진 확인하고 방 열기'
       : loungeType === 'student'
       ? '자동 분류된 동창회 사진 확인하고 방 열기'
-      : `자동 분류된 ${familyRoom} 가족 사진 확인하고 방 열기`;
+      : `자동 분류된 ${roomTypeKo} 사진 확인하고 방 열기`;
 
   if (isLoadingSharedRoomPhotos) {
     return (
@@ -189,14 +194,14 @@ export const SampleSharedRoomExperienceCard: React.FC<{
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13.5px] font-bold text-slate-900">
-                2. 카톡 만료·화질 저하 없는 원본
+                2. 중복 정리 후 고화질 원본만 공유
               </span>
               <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold">
                 평생 0원
               </span>
             </div>
             <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              단톡방처럼 2주 뒤 만료되거나 화질이 깨지지 않으며, 초대받은 가족·회원은 가입 없이 0.1초 만에 구경하고 원본을 받습니다.
+              여러 번 찍힌 중복·흔들린 사진은 알아서 걸러내고 가장 선명한 고화질 원본만 남기며, 카톡처럼 만료되거나 화질이 깨지지 않습니다.
             </p>
           </div>
 

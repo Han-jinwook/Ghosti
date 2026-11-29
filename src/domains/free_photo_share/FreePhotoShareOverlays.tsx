@@ -26,6 +26,7 @@ import {
 import { registerLocalPhotoPreviewDataUrl } from '../../services/sharedPhotoRoomSupabase';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { parseWorkInviteInput } from '../../services/workRoomSyncService';
+import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
 
 const PERSISTENT_BATCH_THUMB_CACHE = new Map<string, string>();
 const INFLIGHT_BATCH_THUMB_IDS = new Set<string>();
@@ -76,13 +77,14 @@ export const FreePhotoShareOverlays: React.FC = () => {
     [selectedSharedUploadIds]
   );
 
+  const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
   const activeSharedRoomTitle = activeJoinedRoomMeta
     ? `${activeJoinedRoomMeta.masterNickname} · ${activeJoinedRoomMeta.roomTitle}`
     : activeLoungeType === 'club'
     ? '동호회·모임 앨범'
     : activeLoungeType === 'student'
     ? '동창회 앨범'
-    : `${activeFamilyRoom} 패밀리 앨범`;
+    : `${getFamilyRoomDisplayName(activeFamilyRoom)} 패밀리 앨범`;
 
   const uploadableLocalPhotos = useMemo(() => {
     const currentRoomCorpus = resolveLoungePhotoCorpus({

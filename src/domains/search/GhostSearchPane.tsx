@@ -28,6 +28,7 @@ import { GhostSearchTrainingPage } from '../../components/ghostDojo/GhostSearchT
 import { GhostSecretaryFirstGuard } from '../../components/GhostSecretaryFirstGuard';
 import { useDashboardNavStore } from '../shared/dashboardNavState';
 import { SampleSharedRoomExperienceCard } from '../free_photo_share/SampleSharedRoomExperienceCard';
+import { useCustomFamilyRoomSlots } from '../free_photo_share/customFamilyRoomSlots';
 import {
   evaluateSharedPhotoDeletePermission,
   readHostRetainsHidePermission,
@@ -83,6 +84,7 @@ export const GhostSearchPane: React.FC<{
     () => resolveCurrentUserIdentityTokens(merlinAuth?.email),
     [merlinAuth?.email]
   );
+  const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
 
   const { setOcrModalPhoto } = useDashboardNavStore();
   const lastWatchSigRef = useRef<string>('');
@@ -298,7 +300,10 @@ export const GhostSearchPane: React.FC<{
                           {activeLoungeType === 'personal'
                             ? '내 기기 검색'
                             : activeLoungeType === 'family'
-                            ? `${activeFamilyRoom} 가족 사진방`
+                            ? (() => {
+                                const label = getFamilyRoomDisplayName(activeFamilyRoom);
+                                return label.endsWith('방') ? label : `${label} 가족 사진방`;
+                              })()
                             : activeLoungeType === 'club'
                             ? '동호회 · 모임 사진방'
                             : '동창회 사진방'}
@@ -307,10 +312,10 @@ export const GhostSearchPane: React.FC<{
                           {activeLoungeType === 'personal'
                             ? '파일 이름 몰라도 열지 않고 1초 소환 — 사진, 동영상 장면, 문서 본문까지 바로 찾아줍니다.'
                             : activeLoungeType === 'family'
-                            ? '인원·장수 제한 없이 가족끼리 고화질 원본 그대로 공유하고, 인물·장소·날짜로 1초 만에 찾습니다.'
+                            ? '중복·흔들린 사진은 알아서 정리하고 가장 선명한 고화질 원본만 남겨 공유하며, 인물·장소·날짜로 1초 만에 찾습니다.'
                             : activeLoungeType === 'club'
-                            ? '모임·라운딩·여행 고화질 원본 사진과 영상을 한곳에 모아 회원들과 함께 감상하고 검색합니다.'
-                            : '그 시절 추억 사진부터 최근 동창 모임 근황까지, 연도·이름으로 1초 만에 찾아 다 같이 감상합니다.'}
+                            ? '중복·연사 사진은 깔끔하게 정리하고 가장 선명한 고화질 원본만 모아 회원들과 함께 감상하고 검색합니다.'
+                            : '중복된 사진은 정리하고 선명한 고화질 원본만 남겨, 그 시절 추억부터 최근 동창 모임까지 1초 만에 찾아 감상합니다.'}
                         </p>
                       </div>
                     </div>

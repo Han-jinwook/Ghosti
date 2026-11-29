@@ -18,8 +18,10 @@ import {
 } from './dashboardNavState';
 import { readCurrentInviteDisplayMeta } from '../../services/shareInviteDeepLinkBridge';
 import { hasAuthenticatedHubAccountSession } from '../../services/supabaseClient';
-
-const FAMILY_ROOMS: FamilyRoomId[] = ['우리집', '본가(친가)', '처가(친정)'];
+import {
+  AddFamilyRoomModal,
+  useCustomFamilyRoomSlots,
+} from '../free_photo_share/customFamilyRoomSlots';
 
 const SidebarLineIcon: React.FC<{
   kind: 'secretary' | 'search' | 'photo' | 'sync' | 'work';
@@ -565,6 +567,12 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
 
   const currentSubmenus = LOUNGE_SUBMENU_CONFIG[activeLoungeType] || LOUNGE_SUBMENU_CONFIG.personal;
   const isCurrentLoungeSubscribed = Boolean(subscribedLounges[activeLoungeType]);
+  const {
+    slots: familyRoomSlots,
+    canAddMore: canAddMoreFamilyRooms,
+    addFamilyRoomWithCustomLabel,
+  } = useCustomFamilyRoomSlots();
+  const [showAddFamilyRoomModal, setShowAddFamilyRoomModal] = useState(false);
   const isSharedPhotoLoungeHeader =
     activeLoungeType === 'family' ||
     activeLoungeType === 'club' ||
@@ -733,29 +741,42 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 {activeLoungeType === 'family' ? (
-                  FAMILY_ROOMS.map((room) => {
-                    const roomActive =
-                      !activeJoinedRoomMeta &&
-                      activeFamilyRoom === room &&
-                      desktopTab === 'dashboard';
-                    return (
+                  <>
+                    {familyRoomSlots.map((slot) => {
+                      const roomActive =
+                        !activeJoinedRoomMeta &&
+                        activeFamilyRoom === slot.id &&
+                        desktopTab === 'dashboard';
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          data-own-room={slot.id}
+                          onClick={() => {
+                            selectOwnSharedRoom('family', slot.id);
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs ${
+                            roomActive
+                              ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          {slot.label}
+                        </button>
+                      );
+                    })}
+                    {canAddMoreFamilyRooms && (
                       <button
-                        key={room}
                         type="button"
-                        data-own-room={room}
-                        onClick={() => {
-                          selectOwnSharedRoom('family', room);
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs ${
-                          roomActive
-                            ? 'bg-teal-600 text-white border-teal-700 font-semibold'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                        }`}
+                        onClick={() => setShowAddFamilyRoomModal(true)}
+                        title="가족방 추가 (최대 3개)"
+                        aria-label="가족방 추가"
+                        className="w-8 h-8 rounded-lg bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-700 hover:text-teal-700 text-[16px] font-bold flex items-center justify-center shrink-0 cursor-pointer shadow-2xs transition-colors"
                       >
-                        {room}
+                        +
                       </button>
-                    );
-                  })
+                    )}
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -897,6 +918,21 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
             </div>
           );
         })()}
+
+      <AddFamilyRoomModal
+        open={showAddFamilyRoomModal}
+        existingSlots={familyRoomSlots}
+        onClose={() => setShowAddFamilyRoomModal(false)}
+        onAddRoom={(customLabel) => {
+          const createdId = addFamilyRoomWithCustomLabel(customLabel);
+          if (createdId) {
+            selectOwnSharedRoom('family', createdId);
+            useSaySeeStore
+              .getState()
+              .showToast(`『${customLabel}』 가족방이 추가되었습니다.`);
+          }
+        }}
+      />
     </>
   );
 };

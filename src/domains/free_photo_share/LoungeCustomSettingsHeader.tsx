@@ -25,6 +25,10 @@ import {
   resolveCurrentUserIdentityTokens,
   copyAuthenticatedRoomInviteFlow,
 } from './loungeRoomPermissions';
+import {
+  AddFamilyRoomModal,
+  useCustomFamilyRoomSlots,
+} from './customFamilyRoomSlots';
 
 export const LoungeCustomSettingsHeader: React.FC = () => {
   const {
@@ -61,6 +65,13 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
 
   const [revokingSlotDeviceId, setRevokingSlotDeviceId] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const {
+    slots: familyRoomSlots,
+    canAddMore: canAddMoreFamilyRooms,
+    addFamilyRoomWithCustomLabel,
+    getDisplayName: getFamilyRoomDisplayName,
+  } = useCustomFamilyRoomSlots();
+  const [showAddFamilyRoomModal, setShowAddFamilyRoomModal] = useState(false);
   const [hostRetainsHidePermission, setHostRetainsHidePermissionState] = useState<boolean>(() =>
     readHostRetainsHidePermission()
   );
@@ -1052,14 +1063,13 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
   }
 
   if (activeLoungeType === 'family') {
-    const FAMILY_ROOMS: FamilyRoomId[] = ['우리집', '본가(친가)', '처가(친정)'];
     return (
       <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[17px] text-slate-900 font-bold">가족 공유방 관리</h2>
             <p className="text-[12.5px] text-slate-500 mt-0.5">
-              우리집 · 본가 · 처가 앨범을 분리하여 관리하고 초대 링크를 공유합니다.
+              우리집을 기본으로 필요한 가족방을 최대 3개까지 직접 이름을 붙여 분리 관리하고 초대 링크를 공유합니다.
             </p>
           </div>
 
@@ -1075,28 +1085,53 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
           <div className="flex flex-col gap-2">
             <span className="text-[12.5px] text-slate-700 font-semibold">
-              가족방 선택 ({activeFamilyRoom || '우리집'})
+              가족방 선택 ({getFamilyRoomDisplayName(activeFamilyRoom || '우리집')})
             </span>
-            <div className="flex flex-wrap gap-1.5">
-              {FAMILY_ROOMS.map((room) => {
-                const isSelectedRoom = (activeFamilyRoom || '우리집') === room;
+            <div className="flex flex-wrap items-center gap-1.5">
+              {familyRoomSlots.map((slot) => {
+                const isSelectedRoom = (activeFamilyRoom || '우리집') === slot.id;
                 return (
                   <button
-                    key={room}
+                    key={slot.id}
                     type="button"
-                    onClick={() => setActiveFamilyRoom(room)}
+                    onClick={() => setActiveFamilyRoom(slot.id)}
                     className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border cursor-pointer transition-colors ${
                       isSelectedRoom
                         ? 'bg-teal-600 text-white border-teal-600'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    {room}
+                    {slot.label}
                   </button>
                 );
               })}
+              {canAddMoreFamilyRooms && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddFamilyRoomModal(true)}
+                  title="가족방 추가 (최대 3개)"
+                  aria-label="가족방 추가"
+                  className="w-8 h-8 rounded-lg bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-700 hover:text-teal-700 text-[16px] font-bold flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  +
+                </button>
+              )}
             </div>
           </div>
+          <AddFamilyRoomModal
+            open={showAddFamilyRoomModal}
+            existingSlots={familyRoomSlots}
+            onClose={() => setShowAddFamilyRoomModal(false)}
+            onAddRoom={(customLabel) => {
+              const createdId = addFamilyRoomWithCustomLabel(customLabel);
+              if (createdId) {
+                setActiveFamilyRoom(createdId);
+                useSaySeeStore
+                  .getState()
+                  .showToast(`『${customLabel}』 가족방이 추가되었습니다.`);
+              }
+            }}
+          />
 
           <div className="flex flex-col gap-2">
             <span className="text-[12.5px] text-slate-700 font-semibold">

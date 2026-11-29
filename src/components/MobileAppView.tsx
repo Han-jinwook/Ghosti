@@ -52,6 +52,10 @@ import {
   importMobileDocumentFiles,
   loadPersistedMobileImportedDocuments,
 } from '../services/mobileDocumentImportService';
+import {
+  AddFamilyRoomModal,
+  useCustomFamilyRoomSlots,
+} from '../domains/free_photo_share/customFamilyRoomSlots';
 
 type MainMenuId = 'personal' | 'photo_share' | 'work';
 
@@ -71,12 +75,6 @@ const PHOTO_SHARE_GROUPS: Array<{ id: LoungeType; label: string }> = [
   { id: 'family', label: '가족' },
   { id: 'club', label: '동호회 · 모임' },
   { id: 'student', label: '동창회' },
-];
-
-const FAMILY_ROOM_PILLS: Array<{ id: FamilyRoomId; label: string }> = [
-  { id: '우리집', label: '우리집' },
-  { id: '본가(친가)', label: '본가(친가)' },
-  { id: '처가(친정)', label: '처가(친정)' },
 ];
 
 const resolveMainMenuId = (lounge: LoungeType): MainMenuId =>
@@ -159,6 +157,13 @@ export const MobileAppView: React.FC = () => {
 
   const mobileDocInputRef = useRef<HTMLInputElement | null>(null);
   const [importingMobileDocs, setImportingMobileDocs] = useState<boolean>(false);
+  const {
+    slots: familyRoomSlots,
+    canAddMore: canAddMoreFamilyRooms,
+    addFamilyRoomWithCustomLabel,
+    getDisplayName: getFamilyRoomDisplayName,
+  } = useCustomFamilyRoomSlots();
+  const [showAddFamilyRoomModal, setShowAddFamilyRoomModal] = useState(false);
 
   // [아이폰·모바일 파일 앱 문서 영구 복원]: 처음 1회 불러온 내 폰 문서를 재실행 시 자동 복원해 즉시 검색 가능하게 유지
   useEffect(() => {
@@ -756,7 +761,7 @@ export const MobileAppView: React.FC = () => {
                       <span className="text-[11px] font-semibold text-slate-500 shrink-0 whitespace-nowrap">
                         내 가족방
                       </span>
-                      {FAMILY_ROOM_PILLS.map((room) => {
+                      {familyRoomSlots.map((room) => {
                         const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
                         return (
                           <button
@@ -776,6 +781,17 @@ export const MobileAppView: React.FC = () => {
                           </button>
                         );
                       })}
+                      {canAddMoreFamilyRooms && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAddFamilyRoomModal(true)}
+                          title="가족방 추가 (최대 3개)"
+                          aria-label="가족방 추가"
+                          className="w-6 h-6 rounded-md bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-700 hover:text-teal-700 text-[14px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          +
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -884,7 +900,7 @@ export const MobileAppView: React.FC = () => {
                 })}
                 {activeLoungeType === 'family' && (
                   <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
-                    {FAMILY_ROOM_PILLS.map((room) => {
+                    {familyRoomSlots.map((room) => {
                       const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
                       return (
                         <button
@@ -903,6 +919,17 @@ export const MobileAppView: React.FC = () => {
                         </button>
                       );
                     })}
+                    {canAddMoreFamilyRooms && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddFamilyRoomModal(true)}
+                        title="가족방 추가 (최대 3개)"
+                        aria-label="가족방 추가"
+                        className="w-6 h-6 rounded-md bg-white hover:bg-teal-50 border border-slate-300 text-slate-700 text-[13px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        +
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1436,7 +1463,7 @@ export const MobileAppView: React.FC = () => {
                       {hasExecutedUserSearch && activeQuery
                         ? `“${activeQuery}” 검색 결과`
                         : activeLoungeType === 'family'
-                        ? `${activeFamilyRoom} 사진`
+                        ? `${getFamilyRoomDisplayName(activeFamilyRoom)} 사진`
                         : activeLoungeType === 'club'
                         ? '동호회 · 모임 사진'
                         : activeLoungeType === 'student'
@@ -1937,6 +1964,21 @@ export const MobileAppView: React.FC = () => {
           })}
         </nav>
       )}
+
+      <AddFamilyRoomModal
+        open={showAddFamilyRoomModal}
+        existingSlots={familyRoomSlots}
+        onClose={() => setShowAddFamilyRoomModal(false)}
+        onAddRoom={(customLabel) => {
+          const createdId = addFamilyRoomWithCustomLabel(customLabel);
+          if (createdId) {
+            selectOwnSharedRoom('family', createdId);
+            useSaySeeStore
+              .getState()
+              .showToast(`『${customLabel}』 가족방이 추가되었습니다.`);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -56,6 +56,7 @@ import {
   copyAuthenticatedRoomInviteFlow,
 } from './loungeRoomPermissions';
 import { AlumniRetroBannerAndTwoTrackBar } from './AlumniRetroBannerAndTwoTrackBar';
+import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
 
 export const LoungeFeedContextBanner: React.FC = () => {
   const {
@@ -85,13 +86,15 @@ export const LoungeFeedContextBanner: React.FC = () => {
     triggerGuestJoinWall,
   } = useSaySeeStore();
 
+  const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
+  const customFamilyRoomLabel = getFamilyRoomDisplayName(activeFamilyRoom || '우리집');
   const roomSyncStorageKey = `ghosti_room_original_sync_v1::${activeLoungeType}::${
     activeSharedRoomId || (activeLoungeType === 'family' ? activeFamilyRoom || '우리집' : 'main')
   }`;
   const defaultRoomFolderLabel =
     activeJoinedRoomMeta?.roomTitle ||
     (activeLoungeType === 'family'
-      ? `${activeFamilyRoom || '우리집'}_가족방`
+      ? `${customFamilyRoomLabel}_가족방`
       : activeLoungeType === 'club'
       ? '동호회_모임방'
       : '동창회_추억방');
@@ -682,22 +685,20 @@ export const LoungeFeedContextBanner: React.FC = () => {
             <button
               type="button"
               onClick={async () => {
+                const customTitle = customFamilyRoomLabel.endsWith('방')
+                  ? customFamilyRoomLabel
+                  : `${customFamilyRoomLabel} 가족 사진방`;
                 const ok = await copyAuthenticatedRoomInviteFlow({
                   loungeType: 'family',
                   familyRoom: activeFamilyRoom,
                   defaultHostLabel: '가족방장',
-                  roomTitle:
-                    activeFamilyRoom === '본가(친가)'
-                      ? '본가(친가) 가족 사진방'
-                      : activeFamilyRoom === '처가(친정)'
-                        ? '처가(친정) 가족 사진방'
-                        : '우리집 가족 사진방',
-                  promptLabel: `『${activeFamilyRoom} 가족 사진방』 초대 링크를 복사해 공유하세요:`,
+                  roomTitle: customTitle,
+                  promptLabel: `『${customTitle}』 초대 링크를 복사해 공유하세요:`,
                 });
                 if (!ok) return;
                 const targetLabel = activeJoinedRoomMeta
                   ? `${activeJoinedRoomMeta.masterNickname} · ${activeJoinedRoomMeta.roomTitle}`
-                  : `${activeFamilyRoom} 가족 사진방`;
+                  : customTitle;
                 useSaySeeStore
                   .getState()
                   .showToast(`『${targetLabel}』 초대 링크가 복사되었습니다! (발급 후 14일간 유효 · 카톡방에 바로 붙여넣어 공유하세요)`);
@@ -706,7 +707,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
             >
               <span>{activeJoinedRoomMeta ? '이 초대방 링크 복사' : '가족방 초대 링크 복사'}</span>
             </button>
-            <GhostCastLiveToolbar loungeLabel={`패밀리 [${activeFamilyRoom}]`} />
+            <GhostCastLiveToolbar loungeLabel={`패밀리 [${customFamilyRoomLabel}]`} />
           </div>
         </div>
         {renderStorageCheckAndSyncDetail()}
