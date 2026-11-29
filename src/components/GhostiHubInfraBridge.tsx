@@ -863,9 +863,9 @@ const GhostiHubGlobalModals: React.FC = () => {
                     useSaySeeStore.getState().setDoorplatePickerClusterId('self_passport');
                   }}
                   className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                  title="내 여권 (이름 · 시기별 사진)"
+                  title="내 얼굴 인식키 (이름 · 시기별 사진)"
                 >
-                  여권
+                  얼굴 인식키
                 </button>
                 <button
                   type="button"

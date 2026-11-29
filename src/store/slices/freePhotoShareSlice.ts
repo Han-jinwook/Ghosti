@@ -614,7 +614,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       ? {
           seedVersion: nextSeedVer,
           triggerTitle: isSecondaryRoom
-            ? `[${activeRoomKey}] 방 전용 호칭 ‘${cleanName}’ 매핑 완료 (귀신같이 여권 시드 공유 · 역스캔)`
+            ? `[${activeRoomKey}] 방 전용 호칭 ‘${cleanName}’ 매핑 완료 (얼굴 인식키 시드 공유 · 역스캔)`
             : `‘${cleanName}’ [등록] 원터치  다년도·다각도 시드(${condSummary}) 확정 & 전 멤버 폰 역스캔 완결`,
           rescuedHostPhotos: (targetCluster?.matchedPhotoCount ?? 18) + extraRescuedHost,
           rescuedMemberPhonePhotos:
@@ -646,7 +646,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       lastRetroScanReport: nextReport,
       // [D-35] 귀신비서 여권 조용한 등록 흐름(silent)에서는 토스트 없이 조용히 반영
       lastQuarantineToast: cleanName && !options?.silent
-        ? ` '${cleanName}'님의 실제 이름이 얼굴 여권에 등록되어 사진과 즉시 매칭되었습니다!`
+        ? ` '${cleanName}'님의 실제 이름이 얼굴 인식키에 등록되어 사진과 즉시 매칭되었습니다!`
         : get().lastQuarantineToast,
     });
 
@@ -702,7 +702,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       globalSeedVersion: nextSeedVer,
       lastRetroScanReport: {
         seedVersion: nextSeedVer,
-        triggerTitle: `귀신같이 여권(${target.passportEmail}) 시드 100% 공유 + [${roomKey}] 방 전용 호칭 ‘${cleanPersona}’ 즉시 매핑`,
+        triggerTitle: `얼굴 인식키(${target.passportEmail}) 시드 100% 공유 + [${roomKey}] 방 전용 호칭 ‘${cleanPersona}’ 즉시 매핑`,
         rescuedHostPhotos: target.matchedPhotoCount,
         rescuedMemberPhonePhotos: Math.max(14, Math.round(target.matchedPhotoCount * 0.45)),
         rescuedVideoSegments: target.matchedVideoSegmentCount,
@@ -761,7 +761,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         elapsedMs: 35,
         sampleQuery: `${target.roomPersonas?.['처가(친정)'] || target.registeredName} 나무 다리`,
         sampleSpace: 'gallery',
-        timestampText: '전 라운지 여권 진화 동기화 (바로)',
+        timestampText: '전 라운지 얼굴 인식키 진화 동기화 (바로)',
       },
     });
   },
@@ -2472,7 +2472,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         matchedVideoScenes: [],
         matchedLocalDocs: [],
         matchedVaultPhotos: [],
-        lastQuarantineToast: `[${roomLabel}] 공유방에서 나왔습니다. (해당 방 로컬 캐시 0.1초 자동 삭제 완료 · 내 개인 여권과 내 사진은 100% 보존)`,
+        lastQuarantineToast: `[${roomLabel}] 공유방에서 나왔습니다. (해당 방 로컬 캐시 0.1초 자동 삭제 완료 · 내 개인 얼굴 인식키와 내 사진은 100% 보존)`,
       };
     });
     void get().syncActiveSharedRoomFromSupabase({ forceInviteToken: '' });
@@ -2785,7 +2785,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
           mappedPassportBucketLabel:
             nextSticks.length === 0
               ? '⏳ 연도 제보 대기 중'
-              : `귀신같이 여권 ${decadeStart}년대 바구니(${decadeEnd}~${decadeStart}) 자동 매핑`,
+              : `얼굴 인식키 ${decadeStart}년대 바구니(${decadeEnd}~${decadeStart}) 자동 매핑`,
           captionKo:
             nextSticks.length === 0
               ? item.captionKo
@@ -2798,7 +2798,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         analogScannedPhotos: nextPhotos,
         lastQuarantineToast: `[스틱 태깅 & 월(Month) 양방향 인덱싱] ‘${effectiveLabel}’ 스틱이 적용되어 [${
           chipObj?.looseTimelineGroup ?? `${targetYear}년 봄`
-        }] 타임라인 및 귀신같이 여권 ${decadeStart}년대 바구니(${decadeEnd}~${decadeStart})에 즉시 매핑되었습니다!`,
+        }] 타임라인 및 얼굴 인식키 ${decadeStart}년대 바구니(${decadeEnd}~${decadeStart})에 즉시 매핑되었습니다!`,
       };
     });
   },
@@ -2828,7 +2828,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
           unknownDatePlace: false,
           appliedSticks: mergedSticks,
           looseTimelineGroup: groupName,
-          mappedPassportBucketLabel: `귀신같이 여권 ${decadeStart}년대 바구니(${decadeEnd}~${decadeStart}) 자동 매핑`,
+          mappedPassportBucketLabel: `얼굴 인식키 ${decadeStart}년대 바구니(${decadeEnd}~${decadeStart}) 자동 매핑`,
           captionKo: item.captionKo.replace('[언제/어디인가요?] ', ''),
           expandedSearchKeywords: nextExpanded,
         };
@@ -2909,7 +2909,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
           unknownDatePlace: false,
           appliedSticks: nextSticks,
           looseTimelineGroup: prop.proposedTimelineGroup,
-          mappedPassportBucketLabel: `귀신같이 여권 ${decadeStart}년대 바구니(${decadeEnd}~${decadeStart}) 자동 매핑`,
+          mappedPassportBucketLabel: `얼굴 인식키 ${decadeStart}년대 바구니(${decadeEnd}~${decadeStart}) 자동 매핑`,
           captionKo: `✓ [제보 반영됨: ${prop.proposedTimelineGroup} · ${prop.proposedPlaceTag}] ${item.captionKo.replace(
             '[언제/어디인가요?] ',
             ''
@@ -2927,7 +2927,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         analogScannedPhotos: nextAnalogPhotos,
         analogYearProposals: nextProposals,
         globalSeedVersion: state.globalSeedVersion + 1,
-        lastQuarantineToast: `[방장 원터치 일괄 결재 완료] 멤버들이 제보한 연도·장소 ${pendingProposals.length}건이 느슨한 타임라인(1989년 봄/가을) · 계절↔월(Month) 양방향 인덱스 · 귀신같이 여권 1980년대 바구니에 100% 반영되었습니다!`,
+        lastQuarantineToast: `[방장 원터치 일괄 결재 완료] 멤버들이 제보한 연도·장소 ${pendingProposals.length}건이 느슨한 타임라인(1989년 봄/가을) · 계절↔월(Month) 양방향 인덱스 · 얼굴 인식키 1980년대 바구니에 100% 반영되었습니다!`,
       };
     });
   },
@@ -3040,7 +3040,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
           : visibleRoomPhotos.length === 0
           ? `아직 이 공유방에 올라온 사진이 없습니다. [자동 분류된 사진 확인하고 방 열기]로 먼저 시작해 보세요.`
           : !hasPassportRegistered
-          ? `아직 내 얼굴 여권이 등록되지 않았습니다. 우측 상단 프로필 → [여권]에서 내 얼굴을 먼저 등록하면 내가 나온 사진만 정확히 찾아줍니다.`
+          ? `아직 내 얼굴 인식키가 등록되지 않았습니다. 우측 상단 프로필 → [얼굴 인식키]에서 내 얼굴을 먼저 등록하면 내가 나온 사진만 정확히 찾아줍니다.`
           : `이 방에 [${myDisplayName}] 인물 이름표가 등록된 사진이 없습니다. 관련 없는 캡처·풍경 사진은 제외했습니다.`,
     });
   },

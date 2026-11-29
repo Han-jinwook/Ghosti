@@ -343,7 +343,7 @@ export const LoungeIndexingWaitingRoom: React.FC = () => {
                 업무 사진·서류 시각 분석 가동 중
               </span>
               <span className="font-bold">
-                현장 시공 사진, 자재 라벨, 촬영 서류의 사물·텍스트(OCR)만 자동 분석합니다 (귀신같이 인물 여권은 업무 공유에서 미발동 · 검색 제외)
+                현장 시공 사진, 자재 라벨, 촬영 서류의 사물·텍스트(OCR)만 자동 분석합니다 (얼굴 인식키는 업무 공유에서 미발동 · 검색 제외)
               </span>
             </div>
           </div>
@@ -444,7 +444,7 @@ export const LoungeIndexingWaitingRoom: React.FC = () => {
               <span>
                 {hostCleanupQueue.length > 0
                   ? `확인을 건너뛴 사진 속 얼굴 후보 ${hostCleanupQueue.length}건이 방장 정리 대기열에 안전하게 보관되어 있습니다.`
-                  : '✓ 사진 속 모든 얼굴이 멤버별 여권에 자동 반영되어 1초 검색 준비가 완료되었습니다!'}
+                  : '✓ 사진 속 모든 얼굴이 멤버별 얼굴 인식키에 자동 반영되어 1초 검색 준비가 완료되었습니다!'}
               </span>
               {lastRetroScanReport && (
                 <span className="text-emerald-300 font-mono text-[11px] font-bold">

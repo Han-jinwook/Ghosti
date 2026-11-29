@@ -674,7 +674,7 @@ export function buildAutoMultiConditionSeedClusters(rawClusters: FaceMemberClust
     let roomPersonas: RoomPersonaMap = hasUserRegisteredName ? userOverride?.roomPersonas || {} : {};
     let crossLoungeEvolutionNote =
       c.crossLoungeEvolutionNote ||
-      '이메일 여권 영구 귀속 · 전 라운지 무질문 자동 연동됨';
+      '이메일 얼굴 인식키 영구 귀속 · 전 라운지 무질문 자동 연동됨';
 
     if (c.clusterId === 'face_member_3' || c.personKey === 'person_adult_female_partner') {
       passportEmail = 'eunsook@ghosti.ai';
@@ -688,7 +688,7 @@ export function buildAutoMultiConditionSeedClusters(rawClusters: FaceMemberClust
         filledStyleSlots: ['정면·선명', '야외·노을', '측면·미소', '선글라스·역광'],
       };
       crossLoungeEvolutionNote =
-        '처가방 여행 사진에서 [야외·노을] 슬롯 진화  전 라운지 여권 자동 동기화됨';
+        '처가방 여행 사진에서 [야외·노을] 슬롯 진화  전 라운지 얼굴 인식키 자동 동기화됨';
 
       if (!baseCuts.some((yc) => yc.year === 2025)) {
         extraCuts.push({
@@ -746,7 +746,7 @@ export function buildAutoMultiConditionSeedClusters(rawClusters: FaceMemberClust
         filledStyleSlots: ['정면·선명', '측면·미소', '야외·노을'],
       };
       crossLoungeEvolutionNote =
-        '게스트 폰 동반 등장(4회)으로 [측면·미소] 슬롯 여권 자동 진화됨';
+        '게스트 폰 동반 등장(4회)으로 [측면·미소] 슬롯 얼굴 인식키 자동 진화됨';
 
       if (!baseCuts.some((yc) => yc.year === 2025)) {
         extraCuts.push({
@@ -789,7 +789,7 @@ export function buildAutoMultiConditionSeedClusters(rawClusters: FaceMemberClust
           boundingBox: [445, 180, 525, 236],
           conditionTag: '야외·노을',
           conditionShortKo: '야외·측면',
-          sourceDeviceKo: '친구방 여권진화',
+          sourceDeviceKo: '친구방 인식키진화',
         });
       }
     } else if (c.clusterId === 'face_member_2') {
@@ -804,7 +804,7 @@ export function buildAutoMultiConditionSeedClusters(rawClusters: FaceMemberClust
         filledStyleSlots: ['정면·선명', '야외·노을'],
       };
       crossLoungeEvolutionNote =
-        '가족방 초벌 여권 이메일 귀속 완료 (어느 방에 가든 무질문 자동 작동)';
+        '가족방 초벌 얼굴 인식키 이메일 귀속 완료 (어느 방에 가든 무질문 자동 작동)';
 
       if (baseCuts.length < 2) {
         extraCuts.push({
@@ -835,7 +835,7 @@ export function buildAutoMultiConditionSeedClusters(rawClusters: FaceMemberClust
       boundingBox: c.boundingBox,
       conditionTag: '정면·선명' as const,
       conditionShortKo: '① 정면',
-      sourceDeviceKo: '귀신같이 여권 최신 기준컷',
+      sourceDeviceKo: '얼굴 인식키 최신 기준컷',
     };
 
     // 온디바이스 실제 검출 클러스터(ondevice_face_*)는 가짜 연도·중복 5슬롯 패딩 없이 실제 고유 사진 컷만 보존

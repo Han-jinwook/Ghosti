@@ -27,7 +27,7 @@ export const GHOSTI_SHORTFORM_TIPS_CATALOG: ShortformTipItem[] = [  {
     targetLounge: 'family',
     contextTags: ['cleanup', 'photo'],
     shortUrl: 'https://youtube.com/shorts/ghosti-family-sync-tip01',
-    summaryText: 'AI 얼굴 여권으로 우리 가족 사진만 0.0모아 패밀리 라운지에 올리는 꿀팁',
+    summaryText: '얼굴 인식키로 우리 가족 사진만 자동으로 모아 패밀리 라운지에 올리는 꿀팁',
   },
   {
     id: 'sf_family_02',

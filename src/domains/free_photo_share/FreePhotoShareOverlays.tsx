@@ -174,11 +174,11 @@ export const FreePhotoShareOverlays: React.FC = () => {
       const hay = `${p.name} ${p.captionKo || ''} ${(p.tags || []).join(' ')} ${(p.keywordsKo || []).join(' ')}`;
       let matchedLabel: string | null = null;
       if (myFileSet.has(p.name)) {
-        matchedLabel = `${flow.userRealName?.trim() || '내'} 여권 매칭`;
+        matchedLabel = `${flow.userRealName?.trim() || '내'} 얼굴 인식키 매칭`;
       } else if (familyFileSet.has(p.name)) {
-        matchedLabel = '가족 여권 매칭';
+        matchedLabel = '가족 얼굴 인식키 매칭';
       } else if (nameRegex && nameRegex.test(hay)) {
-        matchedLabel = '여권 이름 매칭';
+        matchedLabel = '인식키 이름 매칭';
       } else if (themeRegex.test(hay)) {
         matchedLabel =
           activeLoungeType === 'family'

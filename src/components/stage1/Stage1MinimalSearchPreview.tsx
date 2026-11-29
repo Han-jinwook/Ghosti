@@ -1319,7 +1319,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
                       return tags.some((t) => {
                         const cleanTag = String(t || '').replace(/^#/, '').trim().toLowerCase();
                         return cleanTag.length >= 2 && (qLower === cleanTag || qLower.includes(cleanTag));
-                      }) && tags.some((t) => /인물|가족|여권|얼굴/.test(String(t || '')));
+                      }) && tags.some((t) => /인물|가족|인식키|여권|얼굴/.test(String(t || '')));
                     });
                     if (!isPersonQuery) return null;
                     const familyRoomName = store.activeFamilyRoom || '우리집';

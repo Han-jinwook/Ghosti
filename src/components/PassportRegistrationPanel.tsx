@@ -85,7 +85,7 @@ export const PassportRegistrationPanel: React.FC = () => {
         setInlineNotice('선택하신 사진에서 얼굴을 확인하고 있어요...');
       } else if (detail.phase === 'done') {
         setManualUploading(false);
-        setInlineNotice(`✅ ${detail.message || '내 여권 사진이 등록되었어요.'}`);
+        setInlineNotice(`✅ ${detail.message || '내 얼굴 인식키 사진이 등록되었어요.'}`);
         setRegTick((n) => n + 1);
       } else if (detail.phase === 'error') {
         setManualUploading(false);
@@ -218,8 +218,8 @@ export const PassportRegistrationPanel: React.FC = () => {
       if (res.merged > 0) {
         setInlineNotice(
           res.isSelf
-            ? `✅ 선택한 ${res.merged}장을 내 여권(${res.targetLabel})에 합쳤어요! 우측 상단 [내 프로필 ➔ 여권]에서 바로 확인하실 수 있어요.`
-            : `✅ 선택한 ${res.merged}장을 ${res.targetLabel}님 여권에 하나로 합쳤어요.`
+            ? `✅ 선택한 ${res.merged}장을 내 얼굴 인식키(${res.targetLabel})에 합쳤어요! 우측 상단 [내 프로필 ➔ 얼굴 인식키]에서 바로 확인하실 수 있어요.`
+            : `✅ 선택한 ${res.merged}장을 ${res.targetLabel}님 얼굴 인식키에 하나로 합쳤어요.`
         );
       }
     } finally {
@@ -261,13 +261,13 @@ export const PassportRegistrationPanel: React.FC = () => {
     <section ref={sectionRef} className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-3.5">
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-col gap-0.5 min-w-0">
-          <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 break-keep">시기별 여권사진 등록</h2>
+          <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 break-keep">시기별 얼굴 인식키 등록</h2>
           <p className="text-[12.5px] text-slate-500 break-keep">
             {mode === 'self'
               ? selfCluster
                 ? `${nickname ? `${nickname}님` : '내'} 얼굴로 보이는 사진입니다. 아닌 사진만 선택 해제해 주세요.`
                 : `${nickname ? `${nickname}님` : '내'} 얼굴을 선택해 주세요.`
-              : '사진 속 얼굴을 사람별로 자동 묶었어요. 선글라스·모자 때문에 다른 사람처럼 따로 뜬 내 사진이나 이미 등록한 가족 사진은 [내 사진이에요]·[이미 등록한 같은 분]으로 원래 여권에 합칠 수 있고, [제외]한 얼굴은 다시 묻지 않아요.'}
+              : '사진 속 얼굴을 사람별로 자동 묶었어요. 선글라스·모자 때문에 다른 사람처럼 따로 뜬 내 사진이나 이미 등록한 가족 사진은 [내 사진이에요]·[이미 등록한 같은 분]으로 원래 얼굴 인식키에 합칠 수 있고, [제외]한 얼굴은 다시 묻지 않아요.'}
           </p>
         </div>
         <span className="text-[11px] font-medium text-slate-500 shrink-0">내 기기에서만 처리</span>
@@ -309,7 +309,7 @@ export const PassportRegistrationPanel: React.FC = () => {
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
           <p className="text-[12.5px] text-slate-700 leading-relaxed break-keep">
             아직 내 기기에서 자동으로 묶인 인물 후보(3장 이상)가 없어요.{' '}
-            <strong>내 얼굴이 나온 사진 1장</strong>만 직접 골라 주시면 바로 내 여권을 만들고, 기기에 있던 1~2장짜리 내 사진도 함께 찾아 연결해 드릴게요.
+            <strong>내 얼굴이 나온 사진 1장</strong>만 직접 골라 주시면 바로 내 얼굴 인식키를 만들고, 기기에 있던 1~2장짜리 내 사진도 함께 찾아 연결해 드릴게요.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {!savedRealName && (
@@ -318,7 +318,7 @@ export const PassportRegistrationPanel: React.FC = () => {
                 value={manualRealName}
                 maxLength={18}
                 onChange={(e) => setManualRealName(e.target.value)}
-                placeholder="여권 이름 (실명 · 선택)"
+                placeholder="인식키 이름 (실명 · 선택)"
                 className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white border border-slate-300 focus:border-slate-600 outline-none text-[13px] text-slate-900 placeholder:text-slate-400"
               />
             )}
@@ -338,7 +338,7 @@ export const PassportRegistrationPanel: React.FC = () => {
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12.5px] font-semibold text-slate-800 break-keep">
-              현재 등록된 내 여권 사진 ({confirmedSelfView.cuts.length}장) — 새 사진 1장을 골라 바로 추가·변경할 수 있어요.
+              현재 등록된 내 얼굴 인식키 사진 ({confirmedSelfView.cuts.length}장) — 새 사진 1장을 골라 바로 추가·변경할 수 있어요.
             </span>
             <button
               type="button"
@@ -375,7 +375,7 @@ export const PassportRegistrationPanel: React.FC = () => {
             ))}
           </div>
           <span className="text-[11.5px] text-slate-500 break-keep">
-            기존 사진을 지우시려면 우측 상단 <strong>[내 프로필 ➔ 여권]</strong>에서 휴지통 아이콘을 눌러 주세요.
+            기존 사진을 지우시려면 우측 상단 <strong>[내 프로필 ➔ 얼굴 인식키]</strong>에서 휴지통 아이콘을 눌러 주세요.
           </span>
         </div>
       )}
@@ -417,8 +417,8 @@ export const PassportRegistrationPanel: React.FC = () => {
                   <span>🔗</span>
                   <span>
                     {mergedTarget.isSelf
-                      ? `내 사진으로 선택됨 — 체크된 ${checkedCountForCard}장을 내 여권(${mergedTarget.label})에 합쳐요`
-                      : `이미 등록한 ${mergedTarget.label}님과 같은 분으로 선택됨 — 체크된 ${checkedCountForCard}장을 원래 여권에 합쳐요`}
+                      ? `내 사진으로 선택됨 — 체크된 ${checkedCountForCard}장을 내 얼굴 인식키(${mergedTarget.label})에 합쳐요`
+                      : `이미 등록한 ${mergedTarget.label}님과 같은 분으로 선택됨 — 체크된 ${checkedCountForCard}장을 원래 얼굴 인식키에 합쳐요`}
                   </span>
                 </div>
               )}
@@ -442,7 +442,7 @@ export const PassportRegistrationPanel: React.FC = () => {
                         onClick={() => void handleInstantMerge(c, mergedTarget.clusterId)}
                         className="px-3 py-1.5 rounded-md text-[11.5px] font-bold bg-teal-700 hover:bg-teal-800 text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                       >
-                        {mergedTarget.isSelf ? '✅ 내 여권에 바로 합치기' : '✅ 원래 여권에 바로 합치기'}
+                        {mergedTarget.isSelf ? '✅ 내 얼굴 인식키에 바로 합치기' : '✅ 원래 얼굴 인식키에 바로 합치기'}
                       </button>
                       <button
                         type="button"
@@ -469,12 +469,12 @@ export const PassportRegistrationPanel: React.FC = () => {
                           }
                           className="px-2.5 py-1.5 rounded-md text-[11.5px] font-semibold border border-teal-300 bg-white text-teal-800 hover:bg-teal-50 cursor-pointer transition-colors"
                         >
-                          👤 내 사진이에요 (내 여권에 합치기)
+                          👤 내 사진이에요 (내 얼굴 인식키에 합치기)
                         </button>
                       )}
                       {familyMergeTargets.length > 0 && (
                         <select
-                          aria-label="이미 등록한 같은 분 여권에 합치기"
+                          aria-label="이미 등록한 같은 분 얼굴 인식키에 합치기"
                           value=""
                           onChange={(e) => {
                             const val = e.target.value;
@@ -644,7 +644,7 @@ export const PassportRegistrationPanel: React.FC = () => {
               : !canSubmit
               ? '1장 이상 선택'
               : mode === 'family' && mergedSelectedCutCount > 0 && mergedSelectedCutCount === selectedCutCount
-              ? '원래 여권에 합쳐서 저장'
+              ? '원래 얼굴 인식키에 합쳐서 저장'
               : '등록'}
           </button>
         )}

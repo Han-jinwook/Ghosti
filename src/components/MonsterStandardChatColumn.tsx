@@ -108,8 +108,8 @@ import {
   type PassportRegMode,
 } from '../services/passportRegistrationFlow';
 
-/** [D-35] 여권 등록 카드 선택지 (유저 화면 용어: '여권'만 사용) */
-const PASSPORT_CHIP_OPEN_SELF = '여권사진 확인하기';
+/** 얼굴 인식키 등록 카드 선택지 (유저 화면 공식 용어: '얼굴 인식키') */
+const PASSPORT_CHIP_OPEN_SELF = '얼굴 인식키 확인하기';
 const PASSPORT_CHIP_OPEN_FAMILY = '가족 사진도 등록할래';
 const PASSPORT_CHIP_LATER = '다음에 할게';
 
@@ -342,14 +342,14 @@ function buildPassportEntryTurn(
 
 function buildPassportSelfOfferText(nickname: string): string {
   const who = nickname ? `${nickname}님` : '회원님';
-  return `**시기별 여권사진 등록**\n사진에서 ${who}으로 보이는 얼굴을 찾았습니다. 확인해 보실까요?`;
+  return `**시기별 얼굴 인식키 등록**\n사진에서 ${who}으로 보이는 얼굴을 찾았습니다. 확인해 보실까요?`;
 }
 
 function buildPassportFamilyOfferText(): string {
-  return `**시기별 여권사진 등록**\n가족으로 보이는 사진도 등록할까요?`;
+  return `**시기별 얼굴 인식키 등록**\n가족으로 보이는 사진도 등록할까요?`;
 }
 
-/** 여권 등록 직후 계정 동기화(명시적 동의 시에만 실제 업로드) */
+/** 얼굴 인식키 등록 직후 계정 동기화(명시적 동의 시에만 실제 업로드) */
 function syncPassportAfterRegistration(): void {
   const store = useSaySeeStore.getState();
   const book = loadGhostPassportBook();
@@ -368,7 +368,7 @@ function syncPassportAfterRegistration(): void {
 }
 
 function passportOfferWasLast(lastAssistantText: string): boolean {
-  return /시기별\s*(?:다양한\s*)?여권사진\s*등록/.test(lastAssistantText || '');
+  return /시기별\s*(?:다양한\s*)?(?:얼굴\s*인식키|여권사진)\s*등록/.test(lastAssistantText || '');
 }
 
 /**
@@ -407,17 +407,24 @@ function resolvePassportCommandReply(
       ...base,
       id: `secretary_passport_file_pick_${Date.now()}`,
       text: openedNativeDialog
-        ? `${nickPrefix}내 얼굴이 나온 사진 1장을 고를 수 있도록 **사진 선택 창**을 열어 드렸습니다! (창이 보이지 않으면 아래 버튼이나 왼쪽 여권 화면의 **[내 기기에서 사진 1장 직접 고르기]**를 눌러 주세요.)`
-        : `${nickPrefix}왼쪽 여권 화면과 아래 버튼에 **[내 기기에서 사진 1장 고르기]**를 준비해 두었습니다. 버튼을 누르면 바로 내 폴더(갤러리)가 열립니다!`,
+        ? `${nickPrefix}내 얼굴이 나온 사진 1장을 고를 수 있도록 **사진 선택 창**을 열어 드렸습니다! (창이 보이지 않으면 아래 버튼이나 왼쪽 얼굴 인식키 화면의 **[내 기기에서 사진 1장 직접 고르기]**를 눌러 주세요.)`
+        : `${nickPrefix}왼쪽 얼굴 인식키 화면과 아래 버튼에 **[내 기기에서 사진 1장 고르기]**를 준비해 두었습니다. 버튼을 누르면 바로 내 폴더(갤러리)가 열립니다!`,
       followUpSuggestions: [PASSPORT_CHIP_PICK_FILE],
     };
   }
 
   const isExplicitChangeOrUploadAsk =
-    /여권.*?(?:변경|바꾸|바꿔|바꿀|교체|새로|올릴|업로드|선택|고를)|(?:새로운|다른|새)\s*사진으로\s*여권/i.test(text);
+    /(?:얼굴\s*인식키|인식키|여권).*?(?:변경|바꾸|바꿔|바꿀|교체|새로|올릴|업로드|선택|고를)|(?:새로운|다른|새)\s*사진으로\s*(?:얼굴\s*인식키|인식키|여권)/i.test(text);
 
   let mode: PassportRegMode | null = null;
-  if (text === PASSPORT_CHIP_OPEN_SELF || text === '🪪 여권사진 확인하기') mode = 'self';
+  if (
+    text === PASSPORT_CHIP_OPEN_SELF ||
+    text === '얼굴 인식키 확인하기' ||
+    text === '여권사진 확인하기' ||
+    text === '🪪 여권사진 확인하기'
+  ) {
+    mode = 'self';
+  }
   else if (text === PASSPORT_CHIP_OPEN_FAMILY || text === '👨‍👩‍👧 가족 사진도 등록할래') mode = 'family';
   else mode = matchPassportRegCommand(text);
   if (!mode) return null;
@@ -434,8 +441,8 @@ function resolvePassportCommandReply(
   const pending = summarizePassportPending(regSt);
   const qualifiedCandidates = rankFaceClusters(useSaySeeStore.getState().faceClusters || []);
 
-  // 1) 이미 내 여권이 등록된 상태에서 "여권 변경하고 싶어" / "여권 등록" 등을 말했을 때:
-  //    단순히 "모두 등록되어 있습니다"로 닫지 않고 왼쪽 여권 패널을 강제 오픈 + 실제 사진 선택창 호출 버튼을 함께 제공!
+  // 1) 이미 내 얼굴 인식키가 등록된 상태에서 "얼굴 인식키 변경하고 싶어" / "얼굴 인식키 등록" 등을 말했을 때:
+  //    단순히 "모두 등록되어 있습니다"로 닫지 않고 왼쪽 등록 패널을 강제 오픈 + 실제 사진 선택창 호출 버튼을 함께 제공!
   if (openMode === 'self' && (isExplicitChangeOrUploadAsk || (Boolean(self || confirmedSelfCuts.length > 0) && pending.selfPendingCount === 0))) {
     openPassportRegistration('self', { forceManualOpen: true });
     markPassportPrompted();
@@ -446,8 +453,8 @@ function resolvePassportCommandReply(
       ...base,
       id: `secretary_passport_change_open_${Date.now()}`,
       text: isExplicitChangeOrUploadAsk
-        ? `${nickPrefix}새 사진으로 여권을 추가·변경하실 수 있도록 **왼쪽 여권 화면**과 **사진 선택 창**을 열어 드렸습니다! 아래 버튼을 누르시면 언제든 내 폴더(갤러리)에서 사진 1장을 직접 고르실 수 있어요.`
-        : `${nickPrefix}왼쪽에 내 여권 화면을 띄워 드렸습니다. 새 사진 1장을 직접 골라 추가·변경하거나, 우측 상단 **[내 프로필 ➔ 여권]**에서 기존 사진을 정리하실 수 있어요.`,
+        ? `${nickPrefix}새 사진으로 얼굴 인식키를 추가·변경하실 수 있도록 **왼쪽 얼굴 인식키 화면**과 **사진 선택 창**을 열어 드렸습니다! 아래 버튼을 누르시면 언제든 내 폴더(갤러리)에서 사진 1장을 직접 고르실 수 있어요.`
+        : `${nickPrefix}왼쪽에 내 얼굴 인식키 화면을 띄워 드렸습니다. 새 사진 1장을 직접 골라 추가·변경하거나, 우측 상단 **[내 프로필 ➔ 얼굴 인식키]**에서 기존 사진을 정리하실 수 있어요.`,
       followUpSuggestions:
         pending.familyPersonCount > 0
           ? [PASSPORT_CHIP_PICK_FILE, PASSPORT_CHIP_OPEN_FAMILY]
@@ -957,7 +964,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         } else if ((detail.mergedCount || 0) > 0) {
           const targetLabel = mergedNames[0] ? `${mergedNames[0]}님 ` : '';
           pushOnce('secretary_passport_done_', {
-            text: `선글라스·모자 등으로 따로 떴던 사진을 ${targetLabel}원래 여권에 하나로 합쳐 두었습니다. [내 프로필 ➔ 여권]에서도 바로 확인하실 수 있어요.`,
+            text: `선글라스·모자 등으로 따로 떴던 사진을 ${targetLabel}원래 얼굴 인식키에 하나로 합쳐 두었습니다. [내 프로필 ➔ 얼굴 인식키]에서도 바로 확인하실 수 있어요.`,
           });
         } else if ((detail.dismissedCount || 0) > 0 && (detail.registered || 0) === 0) {
           pushOnce('secretary_passport_done_', {
@@ -993,12 +1000,12 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         if (nothingForSelf) {
           if (familyCandidates(regSt).length > 0) {
             pushOnce('secretary_passport_fulfilled_', {
-              text: `${nickPrefix}얼굴을 다 찾았어요! 내 여권 사진은 이미 등록되어 있어서 가족 얼굴 등록 안내를 드릴게요.\n\n${buildPassportFamilyOfferText()}`,
+              text: `${nickPrefix}얼굴을 다 찾았어요! 내 얼굴 인식키는 이미 등록되어 있어서 가족 얼굴 등록 안내를 드릴게요.\n\n${buildPassportFamilyOfferText()}`,
               followUpSuggestions: [PASSPORT_CHIP_OPEN_FAMILY, PASSPORT_CHIP_LATER],
             });
           } else {
             pushOnce('secretary_passport_fulfilled_', {
-              text: `${nickPrefix}얼굴을 다 찾았어요! 지금 찾은 사진은 이미 모두 여권에 등록되어 있습니다.`,
+              text: `${nickPrefix}얼굴을 다 찾았어요! 지금 찾은 사진은 이미 모두 얼굴 인식키에 등록되어 있습니다.`,
             });
           }
           return true;
@@ -1095,7 +1102,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       if (detail.phase === 'done' && detail.ok) {
         syncPassportAfterRegistration();
         pushOnce('secretary_passport_manual_done_', {
-          text: `✅ ${detail.message || '선택하신 사진으로 내 여권 등록·변경을 완료했어요!'}`,
+          text: `✅ ${detail.message || '선택하신 사진으로 내 얼굴 인식키 등록·변경을 완료했어요!'}`,
           followUpSuggestions:
             familyCandidates().length > 0 ? [PASSPORT_CHIP_OPEN_FAMILY] : undefined,
         });

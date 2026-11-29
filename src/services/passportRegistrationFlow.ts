@@ -959,8 +959,8 @@ export async function registerManualSelfPassportPhotoFile(
 
   const doneMsg =
     hiddenMatchedNewPhotos > 0
-      ? `선택한 사진으로 내 여권을 등록·변경했어요! 내 기기에 있던 같은 얼굴 사진 ${hiddenMatchedNewPhotos}장도 자동으로 찾아 함께 연결했습니다.`
-      : '선택한 사진으로 내 여권 등록·변경을 완료했어요! 우측 상단 [내 프로필 ➔ 여권]에서 언제든 확인하실 수 있습니다.';
+      ? `선택한 사진으로 내 얼굴 인식키를 등록·변경했어요! 내 기기에 있던 같은 얼굴 사진 ${hiddenMatchedNewPhotos}장도 자동으로 찾아 함께 연결했습니다.`
+      : '선택한 사진으로 내 얼굴 인식키 등록·변경을 완료했어요! 우측 상단 [내 프로필 ➔ 얼굴 인식키]에서 언제든 확인하실 수 있습니다.';
 
   dispatchStatus({
     phase: 'done',
@@ -1058,7 +1058,7 @@ export function consumeForceManualPassportOpen(): boolean {
   }
 }
 
-/** 비서 명령어 인식: "여권 등록", "여권 변경하고 싶어", "내 사진 등록", "가족 얼굴 등록하자" 등 */
+/** 비서 명령어 인식: "얼굴 인식키 등록", "얼굴 인식키 변경하고 싶어", "내 사진 등록", "가족 얼굴 등록하자" (구버전 "여권 등록" 하위호환 포함) */
 export function matchPassportRegCommand(text: string): PassportRegMode | null {
   const t = (text || '').replace(/\s+/g, ' ').trim();
   if (!t || t.length > 48) return null;
@@ -1070,12 +1070,12 @@ export function matchPassportRegCommand(text: string): PassportRegMode | null {
     return null;
   }
   if (
-    /가족\s*(얼굴|사진|여권)도?\s*(등록|추가|변경|바꾸|교체|만들|하자|할래|해\s*줘)|가족\s*여권|가족도\s*등록|^(가족|인물)\s*(추가|등록)/.test(t)
+    /가족\s*(얼굴\s*인식키|인식키|얼굴|사진|여권)도?\s*(등록|추가|변경|바꾸|교체|만들|하자|할래|해\s*줘)|가족\s*(얼굴\s*인식키|인식키|여권)|가족도\s*등록|^(가족|인물)\s*(추가|등록)/.test(t)
   ) {
     return 'family';
   }
   if (
-    /여권\s*(사진|얼굴)?\s*(등록|추가|수정|변경|바꾸|바꿔|바꿀|교체|다시|새로|만들|하자|할래|해\s*줘|올릴|업로드|선택|고를|고를래|싶어)|(?:내|본인)\s*(얼굴|사진|여권)\s*(등록|추가|변경|바꾸|바꿔|교체|만들|올릴|업로드)|^얼굴\s*(등록|변경|다시)|여권\s*사진\s*(확인|등록|변경|선택)|시기별\s*다양한\s*여권|(?:새로운|다른|새)\s*사진으로\s*여권/.test(
+    /(?:얼굴\s*인식키|인식키|여권)\s*(사진|얼굴)?\s*(등록|추가|수정|변경|바꾸|바꿔|바꿀|교체|다시|새로|만들|하자|할래|해\s*줘|올릴|업로드|선택|고를|고를래|싶어)|(?:내|본인)\s*(얼굴\s*인식키|인식키|얼굴|사진|여권)\s*(등록|추가|변경|바꾸|바꿔|교체|만들|올릴|업로드)|^얼굴\s*(등록|변경|다시)|(?:얼굴\s*인식키|인식키|여권\s*사진)\s*(확인|등록|변경|선택)|시기별\s*(?:다양한\s*)?(?:얼굴\s*인식키|여권)|(?:새로운|다른|새)\s*사진으로\s*(?:얼굴\s*인식키|인식키|여권)/.test(
       t
     )
   ) {
@@ -1084,18 +1084,18 @@ export function matchPassportRegCommand(text: string): PassportRegMode | null {
   return null;
 }
 
-/** 직전 비서 안내가 여권 관련일 때 "새로운 사진으로 변경할래", "갤러리에서 고를래", "사진 선택할게" 등 후속 파일 선택 의사 판별 */
+/** 직전 비서 안내가 얼굴 인식키 관련일 때 "새로운 사진으로 변경할래", "갤러리에서 고를래", "사진 선택할게" 등 후속 파일 선택 의사 판별 */
 export function isPassportDirectPickFollowUp(text: string, lastAssistantText?: string): boolean {
   const t = (text || '').replace(/\s+/g, ' ').trim();
   if (!t || t.length > 44) return false;
   if (t === PASSPORT_CHIP_PICK_FILE) return true;
   if (
-    /(?:여권|내\s*얼굴)\s*사진\s*(?:직접\s*)?(?:고르기|선택|올리기|업로드|불러오기)/i.test(t)
+    /(?:얼굴\s*인식키|인식키|여권|내\s*얼굴)\s*(?:사진\s*)?(?:직접\s*)?(?:고르기|선택|올리기|업로드|불러오기)/i.test(t)
   ) {
     return true;
   }
   const lastHadPassportContext = Boolean(
-    lastAssistantText && /여권|내\s*얼굴.*?(?:선택|고르|등록)|사진\s*1장/i.test(lastAssistantText)
+    lastAssistantText && /얼굴\s*인식키|인식키|여권|내\s*얼굴.*?(?:선택|고르|등록)|사진\s*1장/i.test(lastAssistantText)
   );
   if (!lastHadPassportContext) return false;
   return /(?:새로운|새|다른)?\s*사진(?:으로)?\s*(?:변경|바꾸|바꿔|교체|선택|고를|고르|올릴|업로드)|(?:갤러리|폴더|파일|컴퓨터|내\s*기기)(?:에서)?\s*(?:고를|고르|선택|열어|찾을|불러)|직접\s*(?:고를|고르|선택|올릴)/i.test(

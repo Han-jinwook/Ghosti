@@ -3669,7 +3669,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
               </span>
             )}
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-400/25 text-[11px] text-cyan-300 font-bold">
-              현장·증빙 사진 AI 분석 · 인물 여권 미발동(검색 제외)
+              현장·증빙 사진 AI 분석 · 얼굴 인식키 미발동(검색 제외)
             </span>
           </div>
 
@@ -3958,7 +3958,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 placeholder={
                   isMobileOrStore
                     ? '계약서 조항, 견적서·엑셀 문서, 시공 사진 검색'
-                    : '계약서 조항, 견적서·엑셀 문서, 한글(HWP), 현장 시공 사진 검색... (인물 여권 제외 · 바탕화면/S: 탐색기 빈 곳 Ctrl+0 1회로도 즉시 검색)'
+                    : '계약서 조항, 견적서·엑셀 문서, 한글(HWP), 현장 시공 사진 검색... (얼굴 인식키 제외 · 바탕화면/S: 탐색기 빈 곳 Ctrl+0 1회로도 즉시 검색)'
                 }
                 className="w-full bg-transparent text-white placeholder-zinc-500 font-body-sm text-[13.5px] focus:outline-none"
               />

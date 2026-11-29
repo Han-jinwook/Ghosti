@@ -609,7 +609,7 @@ export const LoungeView: React.FC = () => {
                 <div className="p-4 rounded-xl bg-zinc-950/80 border border-white/10 flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-headline-sm text-[15px] text-white font-bold">
-                      가족 얼굴 여권 &amp; 1초 실명 검색
+                      가족 얼굴 인식키 &amp; 1초 실명 검색
                     </span>
                     <span className="px-2 py-0.5 rounded bg-primary-container/15 text-primary-container text-[10.5px] font-extrabold">
                       호칭·실명 자동 매칭
@@ -643,14 +643,14 @@ export const LoungeView: React.FC = () => {
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-headline-sm text-[18px] text-white font-bold">
-                    패밀리 라운지 1초 진단 &amp; 공유 시작 — 가족 얼굴 여권 &amp; 3초 레이더 수합
+                    패밀리 라운지 1초 진단 &amp; 공유 시작 — 가족 얼굴 인식키 &amp; 3초 레이더 수합
                   </h2>
                   <span className="text-[12px] text-zinc-400 font-mono">
                     · 소요 시간 약 20초 · 감지된 가족 {activeClusters.length}명 (이름 등록 {namedClusters.length}명)
                   </span>
                 </div>
                 <p className="font-body-sm text-[12.5px] text-zinc-400">
-                  가족 얼굴 여권을 등록하고 가족 스마트폰 3초 레이더 스캔(최대 10장 무료 수합 맛보기)을 바로 체험합니다.
+                  가족 얼굴 인식키를 등록하고 가족 스마트폰 3초 레이더 스캔(최대 10장 무료 수합 맛보기)을 바로 체험합니다.
                 </p>
               </div>
 
@@ -687,19 +687,19 @@ export const LoungeView: React.FC = () => {
               </div>
             </div>
 
-            {/* 3단: 초기 설정 완료 시 열리는 가족 여권 등록 & 3초 레이더 수합 보드 */}
+            {/* 3단: 초기 설정 완료 시 열리는 가족 얼굴 인식키 등록 & 3초 레이더 수합 보드 */}
             {groupTrialStatus.family === 'done' && (
               <div className="pt-4 border-t border-white/10 flex flex-col gap-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <span className="font-headline-sm text-[15.5px] text-white font-bold">
-                    Step 1. 가족 얼굴 여권 자동 장착 &amp; 방장 누락분 확인 ({activeFamilyRoom})
+                    Step 1. 가족 얼굴 인식키 자동 장착 &amp; 방장 누락분 확인 ({activeFamilyRoom})
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowFaceRegistryModal(true)}
                     className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-primary-container font-label-sm text-[11.5px] font-bold"
                   >
-                    여권 관리 · 방장 총점검 모달 열기 →
+                    얼굴 인식키 관리 · 방장 총점검 모달 열기 →
                   </button>
                 </div>
 
@@ -937,14 +937,14 @@ export const LoungeView: React.FC = () => {
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-headline-sm text-[18px] text-white font-bold">
-                    동호회 · 동창회 공유방 1초 진단 &amp; 공유 시작 — 동창·회원 얼굴 여권 &amp; 3초 레이더 수합
+                    동호회 · 동창회 공유방 1초 진단 &amp; 공유 시작 — 동창·회원 얼굴 인식키 &amp; 3초 레이더 수합
                   </h2>
                   <span className="text-[12px] text-zinc-400 font-mono">
                     · 소요 시간 약 20초 · 감지된 회원 {activeClusters.length}명 (실명·별명 등록 {namedClusters.length}명)
                   </span>
                 </div>
                 <p className="font-body-sm text-[12.5px] text-zinc-400">
-                  단체 사진에서 회원 얼굴 여권을 등록하고 단톡방 3초 레이더 스캔(최대 10장 무료 수합 맛보기)을 바로 체험합니다.
+                  단체 사진에서 회원 얼굴 인식키를 등록하고 단톡방 3초 레이더 스캔(최대 10장 무료 수합 맛보기)을 바로 체험합니다.
                 </p>
               </div>
 
@@ -981,19 +981,19 @@ export const LoungeView: React.FC = () => {
               </div>
             </div>
 
-            {/* 3단: 초기 설정 완료 시 열리는 회원 여권 등록 & 3초 레이더 수합 보드 */}
+            {/* 3단: 초기 설정 완료 시 열리는 회원 얼굴 인식키 등록 & 3초 레이더 수합 보드 */}
             {groupTrialStatus.club === 'done' && (
               <div className="pt-4 border-t border-white/10 flex flex-col gap-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <span className="font-headline-sm text-[15.5px] text-white font-bold">
-                    Step 1. 동창·회원 여권 자동 장착 &amp; 총무 누락분 1장씩 확인
+                    Step 1. 동창·회원 얼굴 인식키 자동 장착 &amp; 총무 누락분 1장씩 확인
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowFaceRegistryModal(true)}
                     className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-primary-container font-label-sm text-[11.5px] font-bold"
                   >
-                    여권 관리 · 방장 총점검 모달 열기 →
+                    얼굴 인식키 관리 · 방장 총점검 모달 열기 →
                   </button>
                 </div>
 
@@ -1266,14 +1266,14 @@ export const LoungeView: React.FC = () => {
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-headline-sm text-[18px] text-white font-bold">
-                    동호회 · 동창회 공유방 1초 진단 &amp; 공유 시작 — 우리 반 얼굴 여권 &amp; 10장 레이더 수합
+                    동호회 · 동창회 공유방 1초 진단 &amp; 공유 시작 — 우리 반 얼굴 인식키 &amp; 10장 레이더 수합
                   </h2>
                   <span className="text-[12px] text-zinc-400 font-mono">
                     · 소요 시간 약 20초 · 감지된 우리 반 친구 {activeClusters.length}명 (이름·별명 등록 {namedClusters.length}명)
                   </span>
                 </div>
                 <p className="font-body-sm text-[12.5px] text-zinc-400">
-                  우리 반 친구 얼굴 여권을 등록하고 반 단톡방 3초 레이더 10장 수합 및 방장 콕 찌르기를 바로 체험합니다.
+                  우리 반 친구 얼굴 인식키를 등록하고 반 단톡방 3초 레이더 10장 수합 및 방장 콕 찌르기를 바로 체험합니다.
                 </p>
               </div>
 
@@ -1310,12 +1310,12 @@ export const LoungeView: React.FC = () => {
               </div>
             </div>
 
-            {/* 3단: 초기 설정 완료 시 열리는 반 친구 여권 등록 & 3초 레이더 수합 보드 */}
+            {/* 3단: 초기 설정 완료 시 열리는 반 친구 얼굴 인식키 등록 & 3초 레이더 수합 보드 */}
             {groupTrialStatus.student === 'done' && (
               <div className="pt-4 border-t border-white/10 flex flex-col gap-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <span className="font-headline-sm text-[15.5px] text-white font-bold">
-                    Step 1. 우리 반 친구 여권 자동 장착 &amp; 반장 누락분 확인
+                    Step 1. 우리 반 친구 얼굴 인식키 자동 장착 &amp; 반장 누락분 확인
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -1336,7 +1336,7 @@ export const LoungeView: React.FC = () => {
                       onClick={() => setShowFaceRegistryModal(true)}
                       className="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-primary-container font-label-sm text-[11.5px] font-bold"
                     >
-                      여권 관리 · 방장 총점검 모달 열기 →
+                      얼굴 인식키 관리 · 방장 총점검 모달 열기 →
                     </button>
                   </div>
                 </div>

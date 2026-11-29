@@ -655,14 +655,14 @@ export const FaceMemberRegistryModal: React.FC = () => {
           <div className="flex flex-col gap-0.5 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-label-sm text-[11px] font-extrabold">
-                귀신같이 얼굴 여권 관리 · 방장 총점검 (v{globalSeedVersion})
+                귀신같이 얼굴 인식키 관리 · 방장 총점검 (v{globalSeedVersion})
               </span>
               <h2 className="font-headline-sm text-[17px] md:text-[18px] text-white font-extrabold">
-                귀신같이 얼굴 여권 등록 &amp; 방장 누락분 총점검 센터
+                귀신같이 얼굴 인식키 등록 &amp; 방장 누락분 총점검 센터
               </h2>
             </div>
             <p className="font-body-sm text-[12px] text-zinc-400">
-              한 번 등록해 둔 얼굴 여권은 이메일 계정에 자동으로 연결되어 모든 방에서 바로 쓸 수 있으며, 인물별 연도 사진 모음과 방마다 부르는 호칭이 알아서 맞춰집니다.
+              한 번 등록해 둔 얼굴 인식키는 이메일 계정에 자동으로 연결되어 모든 방에서 바로 쓸 수 있으며, 인물별 연도 사진 모음과 방마다 부르는 호칭이 알아서 맞춰집니다.
             </p>
           </div>
 
@@ -702,7 +702,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                   className="px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-zinc-950 font-label-sm text-[11.5px] font-extrabold shrink-0 shadow"
                 >
                   {retroScanRunning
-                    ? '⏳ 여권 사진 자동 반영 중...'
+                    ? '⏳ 얼굴 인식키 자동 반영 중...'
                     : '다른 방 새 얼굴 사진 모든 방에 동시 반영'}
                 </button>
               ) : (
@@ -720,7 +720,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
             {!isEngineReady && visibleClusters.length === 0 ? (
               <div className="p-4 rounded-xl bg-zinc-950/90 border border-amber-400/30 text-zinc-300 font-body-sm text-[12.5px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <span>
-                  지금은 구경 모드예요! 먼저 첫 번째 메뉴인 <strong>『귀신비서』</strong>와 대화를 나누고 엔진을 켜주시면, 내 진짜 사진 속 가족·모임 인물을 조용히 찾아 여권에 등록해 드립니다.
+                  지금은 구경 모드예요! 먼저 첫 번째 메뉴인 <strong>『귀신비서』</strong>와 대화를 나누고 엔진을 켜주시면, 내 진짜 사진 속 가족·모임 인물을 조용히 찾아 얼굴 인식키에 등록해 드립니다.
                 </span>
               </div>
             ) : (
@@ -797,7 +797,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                             )}
                           </div>
                           <span className="font-label-md text-[13.5px] text-white font-bold mt-1 truncate">
-                            기본 여권명: {isCreator ? '' : ''}{c.registeredName || `${c.roleHintKo} (미등록)`} · 사진 {c.matchedPhotoCount}장 / 영상 {c.matchedVideoSegmentCount}구간
+                            기본 인식키 이름: {isCreator ? '' : ''}{c.registeredName || `${c.roleHintKo} (미등록)`} · 사진 {c.matchedPhotoCount}장 / 영상 {c.matchedVideoSegmentCount}구간
                           </span>
                           {c.crossLoungeEvolutionNote && (
                             <span className="font-body-sm text-[10.5px] text-emerald-300/90 leading-snug mt-0.5">
@@ -821,7 +821,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                       <div className="p-2 rounded-lg bg-zinc-900/90 border border-white/5 flex flex-col gap-1.5">
                         <div className="flex items-center justify-between">
                           <span className="font-mono text-[10px] text-zinc-400 font-bold">
-                            얼굴 여권 자동 공유 · 방마다 부르는 호칭 클릭 시 바로 검색:
+                            얼굴 인식키 자동 공유 · 방마다 부르는 호칭 클릭 시 바로 검색:
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -837,7 +837,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                                 key={rk.key}
                                 type="button"
                                 onClick={() => void handleTriggerRealNameSearch(sampleQ, 'gallery')}
-                                title={`[${rk.label}] 방에서 "${sampleQ}" 검색 (동일 얼굴 여권으로 찾기)`}
+                                title={`[${rk.label}] 방에서 "${sampleQ}" 검색 (동일 얼굴 인식키로 찾기)`}
                                 className="px-2 py-0.5 rounded bg-zinc-950 hover:bg-zinc-800 border border-white/10 text-zinc-200 font-mono text-[10px] flex items-center gap-1 transition-colors"
                               >
                                 <span className="text-zinc-400">{rk.shortLabel}:</span>
@@ -877,7 +877,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                               });
                             }
                           }}
-                          placeholder="실제 이름 입력 후 [여권명 등록] (예: 홍길동)"
+                          placeholder="실제 이름 입력 후 [인식키 이름 등록] (예: 홍길동)"
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               void handleModalRegisterName(c.clusterId, draftVal);
@@ -894,7 +894,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                           onClick={() => void handleModalRegisterName(c.clusterId, draftVal)}
                           className="h-8 px-3 rounded-lg bg-primary-container text-zinc-950 font-label-sm text-[11px] font-extrabold shrink-0"
                         >
-                          여권명 등록
+                          인식키 이름 등록
                         </button>
                         {c.roomPersonas?.['처가(친정)'] && (
                           <button
@@ -936,7 +936,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                   </h3>
                 </div>
                 <p className="font-body-sm text-[12px] text-zinc-400 mt-0.5">
-                  새로 찾은 얼굴은 <strong>[⭕ 맞아요! 등록]</strong> 한 번으로 얼굴 여권에 추가하고, 바쁠 때는 고민 없이 <strong>[⚡ 확인 건너뛰고 사진만 바로 올리기]</strong>를 누르면 됩니다.
+                  새로 찾은 얼굴은 <strong>[⭕ 맞아요! 등록]</strong> 한 번으로 얼굴 인식키에 추가하고, 바쁠 때는 고민 없이 <strong>[⚡ 확인 건너뛰고 사진만 바로 올리기]</strong>를 누르면 됩니다.
                 </p>
               </div>
 
@@ -954,7 +954,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
             {!isEngineReady && visibleClusters.length === 0 ? (
               <div className="p-4 rounded-xl bg-zinc-950/90 border border-amber-400/30 text-zinc-300 font-body-sm text-[12.5px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <span>
-                  현재 엔진 미연결(체험 모드) 상태입니다. 내 PC 엔진을 연결하면 실제 사진 속 가족·모임 인물을 자동으로 찾아 여권에 등록해 드립니다.
+                  현재 엔진 미연결(체험 모드) 상태입니다. 내 PC 엔진을 연결하면 실제 사진 속 가족·모임 인물을 자동으로 찾아 얼굴 인식키에 등록해 드립니다.
                 </span>
               </div>
             ) : memberActiveHints.length === 0 ? (
@@ -1031,7 +1031,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                   </h3>
                 </div>
                 <p className="font-body-sm text-[12px] text-zinc-400 mt-0.5">
-                  멤버들이 확인을 건너뛰고 바로 올린 사진 속 얼굴 후보까지 빠짐없이 이곳에 보관됩니다. 방장이 <strong>[누락분 일괄 등록]</strong> 한 번만 누르면 귀신같이 얼굴 여권에 100% 추가됩니다.
+                  멤버들이 확인을 건너뛰고 바로 올린 사진 속 얼굴 후보까지 빠짐없이 이곳에 보관됩니다. 방장이 <strong>[누락분 일괄 등록]</strong> 한 번만 누르면 귀신같이 얼굴 인식키에 100% 추가됩니다.
                 </p>
               </div>
 
@@ -1046,7 +1046,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                     ? '⏳ 전 멤버 사진 다시 찾는 중...'
                     : hostCleanupItems.length > 0
                     ? `✓ 방장 누락분 ${hostCleanupItems.length}건 일괄 등록`
-                    : '✓ 전 멤버 얼굴 여권 100% 반영됨 (사진 다시 찾기)'}
+                    : '✓ 전 멤버 얼굴 인식키 100% 반영됨 (사진 다시 찾기)'}
                 </button>
               ) : (
                 <button
@@ -1062,7 +1062,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
             {!isEngineReady && visibleClusters.length === 0 ? (
               <div className="p-4 rounded-xl bg-zinc-950/90 border border-amber-400/30 text-zinc-300 font-body-sm text-[12.5px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <span>
-                  현재 엔진 미연결(체험 모드) 상태입니다. 내 PC 엔진을 연결하면 실제 사진 속 가족·모임 인물을 자동으로 찾아 여권에 등록해 드립니다.
+                  현재 엔진 미연결(체험 모드) 상태입니다. 내 PC 엔진을 연결하면 실제 사진 속 가족·모임 인물을 자동으로 찾아 얼굴 인식키에 등록해 드립니다.
                 </span>
               </div>
             ) : (
@@ -1115,7 +1115,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
                         }
                         className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-label-sm text-[10.5px] font-bold shrink-0"
                       >
-                        ✓ 여권 등록됨
+                        ✓ 인식키 등록됨
                       </button>
                     ) : (
                       <button
@@ -1149,7 +1149,7 @@ export const FaceMemberRegistryModal: React.FC = () => {
             {isEngineReady ? (
               lastRetroScanReport && (
                 <span className="font-mono text-[11px] text-emerald-300">
-                  ✓ 방장 뒷정리 완료 → 전 멤버 사진·얼굴 여권 100% 동기화됨
+                  ✓ 방장 뒷정리 완료 → 전 멤버 사진·얼굴 인식키 100% 동기화됨
                 </span>
               )
             ) : (
@@ -1250,7 +1250,7 @@ export const PassportDoorplateStyleModal: React.FC = () => {
         setManualUploadNotice('선택하신 사진에서 얼굴을 확인하고 있어요...');
       } else if (detail.phase === 'done') {
         setManualUploadBusy(false);
-        setManualUploadNotice(`✅ ${detail.message || '새 사진이 여권에 추가되었어요.'}`);
+        setManualUploadNotice(`✅ ${detail.message || '새 사진이 얼굴 인식키에 추가되었어요.'}`);
         setRegTick((n) => n + 1);
       } else if (detail.phase === 'error') {
         setManualUploadBusy(false);
@@ -1308,9 +1308,9 @@ export const PassportDoorplateStyleModal: React.FC = () => {
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 헤더 — [D-35] 유저 화면 용어는 '여권' 하나만 */}
+        {/* 헤더 — 유저 화면 공식 용어: '얼굴 인식키' */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 bg-zinc-950/90 flex items-center justify-between gap-3">
-          <h2 className="text-[17px] font-extrabold text-white">여권</h2>
+          <h2 className="text-[17px] font-extrabold text-white">얼굴 인식키</h2>
           <button
             type="button"
             onClick={close}
@@ -1324,7 +1324,7 @@ export const PassportDoorplateStyleModal: React.FC = () => {
         <div className="p-4 sm:p-5 overflow-y-auto flex flex-col gap-4">
           {/* 이름(실명) — 공유방 어디서나 같은 이름 · 프로필 닉네임은 내 프로필·귀신비서와 1개로 통일 결속 */}
           <form onSubmit={(e) => void handleSaveRealName(e)} className="flex flex-col gap-1.5">
-            <label className="text-[12px] font-bold text-zinc-400">여권 이름 (실명 · 사진 검색용)</label>
+            <label className="text-[12px] font-bold text-zinc-400">인식키 이름 (실명 · 사진 검색용)</label>
             <div className="flex items-center gap-2">
               <input
                 type="text"
@@ -1350,7 +1350,7 @@ export const PassportDoorplateStyleModal: React.FC = () => {
           </form>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <span className="text-[12px] font-bold text-zinc-400">등록된 내 여권 사진</span>
+            <span className="text-[12px] font-bold text-zinc-400">등록된 내 얼굴 인식키 사진</span>
             <button
               type="button"
               disabled={manualUploadBusy}

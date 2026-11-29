@@ -211,7 +211,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13.5px] font-bold text-slate-900">
-                  1. 여권 기반 자동 추천 & 내가 확인 후 정리
+                  1. 얼굴 인식키 자동 추천 & 내가 확인 후 정리
                 </span>
                 <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold shrink-0">
                   피로감 0%
@@ -219,10 +219,10 @@ export const SampleSharedRoomExperienceCard: React.FC<{
               </div>
               <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
                 {loungeType === 'club'
-                  ? '귀신비서 고스티와 내 여권(얼굴)만 등록해 두면, 일일이 찾지 않아도 우리 모임 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'
+                  ? '귀신비서 Ghosti와 함께 내 얼굴 인식키만 등록해 두면, 일일이 찾지 않아도 우리 모임 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'
                   : loungeType === 'student'
-                  ? '귀신비서 고스티와 내 여권(얼굴)만 등록해 두면, 일일이 찾지 않아도 동창회 추억 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'
-                  : '귀신비서 고스티와 나와 가족의 여권(얼굴)만 등록해 두면, 일일이 찾지 않아도 우리 가족 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'}
+                  ? '귀신비서 Ghosti와 함께 내 얼굴 인식키만 등록해 두면, 일일이 찾지 않아도 동창회 추억 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'
+                  : '귀신비서 Ghosti와 함께 나와 가족의 얼굴 인식키만 등록해 두면, 일일이 찾지 않아도 우리 가족 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'}
               </p>
             </div>
 
@@ -233,24 +233,24 @@ export const SampleSharedRoomExperienceCard: React.FC<{
                   onClick={() => handleJumpToPassportRegistration('self')}
                   className="text-[12px] font-bold text-teal-700 hover:text-teal-900 hover:underline cursor-pointer text-left"
                 >
-                  귀신비서에서 여권(얼굴) 먼저 등록하기 →
+                  귀신비서에서 얼굴 인식키 먼저 등록하기 →
                 </button>
               ) : loungeType === 'family' && !passportStatus.hasFamily ? (
                 <>
                   <span className="text-[11.5px] font-semibold text-teal-700">
-                    ✓ 내 여권 연동됨
+                    ✓ 내 얼굴 인식키 연동됨
                   </span>
                   <button
                     type="button"
                     onClick={() => handleJumpToPassportRegistration('family')}
                     className="text-[11.5px] font-bold text-teal-700 hover:text-teal-900 hover:underline cursor-pointer"
                   >
-                    가족 여권도 추가하기 →
+                    가족 얼굴 인식키도 추가하기 →
                   </button>
                 </>
               ) : (
                 <span className="text-[11.5px] font-semibold text-teal-700">
-                  ✓ 귀신비서에 등록된 여권 연동됨
+                  ✓ 귀신비서에 등록된 얼굴 인식키 연동됨
                 </span>
               )}
             </div>

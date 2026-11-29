@@ -654,7 +654,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
           <button
             type="button"
             onClick={() => void leaveJoinedSharedRoom(activeJoinedRoomMeta.roomId)}
-            title="이 초대받은 공유방에서 나가며 내 기기의 이 방 로컬 캐시 사진을 즉시 삭제합니다 (내 개인 여권과 내 사진은 100% 보존)"
+            title="이 초대받은 공유방에서 나가며 내 기기의 이 방 로컬 캐시 사진을 즉시 삭제합니다 (내 개인 얼굴 인식키와 내 사진은 100% 보존)"
             className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-[11.5px] font-extrabold cursor-pointer shrink-0 transition-all"
           >
             이 공유방 나가기

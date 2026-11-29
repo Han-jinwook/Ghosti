@@ -211,7 +211,7 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
               }}
               className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-[12px] font-medium cursor-pointer transition-colors"
             >
-              시기별 여권사진 등록
+              시기별 얼굴 인식키 등록
               {(() => {
                 const s = summarizePassportPending();
                 const n = passportChipMode === 'self' ? s.selfPendingCount : s.familyPendingCount;
@@ -322,7 +322,7 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
             }}
             className="px-2.5 py-1 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-[12px] font-medium cursor-pointer transition-colors"
           >
-            시기별 여권사진 등록
+            시기별 얼굴 인식키 등록
             {(() => {
               const s = summarizePassportPending();
               const n = passportChipMode === 'self' ? s.selfPendingCount : s.familyPendingCount;
