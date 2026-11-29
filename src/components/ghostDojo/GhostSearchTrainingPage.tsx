@@ -1192,10 +1192,7 @@ export const GhostSearchTrainingPage: React.FC = () => {
               </span>
             </div>
             <p className="text-[15px] sm:text-[16px] font-bold text-slate-800 leading-snug">
-              파일 이름 몰라도 열지 않고 1초 소환 — 계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 찾아줍니다.
-            </p>
-            <p className="text-[13.5px] text-slate-600 leading-relaxed">
-              바탕화면이나 작업 화면 어디서든 단축키 하나로 <strong className="font-bold text-slate-800">귀신검색창</strong>을 바로 열 수 있습니다.
+              파일 이름 몰라도, 열지 않고 1초 소환 — 계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 아기귀신 호출(Ctrl+0)로 바로 찾아줍니다.
             </p>
           </div>
           {connected && (
