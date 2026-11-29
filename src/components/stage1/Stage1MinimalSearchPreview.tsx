@@ -27,6 +27,10 @@ import {
   requestConnectMyComputer,
   zCoreBridge,
 } from '../../services/zCoreBridge';
+import {
+  silentIndexingBrake,
+  type SilentIndexingBrakeSnapshot,
+} from '../../services/silentIndexingBrake';
 import { SilentIndexingStatusBar } from '../SilentIndexingStatusBar';
 import { isCapacitorNativeMobileRuntime } from '../../services/ghostiMobileCareBridge';
 import { VoiceActorControlPill } from '../VoiceActorControlPill';
@@ -446,6 +450,69 @@ export const Stage1MinimalSearchPreview: React.FC<{
   const [ocrModalPhoto, setOcrModalPhoto] = useState<PhotoItem | null>(null);
   const [clearInputSignal, setClearInputSignal] = useState<number>(0);
   const [isZCoreConnected, setIsZCoreConnected] = useState(zCoreBridge.isConnected);
+  const [indexingSnap, setIndexingSnap] = useState<SilentIndexingBrakeSnapshot>(() =>
+    silentIndexingBrake.getSnapshot()
+  );
+
+  useEffect(() => {
+    if (forceSampleOnly) return;
+    return silentIndexingBrake.subscribe(setIndexingSnap);
+  }, [forceSampleOnly]);
+
+  const isIndexingInProgress =
+    !forceSampleOnly &&
+    indexingSnap.isIndexingActive &&
+    indexingSnap.archiveProgressPercent >= 1 &&
+    indexingSnap.archiveProgressPercent < 100;
+  const indexingPct = isIndexingInProgress
+    ? Math.min(99, Math.max(1, indexingSnap.archiveProgressPercent))
+    : 100;
+  const indexingRemainPct = Math.max(1, 100 - indexingPct);
+
+  // [미완료 인덱싱 중 검색 결과 실시간 자동 갱신]:
+  // 백그라운드 파일·사진·영상 글자 읽기가 진행되거나 100% 완료될 때,
+  // 사용자가 입력해 둔 검색어(특히 0건 대기 상태)가 있으면 자동으로 재검색해 결과를 즉시 띄워줍니다.
+  const prevProcessedRef = React.useRef<number>(indexingSnap.archiveProcessedCount);
+  const prevIndexingActiveRef = React.useRef<boolean>(indexingSnap.isIndexingActive);
+  useEffect(() => {
+    if (forceSampleOnly) return;
+    const prevCnt = prevProcessedRef.current;
+    const prevAct = prevIndexingActiveRef.current;
+    prevProcessedRef.current = indexingSnap.archiveProcessedCount;
+    prevIndexingActiveRef.current = indexingSnap.isIndexingActive;
+
+    const qTrim = (activeQuery || '').trim();
+    const isRealUserQuery =
+      hasExecutedUserSearch &&
+      qTrim.length > 0 &&
+      !qTrim.startsWith('전체 갤러리 사진') &&
+      !qTrim.startsWith('동영상 ') &&
+      !qTrim.startsWith('최근 서류 ');
+    if (!isRealUserQuery) return;
+
+    const justFinished = prevAct && !indexingSnap.isIndexingActive;
+    const stepDelta = indexingSnap.archiveProcessedCount - prevCnt;
+    const currentTabEmpty =
+      (searchSpace === 'gallery' && searchResults.length === 0) ||
+      (searchSpace === 'video' && matchedVideoScenes.length === 0) ||
+      (searchSpace === 'vault' && matchedLocalDocs.length === 0 && matchedVaultPhotos.length === 0);
+
+    if (justFinished || (currentTabEmpty && stepDelta >= 4) || stepDelta >= 16) {
+      void runTextQuery(qTrim);
+    }
+  }, [
+    forceSampleOnly,
+    indexingSnap.archiveProcessedCount,
+    indexingSnap.isIndexingActive,
+    hasExecutedUserSearch,
+    activeQuery,
+    searchSpace,
+    searchResults.length,
+    matchedVideoScenes.length,
+    matchedLocalDocs.length,
+    matchedVaultPhotos.length,
+    runTextQuery,
+  ]);
 
   useEffect(() => {
     if (!forceSampleOnly || typeof window === 'undefined') return;
@@ -885,10 +952,14 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
             {matchedVideoScenes.length === 0 ? (
               <div className="w-full py-12 px-6 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center gap-2">
-                <span className="material-symbols-outlined text-3xl text-slate-400">videocam_off</span>
+                <span className="material-symbols-outlined text-3xl text-slate-400">
+                  {isIndexingInProgress && hasExecutedUserSearch && activeQuery ? 'hourglass_top' : 'videocam_off'}
+                </span>
                 <p className="text-[14.5px] font-semibold text-slate-700">
                   {hasExecutedUserSearch && activeQuery
-                    ? `“${activeQuery}”와 일치하는 동영상이 없습니다.`
+                    ? isIndexingInProgress
+                      ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 영상이 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
+                      : `“${activeQuery}”와 일치하는 동영상이 없습니다.`
                     : '표시할 동영상이 없습니다.'}
                 </p>
                 {videoSceneItems.length > 0 && (
@@ -1026,10 +1097,14 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
             {matchedLocalDocs.length === 0 && matchedVaultPhotos.length === 0 ? (
               <div className="w-full py-12 px-6 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center gap-2">
-                <span className="material-symbols-outlined text-3xl text-slate-400">description</span>
+                <span className="material-symbols-outlined text-3xl text-slate-400">
+                  {isIndexingInProgress && hasExecutedUserSearch && activeQuery ? 'hourglass_top' : 'description'}
+                </span>
                 <p className="text-[14.5px] font-semibold text-slate-700">
                   {hasExecutedUserSearch && activeQuery
-                    ? `“${activeQuery}”와 일치하는 문서가 없습니다.`
+                    ? isIndexingInProgress
+                      ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 문서가 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
+                      : `“${activeQuery}”와 일치하는 문서가 없습니다.`
                     : '표시할 문서가 없습니다.'}
                 </p>
                 {totalIndexedDocs > 0 && hasExecutedUserSearch && (
@@ -1437,12 +1512,14 @@ export const Stage1MinimalSearchPreview: React.FC<{
                 )}
               </>
             ) : (
-              <div className="py-14 rounded-xl bg-slate-50 border border-slate-200 text-center flex flex-col items-center gap-2">
+              <div className="py-14 px-6 rounded-xl bg-slate-50 border border-slate-200 text-center flex flex-col items-center gap-2">
                 <span className="material-symbols-outlined text-slate-400 text-[34px]">
-                  image_search
+                  {isIndexingInProgress && hasExecutedUserSearch && activeQuery ? 'hourglass_top' : 'image_search'}
                 </span>
                 <p className="text-[14.5px] text-slate-600 font-medium">
-                  일치하는 사진을 찾지 못했습니다. 다른 단어로 검색해 보세요.
+                  {isIndexingInProgress && hasExecutedUserSearch && activeQuery
+                    ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 사진이 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
+                    : '일치하는 사진을 찾지 못했습니다. 다른 단어로 검색해 보세요.'}
                 </p>
               </div>
             )}

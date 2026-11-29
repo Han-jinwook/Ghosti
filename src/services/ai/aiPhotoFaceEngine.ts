@@ -2717,8 +2717,24 @@ export async function startSilentRealMediaVisionIndexing(params: {
       .slice(0, isMobileEnv ? 3 : params.videos.length);
 
     if (unindexedPhotos.length === 0 && localVids.length === 0) {
+      silentIndexingBrake.reportRealIndexingProgress({
+        active: false,
+        processedCount: params.photos.filter((p) => !p.quarantined).length + params.videos.length,
+        totalCount: Math.max(1, params.photos.filter((p) => !p.quarantined).length + params.videos.length),
+      });
       return;
     }
+
+    const totalEligiblePhotos = params.photos.filter((p) => !p.quarantined && !p.cloudOnly).length;
+    const totalEligibleVideos = localVids.length;
+    const totalTrackCount = Math.max(1, totalEligiblePhotos + totalEligibleVideos);
+    const alreadyDonePhotos = Math.max(0, totalEligiblePhotos - unindexedPhotos.length);
+    let completedWorkItems = alreadyDonePhotos;
+    silentIndexingBrake.reportRealIndexingProgress({
+      active: true,
+      processedCount: completedWorkItems,
+      totalCount: totalTrackCount,
+    });
 
     let visionEncoderReady = false;
     let conceptVecMap: Map<string, Float32Array> | null = null;
@@ -2872,6 +2888,12 @@ export async function startSilentRealMediaVisionIndexing(params: {
           await persistMediaCacheEntry(pKey, vec, undefined, finalMeta);
         }
       }
+      completedWorkItems = Math.min(totalTrackCount, alreadyDonePhotos + i + 1);
+      silentIndexingBrake.reportRealIndexingProgress({
+        active: true,
+        processedCount: completedWorkItems,
+        totalCount: totalTrackCount,
+      });
     }
 
     // 2) 동영상 키프레임 비전 임베딩
@@ -2888,6 +2910,15 @@ export async function startSilentRealMediaVisionIndexing(params: {
         params.onVideoThumbHydrated,
         params.onVideoOcrHydrated
       );
+      completedWorkItems = Math.min(
+        totalTrackCount,
+        alreadyDonePhotos + unindexedPhotos.length + i + 1
+      );
+      silentIndexingBrake.reportRealIndexingProgress({
+        active: true,
+        processedCount: completedWorkItems,
+        totalCount: totalTrackCount,
+      });
       await new Promise((r) => setTimeout(r, isMobileEnv ? 380 : 120));
     }
 
@@ -2981,6 +3012,12 @@ export async function startSilentRealMediaVisionIndexing(params: {
     }
   } finally {
     aiRuntimeFlags.silentMediaIndexingRunning = false;
+    const snapDone = silentIndexingBrake.getSnapshot();
+    silentIndexingBrake.reportRealIndexingProgress({
+      active: false,
+      processedCount: Math.max(1, snapDone.archiveTotalCount),
+      totalCount: Math.max(1, snapDone.archiveTotalCount),
+    });
     if (isMobileEnv) {
       await disposeSharedVisionEncoderNow();
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {

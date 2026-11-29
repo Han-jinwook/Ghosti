@@ -84,6 +84,8 @@ export interface SilentIndexingBrakeSnapshot {
   archiveProcessedCount: number;
   /** 과거 파일 백그라운드 정리 진행률 (0 ~ 100%) */
   archiveProgressPercent: number;
+  /** 실제 로컬 사진·영상·문서 비전/OCR 인덱싱이 현재 진행 중인지 여부 (100% 완료 시 false) */
+  isIndexingActive: boolean;
   /** [레드팀 보완 1] 과거 10년 전체 파일의 1초 메타데이터(파일명·폴더·날짜) 선개방 완료 여부 */
   allMetadataInstantReady: boolean;
   /** [레드팀 보완 1] 유저가 옛날 키워드 검색 시 즉시 새치기(Priority Jump)된 검색어 및 건수 */
@@ -119,9 +121,10 @@ class SilentIndexingBrakeManager {
     idleSeconds: 0,
     recent3MonthsReady: true,
     recent3MonthsCount: 324,
-    archiveTotalCount: 12400,
-    archiveProcessedCount: 1860, // 15%
-    archiveProgressPercent: 15,
+    archiveTotalCount: 0,
+    archiveProcessedCount: 0,
+    archiveProgressPercent: 100,
+    isIndexingActive: false,
     allMetadataInstantReady: true,
     lastPriorityJump: null,
     hardwareGuard: {
@@ -361,6 +364,7 @@ class SilentIndexingBrakeManager {
 
     // 백그라운드 과거 파일 정리 진행 (일시정지 상태가 아닐 때만)
     if (
+      this.state.isIndexingActive &&
       !this.state.hardwareGuard.thermalOrBatteryPaused &&
       this.state.archiveProcessedCount < this.state.archiveTotalCount
     ) {
@@ -385,6 +389,29 @@ class SilentIndexingBrakeManager {
       }
     }
 
+    this.emit();
+  }
+
+  /**
+   * 실제 사진·영상·문서 비전/OCR 인덱싱 파이프라인의 진행률을 동기화합니다.
+   * - isIndexingActive === false (100% 완료) 시 귀신검색창 상단 진행 바는 완전히 숨겨집니다(0px).
+   */
+  public reportRealIndexingProgress(opts: {
+    active: boolean;
+    processedCount: number;
+    totalCount: number;
+  }): void {
+    const total = Math.max(1, opts.totalCount);
+    const processed = opts.active
+      ? Math.max(0, Math.min(total, opts.processedCount))
+      : total;
+    const pct = opts.active
+      ? Math.min(99, Math.max(1, Math.round((processed / total) * 100)))
+      : 100;
+    this.state.isIndexingActive = opts.active && pct < 100;
+    this.state.archiveTotalCount = total;
+    this.state.archiveProcessedCount = processed;
+    this.state.archiveProgressPercent = pct;
     this.emit();
   }
 

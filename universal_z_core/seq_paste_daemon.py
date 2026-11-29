@@ -4108,6 +4108,66 @@ def _select_fair_by_drive(items: list[dict], limit: int) -> list[dict]:
 _LOCAL_FS_PROBE_INFLIGHT = False
 _LAST_DEEP_FS_SIG_TS: float = 0.0
 _NON_C_DIR_SCAN_CACHE: dict[str, tuple[float, int, list[dict]]] = {}
+_LOCAL_SCAN_PROGRESS_STATE: dict[str, Any] = {
+    "active": False,
+    "pct": 100,
+    "done": 0,
+    "total": 0,
+}
+_SHARED_INDEXING_PROG_MEM: dict[str, Any] = {
+    "mtime_ns": -1,
+    "data": {"active": False, "pct": 100, "done": 0, "total": 0},
+}
+
+
+def get_local_indexing_progress_ui_state() -> dict[str, Any] | None:
+    """
+    [Ctrl+0 귀신검색창(ghost_search_window_ui2.py) 1줄 슬림 진행 바 & 0건 안심 안내용 상태 조회기]:
+    1) 평상시(인덱싱 100% 완료 상태)에는 None을 반환하여 진행 바 높이 0px(완전 숨김)를 유지합니다.
+    2) 첫 로컬 파일 스캔이 진행 중이거나 5199 Z-Core가 백그라운드에서 문서·사진·영상 속 글자를 읽는 중(1~99%)일 때만
+       {"active": True, "pct": 1~99, "done": done_cnt, "total": total_cnt}를 반환합니다.
+    """
+    # 1) 데몬 첫 파일 스캔 진행 중 (아직 _LOCAL_FILE_CACHE["ts"] <= 0.0)
+    if float(_LOCAL_FILE_CACHE.get("ts") or 0.0) <= 0.0 or bool(_LOCAL_SCAN_PROGRESS_STATE.get("active")):
+        p_val = min(99, max(1, int(_LOCAL_SCAN_PROGRESS_STATE.get("pct") or 12)))
+        tot_val = max(1, int(_LOCAL_SCAN_PROGRESS_STATE.get("total") or 100))
+        dn_val = min(tot_val - 1, max(1, int(_LOCAL_SCAN_PROGRESS_STATE.get("done") or max(1, int(tot_val * p_val / 100)))))
+        if p_val < 100:
+            return {
+                "active": True,
+                "pct": p_val,
+                "done": dn_val,
+                "total": tot_val,
+            }
+
+    # 2) 5199 Z-Core 백그라운드 문서·영상 글자 판독(indexing_progress_state.json) 확인 (mtime_ns 캐싱으로 디스크 읽기 0회)
+    try:
+        local_app = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        st_p = local_app / "Merlin" / "indexing_progress_state.json"
+        if st_p.exists():
+            st_info = st_p.stat()
+            mt_ns = int(getattr(st_info, "st_mtime_ns", int(st_info.st_mtime * 1_000_000_000)))
+            if mt_ns != _SHARED_INDEXING_PROG_MEM.get("mtime_ns"):
+                raw_obj = json.loads(st_p.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(raw_obj, dict):
+                    _SHARED_INDEXING_PROG_MEM["mtime_ns"] = mt_ns
+                    _SHARED_INDEXING_PROG_MEM["data"] = raw_obj
+            d_obj = _SHARED_INDEXING_PROG_MEM.get("data") or {}
+            # 비정상 종료로 남은 90초 이상 오래된 진행 상태는 완료된 것으로 간주
+            ts_rec = float(d_obj.get("ts") or 0.0)
+            if bool(d_obj.get("active")) and (time.time() - ts_rec) < 90.0:
+                pct_s = min(99, max(1, int(d_obj.get("pct") or 50)))
+                tot_s = max(1, int(d_obj.get("total") or len(_LOCAL_FILE_CACHE.get("items") or []) or 100))
+                dn_s = min(tot_s - 1, max(1, int(d_obj.get("done") or int(tot_s * pct_s / 100))))
+                return {
+                    "active": True,
+                    "pct": pct_s,
+                    "done": dn_s,
+                    "total": tot_s,
+                }
+    except Exception:
+        pass
+    return None
 
 
 def _compute_hot_user_folders_fast_sig() -> str:
@@ -4209,8 +4269,23 @@ def _scan_lightweight_local_files_sync(force: bool = False) -> list[dict]:
         drv_elapsed: dict[str, float] = {}
         virt_drv_flags: dict[str, bool] = {}
 
+        is_initial_cold_scan = float(_LOCAL_FILE_CACHE.get("ts") or 0.0) <= 0.0
+        total_scan_dirs = max(1, len(scan_dirs))
+        if is_initial_cold_scan:
+            _LOCAL_SCAN_PROGRESS_STATE["active"] = True
+            _LOCAL_SCAN_PROGRESS_STATE["pct"] = 5
+            _LOCAL_SCAN_PROGRESS_STATE["done"] = 1
+            _LOCAL_SCAN_PROGRESS_STATE["total"] = total_scan_dirs
+
         for _idx_fd, fd in enumerate(scan_dirs):
             if (_idx_fd & 15) == 15:
+                if is_initial_cold_scan:
+                    found_so_far = len(by_kind["doc"]) + len(by_kind["image"]) + len(by_kind["video"])
+                    pct_now = min(95, max(5, int(round(((_idx_fd + 1) / float(total_scan_dirs)) * 92))))
+                    tot_est = max(found_so_far + 20, int(round(found_so_far / max(0.08, pct_now / 100.0)))) if found_so_far > 0 else total_scan_dirs
+                    _LOCAL_SCAN_PROGRESS_STATE["pct"] = pct_now
+                    _LOCAL_SCAN_PROGRESS_STATE["done"] = found_so_far if found_so_far > 0 else (_idx_fd + 1)
+                    _LOCAL_SCAN_PROGRESS_STATE["total"] = tot_est
                 time.sleep(0.001)
                 if (time.time() - t_scan_loop) > 5.5:
                     break
@@ -4480,6 +4555,10 @@ def _scan_lightweight_local_files_sync(force: bool = False) -> list[dict]:
         _LOCAL_FILE_CACHE["ts"] = time.time()
         _LOCAL_FILE_CACHE["hot_sig"] = hot_sig
         _LOCAL_FILE_CACHE["dir_sig"] = cur_sig
+        _LOCAL_SCAN_PROGRESS_STATE["active"] = False
+        _LOCAL_SCAN_PROGRESS_STATE["pct"] = 100
+        _LOCAL_SCAN_PROGRESS_STATE["done"] = len(top_items)
+        _LOCAL_SCAN_PROGRESS_STATE["total"] = len(top_items)
         return _LOCAL_FILE_CACHE["items"]
 
 
@@ -5102,6 +5181,7 @@ def _toast_worker() -> None:
                 "check_feature_quota_allowed": check_feature_quota_allowed,
                 "get_external_drive_banner": get_external_drive_ui_banner_state,
                 "decide_external_drive": decide_external_drive_action,
+                "get_indexing_progress_banner": get_local_indexing_progress_ui_state,
                 "get_target_ime_korean": lambda: _PENDING_UI2_IME_IS_KOR,
                 "report_ui2_ime_korean": _report_ui2_ime_korean,
             }

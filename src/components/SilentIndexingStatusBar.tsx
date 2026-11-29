@@ -100,6 +100,138 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
     snap.lastPriorityJump &&
     Date.now() - snap.lastPriorityJump.timestamp < 8000;
 
+  const isIndexingInProgress =
+    snap.isIndexingActive &&
+    snap.archiveProgressPercent >= 1 &&
+    snap.archiveProgressPercent < 100;
+
+  const effectivePct = isIndexingInProgress
+    ? Math.min(99, Math.max(1, snap.archiveProgressPercent))
+    : 100;
+  const effectiveTotal = Math.max(
+    1,
+    snap.archiveTotalCount > 0 ? snap.archiveTotalCount : totalReadyCount
+  );
+  const effectiveDone = isIndexingInProgress
+    ? Math.min(
+        effectiveTotal - 1,
+        Math.max(1, snap.archiveProcessedCount || Math.round((effectiveTotal * effectivePct) / 100))
+      )
+    : effectiveTotal;
+
+  // [귀신검색창('search-bar') 전용 1줄 슬림 진행 바]:
+  // 1) 인덱싱 100% 완료(평상시) + 우선반영 토스트·여권 칩이 없을 때는 높이 0px(완전 숨김)으로 검색창을 깔끔하게 유지합니다.
+  // 2) 인덱싱 진행 중(1~99%)일 때만 검색창 바로 아래 1줄 슬림 바로 진행률·건수·안심 안내를 표시합니다.
+  if (variant === 'search-bar') {
+    const hasPassportChip = Boolean(passportChipMode && !sharedMode);
+    if (!isIndexingInProgress && !showPriorityJumpToast && !hasPassportChip) {
+      return null;
+    }
+
+    return (
+      <div
+        className={`w-full rounded-lg border border-teal-200/80 bg-teal-50/70 text-slate-700 px-3 py-1.5 flex flex-col gap-1.5 ${className}`}
+      >
+        {isIndexingInProgress && (
+          <div className="flex flex-col gap-1 w-full">
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px] min-w-0">
+                <span className="font-semibold text-teal-800">
+                  ⏳ 내 사진·문서 속 글자를 읽는 중입니다 ({effectivePct}% ·{' '}
+                  {effectiveDone.toLocaleString('ko-KR')}/{effectiveTotal.toLocaleString('ko-KR')}건)
+                </span>
+                <span className="text-slate-600">
+                  — 읽은 파일부터 먼저 검색됩니다
+                </span>
+                {guard.thermalOrBatteryPaused && guard.pauseReason && (
+                  <span className="text-amber-700 font-medium">
+                    · {guard.pauseReason}
+                  </span>
+                )}
+              </div>
+
+              <div
+                role="group"
+                aria-label="정리 속도 선택"
+                className="inline-flex items-center rounded-md bg-white/90 border border-teal-200 p-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  aria-pressed={!isTurbo}
+                  title="조용한 정리: 다른 작업 중 버벅임·팬 소음 없이 천천히 정리합니다"
+                  onClick={() => silentIndexingBrake.setSpeedMode('silent')}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                    !isTurbo
+                      ? 'bg-teal-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  조용한 정리
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isTurbo}
+                  title="빠른 정리: 컴퓨터 여유 자원을 더 사용해 빠르게 정리합니다"
+                  onClick={() => silentIndexingBrake.setSpeedMode('turbo')}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                    isTurbo
+                      ? 'bg-teal-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  빠른 정리
+                </button>
+              </div>
+            </div>
+
+            <div className="w-full h-1 rounded-full bg-teal-200/70 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-teal-600 transition-all duration-300"
+                style={{ width: `${effectivePct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {showPriorityJumpToast && snap.lastPriorityJump && (
+          <div className="px-2.5 py-1 rounded-md bg-white/90 border border-teal-200 text-[12px] font-medium text-slate-700">
+            &ldquo;{snap.lastPriorityJump.query}&rdquo; 관련 파일 {snap.lastPriorityJump.jumpedCount}건을 먼저 반영했습니다.
+          </div>
+        )}
+
+        {hasPassportChip && passportChipMode && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const mode = passportChipMode;
+                setPassportChipMode(null);
+                openPassportRegistration(mode);
+                jumpToGhostSecretary();
+              }}
+              className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-[12px] font-medium cursor-pointer transition-colors"
+            >
+              시기별 여권사진 등록
+              {(() => {
+                const s = summarizePassportPending();
+                const n = passportChipMode === 'self' ? s.selfPendingCount : s.familyPendingCount;
+                return n > 0 ? ` · ${n}장` : '';
+              })()}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPassportChipMode(null)}
+              aria-label="닫기"
+              className="w-6 h-6 rounded-md text-[11px] text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`w-full rounded-lg border border-slate-200 bg-white text-slate-700 px-3.5 py-2 flex flex-col gap-1.5 ${className}`}

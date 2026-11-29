@@ -699,6 +699,7 @@ def build_ui2_search_window(
     get_trial_badge_summary = ctx.get("get_trial_badge_summary")
     get_external_drive_banner = ctx.get("get_external_drive_banner")
     decide_external_drive = ctx.get("decide_external_drive")
+    get_indexing_progress_banner = ctx.get("get_indexing_progress_banner")
     get_target_ime_korean = ctx.get("get_target_ime_korean")
     report_ui2_ime_korean = ctx.get("report_ui2_ime_korean")
 
@@ -2104,6 +2105,30 @@ def build_ui2_search_window(
             candidates = []
             trial_lbl.config(text=f"🔍 '{q[:10]}' 일치하는 파일 없음", fg="#FBBF24")
 
+        # ⏳ [내 PC 파일·사진·문서 정리 미완료(1~99%) 시 1줄 슬림 진행 바 (100% 완료 시 높이 0px 완전 숨김)]:
+        idx_prog = get_indexing_progress_banner() if callable(get_indexing_progress_banner) else None
+        idx_prog_active = bool(isinstance(idx_prog, dict) and idx_prog.get("active") and 1 <= int(idx_prog.get("pct") or 0) < 100)
+        idx_prog_pct = min(99, max(1, int((idx_prog or {}).get("pct") or 50))) if idx_prog_active else 100
+        if idx_prog_active and isinstance(idx_prog, dict):
+            idx_done = max(1, int(idx_prog.get("done") or 1))
+            idx_tot = max(idx_done + 1, int(idx_prog.get("total") or 100))
+            prog_bar = tk.Frame(
+                smart_tip_frame,
+                bg="#132A2E",
+                highlightbackground="#2DD4BF",
+                highlightthickness=1,
+                padx=6,
+                pady=3,
+            )
+            prog_bar.pack(fill="x", pady=(0, 4))
+            tk.Label(
+                prog_bar,
+                text=f"⏳ 내 사진·문서 속 글자를 읽는 중입니다 ({idx_prog_pct}% · {idx_done:,}/{idx_tot:,}건) — 읽은 파일부터 먼저 검색됩니다",
+                fg="#5EEAD4",
+                bg="#132A2E",
+                font=("Malgun Gothic", 8, "bold"),
+            ).pack(side="left")
+
         # 🔌 [외장/USB 드라이브 생애 1회 질문 · 인덱싱 중 탈착 금지 · 완료 안내 배너]:
         ext_banner = get_external_drive_banner() if callable(get_external_drive_banner) else None
         if isinstance(ext_banner, dict):
@@ -2221,19 +2246,23 @@ def build_ui2_search_window(
         st_state["sel_idx"] = min(st_state["sel_idx"], max(0, len(candidates) - 1))
 
         if not candidates:
-            empty_msg = (
-                "⚡ 내 컴퓨터 최근 파일을 불러오는 중..."
-                if not local_files_ready
-                else (
+            if not local_files_ready or idx_prog_active:
+                empty_msg = (
+                    f"⏳ 아직 내 파일을 {idx_prog_pct}%까지 읽었어요!\n"
+                    f"찾으시는 '{q[:20]}' 파일이 남은 {max(1, 100 - idx_prog_pct)}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요."
+                    if q
+                    else f"⏳ 내 사진·문서 속 글자를 읽는 중입니다 ({idx_prog_pct}%) — 읽은 파일부터 바로 표시됩니다."
+                )
+            else:
+                empty_msg = (
                     f"🔍 '{q[:20]}'와(과) 일치하는 파일이 없습니다.\n다른 검색어나 상단 탭(전체 · 문서 · 사진 · 영상)을 확인해 보세요."
                     if q
                     else "표시할 항목이 없습니다."
                 )
-            )
             tk.Label(
                 body_frame,
                 text=empty_msg,
-                fg="#5EEAD4" if not local_files_ready else "#94A3B8",
+                fg="#5EEAD4" if (not local_files_ready or idx_prog_active) else "#94A3B8",
                 bg="#0B1120",
                 font=("Malgun Gothic", 9),
                 justify="center",
@@ -2891,11 +2920,26 @@ def build_ui2_search_window(
 
     # [열려 있는 동안 파일 추가·변경·백그라운드 썸네일 디코딩 실시간 자동 반영 (메인 스레드 폴링으로 Tcl 스레드 충돌 0%, 닫혀 있을 때는 타이머 0개로 CPU 0.00%)]
     last_ext_banner_sig = [""]
+    last_idx_prog_sig = [""]
 
     def _poll_main_thread_ui2_updates() -> None:
         try:
             if current_win[0] is not win or not win.winfo_exists():
                 return
+            if callable(get_indexing_progress_banner):
+                ip_now = get_indexing_progress_banner()
+                ip_sig = (
+                    f"{ip_now.get('active')}|{ip_now.get('pct','')}|{ip_now.get('done','')}"
+                    if isinstance(ip_now, dict)
+                    else ""
+                )
+                if ip_sig != last_idx_prog_sig[0]:
+                    prev_was_active = last_idx_prog_sig[0].startswith("True|")
+                    last_idx_prog_sig[0] = ip_sig
+                    st_state["bg_ui_dirty"] = True
+                    # 백그라운드 인덱싱이 진행 중이거나 방금 완료(True -> '')되었을 때 로컬 파일 캐시도 최신화
+                    if prev_was_active and not ip_sig and callable(refresh_lightweight_local_files_async):
+                        refresh_lightweight_local_files_async(lambda: st_state.update({"bg_ui_dirty": True}))
             if callable(get_external_drive_banner):
                 eb_now = get_external_drive_banner()
                 eb_sig = (

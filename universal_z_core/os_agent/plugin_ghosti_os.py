@@ -3910,15 +3910,49 @@ _LOCAL_DIR_DOC_SCAN_CACHE: Dict[str, tuple[int, List[tuple[Path, Path, os.stat_r
 _DOC_TEXT_BG_PREWARM_RUNNING = False
 
 
+def _write_shared_indexing_progress_state(
+    active: bool,
+    done_cnt: int = 0,
+    total_cnt: int = 0,
+) -> None:
+    """네이티브 Ctrl+0 귀신검색창(seq_paste_daemon.py / ghost_search_window_ui2.py)과 백그라운드 파일 글자 판독 진행률을 0.1ms 디스크 상태로 동기화합니다."""
+    try:
+        local_app = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        state_p = local_app / "Merlin" / "indexing_progress_state.json"
+        state_p.parent.mkdir(parents=True, exist_ok=True)
+        tot = max(1, int(total_cnt or 1))
+        dn = max(0, min(tot, int(done_cnt or 0))) if active else tot
+        pct = min(99, max(1, int(round((dn / float(tot)) * 100)))) if active else 100
+        payload = {
+            "active": bool(active and pct < 100),
+            "pct": pct,
+            "done": dn,
+            "total": tot,
+            "ts": time.time(),
+        }
+        tmp_p = state_p.with_suffix(".tmp")
+        tmp_p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp_p, state_p)
+    except Exception:
+        pass
+
+
 def _bg_prewarm_doc_texts_worker(targets: List[Path]) -> None:
     global _DOC_TEXT_BG_PREWARM_RUNNING, _BG_INDEX_BUMP_SEQ, _DOC_BG_ENRICH_SEQ
     updated_any = False
+    total_docs_known = max(len(targets), len(_DOCS_ENTRY_MEM_CACHE) or len(targets) or 1)
+    already_cached_cnt = max(0, total_docs_known - min(len(targets), 120))
     try:
+        _write_shared_indexing_progress_state(
+            active=True,
+            done_cnt=already_cached_cnt,
+            total_cnt=total_docs_known,
+        )
         # 초기 부팅·창 진입 직후 5199 HTTP 스레드와 GIL/디스크 경합을 0%로 차단하기 위해 8초 유휴 대기 후 경량 문서만 저부하 선행 색인
         time.sleep(8.0)
         apply_hardware_protection_guard(mode="silent", batch_count=0)
         prewarmed_cnt = 0
-        for p in targets:
+        for idx_t, p in enumerate(targets):
             if prewarmed_cnt >= 120:
                 break
             try:
@@ -3936,11 +3970,23 @@ def _bg_prewarm_doc_texts_worker(targets: List[Path]) -> None:
                     _DOCS_FULL_TEXT_MEM_MAP[str(p).lower()] = txt
                     updated_any = True
                     prewarmed_cnt += 1
+                    if (prewarmed_cnt & 3) == 0:
+                        _write_shared_indexing_progress_state(
+                            active=True,
+                            done_cnt=min(total_docs_known - 1, already_cached_cnt + prewarmed_cnt),
+                            total_cnt=total_docs_known,
+                        )
             except Exception:
                 pass
             time.sleep(0.08)
     finally:
         _flush_doc_text_cache_if_dirty()
+        if not _VIDEO_OCR_BG_RUNNING:
+            _write_shared_indexing_progress_state(
+                active=False,
+                done_cnt=total_docs_known,
+                total_cnt=total_docs_known,
+            )
         if updated_any:
             _DOC_BG_ENRICH_SEQ += 1
             _BG_INDEX_BUMP_SEQ += 1
@@ -5375,7 +5421,15 @@ def _run_batch_video_ocr(video_entries: List[tuple[str, Path, float]]) -> None:
         with _VIDEO_OCR_LOCK:
             _VIDEO_OCR_BG_RUNNING = False
         return
+    total_v_batch = min(10, len(video_entries))
+    total_media_known = max(total_v_batch, len(_DOCS_ENTRY_MEM_CACHE) + len(_VIDEOS_ENTRY_MEM_CACHE))
+    base_done = max(0, total_media_known - total_v_batch)
     try:
+        _write_shared_indexing_progress_state(
+            active=True,
+            done_cnt=base_done,
+            total_cnt=total_media_known,
+        )
         time.sleep(20.0)
         processed_v = 0
         for cache_sig, vpath, _dur_sec in video_entries:
@@ -5389,6 +5443,11 @@ def _run_batch_video_ocr(video_entries: List[tuple[str, Path, float]]) -> None:
                     continue
                 extract_full_video_ocr_text({"videoFileName": vpath.name, "filePath": str(vpath)})
                 processed_v += 1
+                _write_shared_indexing_progress_state(
+                    active=True,
+                    done_cnt=min(total_media_known - 1, base_done + processed_v),
+                    total_cnt=total_media_known,
+                )
             except Exception:
                 pass
             time.sleep(1.50)
@@ -5397,6 +5456,12 @@ def _run_batch_video_ocr(video_entries: List[tuple[str, Path, float]]) -> None:
             _save_video_ocr_cache(_VIDEO_OCR_MEM_CACHE, force_flush=True)
         with _VIDEO_OCR_LOCK:
             _VIDEO_OCR_BG_RUNNING = False
+        if not _DOC_TEXT_BG_PREWARM_RUNNING:
+            _write_shared_indexing_progress_state(
+                active=False,
+                done_cnt=total_media_known,
+                total_cnt=total_media_known,
+            )
 
 
 def _run_winrt_ocr_on_jpg_dir(tmp_dir: Path) -> Dict[str, str]:
