@@ -549,7 +549,65 @@ def _audit_cluster_zcore_version_parity() -> None:
         print("   ✨ 온라인 상태인 모든 사내 PC가 기준 버전과 100% 일치하며 구버전 충돌이 0건입니다.")
 
 
+def stop_running_watchers(target_role: str | None = None) -> int:
+    """실행 중인 z_core_watcher.py --watch 감시병 프로세스만 안전하게 종료합니다 (Z-코어 :5199 데몬 등 타 프로세스 절대 무손상)."""
+    import json as _json
+    import os as _os
+    import subprocess as _subprocess
+
+    my_pid = _os.getpid()
+    killed = 0
+    if _os.name == "nt":
+        ps_cmd = (
+            "Get-CimInstance Win32_Process | "
+            "Where-Object { $_.CommandLine -and $_.CommandLine -match 'z_core_watcher\\.py' -and $_.CommandLine -match '--watch' } | "
+            "Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress"
+        )
+        try:
+            out = _subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                encoding="utf-8",
+                errors="ignore",
+                timeout=10,
+                creationflags=0x08000000,
+            ).strip()
+            if out:
+                rows = _json.loads(out)
+                if isinstance(rows, dict):
+                    rows = [rows]
+                for row in rows:
+                    pid = int(row.get("ProcessId") or 0)
+                    cmdline = str(row.get("CommandLine") or "")
+                    if pid <= 0 or pid == my_pid:
+                        continue
+                    if target_role and target_role != "all":
+                        if f"--role {target_role}" not in cmdline and f"--role={target_role}" not in cmdline:
+                            continue
+                    _subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/F"],
+                        capture_output=True,
+                        timeout=5,
+                        creationflags=0x08000000,
+                    )
+                    killed += 1
+        except Exception:
+            pass
+    return killed
+
+
 def main() -> None:
+    if "--stop" in sys.argv:
+        explicit_role: str | None = None
+        for idx, arg in enumerate(sys.argv):
+            if arg == "--role" and idx + 1 < len(sys.argv):
+                explicit_role = sys.argv[idx + 1].strip()
+            elif arg.startswith("--role="):
+                explicit_role = arg.split("=", 1)[1].strip()
+        killed = stop_running_watchers(explicit_role)
+        scope_label = f" (role={explicit_role})" if explicit_role else " (전체)"
+        print(f"🛑 [Ghosti 체크아웃 감시병 완전 종료]{scope_label} 종료된 감시병: {killed}건 (Z-코어 :5199 유지)")
+        return
+
     auto_heal_agents_and_handover_files()
     merged_now = merge_role_handovers()
     if "--merge-handover" in sys.argv:
