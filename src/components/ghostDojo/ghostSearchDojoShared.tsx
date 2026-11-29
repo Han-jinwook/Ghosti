@@ -41,16 +41,16 @@ export const GHOST_DOJO_STEPS: GhostDojoStepDef[] = [
   {
     id: 'photo_text',
     shortTitle: '사진 속 글자 검색',
-    sampleQuery: '수제버거 배달 38,500',
+    sampleQuery: '버거 영수증 카드',
     targetSpace: 'gallery',
-    description: '수많은 캡처 속에서도 "수제버거 배달 38,500"처럼 사진 안 글자 3개 조합으로 영수증을 찾습니다.',
+    description: '정확한 상호나 금액을 몰라도 "버거 영수증 카드"만 치면 수제버거 결제 영수증을 콕 찾아냅니다.',
   },
   {
     id: 'video_text',
     shortTitle: '동영상 속 텍스트 검색',
-    sampleQuery: '화이트보드 매출 35억',
+    sampleQuery: '프로그램 사용법',
     targetSpace: 'video',
-    description: '긴 영상을 돌려보지 않아도 "화이트보드 매출 35억"이 적힌 장면(00:08)을 바로 찾아냅니다.',
+    description: '긴 영상을 돌려보지 않아도 "프로그램 사용법"이 나오는 설명 장면(00:08)을 바로 찾아냅니다.',
   },
 ];
 
@@ -208,9 +208,9 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
       } else if (step.id === 'photo_natural') {
         setDemoNotice('파일명 없이 "노을 해변 가족" 3단어만으로 여러 사진 중 원하는 가족 사진 1장을 정확히 찾아냈습니다.');
       } else if (step.id === 'photo_text') {
-        setDemoNotice('여러 캡처 중 "수제버거 + 배달 + 38,500" 글자가 함께 들어있는 영수증 1장만 정확히 찾아냈습니다.');
+        setDemoNotice('정확한 상호명("수제버거")이나 금액을 몰라도 "버거 + 영수증 + 카드"만으로 결제 영수증(38,500원) 1장을 정확히 찾아냈습니다.');
       } else if (step.id === 'video_text') {
-        setDemoNotice('영상 화면 속 "화이트보드 매출 35억" 글자를 읽어 해당 00:08 브리핑 장면을 바로 찾아냈습니다.');
+        setDemoNotice('긴 교육·인수인계 영상 속에서 "프로그램 사용법"이 나오는 00:08 설명 구간을 바로 찾아냈습니다.');
       }
       return;
     }
