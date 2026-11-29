@@ -19,6 +19,9 @@ export default defineConfig({
     alias: {
       '@shared': sharedSrcDir,
       '@capacitor/core': path.join(nmDir, '@capacitor/core'),
+      '@huggingface/transformers': path.join(nmDir, '@huggingface/transformers/dist/transformers.web.js'),
+      'onnxruntime-web/webgpu': path.join(nmDir, 'onnxruntime-web/dist/ort.webgpu.bundle.min.mjs'),
+      'onnxruntime-web': path.join(nmDir, 'onnxruntime-web/dist/ort.bundle.min.mjs'),
       '@supabase/supabase-js': path.join(nmDir, '@supabase/supabase-js'),
       'lucide-react': path.join(nmDir, 'lucide-react'),
       'react-dom': path.join(nmDir, 'react-dom'),

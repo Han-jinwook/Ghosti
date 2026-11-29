@@ -574,6 +574,7 @@ async function runOcrPassOnRgba(
   let prob!: Float32Array;
   try {
     detOut = await detSession.run({ [detSession.inputNames[0]]: detTensor });
+    if (!detOut) throw new Error('detOut is null');
     prob = Float32Array.from(detOut[detSession.outputNames[0]].data as Float32Array);
   } finally {
     try { (detTensor as any).dispose?.(); } catch {}
@@ -863,6 +864,7 @@ async function runOcrPassOnRgba(
       rOut = await recSession.run({
         [recInName]: recTensor,
       });
+      if (!rOut) throw new Error('rOut is null');
       const logits = rOut[recOutName];
       seqLen = Number(logits.dims[1] || 0);
       numCls = Number(logits.dims[2] || 0);

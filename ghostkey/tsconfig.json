@@ -20,6 +20,9 @@
     "paths": {
       "@shared/*": ["../src/*"],
       "@capacitor/core": ["./node_modules/@capacitor/core", "../node_modules/@capacitor/core"],
+      "@huggingface/transformers": ["./node_modules/@huggingface/transformers", "../node_modules/@huggingface/transformers"],
+      "onnxruntime-web": ["./node_modules/onnxruntime-web/types.d.ts", "../node_modules/onnxruntime-web/types.d.ts"],
+      "onnxruntime-web/webgpu": ["./node_modules/onnxruntime-web/types.d.ts", "../node_modules/onnxruntime-web/types.d.ts"],
       "@supabase/supabase-js": ["./node_modules/@supabase/supabase-js", "../node_modules/@supabase/supabase-js"],
       "lucide-react": ["./node_modules/lucide-react", "../node_modules/lucide-react"],
       "react": ["./node_modules/@types/react", "../node_modules/@types/react"],
