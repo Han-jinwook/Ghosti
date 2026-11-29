@@ -255,7 +255,7 @@ function consumePendingGhostSearchQuery(): string {
   }
 }
 
-const SIMULATOR_LCD_SIZE = { width: 1360, height: 800 };
+const SIMULATOR_LCD_SIZE = { width: 1360, height: 880 };
 const SIMULATOR_TASKBAR_H = 38;
 const SIMULATOR_WORK_AREA = {
   left: 0,
@@ -967,23 +967,6 @@ const VirtualMonitorSimulator: React.FC<{
                 </span>
                 <span>시작</span>
               </span>
-              {!locked && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    summon();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/30 text-teal-300 font-semibold cursor-pointer transition-colors"
-                >
-                  <img
-                    src="/gwisinkachi_app_icon_512.png"
-                    alt=""
-                    className="w-3.5 h-3.5 rounded-xs object-cover"
-                  />
-                  <span>귀신같이 실행 중 (Ctrl + 0)</span>
-                </button>
-              )}
             </div>
             <div className="flex items-center gap-2.5 text-zinc-400 font-medium cursor-default">
               <span>한</span>
@@ -992,19 +975,14 @@ const VirtualMonitorSimulator: React.FC<{
           </div>
         </div>
 
-        {/* 모니터 하단 턱 (Chin Bezel: 브랜드 마크 + 전원 LED) */}
+        {/* 모니터 하단 턱 (Chin Bezel: 브랜드 마크) */}
         <div
           data-keep-dark="true"
-          className="pt-2.5 px-4 flex items-center justify-between text-[11px] text-zinc-400"
+          className="pt-2.5 px-4 flex items-center justify-center text-[11px] text-zinc-400"
         >
-          <span className="w-16" />
           <span className="font-black tracking-[0.22em] text-zinc-400 text-[10.5px]">
             GHOSTI DISPLAY
           </span>
-          <div className="flex items-center justify-end gap-1.5 w-16">
-            <span className="text-[9.5px] text-zinc-500 font-semibold">POWER</span>
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-          </div>
         </div>
       </div>
 
@@ -1337,7 +1315,7 @@ const SmartArchiveDojoSection: React.FC<{
           {/* 모니터 LCD 바탕화면 영역 */}
           <div
             data-keep-dark="true"
-            className="relative w-full min-h-[390px] sm:min-h-[430px] overflow-hidden rounded-xl border-2 border-black shadow-inner pb-11"
+            className="relative w-full min-h-[460px] sm:min-h-[520px] overflow-hidden rounded-xl border-2 border-black shadow-inner pb-14"
             style={{
               background: 'linear-gradient(135deg, #0c192c 0%, #172554 45%, #1e1b4b 78%, #09090b 100%)',
             }}
@@ -1655,14 +1633,6 @@ const SmartArchiveDojoSection: React.FC<{
                   </span>
                   <span>시작</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/30 text-teal-300 font-semibold">
-                  <img
-                    src="/gwisinkachi_app_icon_512.png"
-                    alt=""
-                    className="w-3.5 h-3.5 rounded-xs object-cover"
-                  />
-                  <span>귀신같이 탐색기 스마트 압축 활성</span>
-                </span>
               </div>
               <div className="flex items-center gap-2.5 text-zinc-400 font-medium cursor-default">
                 <span>한</span>
@@ -1674,16 +1644,11 @@ const SmartArchiveDojoSection: React.FC<{
           {/* 모니터 하단 턱 (Chin Bezel) */}
           <div
             data-keep-dark="true"
-            className="pt-2.5 px-4 flex items-center justify-between text-[11px] text-zinc-400"
+            className="pt-2.5 px-4 flex items-center justify-center text-[11px] text-zinc-400"
           >
-            <span className="w-16" />
             <span className="font-black tracking-[0.22em] text-zinc-400 text-[10.5px]">
               GHOSTI DISPLAY
             </span>
-            <div className="flex items-center justify-end gap-1.5 w-16">
-              <span className="text-[9.5px] text-zinc-500 font-semibold">POWER</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-            </div>
           </div>
         </div>
 
