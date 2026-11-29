@@ -1767,7 +1767,7 @@ export const GhostSearchInteractiveDojoExperience: React.FC<{
   pendingQuery = '',
   monitorSectionRef,
 }) => {
-  const [activeAccordionStep, setActiveAccordionStep] = useState<1 | 2 | 3>(() =>
+  const [activeAccordionStep, setActiveAccordionStep] = useState<1 | 2 | 3 | null>(() =>
     pendingQuery ? 2 : 1,
   );
   const prevStep1DoneRef = useRef<boolean>(Boolean(loadDojoProgress().basics.b1));
@@ -1807,7 +1807,7 @@ export const GhostSearchInteractiveDojoExperience: React.FC<{
         <GhostSuperpowerDojo
           variant="basics"
           collapsed={activeAccordionStep !== 1}
-          onHeaderClick={() => setActiveAccordionStep(1)}
+          onHeaderClick={() => setActiveAccordionStep((prev) => (prev === 1 ? null : 1))}
         />
       </section>
 
@@ -1821,7 +1821,7 @@ export const GhostSearchInteractiveDojoExperience: React.FC<{
           embeddedInCard={true}
           locked={false}
           collapsed={activeAccordionStep !== 2}
-          onHeaderClick={() => setActiveAccordionStep(2)}
+          onHeaderClick={() => setActiveAccordionStep((prev) => (prev === 2 ? null : 2))}
         />
 
         {activeAccordionStep === 2 && (
@@ -1838,7 +1838,7 @@ export const GhostSearchInteractiveDojoExperience: React.FC<{
         onStep={markStep}
         monitorSectionRef={effectiveMonitorRef}
         collapsed={activeAccordionStep !== 3}
-        onHeaderClick={() => setActiveAccordionStep(3)}
+        onHeaderClick={() => setActiveAccordionStep((prev) => (prev === 3 ? null : 3))}
       />
     </div>
   );
