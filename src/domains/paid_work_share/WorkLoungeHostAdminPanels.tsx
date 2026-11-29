@@ -174,7 +174,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
   return (
     <>
       {showBackupManager && (
-        <div className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3.5">
+        <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200 flex flex-col gap-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-col gap-0.5">
               <span className="text-[14px] text-slate-900 font-semibold">
@@ -533,7 +533,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
       )}
 
       {showMemberPermissions && (
-        <div className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3">
+        <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-col gap-0.5">
               <span className="text-[14px] text-slate-900 font-semibold">

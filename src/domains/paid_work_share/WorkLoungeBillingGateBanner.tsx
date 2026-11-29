@@ -31,7 +31,7 @@ export const WorkLoungeBillingGateBanner: React.FC<WorkLoungeBillingGateBannerPr
   return (
     <div
       data-testid="work-share-subscription-lock-banner"
-      className="p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3.5"
+      className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3.5"
     >
       <div className="flex flex-col gap-1">
         <span className="text-[12px] font-medium text-slate-500">

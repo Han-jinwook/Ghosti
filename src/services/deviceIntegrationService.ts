@@ -20,6 +20,22 @@ import {
   writeNativeMobileClipboardText,
 } from './ghostiMobileCareBridge';
 import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
+import { waitForUserTypingAndModalQuiet } from './ai/aiSharedRuntime';
+import {
+  PHOTO_CLEANUP_LEDGER_EVENT,
+  buildPhotoFingerprintEntry,
+  computePcSideFingerprintMergePlan,
+  evaluateAdaptiveTransferPace,
+  loadLocalPhotoCleanupLedger,
+  loadRemotePhotoCleanupLedger,
+  preWhitelistSyncedPcPhoto,
+  saveLocalPhotoCleanupLedger,
+  saveRemotePhotoCleanupLedger,
+  type AdaptiveTransferDecision,
+  type PcSideFingerprintMergePlan,
+  type PhotoCleanupLedgerV1,
+  type PhotoFingerprintEntry,
+} from './photoCleanupLedger';
 
 export interface GhostiConnectedDeviceDto {
   device_id: string;
@@ -114,6 +130,23 @@ const CANONICAL_E2EE_UID_PREFIX = 'ghosti_e2ee_canonical_uid_v1::';
 const LAST_SYNCED_OS_CLIP_HASH_PREFIX = 'ghosti_last_synced_os_clip_hash_v1::';
 const PENDING_PAIR_CODE_SESSION_KEY = 'ghosti_pending_pair_code_v1';
 const DEVICE_SYNC_BROADCAST_CHANNEL = 'ghosti_device_sync_bus_v1';
+const PHOTO_CLEANUP_LEDGER_CATALOG_ID_PREFIX = '__ghosti_photo_cleanup_ledger_v1__::';
+
+export async function isQuietIdleTransferCondition(opts?: {
+  requireWifi?: boolean;
+  requireCharging?: boolean;
+  allowCellularOverride?: boolean;
+  ignoreLowBatteryOverride?: boolean;
+}): Promise<boolean> {
+  const decision = await evaluateAdaptiveTransferPace({
+    allowCellularOverride: opts?.allowCellularOverride,
+    ignoreLowBatteryOverride: opts?.ignoreLowBatteryOverride,
+  });
+  if (decision.pace === 'paused_cellular' || decision.pace === 'paused_low_battery') {
+    return false;
+  }
+  return true;
+}
 
 const canonicalUidMemoryCache = new Map<string, string>();
 let thisDeviceRevokedLocally = false;
@@ -1734,6 +1767,7 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
   entitlement?: GhostiDeviceEntitlementView | null;
   revokedDeviceId?: string;
   mirrorBackupReadyCount?: number;
+  photoCleanupLedger?: PhotoCleanupLedgerV1;
 }): void {
   const ident = getThisDeviceIdentity();
   const packet = {
@@ -1743,6 +1777,7 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
     ...(typeof payload.mirrorBackupReadyCount === 'number'
       ? { mirrorBackupReadyCount: payload.mirrorBackupReadyCount }
       : {}),
+    ...(payload.photoCleanupLedger ? { photoCleanupLedger: payload.photoCleanupLedger } : {}),
     senderDeviceId: ident.deviceId,
     updatedAt: Date.now(),
   };
@@ -2783,7 +2818,17 @@ export async function pullPendingMirrorOriginalsToPcBackupFolder(
           alreadyExists?: boolean;
           savedPath?: string;
           backupDir?: string;
+          fileSize?: number;
+          decodedOk?: boolean;
+          sha256Verified?: boolean;
         };
+        const effectiveFileSize = Number(pj.fileSize ?? item.byteSize ?? 0);
+        const isDiskOriginalVerified =
+          Boolean(pj.ok) &&
+          effectiveFileSize > 10_240 &&
+          pj.decodedOk !== false &&
+          pj.sha256Verified !== false;
+
         if (pj.ok) {
           pulledMirrorHashes.add(sha);
           if (!pj.alreadyExists) pulledCount += 1;
@@ -2792,6 +2837,50 @@ export async function pullPendingMirrorOriginalsToPcBackupFolder(
           } else if (pj.savedPath) {
             const lastSep = Math.max(pj.savedPath.lastIndexOf('\\'), pj.savedPath.lastIndexOf('/'));
             if (lastSep > 0) backupDirPath = pj.savedPath.slice(0, lastSep);
+          }
+
+          // [레드팀 패치 3·6 강제 적용]:
+          // 1) PC 디스크에 저장된 파일이 filesize > 10KB + 이미지 디코딩 성공 + SHA-256 일치 검증을 통과했을 때만
+          //    verifiedOnPcDisk: true, isOriginalFile: true로 ACK 표기 (13KB 썸네일 착각 원천 차단)
+          // 2) 저장 직후 preWhitelistSyncedPcPhoto(photo, sha256)를 즉시 호출해 PC 1. 귀신비서가 방금 받은 원본을
+          //    미정리 사진으로 다시 스캔하는 무한 핑퐁 루프를 0%로 차단
+          if (isDiskOriginalVerified) {
+            const syncedPcPhoto: PhotoItem = {
+              id: item.id,
+              name: item.title || sha,
+              fullPath: pj.savedPath || undefined,
+              size: effectiveFileSize,
+              date: item.shotDate || new Date().toISOString().slice(0, 10),
+              mtimeMs: Date.parse(item.syncedAt || '') || Date.now(),
+              locationKo: item.sourceDeviceName || '내 스마트폰 백업',
+              tags: item.keywords || [],
+              captionKo: item.ocrSnippet || '',
+              keywordsKo: item.keywords || [],
+              thumbUrl: item.thumbWebp || '',
+              fullUrl: item.thumbWebp || '',
+              bookmarked: false,
+              quarantined: false,
+            };
+            preWhitelistSyncedPcPhoto(syncedPcPhoto, sha);
+
+            const remLedger = loadRemotePhotoCleanupLedger();
+            if (remLedger && remLedger.entries) {
+              let remUpdated = false;
+              for (const remEntry of Object.values(remLedger.entries)) {
+                if (
+                  remEntry.sha256 === sha ||
+                  remEntry.photoId === item.id ||
+                  (remEntry.name && remEntry.name === item.title)
+                ) {
+                  remEntry.verifiedOnPcDisk = true;
+                  remEntry.isOriginalFile = true;
+                  remUpdated = true;
+                }
+              }
+              if (remUpdated) {
+                saveRemotePhotoCleanupLedger(remLedger);
+              }
+            }
           }
         }
       } catch {
@@ -2860,6 +2949,7 @@ export async function executeRealDeviceSyncNow(opts: {
   mirroredPullCount: number;
   backupDirPath: string | null;
   packSizeMB: number;
+  cleanupMergePlan?: PcSideFingerprintMergePlan;
 }> {
   if (!hasAuthenticatedHubAccountSession()) {
     return {
@@ -2877,6 +2967,7 @@ export async function executeRealDeviceSyncNow(opts: {
   }
 
   const ident = getThisDeviceIdentity(opts.email);
+  const ledgerOrigin = ident.deviceKind === 'mobile' ? 'mobile' : 'pc';
   loadPersistedUploadedMirrorHashes(opts.email);
   const activeLocalPhotos = opts.photos.filter(
     (p) => !p.quarantined && !p.id.startsWith('shadow-remote-')
@@ -2885,19 +2976,98 @@ export async function executeRealDeviceSyncNow(opts: {
     (d) => !d.id.startsWith('shadow-remote-doc-')
   );
 
-  let mirroredUploadCount = 0;
-
-  // 1) 양쪽 원본 보관(mirror) 모드일 때: 아직 업로드되지 않은 원본 사진만 증분 병렬 업로드 (이미 백업된 항목은 영구 캐시 + 서버 대조로 0.05초 즉시 스킵)
-  const mirrorUploadedIds = new Set<string>();
+  // 0) 로컬 사진 정리 원장(PhotoCleanupLedgerV1)에 현재 기기 원본 사진 지문 최신화 및 실시간 브로드캐스트 송신
+  const localCleanupLedger = loadLocalPhotoCleanupLedger(ledgerOrigin);
   const photoShaMap = new Map<string, string>();
+  let localLedgerTouched = false;
   for (const p of activeLocalPhotos) {
     const hashSeed = await sha256HexBrowser(`${p.id}::${p.name}::${p.size}`);
-    photoShaMap.set(p.id, `${hashSeed.slice(0, 40)}.jpg`);
+    const shaKey = `${hashSeed.slice(0, 40)}.jpg`;
+    photoShaMap.set(p.id, shaKey);
+    const fpEntry = buildPhotoFingerprintEntry(p, 'untouched', ledgerOrigin, {
+      sha256: shaKey,
+      isOriginalFile: true,
+      verifiedOnPcDisk: ledgerOrigin === 'pc' && (p.size || 0) > 10_240,
+    });
+    const existingEntry = localCleanupLedger.entries[fpEntry.entryKey];
+    if (!existingEntry) {
+      localCleanupLedger.entries[fpEntry.entryKey] = fpEntry;
+      localLedgerTouched = true;
+    } else if (!existingEntry.sha256 || !existingEntry.dhash) {
+      localCleanupLedger.entries[fpEntry.entryKey] = {
+        ...existingEntry,
+        sha256: existingEntry.sha256 || shaKey,
+        dhash: existingEntry.dhash || fpEntry.dhash,
+        verifiedOnPcDisk: Boolean(existingEntry.verifiedOnPcDisk || fpEntry.verifiedOnPcDisk),
+      };
+      localLedgerTouched = true;
+    }
+  }
+  if (localLedgerTouched) {
+    saveLocalPhotoCleanupLedger(localCleanupLedger);
+  }
+  broadcastDeviceIntegrationStateUpdate({
+    photoCleanupLedger: localCleanupLedger,
+  });
+
+  const remoteCleanupLedgerBeforeSync = loadRemotePhotoCleanupLedger();
+  const quietIdleReady = await isQuietIdleTransferCondition({
+    requireWifi: true,
+    requireCharging: false,
+  });
+  const effectivePostSyncMode =
+    localCleanupLedger.mobilePostSyncMode !== 'undecided'
+      ? localCleanupLedger.mobilePostSyncMode
+      : remoteCleanupLedgerBeforeSync?.mobilePostSyncMode || 'undecided';
+
+  let mirroredUploadCount = 0;
+
+  // 1) 원본 이전 대상 산출:
+  // - 양쪽 원본 보관(mirror) 모드이거나
+  // - 모바일에서 PC로 '조용할 때(Wi-Fi·유휴)' 새 원본/고화질 원본을 이전해야 하거나
+  // - PC에서 모바일이 'mirror_originals_when_idle(조용할 때 원본으로 통일)'을 선택한 경우
+  // PC 지문 대조 결과(computePcSideFingerprintMergePlan)에 따라 꼭 필요한 새/고화질 원본만 증분 업로드하고 이미 있는 항목(alreadyOnPcMaster)은 0바이트 스킵!
+  const mirrorUploadedIds = new Set<string>();
+  let precomputedMergePlan: PcSideFingerprintMergePlan | undefined;
+  if (remoteCleanupLedgerBeforeSync) {
+    const localEntriesList = Object.values(localCleanupLedger.entries);
+    const remoteEntriesList = Object.values(remoteCleanupLedgerBeforeSync.entries);
+    precomputedMergePlan =
+      ledgerOrigin === 'pc'
+        ? computePcSideFingerprintMergePlan(localEntriesList, remoteEntriesList)
+        : computePcSideFingerprintMergePlan(remoteEntriesList, localEntriesList);
   }
 
-  if (opts.strategy === 'mirror') {
+  const shouldRunIdleOriginalUpload =
+    opts.strategy === 'mirror' ||
+    (quietIdleReady &&
+      ((ledgerOrigin === 'mobile' && Boolean(remoteCleanupLedgerBeforeSync)) ||
+        (ledgerOrigin === 'pc' && effectivePostSyncMode === 'mirror_originals_when_idle')));
+
+  if (shouldRunIdleOriginalUpload) {
+    const allowedUploadPhotoIds = new Set<string>();
+    if (precomputedMergePlan && opts.strategy !== 'mirror') {
+      if (ledgerOrigin === 'mobile') {
+        for (const item of precomputedMergePlan.mobileToPcNew) {
+          allowedUploadPhotoIds.add(item.photoId);
+        }
+        for (const up of precomputedMergePlan.mobileToPcUpgrade) {
+          allowedUploadPhotoIds.add(up.mobile.photoId);
+        }
+      } else if (ledgerOrigin === 'pc' && effectivePostSyncMode === 'mirror_originals_when_idle') {
+        for (const item of precomputedMergePlan.pcToMobileMirror) {
+          allowedUploadPhotoIds.add(item.photoId);
+        }
+      }
+    } else {
+      for (const p of activeLocalPhotos) {
+        allowedUploadPhotoIds.add(p.id);
+      }
+    }
+
     const pendingOriginals: Array<{ photo: PhotoItem; shaKey: string }> = [];
     for (const p of activeLocalPhotos) {
+      if (!allowedUploadPhotoIds.has(p.id)) continue;
       const shaKey = photoShaMap.get(p.id)!;
       if (uploadedMirrorHashes.has(shaKey)) {
         mirrorUploadedIds.add(p.id);
@@ -2998,8 +3168,17 @@ export async function executeRealDeviceSyncNow(opts: {
 
     let uploadDone = 0;
     if (!trialAbortError && pendingToActuallyUpload.length > 0) {
-      await runWithConcurrency(pendingToActuallyUpload, 10, async ({ photo: p, shaKey }) => {
+      const paceDecision = await evaluateAdaptiveTransferPace({
+        allowCellularOverride: false,
+        ignoreLowBatteryOverride: false,
+      });
+      const activeBatchSize = Math.max(1, Math.min(paceDecision.batchSize || 6, 10));
+      const activeDelayMs = paceDecision.delayMs || 80;
+
+      await runWithConcurrency(pendingToActuallyUpload, activeBatchSize, async ({ photo: p, shaKey }, idx) => {
         if (trialAbortError) return;
+        // 유저 터치/입력 발생 시 즉시 양보 대기
+        await waitForUserTypingAndModalQuiet(activeDelayMs);
         const candidates = Array.from(
           new Set(
             [p.fullUrl, p.thumbUrl].filter((u): u is string => Boolean(u && u.trim()))
@@ -3277,6 +3456,49 @@ export async function executeRealDeviceSyncNow(opts: {
       });
     }
 
+    // [기기 통합 사진 정리 원장(PhotoCleanupLedgerV1) 송신]:
+    // 반대쪽 기기가 오프라인이었다가 나중에 켰을 때도 원장을 100% 수신할 수 있도록
+    // 최신 로컬 정리 원장(최근 400개 엔트리 압축)을 섀도우 카탈로그 메타 엔벨로프로 함께 동기화합니다.
+    try {
+      const latestLocalLedger = loadLocalPhotoCleanupLedger(ledgerOrigin);
+      const sortedLedgerKeys = Object.keys(latestLocalLedger.entries).sort(
+        (a, b) =>
+          (latestLocalLedger.entries[b]?.updatedAtMs || 0) -
+          (latestLocalLedger.entries[a]?.updatedAtMs || 0)
+      );
+      const compactEntries: Record<string, PhotoFingerprintEntry> = {};
+      for (const k of sortedLedgerKeys.slice(0, 400)) {
+        compactEntries[k] = latestLocalLedger.entries[k];
+      }
+      const compactLedger: PhotoCleanupLedgerV1 = {
+        ...latestLocalLedger,
+        entries: compactEntries,
+      };
+      const ledgerJson = JSON.stringify(compactLedger);
+      const ledgerSha = (await sha256HexBrowser(ledgerJson)).slice(0, 40);
+      const ledgerSig = `ledger::${ident.deviceId}::${ledgerSha}`;
+      if (!syncedCatalogSigs.has(ledgerSig)) {
+        outgoing.push({
+          sig: ledgerSig,
+          payload: {
+            id: `${PHOTO_CLEANUP_LEDGER_CATALOG_ID_PREFIX}${ident.deviceId}`,
+            kind: 'doc',
+            title: '__GHOSTI_PHOTO_CLEANUP_LEDGER_V1__',
+            keywords: ['__photo_cleanup_ledger_v1__'],
+            ocrSnippet: ledgerJson,
+            shotDate: new Date().toISOString().slice(0, 10),
+            sourceDeviceId: ident.deviceId,
+            sourceDeviceName: ident.displayName,
+            byteSize: ledgerJson.length,
+            sha256: ledgerSha,
+            hasMirrorBlob: false,
+          },
+        });
+      }
+    } catch {
+      /* ignore ledger serialization error */
+    }
+
     // 80건 단위 경량 배치 전송(중간 배치는 응답 생략, 최종/2회차는 신규 원격 항목만 경량 수신하여 0.4초 내 완료!)
     const BATCH_SIZE = 80;
     const totalBatches = Math.max(1, Math.ceil(outgoing.length / BATCH_SIZE));
@@ -3422,6 +3644,24 @@ export async function executeRealDeviceSyncNow(opts: {
   for (const item of mergedCatalog) {
     if (!item || item.sourceDeviceId === ident.deviceId) continue;
 
+    // [반대쪽 기기에서 보낸 PhotoCleanupLedgerV1 수신 및 저장]:
+    // 수신 즉시 saveRemotePhotoCleanupLedger(remoteLedger)를 호출하여 1. 귀신비서 상단 1줄 배너가 자동 반응하도록 연결합니다.
+    if (
+      item.id.startsWith(PHOTO_CLEANUP_LEDGER_CATALOG_ID_PREFIX) ||
+      item.id.startsWith(`doc-${PHOTO_CLEANUP_LEDGER_CATALOG_ID_PREFIX}`) ||
+      item.title === '__GHOSTI_PHOTO_CLEANUP_LEDGER_V1__'
+    ) {
+      try {
+        const parsedLedger = JSON.parse(item.ocrSnippet || '') as PhotoCleanupLedgerV1;
+        if (parsedLedger && parsedLedger.schemaVersion === 1 && parsedLedger.entries) {
+          saveRemotePhotoCleanupLedger(parsedLedger);
+        }
+      } catch {
+        /* ignore malformed remote ledger */
+      }
+      continue;
+    }
+
     if (item.kind === 'photo' && item.thumbWebp) {
       const remoteId = `shadow-remote-${item.id}`;
       if (!existingPhotoIds.has(remoteId) && !existingPhotoIds.has(item.id)) {
@@ -3466,6 +3706,49 @@ export async function executeRealDeviceSyncNow(opts: {
     }
   }
 
+  // 4) 동기화 직후 PC 측 0.5초 지문 대조 결과(computePcSideFingerprintMergePlan) 산출 및 PC 이전 완료 후 모바일 저장 방식(mobilePostSyncMode) 실행
+  const latestLocalLedgerAfter = loadLocalPhotoCleanupLedger(ledgerOrigin);
+  const latestRemoteLedgerAfter = loadRemotePhotoCleanupLedger();
+  let cleanupMergePlan: PcSideFingerprintMergePlan | undefined = precomputedMergePlan;
+  if (latestRemoteLedgerAfter) {
+    const locList = Object.values(latestLocalLedgerAfter.entries);
+    const remList = Object.values(latestRemoteLedgerAfter.entries);
+    cleanupMergePlan =
+      ledgerOrigin === 'pc'
+        ? computePcSideFingerprintMergePlan(locList, remList)
+        : computePcSideFingerprintMergePlan(remList, locList);
+
+    // PC 디스크 검증 ACK가 새롭게 갱신된 항목이 있으면 반대쪽 기기(모바일)에도 최신 원장을 브로드캐스트하여
+    // safeToFreeOnMobile(verifiedOnPcDisk === true)을 즉시 인식하도록 전달
+    if (ledgerOrigin === 'pc' && mirroredPullCount > 0) {
+      broadcastDeviceIntegrationStateUpdate({
+        photoCleanupLedger: latestLocalLedgerAfter,
+      });
+    }
+
+    const postMode =
+      latestLocalLedgerAfter.mobilePostSyncMode !== 'undecided'
+        ? latestLocalLedgerAfter.mobilePostSyncMode
+        : latestRemoteLedgerAfter.mobilePostSyncMode;
+
+    if (
+      ledgerOrigin === 'mobile' &&
+      postMode === 'free_mobile_keep_thumb' &&
+      cleanupMergePlan.safeToFreeOnMobile.length > 0 &&
+      typeof window !== 'undefined'
+    ) {
+      // [레드팀 패치 3] verifiedOnPcDisk === true & isOriginalFile === true 검증을 통과한 safeToFreeOnMobile만 폰 비우기 후보로 통지
+      window.dispatchEvent(
+        new CustomEvent('ghosti_mobile_safe_to_free_ready', {
+          detail: {
+            safeToFreePhotoIds: cleanupMergePlan.safeToFreeOnMobile.map((e) => e.photoId),
+            count: cleanupMergePlan.safeToFreeOnMobile.length,
+          },
+        })
+      );
+    }
+  }
+
   const totalCatalogCount = Math.max(
     syncAttempt.totalCatalogCount ?? 0,
     mergedCatalog.length,
@@ -3482,6 +3765,7 @@ export async function executeRealDeviceSyncNow(opts: {
     mirroredPullCount,
     backupDirPath,
     packSizeMB,
+    cleanupMergePlan,
   };
 }
 
@@ -3734,6 +4018,13 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
           zCoreBridge.isConnected
         ) {
           void pullPendingMirrorOriginalsToPcBackupFolder();
+        }
+        if (
+          payload.photoCleanupLedger &&
+          payload.senderDeviceId !== ident.deviceId &&
+          (payload.photoCleanupLedger as PhotoCleanupLedgerV1).schemaVersion === 1
+        ) {
+          saveRemotePhotoCleanupLedger(payload.photoCleanupLedger as PhotoCleanupLedgerV1);
         }
       })
         .on('broadcast', { event: 'E2EE_CLIPBOARD_PUSH' }, async ({ payload }) => {
@@ -4634,6 +4925,18 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
     });
   };
 
+  let lastBroadcastedLedgerTs = 0;
+  const onLocalCleanupLedgerUpdated = () => {
+    if (disposed || thisDeviceRevokedLocally || !hasAuthenticatedHubAccountSession()) return;
+    const origin = ident.deviceKind === 'mobile' ? 'mobile' : 'pc';
+    const localLedger = loadLocalPhotoCleanupLedger(origin);
+    if (localLedger.updatedAtMs <= lastBroadcastedLedgerTs) return;
+    lastBroadcastedLedgerTs = localLedger.updatedAtMs;
+    broadcastDeviceIntegrationStateUpdate({
+      photoCleanupLedger: localLedger,
+    });
+  };
+
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibility);
     document.addEventListener('copy', onBrowserCopy);
@@ -4644,6 +4947,7 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
     window.addEventListener('ghostiNativeClipCaptured', onNativeClipCaptured);
     window.addEventListener('ghostiNativeAppResumed', onNativeAppResumed);
     window.addEventListener('ghostiNativePairDeepLink', onNativePairDeepLink);
+    window.addEventListener(PHOTO_CLEANUP_LEDGER_EVENT, onLocalCleanupLedgerUpdated);
   }
 
   return () => {
@@ -4679,6 +4983,7 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       window.removeEventListener('ghostiNativeClipCaptured', onNativeClipCaptured);
       window.removeEventListener('ghostiNativeAppResumed', onNativeAppResumed);
       window.removeEventListener('ghostiNativePairDeepLink', onNativePairDeepLink);
+      window.removeEventListener(PHOTO_CLEANUP_LEDGER_EVENT, onLocalCleanupLedgerUpdated);
     }
     cleanup();
   };

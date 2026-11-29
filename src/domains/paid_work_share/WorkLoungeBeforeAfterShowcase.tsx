@@ -79,7 +79,7 @@ export const WorkLoungeBeforeAfterShowcase: React.FC<WorkLoungeBeforeAfterShowca
   return (
     <div
       data-testid="work-lounge-before-after-showcase"
-      className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden"
+      className="rounded-2xl bg-white border border-slate-300 shadow-sm overflow-hidden"
     >
       <div
         role="button"

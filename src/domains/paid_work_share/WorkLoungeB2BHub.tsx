@@ -3324,6 +3324,19 @@ export const WorkLoungeB2BHub: React.FC = () => {
         )}
 
       {!isGuestInvitePending && !isPendingWorkInviteVerification && (
+        <div className="flex flex-wrap items-center justify-between gap-3 cursor-default px-0.5">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-[22px] sm:text-[25px] font-extrabold tracking-tight text-slate-900">
+              업무 공유 (S:)
+            </h1>
+            <p className="text-[14.5px] sm:text-[15.5px] font-bold text-slate-800 leading-snug break-keep">
+              사내 메인 PC나 기존 클라우드 폴더를 팀 공용 드라이브(S:)로 연결 — 계약서·견적서·도면 본문을 열지 않고 1초 만에 함께 찾습니다.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!isGuestInvitePending && !isPendingWorkInviteVerification && (
         <WorkLoungeBeforeAfterShowcase isStoreAppMode={isStoreAppMode} />
       )}
 
@@ -3603,7 +3616,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       {(isWorkUnlocked || hasOwnExpiredHostVault) && (
         <>
       {/* 1. 헤더 + 액션바 + 듀얼 모드 스위처 + 검색창 + 폴더 필터 */}
-      <div className="flex flex-col gap-3.5">
+      <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="font-headline-sm text-[20px] md:text-[22px] text-slate-900 dark:text-white font-extrabold tracking-tight">
