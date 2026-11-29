@@ -105,39 +105,42 @@ export const GhostPhotoOcrTeleportModal: React.FC<{
       setTrialBadge('샘플 체험 · 내 컴퓨터 연결 시 실제 사진에서 추출');
       markGhostDojoStep('ocr');
 
-      const isDeliveryReceipt = (photo.fullUrl || '').includes('배달주문내역') || (photo.name || '').includes('20250802');
+      const isDeliveryReceipt =
+        (photo.fullUrl || '').includes('버거영수증') ||
+        (photo.fullUrl || '').includes('배달주문내역') ||
+        (photo.name || '').includes('20250802');
       if (isDeliveryReceipt) {
         setOcrResult({
           ok: true,
           hasText: true,
           hasTable: true,
           fullText:
-            '주문매장: 청라 수제버거 & 치킨 하우스\n배달예정: 약 28분 뒤 도착 예정\n• 더블 치즈버거 세트 x 2\n• 순살 크리스피 치킨 1마리\n결제금액: 38,500원 (신한카드 결제완료)',
+            '상호명: 청라 수제버거 하우스 [신용카드 매출전표 / 영수증]\n주문번호: 247  |  거래일시: 2025-08-02 12:38:14\n• 더블 치즈 수제버거 세트 x 2 (23,600원)\n• 베이컨 스모키 버거 단품 x 1 (9,400원)\n• 크리스피 어니언링 x 1 (5,500원)\n합계 결제금액: 38,500원 (신한카드 IC 일시불 · 승인번호 70492815)',
           tsvTable:
-            '항목\t수량/내용\t비고\n주문매장\t청라 수제버거 & 치킨 하우스\t배달주문\n더블 치즈버거 세트\t2개\t세트메뉴\n순살 크리스피 치킨\t1마리\t단품\n결제금액\t38,500원\t신한카드 결제완료',
+            '항목\t수량/내용\t금액/비고\n상호명\t청라 수제버거 하우스\t주문번호 247\n더블 치즈 수제버거 세트\t2개\t23,600원\n베이컨 스모키 버거 단품\t1개\t9,400원\n크리스피 어니언링\t1개\t5,500원\n합계 결제금액\t38,500원\t신한카드 일시불 (70492815)',
           spots: [
             {
               id: 'demo_spot_store',
-              categoryHint: '주문매장',
-              displayText: '청라 수제버거 & 치킨 하우스',
-              insertValue: '청라 수제버거 & 치킨 하우스',
+              categoryHint: '가맹점명',
+              displayText: '청라 수제버거 하우스 (주문번호 247)',
+              insertValue: '청라 수제버거 하우스',
               isPrimaryHighlight: true,
             },
             {
               id: 'demo_spot_amount',
-              categoryHint: '결제금액',
-              displayText: '38,500원 (신한카드 결제완료)',
+              categoryHint: '결제금액·카드',
+              displayText: '38,500원 (신한카드 일시불 · 승인 70492815)',
               insertValue: '38,500원',
               isPrimaryHighlight: true,
             },
             {
               id: 'demo_spot_items',
               categoryHint: '주문메뉴',
-              displayText: '더블 치즈버거 세트 x 2 / 순살 크리스피 치킨 1마리',
-              insertValue: '더블 치즈버거 세트 x 2, 순살 크리스피 치킨 1마리',
+              displayText: '더블 치즈 수제버거 세트 2 / 베이컨 스모키 버거 1 / 어니언링 1',
+              insertValue: '더블 치즈 수제버거 세트 2, 베이컨 스모키 버거 1, 크리스피 어니언링 1',
             },
           ],
-          chips: ['청라 수제버거 & 치킨 하우스', '더블 치즈버거 세트 x 2', '순살 크리스피 치킨 1마리', '38,500원', '신한카드 결제완료'],
+          chips: ['청라 수제버거 하우스', '더블 치즈 수제버거 세트 2', '38,500원', '신한카드 일시불', '70492815'],
         });
       } else {
         setOcrResult({

@@ -361,11 +361,9 @@ export const Stage1MinimalSearchPreview: React.FC<{
       .filter((w) => w.length >= 1 && !conversationalStop.has(w));
   }, []);
 
-  const rankAndNarrowSampleItems = React.useCallback(
-    <T,>(items: T[], getHaystack: (item: T) => string, rawQuery: string): T[] => {
-      const tokens = parseSampleTokens(rawQuery);
-      if (tokens.length === 0) return items;
-      const scored = items
+  const scoreSampleItems = React.useCallback(
+    <T,>(items: T[], getHaystack: (item: T) => string, tokens: string[]) => {
+      return items
         .map((item) => {
           const hay = getHaystack(item).toLowerCase();
           const hayCompact = hay.replace(/[\s,]/g, '');
@@ -377,47 +375,69 @@ export const Stage1MinimalSearchPreview: React.FC<{
         })
         .filter((x) => x.hitCount > 0)
         .sort((a, b) => b.hitCount - a.hitCount);
-      if (scored.length === 0) return [];
-      const allMatched = scored.filter((x) => x.hitCount === tokens.length);
-      if (allMatched.length > 0) {
-        return allMatched.map((x) => x.item);
-      }
-      const maxHits = scored[0].hitCount;
-      return scored.filter((x) => x.hitCount === maxHits).map((x) => x.item);
     },
-    [parseSampleTokens],
+    [],
   );
+
+  const sampleNarrowedAll = useMemo(() => {
+    if (!forceSampleOnly) return null;
+    const tokens = parseSampleTokens(demoQuery);
+    if (tokens.length === 0) {
+      return {
+        photos: DEMO_SEARCH_SAMPLE_PHOTOS_2,
+        videos: DEMO_SEARCH_SAMPLE_VIDEOS_2,
+        docs: DEMO_SEARCH_SAMPLE_DOCS_2,
+      };
+    }
+    const pScored = scoreSampleItems(
+      DEMO_SEARCH_SAMPLE_PHOTOS_2,
+      (p) => [p.name, p.captionKo || '', ...(p.tags || []), ...(p.keywordsKo || [])].join(' '),
+      tokens,
+    );
+    const vScored = scoreSampleItems(
+      DEMO_SEARCH_SAMPLE_VIDEOS_2,
+      (v) => [v.title, v.sceneDescription || '', v.ocrFullText || '', ...(v.keywords || [])].join(' '),
+      tokens,
+    );
+    const dScored = scoreSampleItems(
+      DEMO_SEARCH_SAMPLE_DOCS_2,
+      (d) => [d.title, d.fileName, d.extractedText, ...(d.keywords || [])].join(' '),
+      tokens,
+    );
+    const globalMaxHits = Math.max(
+      pScored[0]?.hitCount ?? 0,
+      vScored[0]?.hitCount ?? 0,
+      dScored[0]?.hitCount ?? 0,
+    );
+    if (globalMaxHits <= 0) {
+      return { photos: [], videos: [], docs: [] };
+    }
+    const minRequiredHits = tokens.length >= 2 ? Math.max(2, globalMaxHits) : globalMaxHits;
+    const threshold = Math.min(globalMaxHits, minRequiredHits);
+    return {
+      photos: pScored.filter((x) => x.hitCount >= threshold).map((x) => x.item),
+      videos: vScored.filter((x) => x.hitCount >= threshold).map((x) => x.item),
+      docs: dScored.filter((x) => x.hitCount >= threshold).map((x) => x.item),
+    };
+  }, [forceSampleOnly, demoQuery, parseSampleTokens, scoreSampleItems]);
 
   const searchResults = useMemo(() => {
     if (!forceSampleOnly) return store.searchResults;
-    const narrowed = rankAndNarrowSampleItems(
-      DEMO_SEARCH_SAMPLE_PHOTOS_2,
-      (p) => [p.name, p.captionKo || '', ...(p.tags || []), ...(p.keywordsKo || [])].join(' '),
-      demoQuery,
-    );
-    return narrowed.map((photo) => ({
+    return (sampleNarrowedAll?.photos ?? []).map((photo) => ({
       photo,
       score: 0.98,
       matchPercentage: 98,
       matchedBy: 'text-direct' as const,
     }));
-  }, [forceSampleOnly, store.searchResults, demoQuery, rankAndNarrowSampleItems]);
+  }, [forceSampleOnly, store.searchResults, sampleNarrowedAll]);
   const matchedVideoScenes = useMemo(() => {
     if (!forceSampleOnly) return store.matchedVideoScenes;
-    return rankAndNarrowSampleItems(
-      DEMO_SEARCH_SAMPLE_VIDEOS_2,
-      (v) => [v.title, v.sceneDescription || '', v.ocrFullText || '', ...(v.keywords || [])].join(' '),
-      demoQuery,
-    );
-  }, [forceSampleOnly, store.matchedVideoScenes, demoQuery, rankAndNarrowSampleItems]);
+    return sampleNarrowedAll?.videos ?? [];
+  }, [forceSampleOnly, store.matchedVideoScenes, sampleNarrowedAll]);
   const matchedLocalDocs = useMemo(() => {
     if (!forceSampleOnly) return store.matchedLocalDocs;
-    return rankAndNarrowSampleItems(
-      DEMO_SEARCH_SAMPLE_DOCS_2,
-      (d) => [d.title, d.fileName, d.extractedText, ...(d.keywords || [])].join(' '),
-      demoQuery,
-    );
-  }, [forceSampleOnly, store.matchedLocalDocs, demoQuery, rankAndNarrowSampleItems]);
+    return sampleNarrowedAll?.docs ?? [];
+  }, [forceSampleOnly, store.matchedLocalDocs, sampleNarrowedAll]);
 
   const [ocrModalPhoto, setOcrModalPhoto] = useState<PhotoItem | null>(null);
   const [clearInputSignal, setClearInputSignal] = useState<number>(0);

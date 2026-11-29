@@ -48,9 +48,9 @@ export const GHOST_DOJO_STEPS: GhostDojoStepDef[] = [
   {
     id: 'video_text',
     shortTitle: '동영상 속 텍스트 검색',
-    sampleQuery: '프로그램 사용법',
+    sampleQuery: '프로그램 사용법 엑셀',
     targetSpace: 'video',
-    description: '긴 영상을 돌려보지 않아도 "프로그램 사용법"이 나오는 설명 장면(00:08)을 바로 찾아냅니다.',
+    description: '긴 영상을 돌려보지 않아도 "프로그램 사용법 엑셀"이 나오는 설명 장면(00:08)을 바로 찾아냅니다.',
   },
 ];
 
@@ -210,7 +210,7 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
       } else if (step.id === 'photo_text') {
         setDemoNotice('정확한 상호명("수제버거")이나 금액을 몰라도 "버거 + 영수증 + 카드"만으로 결제 영수증(38,500원) 1장을 정확히 찾아냈습니다.');
       } else if (step.id === 'video_text') {
-        setDemoNotice('긴 교육·인수인계 영상 속에서 "프로그램 사용법"이 나오는 00:08 설명 구간을 바로 찾아냈습니다.');
+        setDemoNotice('긴 업무 교육 영상 속에서 "프로그램 + 사용법 + 엑셀"이 나오는 00:08 시연 구간을 바로 찾아냈습니다.');
       }
       return;
     }

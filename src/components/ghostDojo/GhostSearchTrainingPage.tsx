@@ -816,11 +816,11 @@ const VirtualMonitorSimulator: React.FC<{
                           </>
                         ) : topPhoto ? (
                           <>
-                            <div data-keep-dark="true" className="w-full h-[195px] rounded-lg overflow-hidden bg-black border border-slate-200 flex items-center justify-center">
+                            <div className="w-full h-[195px] rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
                               <img
                                 src={topPhoto.thumbUrl}
                                 alt={topPhoto.name}
-                                className="w-full h-full object-contain"
+                                className="w-full h-full object-cover"
                               />
                             </div>
                             <div className="text-[12px] font-bold text-slate-900 truncate">
