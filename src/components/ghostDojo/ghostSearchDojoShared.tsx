@@ -9,6 +9,8 @@ export type GhostDojoStepId =
   | 'photo_natural'
   | 'photo_text'
   | 'video_text'
+  | 'archive_extract'
+  | 'archive_zip'
   | 'summon'
   | 'medium'
   | 'large'
