@@ -169,26 +169,6 @@ export const INTERACTIVE_SCENARIOS = {
 
 export const QUICK_EMAIL_DOMAINS = ['@naver.com', '@gmail.com', '@daum.net', '@kakao.com'];
 
-export interface SamplePcProgram {
-  id: string;
-  name: string;
-  memMb: number;
-  neededForBank: boolean;
-}
-
-export const SAMPLE_PC_PROGRAMS: SamplePcProgram[] = [
-  { id: 'kb1', name: '○○은행 키보드 보안', memMb: 210, neededForBank: true },
-  { id: 'cert', name: '공동인증서 실행 플러그인', memMb: 240, neededForBank: true },
-  { id: 'kb2', name: '△△은행 키보드 보안', memMb: 180, neededForBank: false },
-  { id: 'pay', name: '쇼핑몰 결제 보안 모듈', memMb: 150, neededForBank: false },
-  { id: 'fw', name: '개인 방화벽 에이전트', memMb: 190, neededForBank: false },
-  { id: 'term', name: '접속 단말 정보 수집기', memMb: 130, neededForBank: false },
-  { id: 'sign', name: '전자서명 실행기', memMb: 160, neededForBank: false },
-  { id: 'upd', name: '금융 보안 업데이트 도우미', memMb: 120, neededForBank: false },
-];
-export const SAMPLE_PC_BASE_PCT = 61;
-export const SAMPLE_PC_REVIVED_PCT = 93;
-
 export type OnboardingWeaponTab = 'video' | 'doc' | 'clean' | 'share';
 
 export interface SafeOnboardingChatMsg {

@@ -23,10 +23,6 @@ import {
   DEFAULT_SHORTS_DATA,
   INTERACTIVE_SCENARIOS,
   QUICK_EMAIL_DOMAINS,
-  type SamplePcProgram,
-  SAMPLE_PC_PROGRAMS,
-  SAMPLE_PC_BASE_PCT,
-  SAMPLE_PC_REVIVED_PCT,
   type OnboardingWeaponTab,
   WEAPON_META,
   SHOWROOM_BEFORE_AFTER_MENU_CASES,
@@ -97,13 +93,6 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
   const [selectedVideoScenarioIdx, setSelectedVideoScenarioIdx] = useState(0);
   const [videoOcrExtracted, setVideoOcrExtracted] = useState(false);
   const [selectedDocScenarioIdx, setSelectedDocScenarioIdx] = useState(0);
-  const [cleanDemoDone, setCleanDemoDone] = useState(false);
-
-  // [샘플 체험 A] 귀신비서 샘플 PC 살려보기: 0 대기 → 1 진단 → 2 재우기 → 3 은행 접속(필요한 것만 기상) → 4 원상복구
-  const [cleanSubTab, setCleanSubTab] = useState<'speed' | 'photo'>('speed');
-  const [speedStep, setSpeedStep] = useState<0 | 1 | 2 | 3 | 4>(0);
-  const [sleptCount, setSleptCount] = useState<number>(0);
-  const sleepTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // [샘플 체험 B] 사진공유 샘플 가족방: 0 카톡 만료 공감 → 1 초대 링크로 가족방 입장 → 2 사진 원본 받기 비교
   const [shareStep, setShareStep] = useState<0 | 1 | 2>(0);
@@ -139,45 +128,6 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
       window.removeEventListener('keydown', playOnce);
     };
   }, []);
-
-  useEffect(() => {
-    return () => {
-      if (sleepTimerRef.current) clearInterval(sleepTimerRef.current);
-    };
-  }, []);
-
-  const runSpeedDiagnose = () => {
-    if (sleepTimerRef.current) clearInterval(sleepTimerRef.current);
-    setSleptCount(0);
-    setSpeedStep(1);
-  };
-
-  const runSpeedSleep = () => {
-    if (sleepTimerRef.current) clearInterval(sleepTimerRef.current);
-    setSpeedStep(2);
-    setSleptCount(0);
-    let n = 0;
-    sleepTimerRef.current = setInterval(() => {
-      n += 1;
-      setSleptCount(n);
-      if (n >= SAMPLE_PC_PROGRAMS.length && sleepTimerRef.current) {
-        clearInterval(sleepTimerRef.current);
-        sleepTimerRef.current = null;
-      }
-    }, 140);
-  };
-
-  const runSpeedBankOpen = () => {
-    if (sleepTimerRef.current) clearInterval(sleepTimerRef.current);
-    setSleptCount(SAMPLE_PC_PROGRAMS.length);
-    setSpeedStep(3);
-  };
-
-  const runSpeedRestore = () => {
-    if (sleepTimerRef.current) clearInterval(sleepTimerRef.current);
-    setSleptCount(0);
-    setSpeedStep(4);
-  };
 
   // DEV 전체보기 전용 내부 상태 보존 (코드 삭제 없이 일반 방문자에게만 은닉)
   const {
@@ -255,7 +205,6 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
     setShowStageShortVideo(false);
     if (tab === 'secretary') {
       setDemoTab('clean');
-      setCleanSubTab('speed');
     } else if (tab === 'search') {
       setDemoTab(preferredSearchSub || (demoTab === 'doc' ? 'doc' : 'video'));
     } else if (tab === 'share') {
@@ -274,9 +223,6 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
     setActiveMainTab(tab === 'clean' ? 'secretary' : tab === 'share' ? 'share' : 'search');
     setFileBinderSubTab('experience');
     setShowStageShortVideo(false);
-    if (tab === 'clean') {
-      setCleanSubTab('speed');
-    }
     if (tab === 'share') {
       setShareStep(0);
       setSharePickedPhoto(null);
