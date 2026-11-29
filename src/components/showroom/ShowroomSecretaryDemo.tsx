@@ -9,12 +9,11 @@ interface SampleCareItem {
   name: string;
   roleKo: string;
   metricKo: string;
-  badgeLabel: string;
+  actionTag: string;
+  actionGroup: string;
   badgeTone: 'danger' | 'warn' | 'safe';
-  actionVerb: string;
   ramSavePct?: number;
   diskSaveGb?: number;
-  isBankSleep?: boolean;
 }
 
 const SAMPLE_CARE_ITEMS: SampleCareItem[] = [
@@ -22,126 +21,125 @@ const SAMPLE_CARE_ITEMS: SampleCareItem[] = [
   {
     id: 'spd-1',
     bucket: 'SPEED',
-    name: '자동실행 웹하드 도우미 (GridService)',
-    roleKo: '부팅 때마다 숨어 켜져 CPU·네트워크를 점유하는 백그라운드 앱',
+    name: '웹하드 다운로드 도우미 (그리드 프로그램)',
+    roleKo: '파일을 안 받을 때도 뒤에서 몰래 켜져 인터넷과 PC 속도를 잡아먹는 대표적인 주범',
     metricKo: 'CPU 18% · 410MB',
-    badgeLabel: '삭제 권장',
+    actionTag: '권장 조치: 완전 삭제',
+    actionGroup: '삭제',
     badgeTone: 'danger',
-    actionVerb: '삭제',
     ramSavePct: 9,
   },
   {
     id: 'spd-2',
     bucket: 'SPEED',
-    name: '클라우드 업데이터 · 메신저 자동시작 3종',
-    roleKo: 'PC 켤 때 함께 켜져 부팅을 늦추는 비필수 시작프로그램',
+    name: '윈도우 켤 때 몰래 켜지는 자동실행 앱 4종 (업데이터·런처)',
+    roleKo: '부팅 때마다 한꺼번에 켜져서 컴퓨터 켜지는 시간을 길게 만드는 비필수 앱',
     metricKo: '부팅 -14초 · 360MB',
-    badgeLabel: '자동실행 해제',
+    actionTag: '권장 조치: 자동실행 끄기',
+    actionGroup: '자동실행 끄기',
     badgeTone: 'warn',
-    actionVerb: '자동실행 끄기',
     ramSavePct: 7,
   },
   {
     id: 'spd-3',
     bucket: 'SPEED',
-    name: '제조사 백그라운드 텔레메트리 서비스',
-    roleKo: '사용 통계 수집용 상주 프로세스 (수동 전환 시 업무 영향 없음)',
+    name: '안 쓰는 프린터·제조사 상시 알림 도우미',
+    roleKo: '프린터를 쓰지 않을 때도 24시간 떠 있는 알림 앱 (자동실행만 꺼도 인쇄는 정상 작동)',
     metricKo: '240MB 상주',
-    badgeLabel: '수동 전환',
+    actionTag: '권장 조치: 자동실행 끄기',
+    actionGroup: '자동실행 끄기',
     badgeTone: 'warn',
-    actionVerb: '수동 전환',
     ramSavePct: 5,
   },
-  // ② 광고 · 보안앱 (애드웨어 삭제 + 은행 보안프로그램 선택 절전)
+  // ② 광고 · 보안앱 (악명 높은 광고팝업 삭제 + 은행 보안프로그램만 선택 절전)
   {
     id: 'sec-1',
     bucket: 'SECURITY',
-    name: '무료 유틸 동반 광고 팝업 앱 (AdHelper)',
-    roleKo: '화면 구석에 광고창을 띄우는 제휴 애드웨어',
+    name: '우측 하단 광고창 띄우는 제휴 프로그램 (무료앱 동반 설치)',
+    roleKo: '무료 프로그램 깔 때 슬쩍 같이 깔려 화면 구석에 광고 팝업을 띄우는 앱',
     metricKo: '광고 팝업 · 190MB',
-    badgeLabel: '100% 삭제 안전',
+    actionTag: '권장 조치: 완전 삭제',
+    actionGroup: '삭제',
     badgeTone: 'danger',
-    actionVerb: '완전 삭제',
     ramSavePct: 5,
   },
   {
     id: 'sec-2',
     bucket: 'SECURITY',
-    name: '장기 미사용 구형 결제 보안모듈 2종',
-    roleKo: '1년 이상 사용 흔적이 없는 옛날 결제 플러그인',
+    name: '1년 넘게 안 쓴 옛날 쇼핑몰 결제 보안앱 2종',
+    roleKo: '예전에 한 번 결제하고 방치되어 메모리만 차지하고 있는 구형 보안 프로그램',
     metricKo: '1년 미사용 · 260MB',
-    badgeLabel: '삭제 안전',
+    actionTag: '권장 조치: 완전 삭제',
+    actionGroup: '삭제',
     badgeTone: 'danger',
-    actionVerb: '완전 삭제',
     ramSavePct: 5,
   },
   {
     id: 'sec-3',
     bucket: 'SECURITY',
-    name: '자주 쓰는 은행 키보드·인증서 보안 2종',
-    roleKo: '지우면 은행 갈 때 또 깔아야 하므로 평소엔 잠재우고 접속 시만 기상',
+    name: '연말정산·은행 보안프로그램 (키보드 보안 · 공동인증서 4종)',
+    roleKo: '지우면 은행 갈 때 또 깔아야 하므로 지우지 않고 평소엔 잠재웠다가 은행 켤 때만 기상',
     metricKo: '평소 절전 · 320MB',
-    badgeLabel: '안 지우고 잠재우기',
+    actionTag: '권장 조치: 안 지우고 잠재우기',
+    actionGroup: '잠재우기',
     badgeTone: 'safe',
-    actionVerb: '절전 전환',
     ramSavePct: 6,
-    isBankSleep: true,
   },
-  // ③ 용량 · 묵은 앱 (안전 캐시 + 미사용 앱 3대 안심 힌트)
+  // ③ 용량 · 묵은 앱 (브라우저·카톡 캐시 + 안 쓰는 옛날 앱 + 데스크톱 대용량 예약 파일)
   {
     id: 'sto-1',
     bucket: 'STORAGE',
-    name: '브라우저·카톡 임시 캐시 찌꺼기',
-    roleKo: '자동로그인·대화방·비밀번호는 100% 보존하고 임시 그림 파일만 정리',
+    name: '크롬·엣지·카카오톡에 쌓인 임시 캐시',
+    roleKo: '자동로그인·비밀번호·카톡 대화방은 100% 그대로 두고 쌓인 임시 그림 파일만 정리',
     metricKo: '+4.8GB 확보',
-    badgeLabel: '로그인 유지 · 안전',
+    actionTag: '권장 조치: 임시파일 비우기',
+    actionGroup: '캐시 비우기',
     badgeTone: 'safe',
-    actionVerb: '캐시 비우기',
     diskSaveGb: 4.8,
   },
   {
     id: 'sto-2',
     bucket: 'STORAGE',
-    name: '화면 녹화 프로그램 (oCam · 마지막 사용 11개월 전)',
-    roleKo: '용도: 화면 녹화 유틸 · 내 녹화 영상은 그대로 두고 프로그램만 제거',
+    name: '1년 넘게 안 열어본 옛날 설치 프로그램 (화면녹화·변환기)',
+    roleKo: '마지막 사용 11개월 전 · 내가 만든 동영상·문서는 건드리지 않고 프로그램만 제거',
     metricKo: '+1.2GB 확보',
-    badgeLabel: '장기 미사용',
+    actionTag: '권장 조치: 프로그램 삭제',
+    actionGroup: '삭제',
     badgeTone: 'warn',
-    actionVerb: '프로그램 제거',
     diskSaveGb: 1.2,
   },
   {
     id: 'sto-3',
     bucket: 'STORAGE',
-    name: '데스크톱 미사용 최대절전 파일 (hiberfil.sys)',
-    roleKo: '배터리 없는 데스크톱 PC에서 쓰지 않는 대용량 시스템 예약 파일',
+    name: '데스크톱에서 안 쓰는 윈도우 대용량 절전 예약 파일',
+    roleKo: '노트북 배터리 절전용 파일이라 일반 데스크톱 PC에서는 꺼두면 C드라이브가 바로 늘어남',
     metricKo: '+6.4GB 확보',
-    badgeLabel: '즉시 용량 확보',
+    actionTag: '권장 조치: 용량 바로 회수',
+    actionGroup: '용량 회수',
     badgeTone: 'safe',
-    actionVerb: '용량 회수',
     diskSaveGb: 6.4,
   },
   // ④ 바탕화면 정돈
   {
     id: 'dsk-1',
     bucket: 'DESKTOP',
-    name: '바탕화면 오래된 설치파일 (.exe / .msi) 6건',
-    roleKo: '설치 끝난 뒤 바탕화면에 방치되어 부팅·화면 표시를 늦추는 파일',
+    name: '설치 끝난 뒤 바탕화면에 방치된 설치파일 (.exe) 6건',
+    roleKo: '이미 설치가 끝났는데 바탕화면에 남아 화면을 어지럽히고 부팅을 늦추는 파일',
     metricKo: '6건 · 420MB',
-    badgeLabel: '정리함 안전 이동',
+    actionTag: '권장 조치: 정리함 이동',
+    actionGroup: '정리함 이동',
     badgeTone: 'safe',
-    actionVerb: '정리함 이동',
     diskSaveGb: 0.4,
   },
   {
     id: 'dsk-2',
     bucket: 'DESKTOP',
-    name: '바탕화면 임시 캡처·잡파일 8건',
-    roleKo: '삭제하지 않고 바탕화면 내 [기타_정리함] 폴더로 깔끔하게 모음',
+    name: '바탕화면 여기저기 흩어진 캡처·임시파일 8건',
+    roleKo: '지우지 않고 바탕화면 안의 [기타_정리함] 폴더 한곳으로 깔끔하게 모아둠',
     metricKo: '8건 · 180MB',
-    badgeLabel: '1초 원복 가능',
+    actionTag: '권장 조치: 정리함 이동',
+    actionGroup: '정리함 이동',
     badgeTone: 'safe',
-    actionVerb: '정리함 이동',
     diskSaveGb: 0.2,
   },
 ];
@@ -286,6 +284,15 @@ export const ShowroomSecretaryDemo: React.FC = () => {
 
   const bucketItems = SAMPLE_CARE_ITEMS.filter((i) => i.bucket === activeBucket);
   const bucketPendingChecked = bucketItems.filter((i) => checkedIds.includes(i.id) && !cleanedIds.includes(i.id));
+  const pendingActionSummary = (() => {
+    const counts = new Map<string, number>();
+    for (const item of bucketPendingChecked) {
+      counts.set(item.actionGroup, (counts.get(item.actionGroup) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([verb, cnt]) => `${verb} ${cnt}`)
+      .join(' · ');
+  })();
 
   const totalRamSaved = SAMPLE_CARE_ITEMS.filter((i) => cleanedIds.includes(i.id)).reduce(
     (sum, i) => sum + (i.ramSavePct || 0),
@@ -454,7 +461,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                         {it.name}
                       </span>
                       <span className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold border ${badgeCls}`}>
-                        {isDone ? `${it.actionVerb} 완료` : it.badgeLabel}
+                        {isDone ? `${it.actionGroup} 완료` : it.actionTag}
                       </span>
                       <span className="text-[11px] font-medium text-slate-500 ml-auto shrink-0">{it.metricKo}</span>
                     </div>
@@ -477,8 +484,8 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                   }`}
                 >
                   {bucketPendingChecked.length > 0
-                    ? `선택한 ${bucketPendingChecked.length}건 안전 정리하기`
-                    : '이 칸 정리 완료'}
+                    ? `선택한 ${bucketPendingChecked.length}건 권장 조치 그대로 적용 (${pendingActionSummary})`
+                    : '이 칸 조치 완료'}
                 </button>
                 {cleanedIds.length > 0 && (
                   <button
