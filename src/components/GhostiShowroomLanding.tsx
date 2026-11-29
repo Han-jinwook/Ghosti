@@ -1225,8 +1225,10 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                                   <p className="text-[12px] text-slate-600 leading-relaxed break-keep line-clamp-2">
                                     {item.solutionLine}
                                   </p>
-                                  <div className="text-[12px] font-semibold text-[#B45309] pt-0.5">
-                                    영상 재생하기 →
+                                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                                    <span className="text-[12px] font-semibold text-[#B45309]">
+                                      {item.youtubeId ? '유튜브 쇼츠로 재생 →' : '영상 재생하기 →'}
+                                    </span>
                                   </div>
                                 </div>
                               </div>

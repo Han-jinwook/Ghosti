@@ -288,10 +288,23 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                 </span>
               </div>
 
-              {activeShortsModal.videoUrl ? (
+              {activeShortsModal.youtubeId ? (
                 <div
                   data-keep-dark="true"
-                  className="relative aspect-[9/16] rounded-xl overflow-hidden bg-black border border-slate-200 mb-4"
+                  className="relative aspect-[9/16] max-h-[68dvh] mx-auto rounded-xl overflow-hidden bg-black border border-slate-200 mb-3"
+                >
+                  <iframe
+                    src={`https://www.youtube.com/embed/${activeShortsModal.youtubeId}?autoplay=1&rel=0&playsinline=1&loop=1&playlist=${activeShortsModal.youtubeId}`}
+                    title={activeShortsModal.title}
+                    className="w-full h-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                </div>
+              ) : activeShortsModal.videoUrl ? (
+                <div
+                  data-keep-dark="true"
+                  className="relative aspect-[9/16] max-h-[68dvh] mx-auto rounded-xl overflow-hidden bg-black border border-slate-200 mb-3"
                 >
                   <video
                     src={activeShortsModal.videoUrl}
@@ -300,19 +313,6 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                     playsInline
                     loop
                     className="w-full h-full object-cover"
-                  />
-                </div>
-              ) : activeShortsModal.youtubeId ? (
-                <div
-                  data-keep-dark="true"
-                  className="relative aspect-[9/16] rounded-xl overflow-hidden bg-black border border-slate-200 mb-4"
-                >
-                  <iframe
-                    src={`https://www.youtube.com/embed/${activeShortsModal.youtubeId}?autoplay=1&rel=0&playsinline=1`}
-                    title={activeShortsModal.title}
-                    className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
                   />
                 </div>
               ) : null}
