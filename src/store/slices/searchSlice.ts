@@ -1140,7 +1140,7 @@ export const createSearchSlice: StateCreator<
 
     const isWorkLounge = activeLoungeType === 'work';
 
-    // 업무 공유(work)에서는 귀신같이 인물 여권 발동 및 여권 인물 검색 매칭을 제외하고, 일반 사진(현장·자재·제품·서류) 시각 분석만 수행
+    // 업무 공유(work)에서는 얼굴 인식키 발동 및 여권 인물 검색 매칭을 제외하고, 일반 사진(현장·자재·제품·서류) 시각 분석만 수행
     const passportTagSet = new Set<string>();
     for (const fc of faceClusters) {
       if (fc.registeredName?.trim()) {
@@ -1217,7 +1217,7 @@ export const createSearchSlice: StateCreator<
         cleanedSearchQuery = cleanedSearchQuery.split(noun).join(' ');
       }
     } else {
-      // 업무 공유(work)에서는 귀신같이 여권 인물명/별명을 검색 대상에서 완전 제외
+      // 업무 공유(work)에서는 얼굴 인식키 인물명/별명을 검색 대상에서 완전 제외
       for (const tag of passportTagSet) {
         const rawName = tag.slice(1);
         if (rawName && cleanedSearchQuery.includes(rawName)) {

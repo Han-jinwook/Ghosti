@@ -2,7 +2,7 @@
  * 👻 귀신비서 대화 엔진 (v1.3) — 7대 영역 마스터 대본집(ghost_secretary_playbook.json) 기반 무토큰 즉답
  *
  * 정본: Secretary 마스터기획서 7장 2)·3)·5), 공문 20261108_1600
- *  - 첫인사 별명 수집 → 매운맛 무당 콜드리딩(JS 실측 수치) → 손보기·복원·냉정한 사양 처방 → 홀림 퀘스트 → 귀신계 여권
+ *  - 첫인사 별명 수집 → 매운맛 무당 콜드리딩(JS 실측 수치) → 손보기·복원·냉정한 사양 처방 → 홀림 퀘스트 → 얼굴 인식키
  *  - 기각 항목(넣지 말 것): ① 점괘의 '귀신의 촉' 류 변명 문구 ② 1관문 급행 스킵 버튼
  *  - 금기: 다크모드 언급 배제(시간대만 사용) / 저사양 핀잔 금지 / 구매처·쇼핑몰 링크 제공 금지
  *  - 대본집에 없는 질문은 unmatched_questions 큐에 적재(주 1회 비서 정기 감사로 대본집 편입)
@@ -467,7 +467,7 @@ export function parseNicknameSettingIntent(
 }
 
 // ─────────────────────────────────────────────────────────────
-// 귀신비서 상태 & 귀신계 여권 저장
+// 귀신비서 상태 & 얼굴 인식키 저장
 // ─────────────────────────────────────────────────────────────
 export type QuestStep = 'labeler' | 'son_free' | 'voice' | 'done';
 
@@ -487,7 +487,7 @@ export interface GhostSecretaryState {
   lastKnockDate?: string;
   /** 냉정한 사양 처방에서 안내한 부품 규격 (예: DDR3 PC3-12800 8GB) — 구매처 질문 시 복사 대상 */
   lastRecommendedSpec?: string;
-  /** 🛂 귀신계 여권 발급 대행 진행 단계 */
+  /** 🛂 얼굴 인식키 발급 대행 진행 단계 */
   passportStep?: 'ask_hint' | 'naming' | 'done' | 'skipped';
   /** 모바일 옛날 사진 마저 스캔 시점 선택 (30분 뒤 안내 vs 저녁 유휴) */
   mobileRemainingScanChoice?: 'now_30min' | 'evening';
@@ -895,7 +895,7 @@ export function resolveAccountScopedNickname(
 }
 
 /**
- * 🛂 귀신계 여권 저장 표준 (v1.3 수정 채택)
+ * 🛂 얼굴 인식키 저장 표준 (v1.3 수정 채택)
  *  - 관계도 꼬리표('와이프','아들') / 관계 칩 버튼 폐지
  *  - 타인: 실제 이름(realName)만 / 나(본인): isSelf + nickname + realName 세트
  */
@@ -1312,7 +1312,7 @@ export function resolveGhostSecretaryTurn(
     };
   }
 
-  // ⓪-2 모바일 옛날 사진 스캔 시점 선택 응답 (여권 등록 완료 여부와 무관하게 언제든 선택 즉시 인식 및 실제 백그라운드 추가 스캔 트리거)
+  // ⓪-2 모바일 옛날 사진 스캔 시점 선택 응답 (얼굴 인식키 등록 완료 여부와 무관하게 언제든 선택 즉시 인식 및 실제 백그라운드 추가 스캔 트리거)
   if (/30\s*분|지금\s*(천천히|돌려)/.test(text) && /사진|스캔|돌려|천천히|30\s*분/.test(text)) {
     return {
       scenarioId: 'mobile_scan_choice_now',
@@ -1819,7 +1819,7 @@ export function resolveGhostSecretaryTurn(
 }
 
 // ─────────────────────────────────────────────────────────────
-// 🛂 귀신계 여권 발급 대행 보조 로직
+// 🛂 얼굴 인식키 발급 대행 보조 로직
 // ─────────────────────────────────────────────────────────────
 
 /** 업무용 PC 자동 패스 기준: 인물 사진 20장 미만이면 여권 질문 생략 (마스터기획서 7장 3)-1) */
@@ -1913,7 +1913,7 @@ export function executeMobileSteppingStoneScan(params: {
   };
 }
 
-/** 모바일에서 1차 여권 등록 직후 남은 옛날 사진 스캔 시점 선택 질문 생성 */
+/** 모바일에서 1차 얼굴 인식키 등록 직후 남은 옛날 사진 스캔 시점 선택 질문 생성 */
 export function buildMobileRemainingPhotosChoicePrompt(
   nickname: string,
   remainingPhotos: number

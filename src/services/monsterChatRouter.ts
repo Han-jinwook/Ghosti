@@ -415,7 +415,7 @@ export interface MonsterChatMessage {
   voiceConsentApproved?: boolean;
   /** [전환율 보강 ③] 모바일 온보딩 말미: 모바일 ➔ PC 회수 브릿지 (카톡 나에게 PC 실행 링크 보내기 / 주소 복사) 버튼 노출 */
   showMobileToPcBridgeButton?: boolean;
-  /** [전환율 보강 ④] 귀신계 여권 가족 실명 등록 직후: 가족 사진 카톡방 1초 구경시켜 주기 바이럴 버튼 대상 실명 */
+  /** [전환율 보강 ④] 얼굴 인식키 가족 실명 등록 직후: 가족 사진 카톡방 1초 구경시켜 주기 바이럴 버튼 대상 실명 */
   passportViralFamilyName?: string;
   bootCarePreviewPayload?: MonsterBootCarePreviewPayload;
   defenderGuardPayload?: MonsterDefenderGuardPayload;
@@ -837,7 +837,7 @@ async function callMonsterLlmGateway(prompt: string, timeoutMs = 4800): Promise<
 
 /**
  * [2026-11-29 멀린님 확정 공식 용어 가드]:
- * - LLM 응답(replyKo)과 추천 선택지(followUpSuggestions)에서 인물 매칭 기능 지칭 시 구버전 '여권'/'귀신계 여권' 출력을 0% 차단하고 '얼굴 인식키'로 단일화합니다.
+ * - LLM 응답(replyKo)과 추천 선택지(followUpSuggestions)에서 인물 매칭 기능 지칭 시 구버전 '여권'/'얼굴 인식키' 출력을 0% 차단하고 '얼굴 인식키'로 단일화합니다.
  * - 단, 실물 신분증·해외여행 여권 서류('신분증·여권', '여권번호', '여권 만료일', '여권 사본')는 건드리지 않습니다.
  */
 function sanitizeFaceRecognitionKeyText(raw: string): string {

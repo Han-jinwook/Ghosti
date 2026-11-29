@@ -1,14 +1,14 @@
 /**
- * 🪪 여권(귀신계 여권) 조용한 등록 흐름 — 2026-11-21 멀린님 확정 (D-35)
+ * 🪪 여권(얼굴 인식키) 조용한 등록 흐름 — 2026-11-21 멀린님 확정 (D-35)
  *
  * 철학: 유저는 여권의 용어·규칙을 몰라도 된다. 뒤에서 조용히 찾고, 필요할 때만 짧게 묻는다.
  *  1) 첫날엔 '내 사진'만 등록 (이름은 실명, 별명은 내부적으로 함께 묶어 검색)
  *  2) 내 사진 등록이 끝나면, 가족으로 보이는 얼굴이 있을 때만 "가족 사진도 등록할까요?"를 따로 묻는다
  *  3) 이후에는 날짜 고정 없이 '사진 활동(검색·추가)'이 있을 때만, 활동 1회당 1번, 내 것 → 가족 순으로 묻는다
  *  4) 등록에서 뺀 사진 / 프로필에서 지운 사진은 다시 추천하지 않는다
- *  5) 비서에게 "여권 등록", "가족 얼굴 등록하자" 등으로 말하면 즉시 왼쪽 등록 화면을 연다
+ *  5) 비서에게 "얼굴 인식키 등록", "가족 얼굴 등록하자" 등으로 말하면 즉시 왼쪽 등록 화면을 연다
  *
- * 화면 용어: 유저 화면에는 '여권' / '시기별 다양한 여권사진 등록'만 쓴다 (슬롯·바구니 등 내부 용어 0건).
+ * 화면 용어: 유저 화면에는 '여권' / '시기별 다양한 얼굴 인식키 사진 등록'만 쓴다 (슬롯·바구니 등 내부 용어 0건).
  */
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import type { FaceMemberCluster, YearlyFaceBestCut } from '../types/saysee';
@@ -381,7 +381,7 @@ export function findSelfCluster(st = loadPassportRegState()): FaceMemberCluster 
 
 /**
  * [내 프로필 ➔ 여권] 및 채팅 완료 판정이 100% 동일한 단일 진실 공급원(SSOT)을 바라보도록 통합 조회
- * - 클러스터 ID 마이그레이션 전후 불일치나 백그라운드 재스캔 중에도 이미 등록한 내 여권 사진은 절대 비지 않고 그대로 표시됩니다.
+ * - 클러스터 ID 마이그레이션 전후 불일치나 백그라운드 재스캔 중에도 이미 등록한 내 얼굴 인식키 사진은 절대 비지 않고 그대로 표시됩니다.
  */
 export function getConfirmedSelfPassportView(): {
   selfCluster: FaceMemberCluster | null;
@@ -432,7 +432,7 @@ export interface PassportMergeTarget {
   isSelf: boolean;
 }
 
-/** 가족 등록 화면에서 기존에 이미 등록된 여권(내 여권 · 기존 가족 여권)으로 합칠 수 있는 대상 목록 */
+/** 가족 등록 화면에서 기존에 이미 등록된 여권(내 얼굴 인식키 · 기존 가족 얼굴 인식키)으로 합칠 수 있는 대상 목록 */
 export function registeredMergeTargets(st = loadPassportRegState()): PassportMergeTarget[] {
   const targets: PassportMergeTarget[] = [];
   const seenIds = new Set<string>();
@@ -486,7 +486,7 @@ export function familyCandidates(st = loadPassportRegState()): FaceMemberCluster
   // 구버전 캐시나 다각도 촬영으로 인해 한 가족(예: 배우자)의 정면 묶음과 선글라스·챙모자 묶음이
   // 두 줄로 나뉘어 올라온 경우에도, ① 같은 사진 동시 등장이 0건(Cannot-Link 통과)이고,
   // ② 128차원 벡터 중심 유사도(>= 0.34) 및同一 촬영일/동반 가족 맥락이 일치하면
-  // 가족 여권 등록 화면에서 두 줄로 쪼개지 않고 한 줄(단일 인물 카드)로 즉시 통합해 보여준다.
+  // 가족 얼굴 인식키 등록 화면에서 두 줄로 쪼개지 않고 한 줄(단일 인물 카드)로 즉시 통합해 보여준다.
   const mergedList: FaceMemberCluster[] = [];
   const absorbedIds = new Set<string>();
   const allLive = liveClusters();
@@ -712,7 +712,7 @@ function cosineSim128(a?: number[], b?: number[]): number {
 }
 
 /**
- * 유저가 직접 선택한 사진 1장(File)으로 내 여권을 즉시 생성·변경하고,
+ * 유저가 직접 선택한 사진 1장(File)으로 내 얼굴 인식키을 즉시 생성·변경하고,
  * 기존에 '3장 미만'이라 자동 후보에서 빠졌던 내 기기 속 1~2장짜리 동일 인물 사진까지 자동으로 찾아 합칩니다.
  */
 export async function registerManualSelfPassportPhotoFile(
@@ -806,7 +806,7 @@ export async function registerManualSelfPassportPhotoFile(
   const absorbedCuts: YearlyFaceBestCut[] = [uploadedCut];
   const seenCutReps = new Set<string>([representativePhotoKey]);
 
-  // 기존 확정 내 여권 사진 보존
+  // 기존 확정 내 얼굴 인식키 사진 보존
   for (const prevCut of st.confirmedSelfCuts || []) {
     const rk = prevCut.representativePhoto || `y${prevCut.year}`;
     if (!seenCutReps.has(rk)) {
@@ -1058,7 +1058,7 @@ export function consumeForceManualPassportOpen(): boolean {
   }
 }
 
-/** 비서 명령어 인식: "얼굴 인식키 등록", "얼굴 인식키 변경하고 싶어", "내 사진 등록", "가족 얼굴 등록하자" (구버전 "여권 등록" 하위호환 포함) */
+/** 비서 명령어 인식: "얼굴 인식키 등록", "얼굴 인식키 변경하고 싶어", "내 사진 등록", "가족 얼굴 등록하자" (구버전 "얼굴 인식키 등록" 하위호환 포함) */
 export function matchPassportRegCommand(text: string): PassportRegMode | null {
   const t = (text || '').replace(/\s+/g, ' ').trim();
   if (!t || t.length > 48) return null;
@@ -1215,7 +1215,7 @@ function removeCutsFromCluster(clusterId: string, rejectedFiles: string[]): void
   saveCachedOnDeviceFaceClusters(latestStore.faceClusters, latestStore.latestCorpusYear);
 }
 
-/** 선글라스·모자 등으로 별도 묶인 얼굴 후보를 기존 등록 여권(내 여권·기존 가족 여권)으로 통합한다 */
+/** 선글라스·모자 등으로 별도 묶인 얼굴 후보를 기존 등록 여권(내 얼굴 인식키·기존 가족 얼굴 인식키)으로 통합한다 */
 function mergeClusterIntoTarget(
   sourceClusterId: string,
   targetClusterId: string,
@@ -1337,7 +1337,7 @@ export function undoDismissFamilyCandidate(
   savePassportRegState(nextSt);
 }
 
-/** 가족 후보 카드 1건만 즉시 기존 여권(내 여권 · 이미 등록한 가족 여권)에 합쳐서 저장한다 */
+/** 가족 후보 카드 1건만 즉시 기존 여권(내 얼굴 인식키 · 이미 등록한 가족 얼굴 인식키)에 합쳐서 저장한다 */
 export async function mergeFamilyCandidateImmediately(
   sourceCluster: FaceMemberCluster,
   targetClusterId: string,
@@ -1391,7 +1391,7 @@ export interface PassportPersonSubmission {
   realName: string;
   /** 가족 화면에서 '이분 아님'으로 통째로 뺀 경우 */
   dismissPerson?: boolean;
-  /** 가족 화면에서 이미 등록된 내 여권 또는 기존 가족 여권으로 합치는 대상 clusterId */
+  /** 가족 화면에서 이미 등록된 내 얼굴 인식키 또는 기존 가족 얼굴 인식키으로 합치는 대상 clusterId */
   mergeIntoClusterId?: string;
 }
 
@@ -1448,7 +1448,7 @@ export async function submitPassportRegistration(
     const realName = p.realName.trim();
     const safeRealName = realName && !isRelationTagOnly(realName) ? realName : '';
 
-    // 가족 화면에서 [내 여권에 합치기] / [기존 가족 여권에 합치기]를 눌렀거나,
+    // 가족 화면에서 [내 얼굴 인식키에 합치기] / [기존 가족 얼굴 인식키에 합치기]를 눌렀거나,
     // 본인(실명·별명) 또는 이미 등록된 가족과 동일한 이름을 직접 입력한 경우 기존 여권으로 통합
     let effectiveMergeTargetId = mode === 'family' ? (p.mergeIntoClusterId || '').trim() : '';
     if (mode === 'family' && !effectiveMergeTargetId && safeRealName) {
@@ -1736,7 +1736,7 @@ export function clearSelfClusterPick(): void {
   savePassportRegState({ ...st, selfClusterId: undefined });
 }
 
-/** 프로필 ➔ 여권: 사진 1장 지우기 (지운 사진은 다시 추천하지 않음, 만약 내 여권의 모든 사진을 지웠다면 다시 얼굴을 고를 수 있도록 본인 선택 상태를 초기화) */
+/** 프로필 ➔ 여권: 사진 1장 지우기 (지운 사진은 다시 추천하지 않음, 만약 내 얼굴 인식키의 모든 사진을 지웠다면 다시 얼굴을 고를 수 있도록 본인 선택 상태를 초기화) */
 export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): void {
   const st = loadPassportRegState();
   const k = cutKey(clusterId, cut);

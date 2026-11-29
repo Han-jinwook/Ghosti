@@ -1474,7 +1474,7 @@ export async function deleteSupabaseSharedRoomPhoto(photoItemId: string): Promis
 /**
  * [Step 6 — 공유방 나가기(자퇴) & 해당 공유방 로컬 IndexedDB 금고 0.1초 즉시 소거]
  * - 멤버가 초대받은 공유방에서 스스로 나가면 즉시当該 방의 로컬 금고(IndexedDB) 사진을 0 Byte로 비우고
- *   서버 멤버십(ghosti_lounge_members)에서 탈퇴합니다 (내 개인 귀신계 여권과 내 기기 사진은 100% 보존).
+ *   서버 멤버십(ghosti_lounge_members)에서 탈퇴합니다 (내 개인 얼굴 인식키과 내 기기 사진은 100% 보존).
  */
 export async function setSupabaseSharedRoomPhotoHidden(
   photoId: string,

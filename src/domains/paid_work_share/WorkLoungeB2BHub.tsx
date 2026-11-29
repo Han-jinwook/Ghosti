@@ -2674,7 +2674,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     ? deviceEntitlement.workPlanId
     : subscribedLounges.work) as keyof typeof PLAN_BADGE_LABELS | undefined;
 
-  // 업무 공유에서는 인물 여권(얼굴 클러스터링·인물 별명)이 발동하지 않으며 검색 대상에서도 제외됨
+  // 업무 공유에서는 얼굴 인식키(얼굴 클러스터링·인물 별명)이 발동하지 않으며 검색 대상에서도 제외됨
   const passportPersonTokens = useMemo(() => {
     const s = new Set<string>();
     for (const fc of faceClusters) {

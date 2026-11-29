@@ -567,7 +567,7 @@ export function buildBidirectionalStickKeywords(params: {
 
 /**
  * [방별 별명(Persona) 리졸버]
- * 동일한 이메일 기반 '귀신같이 여권(Ghosti Face Passport)'을 쓰지만,
+ * 동일한 이메일 기반 '얼굴 인식키(Ghosti Face Passport)'을 쓰지만,
  * 현재 라운지/방(우리집 / 처가(친정) / 본가(친가) / 동호회·동창회)에 따라 화면 표시 및 검색에 쓰이는 호칭을 반환합니다.
  */
 export function getActivePersonaForCluster(
@@ -622,10 +622,10 @@ export function getActivePersonaForCluster(
 }
 
 /**
- * [만국공통 귀신같이 여권(Ghosti Face Passport) & 인물별 독립 타임라인 바구니 + 다년도·다각도 자동 추출]
+ * [만국공통 얼굴 인식키(Ghosti Face Passport) & 인물별 독립 타임라인 바구니 + 다년도·다각도 자동 추출]
  * 1. 바구니 기준 연도(anchorCreationYear)는 방(Room)이 아닌 각 인물의 시드 최초 생성 연도(예: 기존 가족 2026년 vs 신규 합류 처가 식구 2029년)에 귀속!
  * 2. 성인 10년(2026~2017, 미래 2027~2036) / 미성년 5년(2026~2022, 미래 2027~2031) 바구니 자동 구성
- * 3. 이메일(Email ID) 기반 귀신같이 여권에 영구 귀속되어 어느 방에 가든 무질문 자동 장착되며, 타인은 실제 이름(백은숙·한치우·한지우·한천우·한민수)으로 통일하고 '나(본인)'만 별명+이름 세트('멀린' ↔ '한진욱')로 매핑!
+ * 3. 이메일(Email ID) 기반 얼굴 인식키에 영구 귀속되어 어느 방에 가든 무질문 자동 장착되며, 타인은 실제 이름(백은숙·한치우·한지우·한천우·한민수)으로 통일하고 '나(본인)'만 별명+이름 세트('멀린' ↔ '한진욱')로 매핑!
  */
 export function buildAutoMultiConditionSeedClusters(rawClusters: FaceMemberCluster[]): FaceMemberCluster[] {
   if (!Array.isArray(rawClusters) || rawClusters.length === 0) {
@@ -938,7 +938,7 @@ export function buildAutoMultiConditionSeedClusters(rawClusters: FaceMemberClust
 
     return {
       ...c,
-      // 여권 등록을 직접 하지 않은 상태에서는 실제 가족 인물이 미리 등록되어 있지 않도록 초기화
+      // 얼굴 인식키 등록을 직접 하지 않은 상태에서는 실제 가족 인물이 미리 등록되어 있지 않도록 초기화
       registeredName: userOverride?.registeredName ?? '',
       relationshipTag: userOverride?.relationshipTag ?? '',
       excludedAsPasserby:

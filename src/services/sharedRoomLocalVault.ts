@@ -316,7 +316,7 @@ export async function removeMemberLocalRoomPhotoEverywhere(
 /**
  * [공유방 나가기(자퇴) / 내보내기(강퇴) 시 해당 공유방 로컬 IndexedDB 금고 0.1초 즉시 소거]
  * - 해당 공유방(ownerEmail + roomId)의 로컬 캐시 사진만 0 Byte로 즉시 비우며,
- *   내 개인 귀신계 여권(얼굴 시드)과 내 기기 원본 사진은 100% 보존합니다.
+ *   내 개인 얼굴 인식키(얼굴 시드)과 내 기기 원본 사진은 100% 보존합니다.
  */
 export async function purgeMemberLocalRoomVault(
   ownerEmail: string,

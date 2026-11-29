@@ -213,7 +213,7 @@ export const GhostiTopRightHubAnchor: React.FC<{ themeMode: 'light' | 'dark' }> 
 }) => {
   return (
     <div className="flex items-center gap-1.5 shrink-0">
-      {/* 🐾 허브 표준 프로필 위젯 (클릭 시 통합 프로필·귀신여권·코인/선물함·문의방 모달 오픈) */}
+      {/* 🐾 허브 표준 프로필 위젯 (클릭 시 통합 프로필·얼굴 인식키·코인/선물함·문의방 모달 오픈) */}
       <div
         className={`rounded-full px-0.5 sm:px-1 py-0.5 border transition-colors ${
           themeMode === 'light'

@@ -1,5 +1,5 @@
 /**
- * [온디바이스 얼굴 여권 엔진 (PC · 모바일 · 웹 공통)]
+ * [온디바이스 얼굴 인식키 엔진 (PC · 모바일 · 웹 공통)]
  * - YuNet(232KB) 전용 Web Worker로 실사진에서 얼굴 좌표·정면도를 자동 검출
  * - 검출된 얼굴을 128x128 여권 아바타로 크롭하고, 조명정규화 구조+색감+그래디언트 벡터로
  *   동일 인물 클러스터링 및 연도별 베스트 컷(yearlyBestCuts)을 자동 구성합니다.
@@ -31,7 +31,7 @@ const MERGE_TOP3_PAIR_THRESHOLD = 0.45;
 const CONTEXT_LOCK_CENTROID_THRESHOLD = 0.34;
 const CONTEXT_LOCK_TOP3_THRESHOLD = 0.43;
 const CONTEXT_LOCK_SUNGLASSES_TOP3_THRESHOLD = 0.40;
-/** 여권사진 정체성 변별 및 4~10인 가족 단체사진(280px 썸네일 내 자녀·어르신 얼굴 19~25px) 동시 포착 최소 기준 — 18px 이하 원경 노이즈 차단 */
+/** 얼굴 인식키 사진 정체성 변별 및 4~10인 가족 단체사진(280px 썸네일 내 자녀·어르신 얼굴 19~25px) 동시 포착 최소 기준 — 18px 이하 원경 노이즈 차단 */
 const MIN_PASSPORT_FACE_PX = 19;
 const MIN_PASSPORT_EYE_SPAN_PX = 5.8;
 /** ArcFace / OpenCV SFace 112x112 공식 5점 기준 랜드마크 (우안, 좌안, 코, 우입꼬리, 좌입꼬리) */

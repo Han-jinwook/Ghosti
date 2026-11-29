@@ -372,8 +372,8 @@ function passportOfferWasLast(lastAssistantText: string): boolean {
 }
 
 /**
- * [D-35] 여권 등록 명령 · 카드 선택지 즉시 처리
- *  - "여권 등록", "내 사진 등록", "가족 얼굴 등록하자" 등 → 왼쪽 등록 화면 즉시 오픈
+ * [D-35] 얼굴 인식키 등록 명령 · 카드 선택지 즉시 처리
+ *  - "얼굴 인식키 등록", "내 사진 등록", "가족 얼굴 등록하자" 등 → 왼쪽 등록 화면 즉시 오픈
  *  - 미연결·스캔 중·후보 없음 → 지어내지 않고 정직하게 안내
  *  - 카드의 [다음에 할게] → 조용히 물러남 (다음 사진 활동 때 다시)
  */
@@ -462,7 +462,7 @@ function resolvePassportCommandReply(
     };
   }
 
-  // 2) 내 사진이 0~2장뿐이라 자동 후보(3장 이상)가 0명인 PC에서 여권 등록을 요청했을 때:
+  // 2) 내 사진이 0~2장뿐이라 자동 후보(3장 이상)가 0명인 PC에서 얼굴 인식키 등록을 요청했을 때:
   if (openMode === 'self' && !self && qualifiedCandidates.length === 0) {
     openPassportRegistration('self', { forceManualOpen: true });
     markPassportPrompted();
@@ -926,7 +926,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         } else {
           pushOnce('secretary_passport_done_', { text: '등록이 완료되었습니다.' });
         }
-        // 모바일 단독: 1차 여권 등록 직후 남은 옛날 사진 스캔 시점 선택권 + PC 연결 브릿지 (기존 v1.3 흐름 유지)
+        // 모바일 단독: 1차 얼굴 인식키 등록 직후 남은 옛날 사진 스캔 시점 선택권 + PC 연결 브릿지 (기존 v1.3 흐름 유지)
         if (isMobileOrStore) {
           const st = loadGhostSecretaryState();
           if (st.nickname && !st.mobileRemainingScanChoice) {
@@ -1040,7 +1040,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     };
 
     const onRegState = () => {
-      // 비로그인 초대 링크 열람 모드이거나 데스크톱 PC 엔진 미연결·미동의 상태에서는 여권사진 등록을 선제 안내하지 않음
+      // 비로그인 초대 링크 열람 모드이거나 데스크톱 PC 엔진 미연결·미동의 상태에서는 얼굴 인식키 사진 등록을 선제 안내하지 않음
       const curStoreForPassport = useSaySeeStore.getState();
       if (
         curStoreForPassport.isGuestPreviewMode ||
@@ -1049,11 +1049,11 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         return;
       }
 
-      // 유저가 '여권 등록'을 먼저 입력해 '다 찾으면 바로 알려드릴게요!'라고 약속한 대기 요청이 있으면 최우선 이행
+      // 유저가 '얼굴 인식키 등록'을 먼저 입력해 '다 찾으면 바로 알려드릴게요!'라고 약속한 대기 요청이 있으면 최우선 이행
       if (fulfillUserWaitIfReady(false)) return;
 
       // [D-35] ① 아직 본인 여권이 미등록 상태이고, 온디바이스 얼굴 인덱싱이 완료되어 후보가 잡히면
-      // 유저가 '여권 등록'을 먼저 말할 필요 없이 귀신비서가 먼저 자연스럽게 말을 겁니다 (세션당 1회).
+      // 유저가 '얼굴 인식키 등록'을 먼저 말할 필요 없이 귀신비서가 먼저 자연스럽게 말을 겁니다 (세션당 1회).
       const regSt = loadPassportRegState();
       const offeredThisSession = (() => {
         try {
@@ -1603,7 +1603,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     }
 
     if (sourceTab === 'trash' && !shouldBypassSecretaryPlaybook) {
-      // [D-35] 여권 등록 명령("여권 등록", "가족 얼굴 등록하자" 등)·카드 선택지에는 퀘스트 순서와 무관하게 즉시 반응
+      // [D-35] 얼굴 인식키 등록 명령("얼굴 인식키 등록", "가족 얼굴 등록하자" 등)·카드 선택지에는 퀘스트 순서와 무관하게 즉시 반응
       const passportReply = resolvePassportCommandReply(raw, sourceTab, lastAssistantBubble?.text || '');
       if (passportReply) {
         setSharedMonsterMessages((prev) => [...prev, passportReply]);
@@ -2074,7 +2074,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
   }, [externalQueryTrigger]);
 
   // [v1.3 통과의례 완결]: 『1. 👻 귀신비서』 안에서 엔진이 연결된 순간, 탭 이탈 없이 뒤에서 조용히 내 진짜 파일을 인덱싱하면서
-  // 채팅창에서는 축하 인사와 함께 실제 PC 1초 건강검진 → 홀림 퀘스트 → 귀신계 여권 대화를 즉시 이어간다!
+  // 채팅창에서는 축하 인사와 함께 실제 PC 1초 건강검진 → 홀림 퀘스트 → 얼굴 인식키 대화를 즉시 이어간다!
   useEffect(() => {
     if (sourceTab !== 'trash') return;
     let handledInThisMount = false;

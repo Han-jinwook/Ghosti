@@ -537,7 +537,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
   }
 
   const renderMemberPersonaPills = (_labelText: string) => {
-    // [멀린님 확정 지시 — 2026-11-17]: 여권 얼굴 칩은 외부 화면에 노출하지 않고 필요할 때 뒤에서 자동으로 잡아주며, 설정방 안에 '내 여권'만 보관합니다.
+    // [멀린님 확정 지시 — 2026-11-17]: 얼굴 인식키 칩은 외부 화면에 노출하지 않고 필요할 때 뒤에서 자동으로 잡아주며, 설정방 안에 '내 얼굴 인식키'만 보관합니다.
     return null;
   };
 

@@ -239,8 +239,8 @@ export function isRelationshipOrRoleTerm(raw: string): boolean {
 export const FaceMemberInlineBar: React.FC<{
   onRunRealNameQuery?: (query: string, targetSpace?: 'gallery' | 'video') => void;
 }> = () => {
-  // [멀린님 확정 지시 — 2026-11-17]: 귀신계 여권 얼굴 칩·카드는 외부 화면(PC·모바일 검색창/공유방 상단 등)에 일절 노출하지 않고,
-  // 평소에 뒤에서 자동으로 잡아주며 확인·설정은 오직 [설정방(프로필·계정 설정)] 안에 '내 여권(본인 내 것만)'으로 보관합니다.
+  // [멀린님 확정 지시 — 2026-11-17]: 얼굴 인식키 얼굴 칩·카드는 외부 화면(PC·모바일 검색창/공유방 상단 등)에 일절 노출하지 않고,
+  // 평소에 뒤에서 자동으로 잡아주며 확인·설정은 오직 [설정방(프로필·계정 설정)] 안에 '내 얼굴 인식키(본인 내 것만)'으로 보관합니다.
   return null;
 };
 
@@ -267,7 +267,7 @@ const _LegacyFaceMemberInlineBarUnused: React.FC<{
   const [realNameError, setRealNameError] = useState<string | null>(null);
   const [isCalloutExpanded, setIsCalloutExpanded] = useState(false);
 
-  // 1. 👤 개인 라운지에서는 얼굴/여권 등록 박스 100% 제거 (완전 비노출!)
+  // 1. 👤 개인 라운지에서는 얼굴/얼굴 인식키 등록 박스 100% 제거 (완전 비노출!)
   if (activeLoungeType === 'personal' || activeLoungeType === 'work') {
     return null;
   }
@@ -557,9 +557,9 @@ const _LegacyFaceMemberInlineBarUnused: React.FC<{
 };
 
 /**
- * [귀신같이 여권(Face Passport) · 인물별 독립 타임라인 바구니 · 3단 집단지성 총점검 모달]
+ * [얼굴 인식키(Face Passport) · 인물별 독립 타임라인 바구니 · 3단 집단지성 총점검 모달]
  * 1. 인물별 독립 타임라인 바구니: 방(Room)이 아닌 각 인물(Person ID)의 최초 생성 연도(2026년 vs 2029년 신규 합류)에 귀속 + 미래 바구니(2027~2036 / 2027~2031) 자동 확장
- * 2. 무질문 자동 장착: "시드를 가져올까요?" 질문 팝업 제로 — 이메일 ID 기반 만국공통 [🛂 귀신같이 여권 자동 연동됨]
+ * 2. 무질문 자동 장착: "시드를 가져올까요?" 질문 팝업 제로 — 이메일 ID 기반 만국공통 [🛂 얼굴 인식키 자동 연동됨]
  * 3. 방별 이름(Room Persona) 독립 매핑: 시드(768차원 벡터 + 연도 바구니)는 100% 공유하며 타인은 실명(백은숙·한치우·한민수)으로 통일하고 나(본인)만 별명+실명 세트(멀린 ↔ 한진욱)로 작동
  * 4. 크로스-라운지 집단지성 진화: 타 방(예: 10대 학생방)에서 채워진 베스트 컷이 이메일 여권을 통해 우리집·처가·본가방에 자동 전파
  */
@@ -1191,8 +1191,8 @@ export const FaceMemberRegistryModal: React.FC = () => {
 };
 
 /**
- * [귀신같이 여권 연동 — 최신 연도 정면 얼굴 자동 문패(Auto Profile Doorplate) & 5대 스타일 슬롯 원터치 교체 모달]
- * - 유저가 번거롭게 프로필 사진을 수동 업로드할 필요 없이, 귀신같이 여권 인덱싱으로 확인된
+ * [얼굴 인식키 연동 — 최신 연도 정면 얼굴 자동 문패(Auto Profile Doorplate) & 5대 스타일 슬롯 원터치 교체 모달]
+ * - 유저가 번거롭게 프로필 사진을 수동 업로드할 필요 없이, 얼굴 인식키 인덱싱으로 확인된
  *   해당 유저의 '가장 최신 연도(당해 연도) 정면 기준컷(Slot 1 Anchor)' 얼굴 크롭 이미지를 기본 문패로 자동 장착!
  * - 프로필 문패 클릭 시 5대 스타일 슬롯(① 정면 / ② 활짝 미소 / ③ 측면 / ④ 선글라스 / ⑤ 야외)을 원터치로 취향껏 교체!
  */

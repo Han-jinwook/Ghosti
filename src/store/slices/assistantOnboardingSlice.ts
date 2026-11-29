@@ -1095,7 +1095,7 @@ export const createAssistantOnboardingSlice: StateCreator<
     }
 
     // [3대 AI/이미지 백그라운드 파이프라인 완전 직렬화 (Chrome 1.9GB RAM·CPU 동시 폭주 원천 차단)]:
-    // Stage 1: 광학 감사(dHash/흔들림) ➔ Stage 2: 온디바이스 얼굴 여권(YuNet+SFace, 완료 즉시 워커 terminate)
+    // Stage 1: 광학 감사(dHash/흔들림) ➔ Stage 2: 온디바이스 얼굴 인식키(YuNet+SFace, 완료 즉시 워커 terminate)
     // ➔ Stage 3: 백그라운드 비전/OCR 768D 인덱싱(120장 배치, 완료 후 워커 terminate) 순으로 1개씩만 순차 실행합니다.
     const runFacePassportStage = async (): Promise<void> => {
       if (isStandaloneSearchWin || typeof window === 'undefined' || enrichedPhotos.length === 0) return;
@@ -1135,7 +1135,7 @@ export const createAssistantOnboardingSlice: StateCreator<
             saveCachedOnDeviceFaceClusters(enrichedClusters, latestYear);
           }
 
-          // 스캔 완료 또는 클라우드 여권 매칭으로 새로 편입된 사진에도 즉시 #실명·#별명 태그 동기화
+          // 스캔 완료 또는 클라우드 얼굴 인식키 매칭으로 새로 편입된 사진에도 즉시 #실명·#별명 태그 동기화
           const tagMap = new Map<string, string[]>();
           for (const fc of enrichedClusters) {
             if (fc.excludedAsPasserby) continue;
@@ -1291,7 +1291,7 @@ export const createAssistantOnboardingSlice: StateCreator<
                 }
               }
 
-              // Stage 2: 온디바이스 얼굴 여권 추출 (YuNet + SFace int8) — 새로고침 직후 UI 조작 여유를 둔 뒤 저부하 실행
+              // Stage 2: 온디바이스 얼굴 인식키 추출 (YuNet + SFace int8) — 새로고침 직후 UI 조작 여유를 둔 뒤 저부하 실행
               await new Promise<void>((r) => window.setTimeout(r, 1500));
               if (myStageEpoch !== pcBackgroundStageEpoch) return;
               await runFacePassportStage();

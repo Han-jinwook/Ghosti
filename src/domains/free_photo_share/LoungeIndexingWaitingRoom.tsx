@@ -335,7 +335,7 @@ export const LoungeIndexingWaitingRoom: React.FC = () => {
           </div>
         </div>
 
-        {/* 🎯 업무 공유(work)에서는 인물 여권 미발동 & 현장/제품 사진 일반 시각 분석 안내만 노출 */}
+        {/* 🎯 업무 공유(work)에서는 얼굴 인식키 미발동 & 현장/제품 사진 일반 시각 분석 안내만 노출 */}
         {activeLoungeType === 'work' ? (
           <div className="p-4 rounded-xl bg-zinc-950/90 border border-cyan-400/30 flex flex-wrap items-center justify-between gap-2.5 text-[12px] text-zinc-200">
             <div className="flex flex-wrap items-center gap-2">
