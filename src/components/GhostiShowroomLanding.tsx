@@ -1056,17 +1056,10 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                     {/* 탭 2: 실전 활용 사례 (Before vs After) */}
                     {fileBinderSubTab === 'cases' && matchedMenuCase && (
                       <div className="space-y-6">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
-                          <div className="space-y-1">
-                            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
-                              {matchedMenuCase.title}
-                            </h2>
-                            {matchedMenuCase.targetSituation && (
-                              <p className="text-[12.5px] text-slate-500 break-keep">
-                                {matchedMenuCase.targetSituation}
-                              </p>
-                            )}
-                          </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-slate-200">
+                          <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
+                            {matchedMenuCase.title}
+                          </h2>
                         </div>
 
                         {matchedMenuCase.deviceSections && matchedMenuCase.deviceSections.length > 0 ? (
