@@ -1,8 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { FamilyRoomId, LoungeType } from '../../types/saysee';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 import { parseShareInviteInput } from '../../services/shareInviteDeepLinkBridge';
 import { SHOWROOM_BEFORE_AFTER_MENU_CASES } from '../../components/showroom/showroomDataAndUtils';
+import { jumpToGhostSecretary } from '../../components/GhostSecretaryFirstGuard';
+import {
+  PASSPORT_REG_STATE_EVENT,
+  getConfirmedSelfPassportView,
+  loadPassportFlowState,
+  openPassportRegistration,
+  type PassportRegMode,
+} from '../../services/passportRegistrationFlow';
 import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
 
 export const SAMPLE_FAMILY_PHOTOS: string[] = [
@@ -81,6 +89,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
   familyRoom: FamilyRoomId;
 }> = ({ loungeType, familyRoom }) => {
   const isLoadingSharedRoomPhotos = useSaySeeStore((s) => s.isLoadingSharedRoomPhotos);
+  const faceClusters = useSaySeeStore((s) => s.faceClusters);
   const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
   const [showInvitePasteBox, setShowInvitePasteBox] = useState(false);
   const [invitePasteDraft, setInvitePasteDraft] = useState('');
@@ -88,6 +97,23 @@ export const SampleSharedRoomExperienceCard: React.FC<{
   const [previewSubTab, setPreviewSubTab] = useState<'experience' | 'cases'>('experience');
   const [selectedGroupKey, setSelectedGroupKey] = useState<'summer2024' | 'outing2026'>('summer2024');
   const [pickedSamplePhoto, setPickedSamplePhoto] = useState<string>(SAMPLE_FAMILY_PHOTOS[0]);
+  const [passportTick, setPassportTick] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPassportStateChange = () => setPassportTick((n) => n + 1);
+    window.addEventListener(PASSPORT_REG_STATE_EVENT, onPassportStateChange);
+    return () => window.removeEventListener(PASSPORT_REG_STATE_EVENT, onPassportStateChange);
+  }, []);
+
+  const passportStatus = useMemo(() => {
+    void passportTick;
+    const selfView = getConfirmedSelfPassportView();
+    const flow = loadPassportFlowState();
+    const hasSelf = Boolean(selfView.selfCluster && selfView.cuts.length > 0);
+    const hasFamily = flow.familyClusterIds.length > 0;
+    return { hasSelf, hasFamily };
+  }, [passportTick, faceClusters]);
 
   const resolvedFamilyLabel = getFamilyRoomDisplayName(familyRoom);
   const roomTypeKo =
@@ -98,6 +124,18 @@ export const SampleSharedRoomExperienceCard: React.FC<{
       : resolvedFamilyLabel.endsWith('방')
       ? resolvedFamilyLabel.replace(/방$/, '')
       : `${resolvedFamilyLabel} 가족`;
+
+  const handleJumpToPassportRegistration = (mode: PassportRegMode) => {
+    useSaySeeStore.setState({
+      pendingReturnShareRoom: {
+        loungeType,
+        familyRoom,
+        roomTitle: `${roomTypeKo} 사진방`,
+      },
+    });
+    openPassportRegistration(mode, { forceManualOpen: mode === 'self' });
+    jumpToGhostSecretary();
+  };
 
   const primaryCtaLabel =
     loungeType === 'club'
@@ -169,18 +207,53 @@ export const SampleSharedRoomExperienceCard: React.FC<{
 
         {/* 3대 핵심 가치 요약 카드 (2귀신 스타일 3열 정돈) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[13.5px] font-bold text-slate-900">
-                1. 자동 분류 추천 & 내가 확인 후 정리
-              </span>
-              <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold">
-                피로감 0%
-              </span>
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-2.5">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13.5px] font-bold text-slate-900">
+                  1. 여권 기반 자동 추천 & 내가 확인 후 정리
+                </span>
+                <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold shrink-0">
+                  피로감 0%
+                </span>
+              </div>
+              <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+                {loungeType === 'club'
+                  ? '귀신비서 고스티와 내 여권(얼굴)만 등록해 두면, 일일이 찾지 않아도 우리 모임 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'
+                  : loungeType === 'student'
+                  ? '귀신비서 고스티와 내 여권(얼굴)만 등록해 두면, 일일이 찾지 않아도 동창회 추억 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'
+                  : '귀신비서 고스티와 나와 가족의 여권(얼굴)만 등록해 두면, 일일이 찾지 않아도 우리 가족 사진을 한 묶음으로 자동 추천해 드리며 내가 확인한 사진만 안전하게 모입니다.'}
+              </p>
             </div>
-            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              일일이 사진을 찾지 않아도 우리 가족·모임 사진을 한 묶음으로 자동 추천해 드리며, 내가 확인한 사진만 안전하게 모입니다.
-            </p>
+
+            <div className="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-1.5">
+              {!passportStatus.hasSelf ? (
+                <button
+                  type="button"
+                  onClick={() => handleJumpToPassportRegistration('self')}
+                  className="text-[12px] font-bold text-teal-700 hover:text-teal-900 hover:underline cursor-pointer text-left"
+                >
+                  귀신비서에서 여권(얼굴) 먼저 등록하기 →
+                </button>
+              ) : loungeType === 'family' && !passportStatus.hasFamily ? (
+                <>
+                  <span className="text-[11.5px] font-semibold text-teal-700">
+                    ✓ 내 여권 연동됨
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToPassportRegistration('family')}
+                    className="text-[11.5px] font-bold text-teal-700 hover:text-teal-900 hover:underline cursor-pointer"
+                  >
+                    가족 여권도 추가하기 →
+                  </button>
+                </>
+              ) : (
+                <span className="text-[11.5px] font-semibold text-teal-700">
+                  ✓ 귀신비서에 등록된 여권 연동됨
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
