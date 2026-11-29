@@ -417,6 +417,10 @@ export const ShowroomSecretaryDemo: React.FC = () => {
   };
 
   const bucketItems = SAMPLE_CARE_ITEMS.filter((i) => i.bucket === activeBucket);
+  const activeBucketMeta = BUCKET_META.find((b) => b.id === activeBucket) || BUCKET_META[0];
+  const activeBucketRemaining = bucketItems.filter((i) => !cleanedIds.includes(i.id)).length;
+  const isActiveBucketDone = activeBucketRemaining === 0;
+  const activePhotoTabMeta = PHOTO_TABS_4.find((t) => t.id === photoTab) || PHOTO_TABS_4[0];
   const bucketPendingChecked = bucketItems.filter((i) => checkedIds.includes(i.id) && !cleanedIds.includes(i.id));
   const pendingActionSummary = (() => {
     const counts = new Map<string, number>();
@@ -558,50 +562,87 @@ export const ShowroomSecretaryDemo: React.FC = () => {
             </div>
           </div>
 
-          {/* 4칸 정규 성적표 카드 */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-            {BUCKET_META.map((bk) => {
-              const items = SAMPLE_CARE_ITEMS.filter((i) => i.bucket === bk.id);
-              const remaining = items.filter((i) => !cleanedIds.includes(i.id)).length;
-              const isDone = remaining === 0;
-              const isOpen = activeBucket === bk.id;
-              return (
-                <button
-                  key={bk.id}
-                  type="button"
-                  onClick={() => setActiveBucket(bk.id)}
-                  className={`text-left rounded-xl p-3 border transition-all cursor-pointer ${
-                    isDone
-                      ? isOpen
-                        ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200/80 shadow-xs'
-                        : 'bg-emerald-50/75 hover:bg-emerald-50 border-emerald-400'
-                      : isOpen
-                      ? 'bg-white border-[#FB923C] ring-2 ring-[#FED7AA]/70 shadow-xs'
-                      : 'bg-white hover:bg-slate-50 border-slate-300 hover:border-slate-400'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[12.5px] font-bold text-slate-900 whitespace-nowrap">
-                      {bk.stepNo} {bk.title}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
-                        isDone
-                          ? 'bg-emerald-700 text-white shadow-2xs'
-                          : 'bg-white text-slate-700 border border-slate-300'
-                      }`}
-                    >
-                      {isDone ? '✓ 완료' : `${remaining}건`}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1 truncate">{bk.sub}</div>
-                </button>
-              );
-            })}
-          </div>
+          {/* 4칸 정규 성적표 폴더 탭 + 하단 일체형 세부 본문 */}
+          <div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 lg:gap-2 items-end">
+              {BUCKET_META.map((bk) => {
+                const items = SAMPLE_CARE_ITEMS.filter((i) => i.bucket === bk.id);
+                const remaining = items.filter((i) => !cleanedIds.includes(i.id)).length;
+                const isDone = remaining === 0;
+                const isOpen = activeBucket === bk.id;
+                return (
+                  <button
+                    key={bk.id}
+                    type="button"
+                    onClick={() => setActiveBucket(bk.id)}
+                    className={`text-left p-3 transition-all cursor-pointer relative ${
+                      isDone
+                        ? isOpen
+                          ? 'bg-emerald-50 border-2 border-emerald-500 lg:border-b-0 rounded-xl lg:rounded-t-xl lg:rounded-b-none lg:pb-4 lg:-mb-[2px] z-20'
+                          : 'bg-emerald-50/60 hover:bg-emerald-50 border border-emerald-300 rounded-xl lg:mb-1.5 opacity-85 hover:opacity-100'
+                        : isOpen
+                        ? 'bg-white border-2 border-[#FB923C] lg:border-b-0 rounded-xl lg:rounded-t-xl lg:rounded-b-none lg:pb-4 lg:-mb-[2px] z-20'
+                        : 'bg-slate-100/90 hover:bg-white border border-slate-300 hover:border-slate-400 rounded-xl lg:mb-1.5 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`text-[12.5px] font-bold whitespace-nowrap ${
+                          isOpen
+                            ? isDone
+                              ? 'text-emerald-900'
+                              : 'text-[#9A3412]'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        {bk.stepNo} {bk.title}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
+                          isDone
+                            ? 'bg-emerald-700 text-white shadow-2xs'
+                            : isOpen
+                            ? 'bg-[#FFF3E6] text-[#9A3412] border border-[#FB923C]'
+                            : 'bg-white text-slate-600 border border-slate-300'
+                        }`}
+                      >
+                        {isDone ? '✓ 완료' : `${remaining}건`}
+                      </span>
+                    </div>
+                    <div className={`text-[11px] mt-1 truncate ${isOpen ? 'text-slate-700 font-medium' : 'text-slate-500'}`}>
+                      {bk.sub}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* 선택된 칸의 세부 체크리스트 아코디언 (구체적 프로그램명 + 1클릭 조치 변경 셀렉터) */}
-          <div className="rounded-xl bg-white border border-slate-300 p-3.5 sm:p-4 space-y-2.5">
+            {/* 선택된 칸에 직결된 세부 체크리스트 본문 (상단 선택 카드와 2px 테두리 일체형) */}
+            <div
+              className={`rounded-xl lg:rounded-t-none lg:rounded-b-xl border-2 p-3.5 sm:p-4 space-y-2.5 relative z-10 mt-2 lg:mt-0 ${
+                isActiveBucketDone
+                  ? 'bg-emerald-50/40 border-emerald-500'
+                  : 'bg-white border-[#FB923C]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      isActiveBucketDone ? 'bg-emerald-600' : 'bg-[#EA580C]'
+                    }`}
+                  />
+                  <span className="text-[12.5px] font-extrabold text-slate-900">
+                    {activeBucketMeta.stepNo} {activeBucketMeta.title} 세부 항목
+                  </span>
+                  <span className="text-[11.5px] text-slate-500">
+                    ({isActiveBucketDone ? '모두 정리 완료' : `${activeBucketRemaining}건 대기 중`})
+                  </span>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500">
+                  {activeBucketMeta.sub}
+                </span>
+              </div>
             {bucketItems.map((it) => {
               const isDone = cleanedIds.includes(it.id);
               const isChecked = checkedIds.includes(it.id);
@@ -708,53 +749,88 @@ export const ShowroomSecretaryDemo: React.FC = () => {
               </span>
             </div>
           </div>
+          </div>
         </div>
       )}
 
-      {/* 2) 실제 본 앱과 동일한 사진 4대 스마트 정리 탭 */}
+      {/* 2) 실제 본 앱과 동일한 사진 4대 스마트 정리 탭 (상단 폴더 탭 ↔ 하단 본문 일체형) */}
       {subTab === 'photo' && (
-        <div className="rounded-xl bg-slate-50 border border-slate-300 p-4 sm:p-5 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {PHOTO_TABS_4.map((pt) => {
-              const on = photoTab === pt.id;
-              const items = SAMPLE_PHOTO_CARDS.filter(
-                (p) => p.tab === pt.id && !isPhotoKept(p) && matchesDemoMemoFilter(p)
-              );
-              const rem = items.filter((p) => !trashedPhotoIds.includes(p.id)).length;
-              const isDone = rem === 0;
-              return (
-                <button
-                  key={pt.id}
-                  type="button"
-                  onClick={() => setPhotoTab(pt.id)}
-                  className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
-                    isDone
-                      ? on
-                        ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200/80 shadow-xs'
-                        : 'bg-emerald-50/75 hover:bg-emerald-50 border-emerald-400'
-                      : on
-                      ? 'bg-white border-[#FB923C] ring-2 ring-[#FED7AA]/70 shadow-xs'
-                      : 'bg-white hover:bg-slate-50 border-slate-300 hover:border-slate-400'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[12.5px] font-bold text-slate-900 whitespace-nowrap">
-                      {pt.stepNo}. {pt.label}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
-                        isDone
-                          ? 'bg-emerald-700 text-white shadow-2xs'
-                          : 'bg-white text-slate-600 border border-slate-300'
-                      }`}
-                    >
-                      {isDone ? '✓ 완료' : pt.id === 'duplicate' ? `3세트·${rem}장` : `${rem}장`}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+        <div className="rounded-xl bg-slate-50 border border-slate-300 p-4 sm:p-5">
+          <div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+              {PHOTO_TABS_4.map((pt) => {
+                const on = photoTab === pt.id;
+                const items = SAMPLE_PHOTO_CARDS.filter(
+                  (p) => p.tab === pt.id && !isPhotoKept(p) && matchesDemoMemoFilter(p)
+                );
+                const rem = items.filter((p) => !trashedPhotoIds.includes(p.id)).length;
+                const isDone = rem === 0;
+                return (
+                  <button
+                    key={pt.id}
+                    type="button"
+                    onClick={() => setPhotoTab(pt.id)}
+                    className={`px-3 py-2.5 text-left transition-all cursor-pointer relative ${
+                      isDone
+                        ? on
+                          ? 'bg-emerald-50 border-2 border-emerald-500 sm:border-b-0 rounded-xl sm:rounded-t-xl sm:rounded-b-none sm:pb-3.5 sm:-mb-[2px] z-20'
+                          : 'bg-emerald-50/60 hover:bg-emerald-50 border border-emerald-300 rounded-xl sm:mb-1.5 opacity-85 hover:opacity-100'
+                        : on
+                        ? 'bg-white border-2 border-[#FB923C] sm:border-b-0 rounded-xl sm:rounded-t-xl sm:rounded-b-none sm:pb-3.5 sm:-mb-[2px] z-20'
+                        : 'bg-slate-100/90 hover:bg-white border border-slate-300 hover:border-slate-400 rounded-xl sm:mb-1.5 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`text-[12.5px] font-bold whitespace-nowrap ${
+                          on
+                            ? isDone
+                              ? 'text-emerald-900'
+                              : 'text-[#9A3412]'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        {pt.stepNo}. {pt.label}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
+                          isDone
+                            ? 'bg-emerald-700 text-white shadow-2xs'
+                            : on
+                            ? 'bg-[#FFF3E6] text-[#9A3412] border border-[#FB923C]'
+                            : 'bg-white text-slate-600 border border-slate-300'
+                        }`}
+                      >
+                        {isDone ? '✓ 완료' : pt.id === 'duplicate' ? `3세트·${rem}장` : `${rem}장`}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className={`rounded-xl sm:rounded-t-none sm:rounded-b-xl border-2 p-4 space-y-4 relative z-10 mt-2 sm:mt-0 ${
+                allActivePhotosTrashed
+                  ? 'bg-emerald-50/40 border-emerald-500'
+                  : 'bg-white border-[#FB923C]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      allActivePhotosTrashed ? 'bg-emerald-600' : 'bg-[#EA580C]'
+                    }`}
+                  />
+                  <span className="text-[12.5px] font-extrabold text-slate-900">
+                    {activePhotoTabMeta.stepNo}. {activePhotoTabMeta.label} 정리 후보
+                  </span>
+                </div>
+                <span className="text-[11px] font-medium text-slate-500">
+                  체크된 사진만 휴지통 이동 · 살려둔 사진은 다음 스캔 자동 제외
+                </span>
+              </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p className="text-[12.5px] text-slate-600 break-keep">
@@ -989,6 +1065,8 @@ export const ShowroomSecretaryDemo: React.FC = () => {
               })}
             </div>
           )}
+            </div>
+          </div>
         </div>
       )}
     </div>

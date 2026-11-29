@@ -125,47 +125,48 @@ export const PhotoShareInfographicBriefing: React.FC<{
         </div>
       </div>
 
-      {/* 상단 4단계 클릭 탭 */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        {stepsMeta.map((st, idx) => {
-          const isActive = activeStep === idx;
-          return (
-            <button
-              key={st.badge}
-              type="button"
-              onClick={() => setActiveStep(idx as 0 | 1 | 2 | 3)}
-              className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
-                isActive
-                  ? 'bg-teal-600 border-teal-700 text-white shadow-xs'
-                  : 'bg-slate-50 hover:bg-teal-50/60 border-slate-300 text-slate-800'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1.5">
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10.5px] font-extrabold ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-white border border-slate-300 text-teal-800'
-                  }`}
-                >
-                  {st.badge}
-                </span>
-                <span
-                  className={`text-[10.5px] font-semibold shrink-0 ${
-                    isActive ? 'text-teal-100' : 'text-slate-500'
-                  }`}
-                >
-                  {st.subBadge}
-                </span>
-              </div>
-              <div className="text-[13px] font-extrabold tracking-tight break-keep">
-                {st.shortTitle}
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {/* 상단 4단계 클릭 폴더 탭 ↔ 하단 다이어그램 스테이지 일체형 */}
+      <div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 items-end">
+          {stepsMeta.map((st, idx) => {
+            const isActive = activeStep === idx;
+            return (
+              <button
+                key={st.badge}
+                type="button"
+                onClick={() => setActiveStep(idx as 0 | 1 | 2 | 3)}
+                className={`p-3 text-left transition-all cursor-pointer flex flex-col gap-1 relative ${
+                  isActive
+                    ? 'bg-slate-50 border-2 border-teal-600 lg:border-b-0 rounded-xl lg:rounded-t-xl lg:rounded-b-none lg:pb-4 lg:-mb-[2px] text-teal-950 z-20'
+                    : 'bg-slate-100/90 hover:bg-white border border-slate-300 hover:border-slate-400 rounded-xl lg:mb-1.5 text-slate-700 opacity-85 hover:opacity-100'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10.5px] font-extrabold ${
+                      isActive ? 'bg-teal-600 text-white' : 'bg-white border border-slate-300 text-teal-800'
+                    }`}
+                  >
+                    {st.badge}
+                  </span>
+                  <span
+                    className={`text-[10.5px] font-semibold shrink-0 ${
+                      isActive ? 'text-teal-700' : 'text-slate-500'
+                    }`}
+                  >
+                    {st.subBadge}
+                  </span>
+                </div>
+                <div className="text-[13px] font-extrabold tracking-tight break-keep">
+                  {st.shortTitle}
+                </div>
+              </button>
+            );
+          })}
+        </div>
 
-      {/* 하단 고정 높이 시각 다이어그램 스테이지 (레이아웃 흔들림 0px) */}
-      <div className="min-h-[270px] rounded-2xl bg-slate-50 border border-slate-300 p-4 sm:p-6 flex flex-col justify-center">
+        {/* 하단 고정 높이 시각 다이어그램 스테이지 (선택된 STEP 탭과 2px 테두리 일체형) */}
+        <div className="min-h-[270px] rounded-xl lg:rounded-t-none lg:rounded-b-2xl bg-slate-50 border-2 border-teal-600 p-4 sm:p-6 flex flex-col justify-center relative z-10 mt-2 lg:mt-0">
         {activeStep === 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-11 gap-3.5 items-center">
             {/* 입력 기기 */}
@@ -399,6 +400,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
