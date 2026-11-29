@@ -329,7 +329,51 @@ def mark_notion_card_fixing(bug: Dict[str, Any]) -> None:
         pass
 
 
+def stop_running_watchers() -> int:
+    """실행 중인 z_core_watcher.py --watch 감시병 프로세스만 안전하게 종료합니다 (Z-코어 :5199 데몬 등 타 프로세스 절대 무손상)."""
+    import json as _json
+
+    my_pid = os.getpid()
+    killed = 0
+    if os.name == "nt":
+        ps_cmd = (
+            "Get-CimInstance Win32_Process | "
+            "Where-Object { $_.CommandLine -and $_.CommandLine -match 'z_core_watcher\\.py' -and $_.CommandLine -match '--watch' } | "
+            "Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress"
+        )
+        try:
+            out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                encoding="utf-8",
+                errors="ignore",
+                timeout=10,
+                creationflags=0x08000000,
+            ).strip()
+            if out:
+                rows = _json.loads(out)
+                if isinstance(rows, dict):
+                    rows = [rows]
+                for row in rows:
+                    pid = int(row.get("ProcessId") or 0)
+                    if pid <= 0 or pid == my_pid:
+                        continue
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/F"],
+                        capture_output=True,
+                        timeout=5,
+                        creationflags=0x08000000,
+                    )
+                    killed += 1
+        except Exception:
+            pass
+    return killed
+
+
 def main() -> None:
+    if "--stop" in sys.argv:
+        killed = stop_running_watchers()
+        print(f"🛑 [GhostKey 체크아웃 감시병 완전 종료] 종료된 감시병: {killed}건 (Z-코어 :5199 유지)")
+        return
     if len(sys.argv) >= 3 and sys.argv[1] == "--set-title":
         custom_title = " ".join(sys.argv[2:])
         applied = sync_antigravity_session_title(custom_title)

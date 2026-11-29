@@ -1,12 +1,22 @@
 # 📋 『귀신Key (GhostKey)』 세션 인계장 (SESSION_HANDOVER)
 
-- **최종 체크아웃 일시**: `2026-11-24 01:09 (KST)`
-- **세션 제목 (직전 세션 마지막 작업)**: `귀신Key통제권점검`
-- **현재 본진 / 브랜치 / 배포**: **`D:\Ghosti\ghostkey\`** (`Han-jinwook/Ghosti` `main` · 배포: `https://ghostkey.sundreamer.app` `Published` 확인 완료 · 구형 `D:\GhostKey` 로컬 폴더 삭제 완료)
+- **최종 체크아웃 일시**: `2026-11-30 03:23 (KST)`
+- **세션 제목 (직전 세션 마지막 작업)**: `귀신Key빌드배포수정`
+- **현재 본진 / 브랜치 / 배포**: **`D:\Ghosti\ghostkey\`** (`Han-jinwook/Ghosti` `main` · 배포: `https://ghostkey.sundreamer.app` `Published` · 구형 `D:\GhostKey` 로컬 폴더 삭제 완료)
 
 ---
 
-## 1. 오늘 완료한 핵심 작업
+## 1. 오늘 완료한 핵심 작업 (`2026-11-30`)
+1. **귀신Key Netlify 단독 빌드(`base: ghostkey`) TS2307 모듈 해석 및 TS18047 Null 가드 완결 (`2e7d0ad`)**:
+   - `@shared/services/deviceIntegrationService`가 참조하는 `@shared/services/ai/aiSharedRuntime.ts` ➔ `aiPaddleOcrEngine.ts` 전이 의존성으로 인해 Netlify 단독 빌드 시 발생하던 `TS2307`(`onnxruntime-web/webgpu`, `@huggingface/transformers` 미발견) 및 `TS18047`(`detOut`, `rOut` possibly null) 에러 해결.
+   - `ghostkey/package.json`에 `@huggingface/transformers`(`^4.3.1`), `onnxruntime-web`(`1.31.0-dev.20260914-8d85527a0`) 의존성 명시.
+   - `ghostkey/tsconfig.json`, `ghostkey/vite.config.ts`, `ghostkey/src/vite-env.d.ts`에 `onnxruntime-web/webgpu` 및 `@huggingface/transformers` 브라우저 번들·타입 해석 경로 추가.
+   - `src/services/ai/aiPaddleOcrEngine.ts`의 `detOut`, `rOut` 추론 결과에 명시적 null 가드 추가 및 `tsc --noEmit && vite build` 정상 통과 확인.
+2. **전사 공통 우체국 공문 3건(`ALL_Secretary_즉시실행_*`) 영수증(`.GhostKey.read`) 처리 및 `ghostkey/z_core_watcher.py --stop` 체크아웃 감시병 종료 규격 동기화**.
+
+---
+
+## 2. 직전 세션 완료 요약 (`2026-11-24`)
 1. **`D:\Ghosti\ghostkey\` 하위폴더 단일화 이관 완료 (`4ebb11b`, `19f7548`, `9424bb7`)**:
    - 중복 코드 전면 제거: 서버 브릿지(`netlify/functions/`), `merlin-hub-sdk/`, 공통 서비스 7종(`deviceIntegrationService`, `supabaseClient`, `merlinAuth`, `zCoreBridge`, `babyGhostSound`, `qrCodeSvg`, `saysee.ts`), 본체 `docs/` 복사본 22개 전량 제거.
    - `ghostkey/vite.config.ts` & `tsconfig.json`에서 `@shared/*` ➔ `../src/*` 직결, `ghostkey/netlify.toml`에서 `/api/*` ➔ `https://ghosti.sundreamer.app/.netlify/functions/:splat` 단일 브릿지 직결 (`src/services/supabaseClient.ts` `ghostkey.sundreamer.app` 호스트 대응 포함).
@@ -16,14 +26,11 @@
 3. **온보딩·확장 UI 정비 (`GhostKeyOnboardingView.tsx`, `App.tsx`)**:
    - `내 기기 통합 (Pro 확장)` 영역에서 **`연속복사·7일 클립보드 폰↔PC 확장`**과 **`F1~F6 개인 상용구 내 모든 PC 동기화`**를 별개 항목으로 명확히 분리.
    - **아이폰(iOS) OS 제한으로 연속 복사 미지원(1건 복사 전송·7일 꺼내쓰기 지원)** 확정 기준 명시.
-4. **뿌리 주권 & 원엔진·투도어 원칙 `D:\Ghosti\AGENTS.md` 박제 및 전사 우체국 공문 3통 발송 완료**:
-   - `D:\Ghosti\AGENTS.md`에 `5번 창: 🔑 [귀신Key]` 소유권 파일(`ghostkey/**`, `seq_paste_daemon.py`, 모바일 `GhostiClipboardImeService`/`GhostKeyKeyboardExtension`/`ShareExtension`) 및 `3·4귀신` 협업 경계(환경설정·연결 협업) 공식 반영.
-   - 전사 중앙 우체국(`D:\Secretary\post_office\`)으로 `Secretary`, `Ghosti(1·2·3·4귀신)`, `MerlinHub` 앞 핀셋 공문 3통 발송 완료.
+4. **뿌리 주권 & 원엔진·투도어 원칙 `D:\Ghosti\AGENTS.md` 박제 및 전사 우체국 공문 3통 발송 완료**.
 5. **`3귀신` 모바일 클립보드 7일/500건 통일 & 안드로이드 IME/공유시트 정공법 UX 완료 회신 수신 (`v1.0.72`)**.
 
 ---
 
-## 2. 다음 체크인 시 바로 이어할 사항 (`D:\Ghosti\ghostkey` 새 창에서 `"체크인"` 입력)
-1. **미푸시 문서 2건 즉시 커밋·푸시**: `ghostkey/AGENTS.md` + `ghostkey/docs/SESSION_HANDOVER.md` (`git add ghostkey/AGENTS.md ghostkey/docs/SESSION_HANDOVER.md` ➔ `commit` ➔ `push`).
-2. **감시병 기동**: `python z_core_watcher.py --watch` 기동 및 `귀신Key` UX 고도화·QA 대기 (`12/17` 본체 출시 집중기 동안 노션 `귀신키` 신규 카드 추가 보류, 기존 카드 현행 보존).
-3. *(참고)* GitHub 구형 `Han-jinwook/GhostKey` 레포 Archive 처리 여부 확인, 향후 Apple Developer Portal 프로파일 등록 시 iOS Extension 타겟 연결.
+## 3. 다음 체크인 시 바로 이어할 사항 (`D:\Ghosti\ghostkey` 새 창에서 `"체크인"` 입력)
+1. **감시병 기동**: `python z_core_watcher.py --watch` 기동 및 `귀신Key` UX 고도화·QA 대기 (`12/17` 본체 출시 집중기 동안 노션 `귀신키` 신규 카드 추가 보류, 기존 카드 현행 보존).
+2. *(참고)* GitHub 구형 `Han-jinwook/GhostKey` 레포 Archive 처리 여부 확인, 향후 Apple Developer Portal 프로파일 등록 시 iOS Extension 타겟 연결.
