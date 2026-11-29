@@ -835,6 +835,25 @@ async function callMonsterLlmGateway(prompt: string, timeoutMs = 4800): Promise<
   return { ok: false, text: '' };
 }
 
+/**
+ * [2026-11-29 멀린님 확정 공식 용어 가드]:
+ * - LLM 응답(replyKo)과 추천 선택지(followUpSuggestions)에서 인물 매칭 기능 지칭 시 구버전 '여권'/'귀신계 여권' 출력을 0% 차단하고 '얼굴 인식키'로 단일화합니다.
+ * - 단, 실물 신분증·해외여행 여권 서류('신분증·여권', '여권번호', '여권 만료일', '여권 사본')는 건드리지 않습니다.
+ */
+function sanitizeFaceRecognitionKeyText(raw: string): string {
+  if (!raw) return raw;
+  return raw
+    .replace(/귀신계\s*여권/g, '얼굴 인식키')
+    .replace(/귀신여권/g, '얼굴 인식키')
+    .replace(/얼굴\s*여권/g, '얼굴 인식키')
+    .replace(/인물\s*여권/g, '얼굴 인식키')
+    .replace(/시기별\s*(?:다양한\s*)?여권사진\s*등록/g, '얼굴 인식키 등록')
+    .replace(/가족\s*여권/g, '가족 얼굴 인식키')
+    .replace(/내\s*여권/g, '내 얼굴 인식키')
+    .replace(/여권사진\s*확인하기/g, '얼굴 인식키 확인하기')
+    .replace(/여권\s*등록/g, '얼굴 인식키 등록');
+}
+
 export async function callMonsterLowCostLlmJson(params: {
   query: string;
   sourceTab: 'trash' | 'repair';
@@ -894,7 +913,7 @@ export async function callMonsterLowCostLlmJson(params: {
   if (!parsed || typeof parsed.replyKo !== 'string') return null;
 
   return {
-    replyKo: parsed.replyKo.trim(),
+    replyKo: sanitizeFaceRecognitionKeyText(parsed.replyKo.trim()),
     intent: (parsed.intent as MonsterLlmIntent) || 'GENERAL_CONVERSATION',
     zCoreCommand: {
       endpoint: String(parsed?.zCoreCommand?.endpoint || 'NONE'),
@@ -903,7 +922,10 @@ export async function callMonsterLowCostLlmJson(params: {
     },
     followUpSuggestions: Array.isArray(parsed.followUpSuggestions)
       ? normalizeSuggestionChips(
-          parsed.followUpSuggestions.map((s: any) => String(s || '').trim()).filter(Boolean).slice(0, 3)
+          parsed.followUpSuggestions
+            .map((s: any) => sanitizeFaceRecognitionKeyText(String(s || '').trim()))
+            .filter(Boolean)
+            .slice(0, 3)
         ) || []
       : [],
     modelUsed: res.model || 'gemini-2.5-flash',

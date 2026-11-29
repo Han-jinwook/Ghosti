@@ -1031,7 +1031,7 @@ def open_ghost_search_window_api(params: Dict[str, Any] | None = None) -> Dict[s
         "message": (
             "👻 이미 열려 있는 귀신검색창을 화면 맨 앞으로 불러왔습니다!"
             if reused and not resize_existing
-            else "👻 내 진짜 PC 사진·서류·여권이 연동된 리얼 귀신검색창을 화면에 즉시 띄웠습니다!"
+            else "👻 내 진짜 PC 사진·서류·얼굴 인식키가 연동된 리얼 귀신검색창을 화면에 즉시 띄웠습니다!"
         ),
     }
 
