@@ -666,9 +666,14 @@ const Basic1: React.FC<{ onDone: () => void; isStep1Done: boolean }> = ({ onDone
 
 export interface GhostSuperpowerDojoProps {
   variant?: 'basics';
+  collapsed?: boolean;
+  onHeaderClick?: () => void;
 }
 
-export const GhostSuperpowerDojo: React.FC<GhostSuperpowerDojoProps> = () => {
+export const GhostSuperpowerDojo: React.FC<GhostSuperpowerDojoProps> = ({
+  collapsed = false,
+  onHeaderClick,
+}) => {
   const [progress, setProgress] = useState<DojoProgress>(() => loadDojoProgress());
   const [sandboxKey, setSandboxKey] = useState(0);
 
@@ -700,32 +705,48 @@ export const GhostSuperpowerDojo: React.FC<GhostSuperpowerDojoProps> = () => {
   return (
     <div className="flex flex-col gap-3">
       <section className={panelCls}>
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+        <div
+          role={onHeaderClick ? 'button' : undefined}
+          tabIndex={onHeaderClick ? 0 : undefined}
+          onClick={() => onHeaderClick?.()}
+          onKeyDown={(e) => {
+            if (onHeaderClick && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              onHeaderClick();
+            }
+          }}
+          className={`flex flex-wrap items-center justify-between gap-2 ${
+            collapsed ? '' : 'pb-2.5 border-b border-slate-100'
+          } ${onHeaderClick ? 'cursor-pointer select-none group' : ''}`}
+        >
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tracking-tight select-none cursor-default">
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tracking-tight select-none">
                 1단계
               </span>
-              <h3 className="text-[15.5px] font-extrabold text-slate-900 tracking-tight">
+              <h3 className="text-[15.5px] font-extrabold text-slate-900 tracking-tight group-hover:text-teal-700 transition-colors">
                 단축키 호출 연습
               </h3>
             </div>
-            <p className="text-[13px] text-slate-600 leading-relaxed cursor-default">
-              {BASIC_STEPS[0]?.mission}
-            </p>
+            {!collapsed && (
+              <p className="text-[13px] text-slate-600 leading-relaxed">
+                {BASIC_STEPS[0]?.mission}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <span
-              className={`text-[12px] font-bold select-none cursor-default ${
+              className={`text-[12px] font-bold select-none ${
                 isDone ? 'text-emerald-700' : 'text-slate-500'
               }`}
             >
               {isDone ? '✓ 양쪽 3회 완료!' : '양쪽 3회씩 충전'}
             </span>
-            {hasAnyProgress && (
+            {!collapsed && hasAnyProgress && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   const resetNext = resetDojoProgress();
                   setProgress(resetNext);
                   setSandboxKey((k) => k + 1);
@@ -735,9 +756,16 @@ export const GhostSuperpowerDojo: React.FC<GhostSuperpowerDojoProps> = () => {
                 초기화
               </button>
             )}
+            {onHeaderClick && (
+              <span className="px-2 py-0.5 rounded-md bg-slate-100 group-hover:bg-teal-50 text-slate-600 group-hover:text-teal-800 text-[11.5px] font-bold transition-colors">
+                {collapsed ? '펼치기 ▾' : '열림 ▴'}
+              </span>
+            )}
           </div>
         </div>
-        <Basic1 key={`b1_${sandboxKey}`} onDone={markB1Done} isStep1Done={isDone} />
+        {!collapsed && (
+          <Basic1 key={`b1_${sandboxKey}`} onDone={markB1Done} isStep1Done={isDone} />
+        )}
       </section>
     </div>
   );

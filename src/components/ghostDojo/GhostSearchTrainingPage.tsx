@@ -1004,7 +1004,9 @@ const VirtualMonitorSimulator: React.FC<{
 const SmartArchiveDojoSection: React.FC<{
   onStep: (id: GameStepId) => void;
   monitorSectionRef?: React.RefObject<HTMLElement | null>;
-}> = ({ onStep, monitorSectionRef: _monitorSectionRef }) => {
+  collapsed?: boolean;
+  onHeaderClick?: () => void;
+}> = ({ onStep, monitorSectionRef: _monitorSectionRef, collapsed = false, onHeaderClick }) => {
   void _monitorSectionRef;
   const [progress, setProgress] = useState(() => loadGhostDojoProgress());
   const [activeTab, setActiveTab] = useState<'extract' | 'zip'>('extract');
@@ -1154,13 +1156,26 @@ const SmartArchiveDojoSection: React.FC<{
   return (
     <section className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
       {/* 헤더 (제목에만 '광고 팝업 없는' 1회) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+      <div
+        role={onHeaderClick ? 'button' : undefined}
+        tabIndex={onHeaderClick ? 0 : undefined}
+        onClick={() => onHeaderClick?.()}
+        onKeyDown={(e) => {
+          if (onHeaderClick && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onHeaderClick();
+          }
+        }}
+        className={`flex flex-wrap items-center justify-between gap-2 ${
+          collapsed ? '' : 'pb-2.5 border-b border-slate-100'
+        } ${onHeaderClick ? 'cursor-pointer select-none group' : ''}`}
+      >
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tracking-tight select-none cursor-default">
+            <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tracking-tight select-none">
               3단계
             </span>
-            <h2 className="text-[15.5px] font-extrabold text-slate-900 tracking-tight">
+            <h2 className="text-[15.5px] font-extrabold text-slate-900 tracking-tight group-hover:text-teal-700 transition-colors">
               광고 팝업 없는 1초 압축 풀기 & 묶기
             </h2>
           </div>
@@ -1168,23 +1183,34 @@ const SmartArchiveDojoSection: React.FC<{
 
         <div className="flex items-center gap-2 shrink-0">
           <span
-            className={`text-[12px] font-bold select-none cursor-default ${
+            className={`text-[12px] font-bold select-none ${
               doneCount === 2 ? 'text-emerald-700' : 'text-slate-500'
             }`}
           >
             {doneCount === 2 ? '✓ 압축 풀기·묶기 모두 완료!' : `진행 ${doneCount}/2 완료`}
           </span>
-          {(extracted || zipped) && (
+          {!collapsed && (extracted || zipped) && (
             <button
               type="button"
-              onClick={handleResetArchiveDemo}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleResetArchiveDemo();
+              }}
               className="px-2.5 py-1 rounded-md text-[11.5px] font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 hover:border-slate-400 shadow-2xs active:scale-95 transition-all cursor-pointer"
             >
               초기화
             </button>
           )}
+          {onHeaderClick && (
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 group-hover:bg-teal-50 text-slate-600 group-hover:text-teal-800 text-[11.5px] font-bold transition-colors">
+              {collapsed ? '펼치기 ▾' : '열림 ▴'}
+            </span>
+          )}
         </div>
       </div>
+
+      {!collapsed && (
+        <>
 
       {/* 상단 1, 2 선택 버튼 (2단계 카드와 100% 동일한 스타일) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1725,6 +1751,8 @@ const SmartArchiveDojoSection: React.FC<{
           </button>
         </div>
       )}
+        </>
+      )}
     </section>
   );
 };
@@ -1736,13 +1764,26 @@ export const GhostSearchInteractiveDojoExperience: React.FC<{
   pendingQuery = '',
   monitorSectionRef,
 }) => {
-  const [isStep1Done, setIsStep1Done] = useState<boolean>(() => Boolean(loadDojoProgress().basics.b1));
+  const [activeAccordionStep, setActiveAccordionStep] = useState<1 | 2 | 3>(() =>
+    pendingQuery ? 2 : 1,
+  );
+  const prevStep1DoneRef = useRef<boolean>(Boolean(loadDojoProgress().basics.b1));
   const internalMonitorRef = useRef<HTMLElement | null>(null);
   const effectiveMonitorRef = monitorSectionRef ?? internalMonitorRef;
 
   useEffect(() => {
+    if (pendingQuery) {
+      setActiveAccordionStep(2);
+    }
+  }, [pendingQuery]);
+
+  useEffect(() => {
     const syncStep1 = () => {
-      setIsStep1Done(Boolean(loadDojoProgress().basics.b1));
+      const nextDone = Boolean(loadDojoProgress().basics.b1);
+      if (!prevStep1DoneRef.current && nextDone) {
+        setActiveAccordionStep(2);
+      }
+      prevStep1DoneRef.current = nextDone;
     };
     window.addEventListener('ghosti_dojo_progress_updated', syncStep1);
     window.addEventListener('storage', syncStep1);
@@ -1757,10 +1798,14 @@ export const GhostSearchInteractiveDojoExperience: React.FC<{
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* 1단계 · 단축키 호출 연습 (미연결 시에도 100% 자유 체험) */}
+    <div className="flex flex-col gap-3.5">
+      {/* 1단계 · 단축키 호출 연습 */}
       <section className="flex flex-col gap-2">
-        <GhostSuperpowerDojo variant="basics" />
+        <GhostSuperpowerDojo
+          variant="basics"
+          collapsed={activeAccordionStep !== 1}
+          onHeaderClick={() => setActiveAccordionStep(1)}
+        />
       </section>
 
       {/* 2단계 · 4가지 핵심 기능 × 귀신검색창 미리보기 일체형 체험 스테이지 */}
@@ -1771,20 +1816,26 @@ export const GhostSearchInteractiveDojoExperience: React.FC<{
         <GhostSearchDojoStampBoard
           variant="full"
           embeddedInCard={true}
-          locked={!isStep1Done}
+          locked={false}
+          collapsed={activeAccordionStep !== 2}
+          onHeaderClick={() => setActiveAccordionStep(2)}
         />
 
-        <VirtualMonitorSimulator
-          onStep={markStep}
-          initialQuery={pendingQuery}
-          locked={!isStep1Done}
-        />
+        {activeAccordionStep === 2 && (
+          <VirtualMonitorSimulator
+            onStep={markStep}
+            initialQuery={pendingQuery}
+            locked={false}
+          />
+        )}
       </section>
 
-      {/* 3단계 · 광고 없는 1초 스마트 압축 & 풀기 체험 (알집·반디집 평생 대체) */}
+      {/* 3단계 · 광고 없는 1초 스마트 압축 & 풀기 체험 */}
       <SmartArchiveDojoSection
         onStep={markStep}
         monitorSectionRef={effectiveMonitorRef}
+        collapsed={activeAccordionStep !== 3}
+        onHeaderClick={() => setActiveAccordionStep(3)}
       />
     </div>
   );

@@ -115,6 +115,8 @@ interface GhostSearchDojoStampBoardProps {
   variant?: 'full' | 'compact';
   embeddedInCard?: boolean;
   locked?: boolean;
+  collapsed?: boolean;
+  onHeaderClick?: () => void;
   onRequestStagePreview?: (stage: 'small' | 'large') => void;
   onJumpToSearchTab?: () => void;
 }
@@ -123,6 +125,8 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
   variant = 'full',
   embeddedInCard = false,
   locked = false,
+  collapsed = false,
+  onHeaderClick,
   onJumpToSearchTab,
 }) => {
   const [progress, setProgress] = useState<GhostDojoProgress>(() => loadGhostDojoProgress());
@@ -227,11 +231,24 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
 
   return (
     <div className={containerCls}>
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+      <div
+        role={onHeaderClick ? 'button' : undefined}
+        tabIndex={onHeaderClick ? 0 : undefined}
+        onClick={() => onHeaderClick?.()}
+        onKeyDown={(e) => {
+          if (onHeaderClick && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onHeaderClick();
+          }
+        }}
+        className={`flex flex-wrap items-center justify-between gap-2 ${
+          collapsed ? '' : 'pb-2.5 border-b border-slate-100'
+        } ${onHeaderClick ? 'cursor-pointer select-none group' : ''}`}
+      >
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             {variant !== 'compact' && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tracking-tight select-none cursor-default">
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tracking-tight select-none">
                 2단계
               </span>
             )}
@@ -239,7 +256,7 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
               className={
                 variant === 'compact'
                   ? 'text-[14px] font-extrabold text-slate-900'
-                  : 'text-[15.5px] font-extrabold text-slate-900 tracking-tight'
+                  : 'text-[15.5px] font-extrabold text-slate-900 tracking-tight group-hover:text-teal-700 transition-colors'
               }
             >
               {variant === 'compact'
@@ -247,8 +264,8 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
                 : '귀신검색창 핵심 기능 4가지 직접 써보기'}
             </h2>
           </div>
-          {variant === 'compact' && (
-            <span className="text-[12.5px] text-slate-600 cursor-default">
+          {variant === 'compact' && !collapsed && (
+            <span className="text-[12.5px] text-slate-600">
               버튼을 눌러 각 기능을 바로 체험해 보세요.
             </span>
           )}
@@ -256,28 +273,36 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
 
         <div className="flex items-center gap-2 shrink-0">
           {locked ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[11.5px] font-bold text-slate-500 select-none cursor-default">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[11.5px] font-bold text-slate-500 select-none">
               <span>🔒</span>
               <span>1단계 완료 후 열림</span>
             </span>
           ) : (
-            <span className="text-[12px] font-semibold text-slate-500 select-none cursor-default">
-              진행 {completedCount}/4 완료
+            <span
+              className={`text-[12px] font-bold select-none ${
+                completedCount === 4 ? 'text-emerald-700' : 'text-slate-500'
+              }`}
+            >
+              {completedCount === 4 ? '✓ 4가지 모두 완료!' : `진행 ${completedCount}/4 완료`}
             </span>
           )}
           {onJumpToSearchTab && (
             <button
               type="button"
-              onClick={onJumpToSearchTab}
+              onClick={(e) => {
+                e.stopPropagation();
+                onJumpToSearchTab();
+              }}
               className="px-3 py-1.5 rounded-lg text-[12px] font-bold bg-teal-600 hover:bg-teal-500 text-white border-b-2 border-teal-800 shadow-2xs hover:-translate-y-0.5 active:translate-y-0 cursor-pointer transition-all"
             >
               귀신검색 열기 →
             </button>
           )}
-          {!locked && hasAnyCompleted && (
+          {!collapsed && !locked && hasAnyCompleted && (
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 resetGhostDojoProgress();
                 setProgress({});
                 setActiveStepId(null);
@@ -295,81 +320,90 @@ export const GhostSearchDojoStampBoard: React.FC<GhostSearchDojoStampBoardProps>
               초기화
             </button>
           )}
+          {onHeaderClick && (
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 group-hover:bg-teal-50 text-slate-600 group-hover:text-teal-800 text-[11.5px] font-bold transition-colors">
+              {collapsed ? '펼치기 ▾' : '열림 ▴'}
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-        {GHOST_DOJO_STEPS.map((s, idx) => {
-          const done = !locked && Boolean(progress[s.id]);
-          const isActive = !locked && activeStepId === s.id;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              disabled={locked}
-              aria-pressed={isActive}
-              onClick={() => void handleStepClick(s)}
-              className={`group text-left px-3.5 py-3 rounded-xl transition-all duration-150 flex flex-col justify-between gap-1.5 ${
-                locked
-                  ? 'bg-slate-50/90 text-slate-400 border border-slate-200 cursor-not-allowed select-none opacity-65'
-                  : isActive
-                    ? 'bg-slate-900 text-white border-2 border-slate-900 shadow-md cursor-pointer'
-                    : 'bg-white text-slate-800 border border-slate-300 border-b-[3px] border-b-slate-300 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-teal-500 hover:border-b-teal-600 hover:bg-teal-50/70 active:translate-y-0 active:scale-[0.98] cursor-pointer'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1.5 w-full">
-                <div className="flex items-center gap-2 min-w-0">
+      {!collapsed && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {GHOST_DOJO_STEPS.map((s, idx) => {
+              const done = !locked && Boolean(progress[s.id]);
+              const isActive = !locked && activeStepId === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={locked}
+                  aria-pressed={isActive}
+                  onClick={() => void handleStepClick(s)}
+                  className={`group text-left px-3.5 py-3 rounded-xl transition-all duration-150 flex flex-col justify-between gap-1.5 ${
+                    locked
+                      ? 'bg-slate-50/90 text-slate-400 border border-slate-200 cursor-not-allowed select-none opacity-65'
+                      : isActive
+                        ? 'bg-slate-900 text-white border-2 border-slate-900 shadow-md cursor-pointer'
+                        : 'bg-white text-slate-800 border border-slate-300 border-b-[3px] border-b-slate-300 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-teal-500 hover:border-b-teal-600 hover:bg-teal-50/70 active:translate-y-0 active:scale-[0.98] cursor-pointer'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5 w-full">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
+                          locked
+                            ? 'bg-slate-200/80 text-slate-400'
+                            : done
+                              ? 'bg-emerald-500 text-white shadow-2xs'
+                              : isActive
+                                ? 'bg-teal-400 text-slate-950'
+                                : 'bg-slate-100 border border-slate-300 text-slate-600 group-hover:border-teal-500 group-hover:bg-teal-100 group-hover:text-teal-900'
+                        }`}
+                      >
+                        {done ? '✓' : idx + 1}
+                      </span>
+                      <span className="text-[13px] font-bold truncate">{s.shortTitle}</span>
+                    </div>
+                    {!locked && !isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="text-[14px] leading-none text-slate-400 group-hover:text-teal-600 group-hover:translate-x-0.5 transition-all shrink-0"
+                      >
+                        ›
+                      </span>
+                    )}
+                  </div>
                   <span
-                    className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
+                    className={`text-[11.5px] leading-snug ${
                       locked
-                        ? 'bg-slate-200/80 text-slate-400'
-                        : done
-                          ? 'bg-emerald-500 text-white shadow-2xs'
-                          : isActive
-                            ? 'bg-teal-400 text-slate-950'
-                            : 'bg-slate-100 border border-slate-300 text-slate-600 group-hover:border-teal-500 group-hover:bg-teal-100 group-hover:text-teal-900'
+                        ? 'text-slate-400'
+                        : isActive
+                          ? 'text-slate-300'
+                          : 'text-slate-500 group-hover:text-slate-700'
                     }`}
                   >
-                    {done ? '✓' : idx + 1}
+                    {s.description}
                   </span>
-                  <span className="text-[13px] font-bold truncate">{s.shortTitle}</span>
-                </div>
-                {!locked && !isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="text-[14px] leading-none text-slate-400 group-hover:text-teal-600 group-hover:translate-x-0.5 transition-all shrink-0"
-                  >
-                    ›
-                  </span>
-                )}
-              </div>
-              <span
-                className={`text-[11.5px] leading-snug ${
-                  locked
-                    ? 'text-slate-400'
-                    : isActive
-                      ? 'text-slate-300'
-                      : 'text-slate-500 group-hover:text-slate-700'
-                }`}
-              >
-                {s.description}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                </button>
+              );
+            })}
+          </div>
 
-      {demoNotice && (
-        <div className="px-3.5 py-2.5 rounded-lg bg-teal-50 border border-teal-200 text-teal-950 text-[12.5px] font-semibold flex items-center justify-between gap-2 cursor-default">
-          <span>✓ {demoNotice}</span>
-          <button
-            type="button"
-            onClick={() => setDemoNotice(null)}
-            className="px-2 py-0.5 rounded bg-white/80 hover:bg-white border border-teal-200 text-[11px] text-teal-800 font-bold shrink-0 cursor-pointer"
-          >
-            닫기
-          </button>
-        </div>
+          {demoNotice && (
+            <div className="px-3.5 py-2.5 rounded-lg bg-teal-50 border border-teal-200 text-teal-950 text-[12.5px] font-semibold flex items-center justify-between gap-2 cursor-default">
+              <span>✓ {demoNotice}</span>
+              <button
+                type="button"
+                onClick={() => setDemoNotice(null)}
+                className="px-2 py-0.5 rounded bg-white/80 hover:bg-white border border-teal-200 text-[11px] text-teal-800 font-bold shrink-0 cursor-pointer"
+              >
+                닫기
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
