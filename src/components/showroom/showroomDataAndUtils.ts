@@ -367,7 +367,7 @@ export const SHOWROOM_BEFORE_AFTER_MENU_CASES: ShowroomBeforeAfterMenuCase[] = [
   {
     id: 'ghost-secretary',
     menuTag: '1. 귀신비서',
-    title: '은행 보안프로그램 지우지 않고 재우기 & 10년 치 사진 1분 정리',
+    title: '은행 보안앱은 지우지 않고 재우고, 쌓인 스크린샷·임시사진·연사까지 1분 정리 — PC·폰이 무거워졌을 때',
     targetSituation: 'PC가 보안앱·자동실행으로 무거워지고, PC·스마트폰 사진첩이 스크린샷·임시사진·흔들린 사진·연사로 가득 찼을 때',
     beforeItems: [
       '은행 보안프로그램을 지워버리면 다음 달 은행 사이트에 들어갈 때 또 10분 동안 다시 설치해야 함',
