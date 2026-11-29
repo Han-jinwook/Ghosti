@@ -46,7 +46,9 @@ export const GhostSearchPane: React.FC<{
     desktopTab,
     activeLoungeType,
     activeFamilyRoom,
+    activeSharedRoomId,
     activeJoinedRoomMeta,
+    isGuestPreviewMode,
     merlinAuth,
     searchSpace,
     resetSearchSpaceToAll,
@@ -313,15 +315,47 @@ export const GhostSearchPane: React.FC<{
                       </div>
                     </div>
 
-                    {/* 2단: 상단 액션·초대·검색 스테이지 화이트 카드 */}
-                    <div className="w-full p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3.5">
-                      <LoungeFeedContextBanner />
+                    {(() => {
+                      const isSharedPhotoLoungeView =
+                        activeLoungeType === 'family' ||
+                        activeLoungeType === 'club' ||
+                        activeLoungeType === 'student';
+                      const trashedSharedPhotoCount = isSharedPhotoLoungeView
+                        ? Object.keys(sharedRoomSoftDeletedMap || {}).filter(
+                            (pid) =>
+                              sharedRoomAddedPhotos.some((p) => p.id === pid) ||
+                              sharedRoomHostPhotos.some((p) => p.id === pid)
+                          ).length
+                        : 0;
+                      const isUninitializedEmptySharedRoom =
+                        isSharedPhotoLoungeView &&
+                        !hasExecutedUserSearch &&
+                        groupedResults.length === 0 &&
+                        !activeJoinedRoomMeta &&
+                        !activeSharedRoomId &&
+                        !isGuestPreviewMode &&
+                        trashedSharedPhotoCount === 0;
 
-                      <VoiceHeroStage />
-                    </div>
+                      if (isUninitializedEmptySharedRoom) {
+                        return (
+                          <SampleSharedRoomExperienceCard
+                            loungeType={activeLoungeType}
+                            familyRoom={activeFamilyRoom}
+                          />
+                        );
+                      }
 
-                    {showCanvasResults && (
-                      <div id="ghosti-search-results" className="scroll-mt-20 p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
+                      return (
+                        <>
+                          {/* 2단: 상단 액션·초대·검색 스테이지 화이트 카드 (사진이 있거나 개설·초대된 방에서만 노출) */}
+                          <div className="w-full p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3.5">
+                            <LoungeFeedContextBanner />
+
+                            <VoiceHeroStage />
+                          </div>
+
+                          {showCanvasResults && (
+                            <div id="ghosti-search-results" className="scroll-mt-20 p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
                         {searchSpace === 'video' ? (
                         <section className="flex flex-col gap-4">
                           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
@@ -1020,8 +1054,11 @@ export const GhostSearchPane: React.FC<{
                     </div>
                   )}
                 </>
-              )}
-              </main>
+              );
+            })()}
+          </>
+        )}
+      </main>
             </div>
           </GhostSecretaryFirstGuard>
         ))

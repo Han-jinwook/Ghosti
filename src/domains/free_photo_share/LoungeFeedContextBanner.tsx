@@ -677,7 +677,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
               onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
               className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
             >
-              <span>내 사진도 이 방에 추가하기</span>
+              <span>자동 분류된 가족 사진 더 모으기</span>
             </button>
             <button
               type="button"
@@ -877,7 +877,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
               onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
               className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
             >
-              <span>내 사진도 이 방에 추가하기</span>
+              <span>자동 분류된 모임 사진 더 모으기</span>
             </button>
             <button
               type="button"
@@ -935,7 +935,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
             onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
             className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
           >
-            <span>내 사진도 이 방에 추가하기</span>
+            <span>자동 분류된 동창회 사진 더 모으기</span>
           </button>
           <button
             type="button"

@@ -140,13 +140,33 @@ export const VoiceHeroStage: React.FC = () => {
     };
   }, []);
 
-  const searchPlaceholderPool = useMemo(
-    () =>
-      isMobileOrStore
-        ? SEARCH_STAGE_MOBILE_ROLLING_PLACEHOLDERS_10
-        : SEARCH_STAGE_PC_ROLLING_PLACEHOLDERS_10,
-    [isMobileOrStore]
-  );
+  const searchPlaceholderPool = useMemo(() => {
+    if (activeLoungeType === 'family') {
+      return [
+        '작년 제주도 가족여행 바닷가 노을 사진 찾아줘',
+        '우리 아기 거실 첫 걸음마 사진이랑 동영상 모아줘',
+        '주말 공원 나들이에서 반려견이랑 함께 찍은 사진 찾아줘',
+        '지난 추석 명절에 온 가족 다 같이 찍은 단체 사진 보여줘',
+      ];
+    }
+    if (activeLoungeType === 'club') {
+      return [
+        '지난달 정기 산행 정상에서 찍은 단체 사진 찾아줘',
+        '주말 골프 라운딩 필드 풍경이랑 뒤풀이 맛집 사진 모아줘',
+        '가을 캠핑 모임에서 모닥불 앞에 모인 사진 찾아줘',
+      ];
+    }
+    if (activeLoungeType === 'student') {
+      return [
+        '1989년 제주도 수학여행 바닷가 단체 사진 찾아줘',
+        '지난번 동창회 정기 모임 뒤풀이 사진 모아줘',
+        '고등학교 졸업식 날 교문 앞에서 찍은 추억 사진 보여줘',
+      ];
+    }
+    return isMobileOrStore
+      ? SEARCH_STAGE_MOBILE_ROLLING_PLACEHOLDERS_10
+      : SEARCH_STAGE_PC_ROLLING_PLACEHOLDERS_10;
+  }, [activeLoungeType, isMobileOrStore]);
   const [rollingSearchIdx, setRollingSearchIdx] = useState<number>(() =>
     getAndAdvanceSessionPlaceholderStartIndex(10)
   );

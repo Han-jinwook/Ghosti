@@ -145,7 +145,9 @@ export const MobileAppView: React.FC = () => {
     merlinAuth,
     isStoreAppMode,
     activeFamilyRoom,
+    activeSharedRoomId,
     activeJoinedRoomMeta,
+    isGuestPreviewMode,
     joinedSharedRooms,
     selectOwnSharedRoom,
     selectJoinedSharedRoom,
@@ -1035,59 +1037,83 @@ export const MobileAppView: React.FC = () => {
             )
           )}
 
-          {activeLoungeType !== 'personal' && activeLoungeType !== 'work' ? (
-            <div className="p-3.5 rounded-2xl bg-white border border-slate-300 shadow-xs flex flex-col gap-3">
-              <LoungeFeedContextBanner />
-              <VoiceHeroStage />
-            </div>
-          ) : (
-            <>
-              {activeLoungeType !== 'personal' && <LoungeFeedContextBanner />}
-              {activeLoungeType === 'personal' && <MobileCleanerRescueBanner />}
-              {activeLoungeType === 'personal' && <Stage1MinimalCarePreview />}
-              {activeLoungeType === 'personal' && <MobileUnusedAppsCleanerCard />}
-              {activeLoungeType !== 'work' && <VoiceHeroStage />}
-            </>
-          )}
+          {(() => {
+            const isSharedPhotoLoungeMobile =
+              activeLoungeType === 'family' ||
+              activeLoungeType === 'club' ||
+              activeLoungeType === 'student';
+            const isUninitializedEmptySharedRoomMobile =
+              isSharedPhotoLoungeMobile &&
+              !hasExecutedUserSearch &&
+              groupedResults.length === 0 &&
+              !activeJoinedRoomMeta &&
+              !activeSharedRoomId &&
+              !isGuestPreviewMode;
 
-          {activeLoungeType === 'personal' &&
-            ((hasExecutedUserSearch && Boolean(activeQuery.trim())) ||
-              hasUserSelectedSearchTab ||
-              searchSpace === 'video' ||
-              searchSpace === 'vault') && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 text-[12px] font-semibold">
-              <span className="min-w-0 truncate">
-                {hasExecutedUserSearch && Boolean(activeQuery.trim())
-                  ? `“${activeQuery}” 검색 결과`
-                  : searchSpace === 'video'
-                  ? `동영상 (${matchedVideoScenes.length || videoSceneItems.length}건)`
-                  : searchSpace === 'vault'
-                  ? `문서 · 서류 (${matchedLocalDocs.length + matchedVaultPhotos.length}건)`
-                  : `사진 (${searchResults.length}장)`}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchSpace('gallery');
-                  useSaySeeStore.setState({
-                    activeQuery: '',
-                    hasExecutedUserSearch: false,
-                    hasUserSelectedSearchTab: false,
-                  });
-                }}
-                className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium shrink-0 cursor-pointer"
-              >
-                닫기
-              </button>
-            </div>
-          )}
+            if (isUninitializedEmptySharedRoomMobile) {
+              return (
+                <SampleSharedRoomExperienceCard
+                  loungeType={activeLoungeType}
+                  familyRoom={activeFamilyRoom}
+                />
+              );
+            }
 
-          {activeLoungeType !== 'work' &&
-            (activeLoungeType !== 'personal' ||
-              hasUserSelectedSearchTab ||
-              searchSpace === 'video' ||
-              searchSpace === 'vault' ||
-              (hasExecutedUserSearch && Boolean(activeQuery.trim()))) && (
+            return (
+              <>
+                {activeLoungeType !== 'personal' && activeLoungeType !== 'work' ? (
+                  <div className="p-3.5 rounded-2xl bg-white border border-slate-300 shadow-xs flex flex-col gap-3">
+                    <LoungeFeedContextBanner />
+                    <VoiceHeroStage />
+                  </div>
+                ) : (
+                  <>
+                    {activeLoungeType !== 'personal' && <LoungeFeedContextBanner />}
+                    {activeLoungeType === 'personal' && <MobileCleanerRescueBanner />}
+                    {activeLoungeType === 'personal' && <Stage1MinimalCarePreview />}
+                    {activeLoungeType === 'personal' && <MobileUnusedAppsCleanerCard />}
+                    {activeLoungeType !== 'work' && <VoiceHeroStage />}
+                  </>
+                )}
+
+                {activeLoungeType === 'personal' &&
+                  ((hasExecutedUserSearch && Boolean(activeQuery.trim())) ||
+                    hasUserSelectedSearchTab ||
+                    searchSpace === 'video' ||
+                    searchSpace === 'vault') && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 text-[12px] font-semibold">
+                    <span className="min-w-0 truncate">
+                      {hasExecutedUserSearch && Boolean(activeQuery.trim())
+                        ? `“${activeQuery}” 검색 결과`
+                        : searchSpace === 'video'
+                        ? `동영상 (${matchedVideoScenes.length || videoSceneItems.length}건)`
+                        : searchSpace === 'vault'
+                        ? `문서 · 서류 (${matchedLocalDocs.length + matchedVaultPhotos.length}건)`
+                        : `사진 (${searchResults.length}장)`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchSpace('gallery');
+                        useSaySeeStore.setState({
+                          activeQuery: '',
+                          hasExecutedUserSearch: false,
+                          hasUserSelectedSearchTab: false,
+                        });
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium shrink-0 cursor-pointer"
+                    >
+                      닫기
+                    </button>
+                  </div>
+                )}
+
+                {activeLoungeType !== 'work' &&
+                  (activeLoungeType !== 'personal' ||
+                    hasUserSelectedSearchTab ||
+                    searchSpace === 'video' ||
+                    searchSpace === 'vault' ||
+                    (hasExecutedUserSearch && Boolean(activeQuery.trim()))) && (
           <div
             id="ghosti-search-results"
             className={`scroll-mt-36 ${
@@ -1547,6 +1573,9 @@ export const MobileAppView: React.FC = () => {
             )}
           </div>
           )}
+              </>
+            );
+          })()}
 
           {activeLoungeType === 'personal' && (
             <div className="flex flex-col gap-3">

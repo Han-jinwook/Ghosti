@@ -161,23 +161,65 @@ export const FreePhotoShareOverlays: React.FC = () => {
         : activeLoungeType === 'student'
         ? /(동창|졸업|학창|수학여행|소풍|추억|단체|친구|인물)/i
         : /(모임|동호회|산행|라운딩|번개|단체|여행|인물)/i;
+    const sceneryRegex =
+      /(풍경|바다|해변|산|노을|석양|하늘|숲|계곡|호수|공원|전망|꽃|정원|캠핑|숙소|펜션|리조트|맛집|음식|식당|카페|거리|야경|자연|산책)/i;
+
+    // 1차 패스: 인물·여권·테마 직접 매칭 및 촬영 일자/시간 수집 (함께 찍은 풍경·음식·여행 사진 동반 포섭용)
+    const matchedDates = new Set<string>();
+    const matchedTimestamps: number[] = [];
 
     for (const p of uploadableLocalPhotos) {
       const hay = `${p.name} ${p.captionKo || ''} ${(p.tags || []).join(' ')} ${(p.keywordsKo || []).join(' ')}`;
+      let matchedLabel: string | null = null;
       if (myFileSet.has(p.name)) {
-        map.set(p.id, `${flow.userRealName?.trim() || '내'} 여권 매칭`);
+        matchedLabel = `${flow.userRealName?.trim() || '내'} 여권 매칭`;
       } else if (familyFileSet.has(p.name)) {
-        map.set(p.id, '가족 여권 매칭');
+        matchedLabel = '가족 여권 매칭';
       } else if (nameRegex && nameRegex.test(hay)) {
-        map.set(p.id, '여권 이름 매칭');
+        matchedLabel = '여권 이름 매칭';
       } else if (themeRegex.test(hay)) {
+        matchedLabel =
+          activeLoungeType === 'family'
+            ? '가족·여행 자동 분류'
+            : activeLoungeType === 'student'
+            ? '동창·추억 자동 분류'
+            : '모임·인물 자동 분류';
+      }
+      if (matchedLabel) {
+        map.set(p.id, matchedLabel);
+        const dateDay = (p.date || '').split(' ')[0]?.trim();
+        if (dateDay) matchedDates.add(dateDay);
+        if (typeof p.mtimeMs === 'number' && p.mtimeMs > 0) {
+          matchedTimestamps.push(p.mtimeMs);
+        }
+      }
+    }
+
+    // 2차 패스: 가족/모임 사진과 같은 날(동일 여행·나들이 코스) 또는 인접 시간대(±6시간)에 함께 찍은 풍경·장소·음식 사진도 자동 포섭
+    const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+    for (const p of uploadableLocalPhotos) {
+      if (map.has(p.id)) continue;
+      const hay = `${p.name} ${p.captionKo || ''} ${(p.tags || []).join(' ')} ${(p.keywordsKo || []).join(' ')}`;
+      const dateDay = (p.date || '').split(' ')[0]?.trim();
+      const isSameOutingDay = Boolean(dateDay && matchedDates.has(dateDay));
+      const isNearbyTime =
+        typeof p.mtimeMs === 'number' &&
+        p.mtimeMs > 0 &&
+        matchedTimestamps.some((ts) => Math.abs(ts - p.mtimeMs!) <= SIX_HOURS_MS);
+      const isSceneryPhoto = sceneryRegex.test(hay);
+
+      if ((isSameOutingDay || isNearbyTime) && isSceneryPhoto) {
+        map.set(p.id, '함께 찍은 풍경·여행');
+      } else if (isSameOutingDay) {
+        map.set(p.id, '같은 날 함께 찍은 사진');
+      } else if (isSceneryPhoto) {
         map.set(
           p.id,
           activeLoungeType === 'family'
-            ? '가족·반려견 추천'
+            ? '가족 여행·풍경 추천'
             : activeLoungeType === 'student'
-            ? '동창·추억 추천'
-            : '모임·인물 추천'
+            ? '추억 장소·풍경 추천'
+            : '모임 코스·풍경 추천'
         );
       }
     }
@@ -225,9 +267,14 @@ export const FreePhotoShareOverlays: React.FC = () => {
   useEffect(() => {
     aiRuntimeFlags.priorityModalGalleryOpen = showSharedPhotoUploadModal;
     if (showSharedPhotoUploadModal && !wasUploadModalOpenRef.current) {
-      setSelectedSharedUploadIds([]);
       setRecentPickedNames([]);
-      setUploadModalFilterMode('all');
+      if (recommendedLocalPhotos.length > 0) {
+        setUploadModalFilterMode('passport_recommended');
+        setSelectedSharedUploadIds(recommendedLocalPhotos.map((p) => p.id));
+      } else {
+        setUploadModalFilterMode('all');
+        setSelectedSharedUploadIds([]);
+      }
       setScrollState((prev) => ({ ...prev, scrollTop: 0 }));
       if (scrollWrapRef.current) {
         scrollWrapRef.current.scrollTop = 0;
@@ -237,7 +284,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
     return () => {
       aiRuntimeFlags.priorityModalGalleryOpen = false;
     };
-  }, [showSharedPhotoUploadModal]);
+  }, [showSharedPhotoUploadModal, recommendedLocalPhotos]);
 
   useEffect(() => {
     if (!showSharedPhotoUploadModal) return;
@@ -827,15 +874,15 @@ export const FreePhotoShareOverlays: React.FC = () => {
               <div className="flex flex-col gap-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-700 font-label-sm text-[11px] font-semibold">
-                    내 기기 사진 골라 올리기
+                    AI 자동 분류 · 함께 찍은 풍경 포함
                   </span>
                 </div>
                 <h3 className="font-headline-sm text-[16px] sm:text-[18px] text-slate-900 font-bold break-keep">
-                  『{activeSharedRoomTitle}』에 추가할 {isMobileEnv ? '내 스마트폰 사진' : '내 컴퓨터 사진'}을 선택해 주세요
+                  『{activeSharedRoomTitle}』으로 모아둘 자동 분류 사진을 확인해 주세요
                 </h3>
                 <p className="text-[12px] text-slate-500 break-keep">
-                  중복·흔들린 사진과 신분증 서류는 자동으로 걸러낸 깔끔한 새 사진{' '}
-                  <strong className="text-slate-800">{uploadableLocalPhotos.length}장</strong>이 준비되어 있습니다.
+                  수천 장 사진첩을 직접 뒤질 필요 없이 가족·인물 사진과 같은 날 함께 찍은 풍경·여행 사진만 골라냈습니다. (중복·흔들린 사진·서류 제외, 총{' '}
+                  <strong className="text-slate-800">{uploadableLocalPhotos.length}장</strong>)
                 </p>
               </div>
               <button
@@ -848,21 +895,10 @@ export const FreePhotoShareOverlays: React.FC = () => {
             </div>
 
             <div className="flex flex-col gap-2.5 pb-3 border-b border-slate-200">
-              {/* [Step 1 — 여권·인물 자동 추출 추천 필터 탭] */}
+              {/* [Step 1 — 여권·인물 + 동반 풍경 자동 추출 추천 필터 탭] */}
               {uploadableLocalPhotos.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
-                    <button
-                      type="button"
-                      onClick={() => setUploadModalFilterMode('all')}
-                      className={`px-3 py-1.5 rounded-lg font-label-sm text-[11.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                        uploadModalFilterMode === 'all' || recommendedLocalPhotos.length === 0
-                          ? 'bg-teal-600 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      내 기기 전체 새 사진 ({uploadableLocalPhotos.length}장)
-                    </button>
                     {recommendedLocalPhotos.length > 0 && (
                       <button
                         type="button"
@@ -873,19 +909,31 @@ export const FreePhotoShareOverlays: React.FC = () => {
                             : 'text-teal-700 hover:text-teal-900'
                         }`}
                       >
-                        여권·인물 매칭 추천 ({recommendedLocalPhotos.length}장)
+                        자동 분류 추천 · 풍경 포함 ({recommendedLocalPhotos.length}장)
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setUploadModalFilterMode('all')}
+                      className={`px-3 py-1.5 rounded-lg font-label-sm text-[11.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                        uploadModalFilterMode === 'all' || recommendedLocalPhotos.length === 0
+                          ? 'bg-teal-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      내 기기 전체 사진 보기 ({uploadableLocalPhotos.length}장)
+                    </button>
                   </div>
                   {recommendedLocalPhotos.length > 0 && (
                     <button
                       type="button"
-                      onClick={() =>
-                        setSelectedSharedUploadIds(recommendedLocalPhotos.map((p) => p.id))
-                      }
+                      onClick={() => {
+                        setUploadModalFilterMode('passport_recommended');
+                        setSelectedSharedUploadIds(recommendedLocalPhotos.map((p) => p.id));
+                      }}
                       className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 font-label-sm text-[11.5px] font-semibold cursor-pointer whitespace-nowrap"
                     >
-                      여권 매칭 추천 {recommendedLocalPhotos.length}장 한 번에 선택
+                      자동 분류 추천 {recommendedLocalPhotos.length}장 한 번에 선택
                     </button>
                   )}
                 </div>
@@ -1077,8 +1125,8 @@ export const FreePhotoShareOverlays: React.FC = () => {
                   className="px-4 sm:px-5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white font-label-md text-[12.5px] sm:text-[13px] font-semibold shadow-xs cursor-pointer"
                 >
                   {selectedSharedUploadIds.length > 0
-                    ? `선택한 ${selectedSharedUploadIds.length}장 공유방에 올리기`
-                    : '올릴 사진을 선택해 주세요'}
+                    ? `확인한 ${selectedSharedUploadIds.length}장으로 공유 공간 정리하기`
+                    : '모아둘 사진을 선택해 주세요'}
                 </button>
               </div>
             </div>

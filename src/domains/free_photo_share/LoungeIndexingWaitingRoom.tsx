@@ -280,7 +280,7 @@ export const LoungeIndexingWaitingRoom: React.FC = () => {
               onClick={() => requestAddMyPhotosToSharedRoom()}
               className="px-3.5 py-1.5 rounded-xl bg-primary-container hover:opacity-95 text-zinc-950 font-label-sm text-[12px] font-extrabold cursor-pointer"
             >
-              내 사진도 이 방에 추가하기
+              자동 분류된 사진 더 모으기
             </button>
           </div>
         </div>

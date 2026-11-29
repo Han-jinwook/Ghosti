@@ -545,6 +545,10 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
     activeJoinedRoomMeta,
     isLoadingSharedRoomPhotos,
     joinedSharedRooms,
+    searchResults,
+    sharedRoomAddedPhotos,
+    sharedRoomHostPhotos,
+    sharedRoomSoftDeletedMap,
     selectOwnSharedRoom,
     selectJoinedSharedRoom,
     isGuestPreviewMode,
@@ -561,6 +565,22 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
 
   const currentSubmenus = LOUNGE_SUBMENU_CONFIG[activeLoungeType] || LOUNGE_SUBMENU_CONFIG.personal;
   const isCurrentLoungeSubscribed = Boolean(subscribedLounges[activeLoungeType]);
+  const isSharedPhotoLoungeHeader =
+    activeLoungeType === 'family' ||
+    activeLoungeType === 'club' ||
+    activeLoungeType === 'student';
+  const hasAnySharedRoomActivity =
+    !isSharedPhotoLoungeHeader ||
+    searchResults.length > 0 ||
+    Boolean(activeJoinedRoomMeta) ||
+    Boolean(activeSharedRoomId) ||
+    isGuestPreviewMode ||
+    desktopTab !== 'dashboard' ||
+    Object.keys(sharedRoomSoftDeletedMap || {}).some(
+      (pid) =>
+        sharedRoomAddedPhotos.some((p) => p.id === pid) ||
+        sharedRoomHostPhotos.some((p) => p.id === pid)
+    );
 
   return (
     <>
@@ -762,29 +782,31 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-                {currentSubmenus
-                  .filter((sub) => !(sub.id === 'trial' && isCurrentLoungeSubscribed))
-                  .map((sub) => {
-                    const isSubActive =
-                      desktopTab === sub.id ||
-                      (sub.id === 'dashboard' && desktopTab === 'trial');
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => setDesktopTab(sub.id)}
-                        className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors whitespace-nowrap cursor-pointer shadow-2xs ${
-                          isSubActive
-                            ? 'bg-teal-600 text-white border-teal-700 font-semibold'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        {sub.label}
-                      </button>
-                    );
-                  })}
-              </div>
+              {hasAnySharedRoomActivity && (
+                <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                  {currentSubmenus
+                    .filter((sub) => !(sub.id === 'trial' && isCurrentLoungeSubscribed))
+                    .map((sub) => {
+                      const isSubActive =
+                        desktopTab === sub.id ||
+                        (sub.id === 'dashboard' && desktopTab === 'trial');
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => setDesktopTab(sub.id)}
+                          className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors whitespace-nowrap cursor-pointer shadow-2xs ${
+                            isSubActive
+                              ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          {sub.label}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
             </div>
 
             {activeLoungeType !== 'work' && joinedSharedRooms.length > 0 && (
