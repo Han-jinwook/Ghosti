@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { GhostiBrandLogo } from '../GhostiBrandLogo';
 import {
-  SHOWROOM_BEFORE_AFTER_JOB_CASES,
   SHOWROOM_BEFORE_AFTER_MENU_CASES,
   type ShortsItem,
 } from './showroomDataAndUtils';
@@ -85,179 +84,13 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
       setActiveShortsModal(null);
     }
   };
-  // 현재 선택된 무료 탭에 해당하는 Before vs After 사례 & 쇼츠 영상만 핀셋 필터링
-  const matchedMenuCase =
-    activeMainTab === 'secretary'
-      ? SHOWROOM_BEFORE_AFTER_MENU_CASES.find((c) => c.id === 'ghost-secretary')
-      : activeMainTab === 'search'
-      ? SHOWROOM_BEFORE_AFTER_MENU_CASES.find((c) => c.id === 'ghost-search')
-      : activeMainTab === 'share'
-      ? SHOWROOM_BEFORE_AFTER_MENU_CASES.find((c) => c.id === 'photo-share')
-      : null;
-
-  const matchedShorts =
-    activeMainTab === 'secretary'
-      ? shortsList.filter((s) => s.category === 'clean')
-      : activeMainTab === 'search'
-      ? shortsList.filter((s) => s.category === 'video' || s.category === 'doc')
-      : [];
-
-  const shareJobCases =
-    activeMainTab === 'share'
-      ? SHOWROOM_BEFORE_AFTER_JOB_CASES.filter(
-          (j) => j.persona.includes('육아맘') || j.persona.includes('동창회')
-        )
-      : [];
-
   const paidMenuCases = SHOWROOM_BEFORE_AFTER_MENU_CASES.filter(
     (c) => c.id === 'device-pro' || c.id === 'work-share-s'
   );
 
   return (
     <>
-      {/* 1) 선택된 무료 기능 전용 [Before vs After 사례 + 15초 짧은 영상] 원스톱 결합 섹션 (home 대문에서는 미노출) */}
-      {activeMainTab !== 'home' && activeMainTab !== 'paid' && matchedMenuCase && (
-        <section className="pb-7 px-4 sm:px-6 max-w-6xl mx-auto">
-          <div className="rounded-2xl bg-white border border-slate-300 shadow-md p-6 sm:p-8 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[11.5px] font-bold">
-                    실전 활용 사례 · Before vs After
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-md bg-[#FFF3E6] border border-[#FDBA74] text-[#9A3412] text-[11.5px] font-semibold">
-                    {matchedMenuCase.menuTag}
-                  </span>
-                </div>
-                <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
-                  {matchedMenuCase.title}
-                </h3>
-                <p className="text-[12.5px] text-slate-500 break-keep">{matchedMenuCase.targetSituation}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-4 space-y-2">
-                <div className="text-[12.5px] font-bold text-rose-800">Before (기존 불편함)</div>
-                <ul className="space-y-1.5 text-[13px] text-slate-700 leading-relaxed break-keep list-disc pl-4">
-                  {matchedMenuCase.beforeItems.map((bi, idx) => (
-                    <li key={idx}>{bi}</li>
-                  ))}
-                </ul>
-              </div>
-              <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-200 p-4 space-y-2">
-                <div className="text-[12.5px] font-bold text-teal-800">After (귀신같이 도입 후)</div>
-                <ul className="space-y-1.5 text-[13px] text-slate-800 font-medium leading-relaxed break-keep list-disc pl-4">
-                  {matchedMenuCase.afterItems.map((ai, idx) => (
-                    <li key={idx}>{ai}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <div className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[13px] font-semibold text-slate-800 break-keep">
-              {matchedMenuCase.hookLine}
-            </div>
-
-            {/* 해당 기능 전용 짧은 영상 (귀신비서 / 귀신검색) */}
-            {matchedShorts.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[11.5px] font-bold">
-                      15초 미리보기 영상
-                    </span>
-                    <span className="text-[14px] font-bold text-slate-900">
-                      실제 동작 화면을 짧은 영상으로 바로 확인하세요
-                    </span>
-                  </div>
-                  <span className="text-[12px] text-slate-500">클릭 시 즉시 재생</span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {matchedShorts.map((item) => {
-                    const posterUrl = item.videoUrl ? item.videoUrl.replace(/\.mp4(\?.*)?$/, '.jpg') : '';
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => setActiveShortsModal(item)}
-                        className="group rounded-xl bg-slate-50 border border-slate-300 hover:border-[#EAB866] hover:bg-[#FFFDF8] p-3.5 transition-all hover:shadow-sm cursor-pointer flex items-center gap-4"
-                      >
-                        <div
-                          data-keep-dark="true"
-                          className="relative w-24 sm:w-28 aspect-[9/14] rounded-lg bg-slate-900 border border-slate-300 overflow-hidden flex items-center justify-center shrink-0"
-                        >
-                          {posterUrl ? (
-                            <img
-                              src={posterUrl}
-                              alt={item.title}
-                              loading="lazy"
-                              className="absolute inset-0 w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-300"
-                            />
-                          ) : item.youtubeId ? (
-                            <img
-                              src={`https://i.ytimg.com/vi/${item.youtubeId}/hqdefault.jpg`}
-                              alt={item.title}
-                              loading="lazy"
-                              className="absolute inset-0 w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-300"
-                            />
-                          ) : null}
-                          <div data-keep-dark="true" className="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors" />
-                          <div className="relative z-10 w-9 h-9 rounded-full bg-white/95 flex items-center justify-center text-slate-900 text-xs font-bold shadow-md">
-                            ▶
-                          </div>
-                        </div>
-
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <span className="inline-block px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600 text-[11px] font-medium">
-                            {item.tag}
-                          </span>
-                          <h4 className="font-bold text-[14px] text-slate-900 leading-snug break-keep line-clamp-2">
-                            {item.title}
-                          </h4>
-                          <p className="text-[12px] text-slate-600 leading-relaxed break-keep line-clamp-2">
-                            {item.solutionLine}
-                          </p>
-                          <div className="text-[12px] font-semibold text-[#B45309] pt-0.5">
-                            영상 재생하기 →
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 사진 공유 탭 전용 가족 · 모임 실전 시나리오 */}
-            {shareJobCases.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 space-y-3">
-                <div className="text-[13.5px] font-bold text-slate-900">
-                  가족 · 동호회 · 동창회 실제 활용 시나리오
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {shareJobCases.map((jc) => (
-                    <div
-                      key={jc.persona}
-                      className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2"
-                    >
-                      <div className="text-[14px] font-bold text-slate-900">{jc.persona}</div>
-                      <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-                        <strong className="text-rose-700">Before:</strong> {jc.before}
-                      </p>
-                      <p className="text-[12.5px] text-slate-800 font-medium leading-relaxed break-keep">
-                        <strong className="text-blue-800">After:</strong> {jc.after}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* 2) 유료 홍보 링크(?from=pro / ?from=b2b)로 유입된 경우에만 표시되는 확장 플랜 전용 탭 */}
+      {/* 1) 유료 홍보 링크(?from=pro / ?from=b2b)로 유입된 경우에만 표시되는 확장 플랜 전용 탭 (무료 3대 탭의 체험·사례·영상은 상단 클리어파일 바인더로 통합 완료) */}
       {activeMainTab === 'paid' && !isStoreAppMode && (
         <section id="extensions" className="pb-7 px-4 sm:px-6 max-w-6xl mx-auto space-y-6">
           <div className="rounded-2xl bg-white border border-slate-300 shadow-md p-6 sm:p-8 space-y-6">

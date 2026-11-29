@@ -29,6 +29,8 @@ import {
   SAMPLE_PC_REVIVED_PCT,
   type OnboardingWeaponTab,
   WEAPON_META,
+  SHOWROOM_BEFORE_AFTER_MENU_CASES,
+  SHOWROOM_BEFORE_AFTER_JOB_CASES,
 } from './showroom/showroomDataAndUtils';
 import { ShowroomLowerSections } from './showroom/ShowroomLowerSections';
 
@@ -88,6 +90,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
   // 단일 풀와이드 인터랙티브 체험 스테이지 상태 (100% 독립 안전 상태)
   const [demoTab, setDemoTab] = useState<OnboardingWeaponTab>('clean');
   const [showStageShortVideo, setShowStageShortVideo] = useState<boolean>(false);
+  const [fileBinderSubTab, setFileBinderSubTab] = useState<'experience' | 'cases' | 'videos'>('experience');
 
   // 우측 단일 스테이지 내부 시뮬레이터 상태
   const [selectedVideoScenarioIdx, setSelectedVideoScenarioIdx] = useState(0);
@@ -247,6 +250,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
     preferredSearchSub?: 'video' | 'doc'
   ) => {
     setActiveMainTab(tab);
+    setFileBinderSubTab('experience');
     setShowStageShortVideo(false);
     if (tab === 'secretary') {
       setDemoTab('clean');
@@ -267,6 +271,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
   const handleSelectWeaponChip = (tab: OnboardingWeaponTab, scrollToDemo = false) => {
     setDemoTab(tab);
     setActiveMainTab(tab === 'clean' ? 'secretary' : tab === 'share' ? 'share' : 'search');
+    setFileBinderSubTab('experience');
     setShowStageShortVideo(false);
     if (tab === 'clean') {
       setCleanSubTab('speed');
@@ -742,40 +747,106 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
               )}
             </div>
 
-            {activeMainTab !== 'paid' && (
-              <div id="interactive-demo" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* 단일 풀와이드 체험 스테이지 (1·2·3 전 탭 100% col-span-12 통일) */}
-          <div className="lg:col-span-12 flex flex-col justify-between rounded-2xl bg-white border border-slate-300 p-5 sm:p-7 shadow-md space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
-              <div>
-                <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                  <span className="inline-block px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[12px] font-semibold">
-                    샘플 화면 체험
-                  </span>
-                  <span className="inline-block px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[12px] font-medium">
-                    {activeMeta.stageBadge}
-                  </span>
-                </div>
-                <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
-                  {activeMeta.stageTitle}
-                </h2>
-              </div>
+            {activeMainTab !== 'paid' && (() => {
+              const matchedMenuCase =
+                activeMainTab === 'secretary'
+                  ? SHOWROOM_BEFORE_AFTER_MENU_CASES.find((c) => c.id === 'ghost-secretary')
+                  : activeMainTab === 'search'
+                  ? SHOWROOM_BEFORE_AFTER_MENU_CASES.find((c) => c.id === 'ghost-search')
+                  : activeMainTab === 'share'
+                  ? SHOWROOM_BEFORE_AFTER_MENU_CASES.find((c) => c.id === 'photo-share')
+                  : null;
+              const matchedShorts =
+                activeMainTab === 'secretary'
+                  ? shortsList.filter((s) => s.category === 'clean')
+                  : activeMainTab === 'search'
+                  ? shortsList.filter((s) => s.category === 'video' || s.category === 'doc')
+                  : shortsList;
+              const shareJobCases =
+                activeMainTab === 'share'
+                  ? SHOWROOM_BEFORE_AFTER_JOB_CASES.filter(
+                      (j) => j.persona.includes('육아맘') || j.persona.includes('동창회')
+                    )
+                  : [];
+              const binderTabs: Array<{ id: 'experience' | 'cases' | 'videos'; label: string; sub: string }> = [
+                { id: 'experience', label: '샘플 화면 체험', sub: '직접 눌러보기' },
+                { id: 'cases', label: '실전 활용 사례', sub: 'Before vs After' },
+                { id: 'videos', label: '15초 미리보기 영상', sub: '짧은 동작 영상' },
+              ];
 
-              {activeMeta.shortVideoUrl && (
-                <button
-                  type="button"
-                  onClick={() => setShowStageShortVideo((v) => !v)}
-                  className={`px-3.5 py-2 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 ${
-                    showStageShortVideo
-                      ? 'bg-teal-600 text-white border-teal-600'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <span>▶</span>
-                  <span>{showStageShortVideo ? '체험 화면으로 돌아가기' : '미리보기 영상 재생'}</span>
-                </button>
-              )}
-            </div>
+              return (
+                <div id="interactive-demo" className="flex flex-col md:flex-row items-stretch">
+                  {/* 좌측 클리어파일 인덱스 탭 3개 (모바일에서는 상단 3탭, 데스크톱에서는 좌측 측면 바인더 탭) */}
+                  <div
+                    role="tablist"
+                    aria-label="기능 상세 클리어파일 탭"
+                    className="flex md:flex-col gap-1.5 md:gap-2 md:w-44 lg:w-48 shrink-0 md:pt-5 z-10 -mb-px md:mb-0 md:-mr-px px-2 md:px-0"
+                  >
+                    {binderTabs.map((bt) => {
+                      const isOn = fileBinderSubTab === bt.id;
+                      return (
+                        <button
+                          key={bt.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isOn}
+                          onClick={() => {
+                            setFileBinderSubTab(bt.id);
+                            if (bt.id !== 'experience') {
+                              setShowStageShortVideo(false);
+                            }
+                          }}
+                          className={`flex-1 md:flex-initial text-left px-3.5 py-2.5 md:px-4 md:py-3.5 rounded-t-xl md:rounded-t-none md:rounded-l-xl border transition-all cursor-pointer select-none ${
+                            isOn
+                              ? 'bg-white border-slate-300 border-b-white md:border-b-slate-300 md:border-r-white text-[#9A3412] shadow-xs relative z-20 md:translate-x-0'
+                              : 'bg-[#E9EEF5] hover:bg-[#FFF3E6] border-slate-300 text-slate-600 hover:text-[#9A3412] md:ml-2'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isOn ? 'bg-[#EA580C]' : 'bg-slate-400'
+                              }`}
+                            />
+                            <span className={`text-[13px] sm:text-[13.5px] leading-tight break-keep ${isOn ? 'font-extrabold text-slate-900' : 'font-semibold'}`}>
+                              {bt.label}
+                            </span>
+                          </div>
+                          <div className={`hidden sm:block text-[11px] pl-3.5 mt-0.5 ${isOn ? 'text-[#EA580C] font-semibold' : 'text-slate-500'}`}>
+                            {bt.sub}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* 우측 클리어파일 본문 보드 (선택된 탭 내용만 깔끔하게 단독 펼침) */}
+                  <div className="flex-1 min-w-0 flex flex-col justify-between rounded-2xl md:rounded-tl-none bg-white border border-slate-300 p-5 sm:p-7 shadow-md space-y-6">
+                    {fileBinderSubTab === 'experience' && (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              <span className="inline-block px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[12px] font-semibold">
+                                샘플 화면 체험
+                              </span>
+                            </div>
+                            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
+                              {activeMeta.stageTitle}
+                            </h2>
+                          </div>
+
+                          {activeMeta.shortVideoUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setFileBinderSubTab('videos')}
+                              className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                            >
+                              <span>▶</span>
+                              <span>15초 미리보기 영상 보기</span>
+                            </button>
+                          )}
+                        </div>
 
             {showStageShortVideo && activeMeta.shortVideoUrl ? (
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col sm:flex-row items-center gap-5">
@@ -1308,10 +1379,153 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                 )}
               </div>
             )}
+                      </>
+                    )}
+
+                    {/* 탭 2: 실전 활용 사례 (Before vs After) */}
+                    {fileBinderSubTab === 'cases' && matchedMenuCase && (
+                      <div className="space-y-6">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[12px] font-semibold">
+                                실전 활용 사례 · Before vs After
+                              </span>
+                            </div>
+                            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
+                              {matchedMenuCase.title}
+                            </h2>
+                            <p className="text-[12.5px] text-slate-500 break-keep">
+                              {matchedMenuCase.targetSituation}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-4 space-y-2">
+                            <div className="text-[12.5px] font-bold text-rose-800">Before (기존 불편함)</div>
+                            <ul className="space-y-1.5 text-[13px] text-slate-700 leading-relaxed break-keep list-disc pl-4">
+                              {matchedMenuCase.beforeItems.map((bi, idx) => (
+                                <li key={idx}>{bi}</li>
+                              ))}
+                            </ul>
+                          </div>
+                          <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-200 p-4 space-y-2">
+                            <div className="text-[12.5px] font-bold text-teal-800">After (귀신같이 도입 후)</div>
+                            <ul className="space-y-1.5 text-[13px] text-slate-800 font-medium leading-relaxed break-keep list-disc pl-4">
+                              {matchedMenuCase.afterItems.map((ai, idx) => (
+                                <li key={idx}>{ai}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+
+                        <div className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[13px] font-semibold text-slate-800 break-keep">
+                          {matchedMenuCase.hookLine}
+                        </div>
+
+                        {shareJobCases.length > 0 && (
+                          <div className="pt-2 border-t border-slate-200 space-y-3">
+                            <div className="text-[13.5px] font-bold text-slate-900">
+                              가족 · 동호회 · 동창회 실제 활용 시나리오
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {shareJobCases.map((jc) => (
+                                <div
+                                  key={jc.persona}
+                                  className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2"
+                                >
+                                  <div className="text-[14px] font-bold text-slate-900">{jc.persona}</div>
+                                  <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+                                    <strong className="text-rose-700">Before:</strong> {jc.before}
+                                  </p>
+                                  <p className="text-[12.5px] text-slate-800 font-medium leading-relaxed break-keep">
+                                    <strong className="text-blue-800">After:</strong> {jc.after}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 탭 3: 15초 미리보기 영상 */}
+                    {fileBinderSubTab === 'videos' && (
+                      <div className="space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[12px] font-semibold">
+                                15초 미리보기 영상
+                              </span>
+                            </div>
+                            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
+                              실제 동작 화면을 짧은 영상으로 바로 확인하세요
+                            </h2>
+                          </div>
+                          <span className="text-[12px] text-slate-500">클릭 시 즉시 재생</span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {matchedShorts.map((item) => {
+                            const posterUrl = item.videoUrl ? item.videoUrl.replace(/\.mp4(\?.*)?$/, '.jpg') : '';
+                            return (
+                              <div
+                                key={item.id}
+                                onClick={() => setActiveShortsModal(item)}
+                                className="group rounded-xl bg-slate-50 border border-slate-300 hover:border-[#EAB866] hover:bg-[#FFFDF8] p-3.5 transition-all hover:shadow-sm cursor-pointer flex items-center gap-4"
+                              >
+                                <div
+                                  data-keep-dark="true"
+                                  className="relative w-24 sm:w-28 aspect-[9/14] rounded-lg bg-slate-900 border border-slate-300 overflow-hidden flex items-center justify-center shrink-0"
+                                >
+                                  {posterUrl ? (
+                                    <img
+                                      src={posterUrl}
+                                      alt={item.title}
+                                      loading="lazy"
+                                      className="absolute inset-0 w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-300"
+                                    />
+                                  ) : item.youtubeId ? (
+                                    <img
+                                      src={`https://i.ytimg.com/vi/${item.youtubeId}/hqdefault.jpg`}
+                                      alt={item.title}
+                                      loading="lazy"
+                                      className="absolute inset-0 w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-300"
+                                    />
+                                  ) : null}
+                                  <div data-keep-dark="true" className="absolute inset-0 bg-black/35 group-hover:bg-black/20 transition-colors" />
+                                  <div className="relative z-10 w-9 h-9 rounded-full bg-white/95 flex items-center justify-center text-slate-900 text-xs font-bold shadow-md">
+                                    ▶
+                                  </div>
+                                </div>
+
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                  <span className="inline-block px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600 text-[11px] font-medium">
+                                    {item.tag}
+                                  </span>
+                                  <h4 className="font-bold text-[14px] text-slate-900 leading-snug break-keep line-clamp-2">
+                                    {item.title}
+                                  </h4>
+                                  <p className="text-[12px] text-slate-600 leading-relaxed break-keep line-clamp-2">
+                                    {item.solutionLine}
+                                  </p>
+                                  <div className="text-[12px] font-semibold text-[#B45309] pt-0.5">
+                                    영상 재생하기 →
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
-        </div>
-          )}
-        </div>
         )}
 
         {/* 개발자 전용 패널 */}
