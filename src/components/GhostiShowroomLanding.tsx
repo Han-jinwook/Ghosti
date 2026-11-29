@@ -768,19 +768,19 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                       (j) => j.persona.includes('육아맘') || j.persona.includes('동창회')
                     )
                   : [];
-              const binderTabs: Array<{ id: 'experience' | 'cases' | 'videos'; label: string; sub: string }> = [
-                { id: 'experience', label: '샘플 화면 체험', sub: '직접 눌러보기' },
-                { id: 'cases', label: '실전 활용 사례', sub: 'Before vs After' },
-                { id: 'videos', label: '15초 미리보기 영상', sub: '짧은 동작 영상' },
+              const binderTabs: Array<{ id: 'experience' | 'cases' | 'videos'; label: string }> = [
+                { id: 'experience', label: '샘플 체험' },
+                { id: 'cases', label: '활용 사례' },
+                { id: 'videos', label: '15초 영상' },
               ];
 
               return (
                 <div id="interactive-demo" className="flex flex-col md:flex-row items-stretch">
-                  {/* 좌측 클리어파일 인덱스 탭 3개 (모바일에서는 상단 3탭, 데스크톱에서는 좌측 측면 바인더 탭) */}
+                  {/* 좌측 클리어파일 인덱스 탭 3개 (콤팩트 너비 · 포커스 검은 링 제거 · 본문 보드와 1px 밀착 결합) */}
                   <div
                     role="tablist"
                     aria-label="기능 상세 클리어파일 탭"
-                    className="flex md:flex-col gap-1.5 md:gap-2 md:w-44 lg:w-48 shrink-0 md:pt-5 z-10 -mb-px md:mb-0 md:-mr-px px-2 md:px-0"
+                    className="flex md:flex-col gap-1 md:gap-1.5 md:w-[116px] lg:w-[124px] shrink-0 md:pt-5 z-10 -mb-px md:mb-0 md:-mr-px px-2 md:px-0"
                   >
                     {binderTabs.map((bt) => {
                       const isOn = fileBinderSubTab === bt.id;
@@ -796,56 +796,32 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                               setShowStageShortVideo(false);
                             }
                           }}
-                          className={`flex-1 md:flex-initial text-left px-3.5 py-2.5 md:px-4 md:py-3.5 rounded-t-xl md:rounded-t-none md:rounded-l-xl border transition-all cursor-pointer select-none ${
+                          className={`flex-1 md:flex-initial text-center md:text-left px-3 py-2 md:pl-3.5 md:pr-2.5 md:py-2.5 rounded-t-lg md:rounded-t-none md:rounded-l-xl border transition-all cursor-pointer select-none outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB923C]/50 ${
                             isOn
-                              ? 'bg-white border-slate-300 border-b-white md:border-b-slate-300 md:border-r-white text-[#9A3412] shadow-xs relative z-20 md:translate-x-0'
-                              : 'bg-[#E9EEF5] hover:bg-[#FFF3E6] border-slate-300 text-slate-600 hover:text-[#9A3412] md:ml-2'
+                              ? 'bg-white border-slate-300 border-t-[3px] border-t-[#EA580C] border-b-white md:border-t md:border-t-slate-300 md:border-l-[3.5px] md:border-l-[#EA580C] md:border-b-slate-300 md:border-r-white text-slate-900 shadow-[-2px_2px_6px_rgba(15,23,42,0.06)] relative z-20'
+                              : 'bg-[#E6ECF3] hover:bg-[#FFF3E6] border-slate-300/90 text-slate-600 hover:text-[#9A3412] md:ml-2'
                           }`}
                         >
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                isOn ? 'bg-[#EA580C]' : 'bg-slate-400'
-                              }`}
-                            />
-                            <span className={`text-[13px] sm:text-[13.5px] leading-tight break-keep ${isOn ? 'font-extrabold text-slate-900' : 'font-semibold'}`}>
-                              {bt.label}
-                            </span>
-                          </div>
-                          <div className={`hidden sm:block text-[11px] pl-3.5 mt-0.5 ${isOn ? 'text-[#EA580C] font-semibold' : 'text-slate-500'}`}>
-                            {bt.sub}
-                          </div>
+                          <span
+                            className={`block text-[12.5px] sm:text-[13px] leading-snug whitespace-nowrap ${
+                              isOn ? 'font-extrabold text-[#9A3412]' : 'font-semibold'
+                            }`}
+                          >
+                            {bt.label}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
 
-                  {/* 우측 클리어파일 본문 보드 (선택된 탭 내용만 깔끔하게 단독 펼침) */}
-                  <div className="flex-1 min-w-0 flex flex-col justify-between rounded-2xl md:rounded-tl-none bg-white border border-slate-300 p-5 sm:p-7 shadow-md space-y-6">
+                  {/* 우측 클리어파일 본문 보드 (선택된 탭 내용만 깔끔하게 단독 펼침 — 중복 탭 뱃지 완전 제거) */}
+                  <div className="flex-1 min-w-0 flex flex-col justify-between rounded-2xl bg-white border border-slate-300 p-5 sm:p-7 shadow-md space-y-6 relative z-10">
                     {fileBinderSubTab === 'experience' && (
                       <>
                         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              <span className="inline-block px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[12px] font-semibold">
-                                샘플 화면 체험
-                              </span>
-                            </div>
-                            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
-                              {activeMeta.stageTitle}
-                            </h2>
-                          </div>
-
-                          {activeMeta.shortVideoUrl && (
-                            <button
-                              type="button"
-                              onClick={() => setFileBinderSubTab('videos')}
-                              className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
-                            >
-                              <span>▶</span>
-                              <span>15초 미리보기 영상 보기</span>
-                            </button>
-                          )}
+                          <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
+                            {activeMeta.stageTitle}
+                          </h2>
                         </div>
 
             {showStageShortVideo && activeMeta.shortVideoUrl ? (
@@ -1387,11 +1363,6 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                       <div className="space-y-6">
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
                           <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[12px] font-semibold">
-                                실전 활용 사례 · Before vs After
-                              </span>
-                            </div>
                             <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
                               {matchedMenuCase.title}
                             </h2>
@@ -1454,16 +1425,9 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                     {fileBinderSubTab === 'videos' && (
                       <div className="space-y-5">
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="px-2.5 py-0.5 rounded-md bg-[#CFFAFE] border border-[#22D3EE] text-[#155E75] text-[12px] font-semibold">
-                                15초 미리보기 영상
-                              </span>
-                            </div>
-                            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
-                              실제 동작 화면을 짧은 영상으로 바로 확인하세요
-                            </h2>
-                          </div>
+                          <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
+                            실제 동작 화면을 짧은 영상으로 바로 확인하세요
+                          </h2>
                           <span className="text-[12px] text-slate-500">클릭 시 즉시 재생</span>
                         </div>
 
