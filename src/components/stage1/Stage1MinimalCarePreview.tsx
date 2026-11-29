@@ -845,8 +845,8 @@ export const Stage1MinimalCarePreview: React.FC = () => {
           {remoteLedgerSnapshot && (
             <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div className="text-[12px] text-slate-700 break-keep">
-                <strong className="text-slate-900">PC 원본 집결(조용할 때 자동 이전) 완료 후 모바일 관리:</strong>{' '}
-                폰 용량에 맞춰 선택해 두시면 Wi-Fi·충전 중 조용할 때 맞춰드립니다.
+                <strong className="text-slate-900">PC 원본 집결 완료 후 모바일 관리:</strong>{' '}
+                충전을 기다리지 않고 폰 배터리·Wi-Fi 상태에 맞춰 터치에 방해 없이 자동 조절해 진행합니다. (배터리 20% 미만·LTE 구간만 자동 보호 대기)
               </div>
               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
@@ -879,7 +879,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                   }`}
                 >
-                  모바일도 조용할 때 원본으로 통일
+                  모바일도 원본으로 통일 (자동 조절)
                 </button>
               </div>
             </div>

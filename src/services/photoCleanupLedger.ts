@@ -16,6 +16,82 @@ import { computeDhashHammingDistance, getOpticalSigForPhoto, markPhotosAsCleanup
 export type LedgerPhotoStatus = 'kept' | 'untouched' | 'trashed';
 export type LedgerDeviceOrigin = 'pc' | 'mobile';
 export type MobilePostSyncMode = 'undecided' | 'free_mobile_keep_thumb' | 'mirror_originals_when_idle';
+export type AdaptiveTransferPace = 'fast' | 'gentle_slow' | 'paused_low_battery' | 'paused_cellular';
+
+export interface AdaptiveTransferDecision {
+  pace: AdaptiveTransferPace;
+  /** 배치당 동시 처리 장수 (0이면 자동 일시정지, 유저 수동 클릭 시 즉시 실행 가능) */
+  batchSize: number;
+  /** 배치 간 양보 대기(ms) */
+  delayMs: number;
+  reasonKo: string;
+}
+
+/**
+ * [유저 폰 상태 기반 조건부 전송 페이스 판정기 — 충전할 때까지 손놓고 대기 금지!]
+ * - Wi-Fi + 충전 중 또는 배터리 50% 이상: 즉시 고속 진행 (터치/입력 시에만 waitForUserTypingAndModalQuiet 양보)
+ * - Wi-Fi + 미충전 배터리 20~50%: 멈추지 않고 저발열 소량 배치로 즉시 진행
+ * - 배터리 20% 미만 또는 셀룰러(LTE/5G)/데이터절약 모드: 자동 대용량 전송만 잠시 대기 (유저가 원하면 즉시 실행 가능)
+ */
+export async function evaluateAdaptiveTransferPace(opts?: {
+  allowCellularOverride?: boolean;
+  ignoreLowBatteryOverride?: boolean;
+}): Promise<AdaptiveTransferDecision> {
+  if (typeof navigator === 'undefined') {
+    return { pace: 'fast', batchSize: 6, delayMs: 50, reasonKo: '즉시 고속 진행' };
+  }
+  try {
+    const navConn = (
+      navigator as unknown as {
+        connection?: { type?: string; saveData?: boolean };
+      }
+    ).connection;
+    const connType = String(navConn?.type || '').toLowerCase();
+    const isCellular = connType === 'cellular' || connType === '2g' || connType === '3g' || Boolean(navConn?.saveData);
+    if (isCellular && !opts?.allowCellularOverride) {
+      return {
+        pace: 'paused_cellular',
+        batchSize: 0,
+        delayMs: 0,
+        reasonKo: '모바일 데이터(LTE/5G) 구간이라 Wi-Fi 연결 시 자동 재개합니다',
+      };
+    }
+
+    const navBat = navigator as unknown as {
+      getBattery?: () => Promise<{ charging?: boolean; level?: number }>;
+    };
+    if (typeof navBat.getBattery === 'function') {
+      const bat = await navBat.getBattery().catch(() => null);
+      if (bat && bat.charging === false) {
+        const level = typeof bat.level === 'number' ? bat.level : 1;
+        if (level < 0.2 && !opts?.ignoreLowBatteryOverride) {
+          return {
+            pace: 'paused_low_battery',
+            batchSize: 0,
+            delayMs: 0,
+            reasonKo: '배터리 20% 미만이라 충전 시 자동 재개합니다',
+          };
+        }
+        if (level < 0.5) {
+          return {
+            pace: 'gentle_slow',
+            batchSize: 2,
+            delayMs: 350,
+            reasonKo: '배터리 절약 모드(저발열 소량 배치)로 터치에 방해 없이 진행 중',
+          };
+        }
+      }
+    }
+  } catch {
+    /* ignore unsupported browser APIs */
+  }
+  return {
+    pace: 'fast',
+    batchSize: 6,
+    delayMs: 80,
+    reasonKo: 'Wi-Fi 연결 상태에서 터치에 방해 없이 빠르게 진행 중',
+  };
+}
 
 export interface PhotoFingerprintEntry {
   /** 로컬 고유 키 (fp:... 또는 id:...) */
