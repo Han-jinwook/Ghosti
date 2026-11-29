@@ -1086,21 +1086,18 @@ const SmartArchiveDojoSection: React.FC<{
       ext: 'PDF',
       name: '2026_표준_사무실임대차계약서.pdf',
       size: '420 KB',
-      badge: '열려 있는 문서도 OK',
     },
     {
       id: 'pack_doc_2',
       ext: 'XLSX',
       name: '2026_하반기_한일건재_납품견적서.xlsx',
       size: '185 KB',
-      badge: '엑셀 실행 중 압축 가능',
     },
     {
       id: 'pack_photo_1',
       ext: 'JPG',
       name: '현장실사_영수증_증빙사진_3장.jpg',
       size: '1.8 MB',
-      badge: '원본 화질 보존',
     },
   ];
 
@@ -1113,9 +1110,9 @@ const SmartArchiveDojoSection: React.FC<{
       setExtracted(true);
       onStep('archive_extract');
       setArchiveNotice(
-        '광고 창 0개! 깨진 맥(Mac) 한글 파일명을 자동 복원해 [2026_세무결산_거래처증빙/] 폴더로 깔끔하게 풀고, 안의 문서·영수증 글자까지 즉시 검색 준비를 마쳤습니다.',
+        '짜증 나는 광고 팝업 창 하나 없이 0.1초 만에 [2026_세무결산_거래처증빙/] 폴더로 깔끔하게 풀렸습니다!',
       );
-    }, 260);
+    }, 220);
   };
 
   const handleInstantSearchExtracted = (query: string, space: 'vault' | 'gallery') => {
@@ -1150,9 +1147,9 @@ const SmartArchiveDojoSection: React.FC<{
           ? `261129_표준_사무실임대차계약서_외${count - 1}건.zip`
           : '261129_표준_사무실임대차계약서.zip';
       setArchiveNotice(
-        `파일 이름을 일일이 입력할 필요 없이 오늘 날짜가 붙은 [${zipName}] 파일로 0.1초 만에 묶었습니다! (엑셀에 열려 있는 파일도 오류 없이 즉시 압축)`,
+        `광고 창 없이 단 한 번의 클릭으로 [${zipName}] 압축파일이 즉시 만들어졌습니다!`,
       );
-    }, 260);
+    }, 220);
   };
 
   const handleResetArchiveDemo = () => {
@@ -1177,14 +1174,14 @@ const SmartArchiveDojoSection: React.FC<{
               3단계
             </span>
             <h2 className="text-[15.5px] font-extrabold text-slate-900 tracking-tight">
-              광고 없는 1초 스마트 압축 & 풀기 체험
+              광고 팝업 없는 1초 압축 풀기 & 묶기
             </h2>
             <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
-              알집·반디집 평생 무료 대체 · 광고 0%
+              광고 팝업 0% · 평생 무료
             </span>
           </div>
           <p className="text-[12.5px] text-slate-600 cursor-default">
-            바탕화면·탐색기나 귀신검색창에서 더블클릭·우클릭 한 번으로 압축을 풀고 묶으며, 풀자마자 파일 속 글자까지 1초 검색됩니다.
+            압축을 풀고 묶을 때마다 뜨던 짜증 나는 광고 창 없이, 더블클릭·우클릭 한 번으로 1초 만에 깔끔하게 끝납니다.
           </p>
         </div>
 
@@ -1208,7 +1205,7 @@ const SmartArchiveDojoSection: React.FC<{
         </div>
       </div>
 
-      {/* 좌우 2열 체험 카드: ① 1초 압축 풀기 + 즉시 본문 검색 / ② 여러 파일 1초 ZIP 묶기 */}
+      {/* 좌우 2열 체험 카드: ① 광고 없이 1초 압축 풀기 / ② 광고 없이 1초 압축하기 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* 좌측: 1초 압축 풀기 */}
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col justify-between gap-3.5">
@@ -1223,7 +1220,7 @@ const SmartArchiveDojoSection: React.FC<{
                   {isExtractDone ? '✓' : '1'}
                 </span>
                 <h3 className="text-[14px] font-extrabold text-slate-900">
-                  📦 1초 압축 풀기 (한글 깨짐 복원 + 즉시 본문 검색)
+                  📦 광고 없이 1초 압축 풀기
                 </h3>
               </div>
               <span className="text-[11px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md">
@@ -1232,7 +1229,7 @@ const SmartArchiveDojoSection: React.FC<{
             </div>
 
             <p className="text-[12px] text-slate-600 leading-relaxed">
-              압축을 풀기 전에는 봉인 존중 원칙으로 제목만 보이지만, <strong>[1초 압축 풀기]</strong>를 누르면 새 폴더로 깔끔하게 풀리면서 그 안의 문서·사진 글자까지 바로 검색됩니다.
+              무거운 압축 프로그램 창이나 광고 팝업이 전혀 뜨지 않고, <strong>[1초 압축 풀기]</strong> 한 번에 새 폴더로 깔끔하게 풀립니다.
             </p>
 
             {/* 압축 파일 원본 카드 */}
@@ -1245,18 +1242,7 @@ const SmartArchiveDojoSection: React.FC<{
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[13px] font-bold text-slate-900 truncate">
-                        {extracted
-                          ? '2026_세무결산_거래처증빙.zip'
-                          : '2026_세무결산_거래처증빙.zip'}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          extracted
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-rose-100 text-rose-700'
-                        }`}
-                      >
-                        {extracted ? '한글 자동 복원됨' : '맥(Mac) 자모 분리 파일'}
+                        2026_세무결산_거래처증빙.zip
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500">
@@ -1275,19 +1261,19 @@ const SmartArchiveDojoSection: React.FC<{
                   }`}
                 >
                   {extractAnim
-                    ? '0.1초 해제 중...'
+                    ? '풀리는 중...'
                     : extracted
-                    ? '✓ 해제 및 색인 완료 (다시 풀기)'
+                    ? '✓ 압축 풀기 완료 (다시 풀기)'
                     : '📦 1초 압축 풀기'}
                 </button>
               </div>
 
-              {/* 압축 해제 후 펼쳐지는 내부 파일 목록 + 위 검색창 즉시 검색 버튼 */}
+              {/* 압축 해제 후 펼쳐지는 내부 파일 목록 */}
               {extracted ? (
                 <div className="mt-1 pt-2.5 border-t border-slate-200 flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-[11.5px] font-bold text-emerald-800">
-                    <span>📁 2026_세무결산_거래처증빙/ (흩뿌림 방지 안전 폴더 생성 + 즉시 색인 완료)</span>
-                    <span className="text-[10.5px] text-teal-700">눌러서 위 검색창에서 바로 확인 ↓</span>
+                    <span>📁 2026_세무결산_거래처증빙/ (광고 없이 0.1초 해제 완료)</span>
+                    <span className="text-[10.5px] text-teal-700">풀린 파일 바로 검색 ↓</span>
                   </div>
                   {EXTRACT_INNER_FILES.map((item) => (
                     <div
@@ -1308,14 +1294,14 @@ const SmartArchiveDojoSection: React.FC<{
                         onClick={() => handleInstantSearchExtracted(item.query, item.space)}
                         className="px-2.5 py-1 rounded-md bg-white hover:bg-teal-600 hover:text-white text-teal-800 border border-teal-300 text-[11px] font-bold transition-colors cursor-pointer shrink-0"
                       >
-                        “{item.query}” 본문 소환 ↗
+                        위 검색창에서 보기 ↗
                       </button>
                     </div>
                   ))}
                 </div>
               ) : (
                 <div className="px-3 py-2 rounded-lg bg-slate-100 border border-dashed border-slate-300 text-[11.5px] text-slate-600 flex items-center justify-between gap-2">
-                  <span>🔒 아직 압축이 풀리지 않아 내부 파일 본문은 봉인 보호 중입니다.</span>
+                  <span>광고 창 하나 없이 새 폴더로 즉시 풀립니다.</span>
                   <span className="font-bold text-teal-700 shrink-0">버튼을 눌러 풀어보세요!</span>
                 </div>
               )}
@@ -1327,10 +1313,7 @@ const SmartArchiveDojoSection: React.FC<{
               ✓ 광고 팝업 0%
             </span>
             <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-              ✓ 바탕화면 파일 폭탄 방지 (자동 새 폴더)
-            </span>
-            <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-              ✓ 풀자마자 0.5초 본문 검색 연동
+              ✓ 바탕화면에 파일이 흩어지지 않게 새 폴더로 정리
             </span>
           </div>
         </div>
@@ -1348,7 +1331,7 @@ const SmartArchiveDojoSection: React.FC<{
                   {isZipDone ? '✓' : '2'}
                 </span>
                 <h3 className="text-[14px] font-extrabold text-slate-900">
-                  🗜️ 여러 파일 1초 ZIP 묶기 (자동 날짜 이름 · 열림 파일 OK)
+                  🗜️ 광고 없이 1초 ZIP 묶기
                 </h3>
               </div>
               <span className="text-[11px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md">
@@ -1357,7 +1340,7 @@ const SmartArchiveDojoSection: React.FC<{
             </div>
 
             <p className="text-[12px] text-slate-600 leading-relaxed">
-              탐색기에서 보낼 파일들을 드래그해 우클릭 <strong>[귀신같이 ZIP 묶기]</strong>만 누르면, 이름을 타이핑할 필요 없이 오늘 날짜가 붙은 깔끔한 압축파일이 즉시 만들어집니다.
+              보낼 파일들을 골라 우클릭 <strong>[귀신같이 ZIP 묶기]</strong>만 누르면, 광고 창이나 복잡한 설정 없이 오늘 날짜 이름으로 즉시 묶입니다.
             </p>
 
             {/* 묶을 파일 체크리스트 */}
@@ -1396,12 +1379,7 @@ const SmartArchiveDojoSection: React.FC<{
                         </span>
                         <span className="text-[12px] font-semibold truncate">{f.name}</span>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-600">
-                          {f.badge}
-                        </span>
-                        <span className="text-[11px] text-slate-500">{f.size}</span>
-                      </div>
+                      <span className="text-[11px] text-slate-500 shrink-0">{f.size}</span>
                     </button>
                   );
                 })}
@@ -1409,7 +1387,7 @@ const SmartArchiveDojoSection: React.FC<{
 
               <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11.5px] text-slate-600 truncate">
-                  자동 생성 파일명: <strong className="text-slate-900">{zipResultName}</strong>
+                  생성 파일명: <strong className="text-slate-900">{zipResultName}</strong>
                 </div>
                 <button
                   type="button"
@@ -1421,7 +1399,7 @@ const SmartArchiveDojoSection: React.FC<{
                   }`}
                 >
                   {zipAnim
-                    ? 'ZIP 묶는 중...'
+                    ? '묶는 중...'
                     : zipped
                     ? '✓ 1초 ZIP 생성 완료!'
                     : '🗜️ 귀신같이 ZIP 묶기'}
@@ -1439,12 +1417,12 @@ const SmartArchiveDojoSection: React.FC<{
                         {zipResultName}
                       </div>
                       <div className="text-[11px] text-emerald-800">
-                        동일 이름 충돌 시에도 덮어쓰기 없이(_1 자동 부여) 0.1초 생성 완료
+                        광고 창 하나 없이 0.1초 만에 깔끔하게 압축 완료
                       </div>
                     </div>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10.5px] font-bold shrink-0">
-                    전송 준비 완료
+                    완료
                   </span>
                 </div>
               )}
@@ -1453,10 +1431,10 @@ const SmartArchiveDojoSection: React.FC<{
 
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
             <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-              ✓ 엑셀·한글 열려 있어도 무오류 압축
+              ✓ 광고 팝업 0%
             </span>
             <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-              ✓ 기존 파일 덮어쓰기 0% 안전 보호
+              ✓ 이름 입력 없이 오늘 날짜로 자동 생성
             </span>
           </div>
         </div>
