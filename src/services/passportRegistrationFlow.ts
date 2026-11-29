@@ -874,7 +874,7 @@ export async function registerManualSelfPassportPhotoFile(
       ...(nickname ? { personal: nickname } : {}),
     },
     appearanceLabelKo:
-      mergedMatchedFilesList.length > 0 ? `${mergedMatchedFilesList.length}장 연결됨` : '내 여권 등록됨',
+      mergedMatchedFilesList.length > 0 ? `${mergedMatchedFilesList.length}장 연결됨` : '내 얼굴 인식키 등록됨',
     excludedAsPasserby: false,
     representativePhoto: representativePhotoKey,
     representativeYear: extracted.year,
