@@ -1315,7 +1315,7 @@ const SmartArchiveDojoSection: React.FC<{
           {/* 모니터 LCD 바탕화면 영역 */}
           <div
             data-keep-dark="true"
-            className="relative w-full min-h-[460px] sm:min-h-[520px] overflow-hidden rounded-xl border-2 border-black shadow-inner pb-14"
+            className="relative w-full min-h-[460px] sm:min-h-[520px] overflow-hidden rounded-xl border-2 border-black shadow-inner pb-10 flex items-center justify-center"
             style={{
               background: 'linear-gradient(135deg, #0c192c 0%, #172554 45%, #1e1b4b 78%, #09090b 100%)',
             }}
@@ -1349,32 +1349,44 @@ const SmartArchiveDojoSection: React.FC<{
               ))}
             </div>
 
-            {/* 바탕화면 중앙 인터랙티브 압축 시연 무대 */}
-            <div className="relative z-10 w-full h-full sm:pl-[92px] pr-4 pt-5 pb-4 flex flex-col justify-center">
+            {/* 바탕화면 정중앙 인터랙티브 압축 시연 무대 */}
+            <div className="relative z-10 w-full sm:pl-[92px] pr-4 py-6 flex flex-col items-center justify-center">
               {activeTab === 'extract' ? (
                 /* ==================== [모드 1] 바탕화면 1초 압축 풀기 시연 ==================== */
-                <div className="w-full max-w-[780px] mx-auto flex flex-col md:flex-row items-center md:items-start justify-center gap-6">
-                  {/* 바탕화면 위 ZIP 아이콘 + 윈도우 우클릭 컨텍스트 메뉴 */}
-                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3">
-                    {/* 바탕화면 ZIP 아이콘 (더블클릭/클릭 가능) */}
-                    <div
-                      onClick={handleExtractDemo}
-                      onDoubleClick={handleExtractDemo}
-                      title="클릭하거나 더블클릭하여 1초 압축 풀기"
-                      className="group w-[132px] p-2.5 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/50 shadow-lg flex flex-col items-center gap-1.5 text-center cursor-pointer transition-all"
-                    >
-                      <div className="relative w-12 h-12 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 border border-amber-200 shadow-md flex flex-col items-center justify-center">
-                        <div className="w-2.5 h-4 border-x border-dashed border-amber-950/60 bg-amber-100/50 mb-0.5" />
-                        <span className="px-1.5 py-0.2 rounded bg-amber-950 text-amber-200 text-[9.5px] font-black tracking-tight">
-                          ZIP
+                <div className="w-full max-w-[780px] mx-auto flex flex-col md:flex-row items-center justify-center gap-5">
+                  {/* 바탕화면 위 ZIP 아이콘 (+ 아래 '더블클릭해보세요' 말풍선) + 윈도우 우클릭 컨텍스트 메뉴 */}
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
+                    {/* 바탕화면 ZIP 아이콘 & 아래쪽 말풍선 */}
+                    <div className="flex flex-col items-center gap-2.5">
+                      <div
+                        onClick={handleExtractDemo}
+                        onDoubleClick={handleExtractDemo}
+                        title="클릭하거나 더블클릭하여 1초 압축 풀기"
+                        className="group w-[132px] p-3 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/50 shadow-lg flex flex-col items-center gap-2 text-center cursor-pointer transition-all"
+                      >
+                        <div className="relative w-12 h-12 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 border border-amber-200 shadow-md flex flex-col items-center justify-center">
+                          <div className="w-2.5 h-4 border-x border-dashed border-amber-950/60 bg-amber-100/50 mb-0.5" />
+                          <span className="px-1.5 py-0.2 rounded bg-amber-950 text-amber-200 text-[9.5px] font-black tracking-tight">
+                            ZIP
+                          </span>
+                        </div>
+                        <span className="text-[11.5px] font-bold text-white leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] break-all">
+                          2026_세무결산_거래처증빙.zip
                         </span>
                       </div>
-                      <span className="text-[11.5px] font-bold text-white leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] break-all">
-                        2026_세무결산_거래처증빙.zip
-                      </span>
-                      <span className="text-[10px] text-sky-200 font-semibold">
-                        2.4 MB · 더블클릭
-                      </span>
+
+                      {!extracted && (
+                        <div
+                          onClick={handleExtractDemo}
+                          className="relative rounded-xl bg-amber-50/95 text-amber-950 border border-amber-200 px-3 py-1.5 shadow-md text-[11.5px] font-extrabold whitespace-nowrap cursor-pointer hover:bg-amber-100 transition-colors"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-amber-50/95 border-l border-t border-amber-200 rotate-45"
+                          />
+                          <span>💬 더블클릭해보세요</span>
+                        </div>
+                      )}
                     </div>
 
                     {/* 실제 윈도우 우클릭 컨텍스트 메뉴 모양 */}
@@ -1409,21 +1421,18 @@ const SmartArchiveDojoSection: React.FC<{
                     )}
                   </div>
 
-                  {/* 우측: 풀리기 전 가벼운 말풍선 안내 또는 풀린 직후 바탕화면에 생성된 새 폴더 + 탐색기 창 */}
+                  {/* 우측: 풀리기 전 가벼운 말풍선 안내(하단 중복 문장 삭제) 또는 풀린 직후 탐색기 창 */}
                   {!extracted ? (
-                    <div className="relative max-w-[290px] sm:mt-4 rounded-2xl bg-amber-50/95 text-slate-800 border border-amber-200 px-3.5 py-2.5 shadow-md flex flex-col gap-1">
+                    <div className="relative max-w-[260px] rounded-2xl bg-amber-50/95 text-slate-800 border border-amber-200 px-3.5 py-2.5 shadow-md flex flex-col">
                       {/* 왼쪽을 가리키는 말풍선 꼬리 */}
                       <span
                         aria-hidden="true"
-                        className="hidden md:block absolute -left-2 top-5 w-3.5 h-3.5 bg-amber-50/95 border-l border-b border-amber-200 rotate-45"
+                        className="hidden md:block absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-amber-50/95 border-l border-b border-amber-200 rotate-45"
                       />
-                      <div className="text-[12px] font-extrabold text-amber-950 flex items-center gap-1.5">
+                      <div className="text-[12px] font-extrabold text-amber-950 flex items-center gap-1.5 leading-snug">
                         <span>💬</span>
                         <span>왼쪽 우클릭 메뉴의 [귀신같이 여기에 풀기]를 눌러보세요!</span>
                       </div>
-                      <p className="text-[11px] text-slate-600 leading-snug">
-                        ZIP 아이콘을 더블클릭하거나 메뉴를 누르면 바탕화면에 새 폴더로 바로 풀립니다.
-                      </p>
                     </div>
                   ) : (
                     <div className="flex-1 w-full max-w-[440px] flex flex-col gap-2.5">
@@ -1489,9 +1498,9 @@ const SmartArchiveDojoSection: React.FC<{
                 </div>
               ) : (
                 /* ==================== [모드 2] 바탕화면 1초 ZIP 묶기 시연 ==================== */
-                <div className="w-full max-w-[780px] mx-auto flex flex-col md:flex-row items-center md:items-start justify-center gap-6">
+                <div className="w-full max-w-[780px] mx-auto flex flex-col md:flex-row items-center justify-center gap-5">
                   {/* 좌측: 바탕화면 위 다중 선택된 파일 3개 드래그 박스 + 우클릭 메뉴 */}
-                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3">
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
                     {/* 바탕화면 드래그 선택 영역 */}
                     <div className="p-3 rounded-xl bg-sky-500/15 border-2 border-dashed border-sky-300/70 flex flex-col gap-2">
                       <div className="text-[10.5px] font-bold text-sky-200 px-1 flex items-center justify-between gap-2">
@@ -1571,19 +1580,16 @@ const SmartArchiveDojoSection: React.FC<{
 
                   {/* 우측: 묶이기 전 가벼운 말풍선 안내 또는 바탕화면에 즉시 생성된 ZIP 아이콘 */}
                   {!zipped ? (
-                    <div className="relative max-w-[290px] sm:mt-4 rounded-2xl bg-amber-50/95 text-slate-800 border border-amber-200 px-3.5 py-2.5 shadow-md flex flex-col gap-1">
+                    <div className="relative max-w-[260px] rounded-2xl bg-amber-50/95 text-slate-800 border border-amber-200 px-3.5 py-2.5 shadow-md flex flex-col">
                       {/* 왼쪽을 가리키는 말풍선 꼬리 */}
                       <span
                         aria-hidden="true"
-                        className="hidden md:block absolute -left-2 top-5 w-3.5 h-3.5 bg-amber-50/95 border-l border-b border-amber-200 rotate-45"
+                        className="hidden md:block absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-amber-50/95 border-l border-b border-amber-200 rotate-45"
                       />
-                      <div className="text-[12px] font-extrabold text-amber-950 flex items-center gap-1.5">
+                      <div className="text-[12px] font-extrabold text-amber-950 flex items-center gap-1.5 leading-snug">
                         <span>💬</span>
                         <span>왼쪽 우클릭 메뉴의 [귀신같이 ZIP 묶기]를 눌러보세요!</span>
                       </div>
-                      <p className="text-[11px] text-slate-600 leading-snug">
-                        파일 이름을 입력할 필요 없이 오늘 날짜가 붙은 <strong>{zipResultName}</strong> 파일로 바로 묶입니다.
-                      </p>
                     </div>
                   ) : (
                     <div className="flex-1 max-w-[360px] rounded-xl bg-emerald-950/85 backdrop-blur-md border-2 border-emerald-400/70 p-4 text-white flex flex-col items-center text-center gap-2.5 shadow-2xl">
