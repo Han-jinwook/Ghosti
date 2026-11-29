@@ -198,23 +198,24 @@ const SAMPLE_BURST_GROUPS: Array<{ id: string; title: string; date: string }> = 
 ];
 
 const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
-  // 1. 중복 · 연사 사진 (실제 앱과 동일한 3세트 묶음)
+  // 1. 중복 · 연사 사진 (각 세트마다 같은 장면의 연속 촬영본 — 선명 원본 1장 + 흔들림/어두움/기울어짐 후보)
   {
     id: 'dup-1a',
     tab: 'duplicate',
     groupId: 'set-1',
     label: '연사 #1 · 흔들림',
     sub: '정리 후보',
-    img: '/sample_photos_301/BLUR_202510_1282_흔들린사진.jpg',
+    img: '/sample_photos_301/IMG_20250510_1002.jpg',
+    imgClass: 'blur-[2.2px] scale-105',
   },
   {
     id: 'dup-1b',
     tab: 'duplicate',
     groupId: 'set-1',
-    label: '연사 #2 · 어두움',
+    label: '연사 #2 · 역광 어두움',
     sub: '정리 후보',
-    img: '/sample_photos_301/IMG_20250510_1001.jpg',
-    imgClass: 'brightness-55 contrast-85',
+    img: '/sample_photos_301/IMG_20250510_1002.jpg',
+    imgClass: 'brightness-55 contrast-90 scale-[1.03] -rotate-1',
   },
   {
     id: 'dup-1c',
@@ -232,10 +233,10 @@ const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
     groupId: 'set-1',
     label: '연사 #4 · 구도 흔들림',
     sub: '정리 후보',
-    img: '/sample_photos_301/IMG_20250510_1003.jpg',
-    imgClass: 'blur-[1.5px]',
+    img: '/sample_photos_301/IMG_20250510_1002.jpg',
+    imgClass: 'blur-[1.5px] rotate-1 scale-105 brightness-115',
   },
-  // 세트 #2 · 여름 휴가 해안 풍경 (3장)
+  // 세트 #2 · 여름 휴가 해안 풍경 (동일 해변 장면 3연사)
   {
     id: 'dup-2a',
     tab: 'duplicate',
@@ -249,29 +250,29 @@ const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
     id: 'dup-2b',
     tab: 'duplicate',
     groupId: 'set-2',
-    label: '연사 #2 · 구도 기울어짐',
+    label: '연사 #2 · 수평 기울어짐',
     sub: '정리 후보',
-    img: '/sample_photos_301/TRV_20250720_1141.jpg',
-    imgClass: 'brightness-75',
+    img: '/sample_photos_301/TRV_20250720_1136.jpg',
+    imgClass: 'rotate-2 scale-105 brightness-75',
   },
   {
     id: 'dup-2c',
     tab: 'duplicate',
     groupId: 'set-2',
-    label: '연사 #3 · 빛 번짐',
+    label: '연사 #3 · 빛 번짐·흐림',
     sub: '정리 후보',
-    img: '/sample_photos_301/TRV_20250720_1143.jpg',
-    imgClass: 'blur-[1px] brightness-115',
+    img: '/sample_photos_301/TRV_20250720_1136.jpg',
+    imgClass: 'blur-[1.8px] brightness-125 scale-[1.04]',
   },
-  // 세트 #3 · 아기 거실 첫 걸음마 (3장)
+  // 세트 #3 · 아기 거실 첫 걸음마 (동일 아기 걸음마 장면 3연사)
   {
     id: 'dup-3a',
     tab: 'duplicate',
     groupId: 'set-3',
     label: '연사 #1 · 초점 흔들림',
     sub: '정리 후보',
-    img: '/sample_photos_301/IMG_20250515_1053.jpg',
-    imgClass: 'blur-[1.5px]',
+    img: '/sample_photos_301/IMG_20250618_1045_아기거실걸음마.jpg',
+    imgClass: 'blur-[2px] scale-105',
   },
   {
     id: 'dup-3b',
@@ -286,10 +287,10 @@ const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
     id: 'dup-3c',
     tab: 'duplicate',
     groupId: 'set-3',
-    label: '연사 #3 · 어두움',
+    label: '연사 #3 · 어두움·기울어짐',
     sub: '정리 후보',
-    img: '/sample_photos_301/IMG_20250510_1001_아기이유식턱받이.jpg',
-    imgClass: 'brightness-65',
+    img: '/sample_photos_301/IMG_20250618_1045_아기거실걸음마.jpg',
+    imgClass: 'brightness-65 -rotate-2 scale-105',
   },
   // 2. 주차 · 영수증 · 메모
   {
