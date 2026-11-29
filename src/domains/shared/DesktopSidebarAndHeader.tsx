@@ -516,9 +516,12 @@ export const DesktopSidebarContainer: React.FC<{
   return (
     <>
       {!isSidebarCollapsed && !ghostSearchWindowStage && (
-        <aside className="hidden lg:block w-[240px] shrink-0 sticky top-0 h-screen z-40">
-          {renderSidebarNavigationContent(false)}
-        </aside>
+        <>
+          <div className="hidden lg:block w-[240px] shrink-0" aria-hidden="true" />
+          <aside className="hidden lg:block fixed inset-y-0 left-0 w-[240px] h-screen z-40">
+            {renderSidebarNavigationContent(false)}
+          </aside>
+        </>
       )}
       {isMobileDrawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex overscroll-contain">

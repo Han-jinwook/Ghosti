@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { FamilyRoomId, LoungeType } from '../../types/saysee';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
-import { SHOWROOM_BEFORE_AFTER_MENU_CASES } from '../../components/showroom/showroomDataAndUtils';
 import { jumpToGhostSecretary } from '../../components/GhostSecretaryFirstGuard';
 import {
   PASSPORT_REG_STATE_EVENT,
@@ -12,75 +11,222 @@ import {
 } from '../../services/passportRegistrationFlow';
 import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
 
-export const SAMPLE_FAMILY_PHOTOS: string[] = [
-  'TRV_20250720_1136.jpg',
-  'TRV_20250720_1139.jpg',
-  'IMG_20250515_1053.jpg',
-  'IMG_20250618_1045_아기거실걸음마.jpg',
-  'IMG_20250904_1120_아기애착인형낮잠.jpg',
-  'PET_20250610_1091.jpg',
-];
+export const PhotoShareInfographicBriefing: React.FC<{
+  loungeType: LoungeType;
+  dedicatedRoomLabel?: string;
+}> = ({ loungeType, dedicatedRoomLabel }) => {
+  const roomLabel =
+    dedicatedRoomLabel ||
+    (loungeType === 'club' ? '모임방' : loungeType === 'student' ? '동창회방' : '가족방');
 
-export const SAMPLE_FAMILY_GROUPS: {
-  key: 'summer2024' | 'outing2026';
-  label: string;
-  photos: string[];
-}[] = [
-  {
-    key: 'summer2024',
-    label: '가족 여행 · 함께 찍은 풍경 묶음',
-    photos: [
-      'TRV_20250720_1136.jpg',
-      'TRV_20250720_1139.jpg',
-      'IMG_20250515_1053.jpg',
-      'PET_20250610_1091.jpg',
-    ],
-  },
-  {
-    key: 'outing2026',
-    label: '우리집 일상 · 아이 성장 묶음',
-    photos: [
-      'IMG_20250618_1045_아기거실걸음마.jpg',
-      'IMG_20250904_1120_아기애착인형낮잠.jpg',
-      'IMG_20250515_1053.jpg',
-      'PET_20250610_1091.jpg',
-    ],
-  },
-];
+  const step1PeopleExample =
+    loungeType === 'club'
+      ? '나 · 영철 · 모임 회원'
+      : loungeType === 'student'
+      ? '나 · 영순 · 동창 친구'
+      : '나 · 영순 · 민준 · 반려견';
 
-export const SAMPLE_FAMILY_THUMB_BASE = '/sample_photos_301/';
+  const step2Sources =
+    loungeType === 'club'
+      ? [
+          { from: '회원A 폰', desc: '카톡 재전송 저화질본' },
+          { from: '회원B 폰', desc: '흔들린 연사 3장' },
+        ]
+      : loungeType === 'student'
+      ? [
+          { from: '단톡방 사본', desc: '압축된 저화질 이미지' },
+          { from: '친구 폰', desc: '중복 저장된 사진 3장' },
+        ]
+      : [
+          { from: '엄마 폰', desc: '카톡 재전송 저화질본' },
+          { from: '아빠 폰', desc: '흔들린 연사 3장' },
+        ];
 
-const SAMPLE_PHOTO_CAPTIONS: Record<string, { title: string; badge: string; desc: string }> = {
-  'TRV_20250720_1136.jpg': {
-    title: '서해안 해변 노을 가족 여행',
-    badge: '함께 찍은 풍경 자동 포함',
-    desc: '가족 사진과 같은 날 찍은 바다·노을 풍경도 놓치지 않고 한 공간으로 자동 분류됩니다.',
-  },
-  'TRV_20250720_1139.jpg': {
-    title: '가족 여행 맛집 상차림',
-    badge: '여행 코스 자동 묶음',
-    desc: '여행 중 함께 찍은 식당·음식 사진도 날짜와 시간대를 기준으로 가족 여행 앨범에 함께 정리됩니다.',
-  },
-  'IMG_20250515_1053.jpg': {
-    title: '주말 공원 산책 가족 스냅',
-    badge: '가족 인물 자동 분류',
-    desc: '카톡처럼 기간이 지나도 만료되지 않고 원본 해상도 그대로 가족 모두가 언제든 꺼내 봅니다.',
-  },
-  'IMG_20250618_1045_아기거실걸음마.jpg': {
-    title: '거실 첫 걸음마 순간',
-    badge: '인물·장소·상황 1초 검색',
-    desc: '“거실 민준 걸음마”, “제주도 영순 노을”처럼 이름과 장소·상황만 치면 수천 장 중 원하는 사진을 1초 만에 찾습니다.',
-  },
-  'IMG_20250904_1120_아기애착인형낮잠.jpg': {
-    title: '애착인형과 낮잠 자는 모습',
-    badge: '양가 부모님 실시간 공유',
-    desc: '초대 링크 한 번이면 설치나 복잡한 가입 없이 양가 부모님도 선명한 화면으로 바로 감상합니다.',
-  },
-  'PET_20250610_1091.jpg': {
-    title: '우리집 반려견 산책 한 컷',
-    badge: '가족·반려견 자동 인식',
-    desc: '우리 가족과 반려견 사진만 따로 골라낼 필요 없이 AI가 알아서 분류해 한자리에 모아둡니다.',
-  },
+  const step3Query =
+    loungeType === 'club'
+      ? '설악산 영철 정상'
+      : loungeType === 'student'
+      ? '경주 영순 수학여행'
+      : '제주도 영순 노을';
+
+  const step3Chips =
+    loungeType === 'club'
+      ? ['인물: 영철 ✓', '장소: 설악산 ✓', '상황: 정상 ✓']
+      : loungeType === 'student'
+      ? ['인물: 영순 ✓', '장소: 경주 ✓', '상황: 수학여행 ✓']
+      : ['인물: 영순 ✓', '장소: 제주도 ✓', '상황: 노을 ✓'];
+
+  const step3MoreExamples =
+    loungeType === 'club'
+      ? '“가을 모임 단체사진”, “남한산성 뒤풀이”'
+      : loungeType === 'student'
+      ? '“운동장 체육대회”, “89년 졸업식 교실”'
+      : '“거실 민준 걸음마”, “공원 초코 산책”';
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+        <h3 className="text-[16.5px] sm:text-[18.5px] font-extrabold text-slate-900 tracking-tight break-keep">
+          우리 {roomLabel}이 정돈되고 찾아지는 3단계 과정
+        </h3>
+        <span className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[12px] font-semibold">
+          외부 클라우드 업로드 0% · 내가 확인한 사진만 반영
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+        {/* STEP 1: 자동 추천 & 내 눈으로 확인 */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold">
+                STEP 1
+              </span>
+              <span className="text-[11.5px] font-semibold text-teal-800">개인 사진 섞임 0%</span>
+            </div>
+            <h4 className="text-[14.5px] font-extrabold text-slate-900 break-keep pt-0.5">
+              얼굴 인식키 추천 ➔ 내 눈으로 확인
+            </h4>
+            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+              수천 장을 직접 뒤질 필요 없이 등록된 얼굴 인식키와 같은 날 풍경만 추려 추천합니다.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col gap-2 text-[12px]">
+            <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-between text-slate-700 font-semibold">
+              <span>내 PC · 폰 전체 사진첩</span>
+              <span className="text-slate-500 text-[11px]">수천 장</span>
+            </div>
+
+            <div className="text-center text-[11px] font-bold text-teal-700">
+              ↓ 얼굴 인식키 자동 분류
+            </div>
+
+            <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-dashed border-slate-300 flex items-center justify-between gap-2">
+              <span className="line-through text-slate-400">영수증 · 캡처 · 서류 · 개인 사진</span>
+              <span className="text-[11px] font-bold text-rose-700 shrink-0">자동 제외</span>
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-teal-50/90 border border-teal-300 space-y-1">
+              <div className="font-bold text-teal-950 flex items-center justify-between gap-1">
+                <span>✓ 인물 일치 ({step1PeopleExample})</span>
+                <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-white border border-teal-200 text-teal-800 shrink-0">
+                  추천됨
+                </span>
+              </div>
+              <div className="font-semibold text-teal-900 text-[11.5px]">
+                ✓ 같은 날 함께 찍은 여행·풍경 사진 포함
+              </div>
+              <div className="pt-1 mt-1 border-t border-teal-200/80 text-[11.5px] font-extrabold text-slate-900">
+                내가 보고 [✓ 확인] 누른 사진만 {roomLabel}으로 이동
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* STEP 2: 무클라우드 중복 제거 & 원본 1장 정돈 */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold">
+                STEP 2
+              </span>
+              <span className="text-[11.5px] font-semibold text-teal-800">클라우드 월세 0원</span>
+            </div>
+            <h4 className="text-[14.5px] font-extrabold text-slate-900 break-keep pt-0.5">
+              각자 기기 속 ‘{roomLabel}’에 원본 1장 정돈
+            </h4>
+            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+              클라우드에 다 같이 올리다 뒤섞이지 않고, 겹치는 사진은 최고화질 원본 1장으로 합쳐집니다.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col gap-2 text-[12px]">
+            {step2Sources.map((src, idx) => (
+              <div
+                key={idx}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
+              >
+                <span className="text-slate-500">
+                  <strong className="text-slate-600">{src.from}</strong> · {src.desc}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-400 shrink-0">중복 정리</span>
+              </div>
+            ))}
+
+            <div className="px-2.5 py-1.5 rounded-lg bg-[#FFF7ED] border border-[#FDBA74] flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-900">내 폰·PC · 최고화질 촬영 원본</span>
+              <span className="px-1.5 py-0.5 rounded bg-[#EA580C] text-white text-[10.5px] font-bold shrink-0">
+                원본 채택 ✓
+              </span>
+            </div>
+
+            <div className="text-center text-[11px] font-bold text-teal-700">
+              ↓ 중복 0장 · 기간 만료 없음
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-teal-50/90 border-2 border-teal-600/80 text-center space-y-0.5">
+              <div className="text-[12.5px] font-extrabold text-slate-900">
+                각자의 PC·폰 안 전용 ‘{roomLabel}’ 완성
+              </div>
+              <div className="text-[11.5px] font-semibold text-teal-900">
+                가장 선명한 고화질 원본 단 1장씩만 깨끗하게 보관
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* STEP 3: 등록 이름 + 장소·상황 1초 검색 */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold">
+                STEP 3
+              </span>
+              <span className="text-[11.5px] font-semibold text-teal-800">실제 이름 직결</span>
+            </div>
+            <h4 className="text-[14.5px] font-extrabold text-slate-900 break-keep pt-0.5">
+              이름 + 장소·상황으로 1초 검색
+            </h4>
+            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+              일반 검색과 달리 얼굴 인식키에 등록한 이름을 넣어 누구와 어디서 찍었는지 바로 찾습니다.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col gap-2.5 text-[12px]">
+            <div className="px-3 py-2 rounded-lg bg-slate-50 border-2 border-slate-300 flex items-center justify-between gap-2">
+              <span className="font-extrabold text-slate-900 text-[13px] truncate">
+                “{step3Query}”
+              </span>
+              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold shrink-0">
+                1초 소환
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {step3Chips.map((chip) => (
+                <span
+                  key={chip}
+                  className="px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11px] font-bold"
+                >
+                  {chip}
+                </span>
+              ))}
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-[#FFF7ED] border border-[#FDBA74] space-y-1">
+              <div className="font-extrabold text-[#9A3412] text-[12px]">
+                ✓ 수만 장 속 일치하는 원본 사진 즉시 소환
+              </div>
+              <div className="text-[11.5px] text-slate-700 font-medium break-keep">
+                다른 검색 예시: {step3MoreExamples}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export const SampleSharedRoomExperienceCard: React.FC<{
@@ -91,9 +237,6 @@ export const SampleSharedRoomExperienceCard: React.FC<{
   const faceClusters = useSaySeeStore((s) => s.faceClusters);
   const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
   const [showOnboardingPreview, setShowOnboardingPreview] = useState(false);
-  const [previewSubTab, setPreviewSubTab] = useState<'experience' | 'cases'>('experience');
-  const [selectedGroupKey, setSelectedGroupKey] = useState<'summer2024' | 'outing2026'>('summer2024');
-  const [pickedSamplePhoto, setPickedSamplePhoto] = useState<string>(SAMPLE_FAMILY_PHOTOS[0]);
   const [passportTick, setPassportTick] = useState(0);
 
   useEffect(() => {
@@ -157,12 +300,6 @@ export const SampleSharedRoomExperienceCard: React.FC<{
     );
   }
 
-  const photoShareCase = SHOWROOM_BEFORE_AFTER_MENU_CASES.find((c) => c.id === 'photo-share');
-  const activeSampleGroup =
-    SAMPLE_FAMILY_GROUPS.find((g) => g.key === selectedGroupKey) || SAMPLE_FAMILY_GROUPS[0];
-  const activeSampleMeta =
-    SAMPLE_PHOTO_CAPTIONS[pickedSamplePhoto] || SAMPLE_PHOTO_CAPTIONS[SAMPLE_FAMILY_PHOTOS[0]];
-
   const dedicatedRoomLabel =
     loungeType === 'club' ? '모임방' : loungeType === 'student' ? '동창회방' : '가족방';
   const targetPhotoLabel =
@@ -170,7 +307,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
 
   return (
     <div className="flex flex-col gap-5" data-allow-secretary-jump="true">
-      {/* 1단: 첫 방문 게스트 & 미개설(0장) 상태 전용 기본 안내 + 행동 시작 카드 */}
+      {/* 1단: 첫 방문 게스트 & 미개설(0장) 상태 전용 기본 안내 카드 */}
       <section className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-6">
         <div className="flex flex-col gap-2">
           <h2 className="text-[19px] sm:text-[22px] font-extrabold text-slate-900 tracking-tight break-keep">
@@ -183,7 +320,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
           </p>
         </div>
 
-        {/* 3대 핵심 가치 요약 카드 (2귀신 스타일 3열 정돈) */}
+        {/* 3대 핵심 가치 요약 카드 (3열 정돈) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-2.5">
             <div className="flex flex-col gap-1.5">
@@ -191,7 +328,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
                 <span className="text-[13.5px] font-bold text-slate-900">
                   1. 얼굴 인식키 자동 추천 & 내가 확인 후 정리
                 </span>
-                <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold shrink-0">
+                <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold shrink-0 whitespace-nowrap">
                   피로감 0%
                 </span>
               </div>
@@ -272,7 +409,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
         </div>
       </section>
 
-      {/* 2단: 위 설명 섹션과 분리된 하단 액션 섹션 (좌측: 샘플 미리보기 토글 / 우측 끝: 방 만들기) + 같은 섹션 내 바로 아래 펼침 */}
+      {/* 2단: 위 설명 섹션과 분리된 하단 액션 섹션 (좌측: 작동 방식 한눈에 보기 / 우측 끝: 방 만들기) + 같은 섹션 내 인포그래픽 브리핑 펼침 */}
       <section className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
@@ -285,8 +422,8 @@ export const SampleSharedRoomExperienceCard: React.FC<{
             }`}
           >
             {showOnboardingPreview
-              ? `샘플 ${dedicatedRoomLabel} 미리보기 접기 ▴`
-              : `온보딩 샘플 ${dedicatedRoomLabel} 미리보기 ▾`}
+              ? `${dedicatedRoomLabel} 작동 방식 접기 ▴`
+              : `${dedicatedRoomLabel} 작동 방식 한눈에 보기 ▾`}
           </button>
 
           <button
@@ -303,184 +440,15 @@ export const SampleSharedRoomExperienceCard: React.FC<{
 
         {showOnboardingPreview && (
           <div className="pt-5 border-t border-slate-200 flex flex-col gap-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[11.5px] font-bold">
-                  온보딩 미리보기 · 가입 없이 체험
-                </span>
-                <span className="text-[12.5px] text-slate-500 font-medium">
-                  실제 사진방이 만들어졌을 때 어떻게 보이고 정리되는지 미리 확인해 보세요
-                </span>
-              </div>
-              <h3 className="text-[17px] sm:text-[19px] font-extrabold text-slate-900">
-                가족 · 동호회 · 동창회 사진 공유방 미리보기
-              </h3>
-            </div>
+            <PhotoShareInfographicBriefing
+              loungeType={loungeType}
+              dedicatedRoomLabel={dedicatedRoomLabel}
+            />
 
-            <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setPreviewSubTab('experience')}
-                className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-bold cursor-pointer transition-colors ${
-                  previewSubTab === 'experience'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                샘플 사진방 눌러보기
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewSubTab('cases')}
-                className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-bold cursor-pointer transition-colors ${
-                  previewSubTab === 'cases'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Before vs After 비교
-              </button>
-            </div>
-          </div>
-
-          {previewSubTab === 'experience' ? (
-            <div className="flex flex-col gap-4">
-              {/* 샘플 묶음 선택 탭 */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[12.5px] font-semibold text-slate-500">
-                    자동 분류된 샘플 묶음:
-                  </span>
-                  {SAMPLE_FAMILY_GROUPS.map((grp) => {
-                    const active = grp.key === selectedGroupKey;
-                    return (
-                      <button
-                        key={grp.key}
-                        type="button"
-                        onClick={() => {
-                          setSelectedGroupKey(grp.key);
-                          setPickedSamplePhoto(grp.photos[0]);
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-[12.5px] font-semibold border cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-teal-600 text-white border-teal-600'
-                            : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
-                        }`}
-                      >
-                        {grp.label} ({grp.photos.length}장)
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 샘플 사진 썸네일 그리드 + 우측 상세 비교 스테이지 */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="lg:col-span-7 flex flex-col gap-2.5">
-                  <div className="text-[12.5px] font-semibold text-slate-700">
-                    사진을 클릭하면 우측에서 자동 분류 이유와 원본 보관 방식을 확인할 수 있습니다
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {activeSampleGroup.photos.map((fileName) => {
-                      const isPicked = pickedSamplePhoto === fileName;
-                      const meta = SAMPLE_PHOTO_CAPTIONS[fileName];
-                      return (
-                        <button
-                          key={fileName}
-                          type="button"
-                          onClick={() => setPickedSamplePhoto(fileName)}
-                          className={`group relative aspect-[4/3] sm:aspect-square rounded-xl overflow-hidden border-2 text-left cursor-pointer transition-all ${
-                            isPicked
-                              ? 'border-teal-600 ring-2 ring-teal-500/30 shadow-sm'
-                              : 'border-slate-200 hover:border-slate-400 opacity-90 hover:opacity-100'
-                          }`}
-                        >
-                          <img
-                            src={`${SAMPLE_FAMILY_THUMB_BASE}${fileName}`}
-                            alt={meta?.title || '샘플 사진'}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white text-[10px] font-semibold">
-                            {meta?.badge || '자동 분류'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5 p-4 rounded-xl bg-white border border-slate-200 flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11.5px] font-bold">
-                      {activeSampleMeta.badge}
-                    </span>
-                    <span className="text-[11.5px] text-slate-500 font-medium">
-                      만료 기간 없음 · 원본 화질
-                    </span>
-                  </div>
-                  <div className="aspect-[16/10] w-full rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
-                    <img
-                      src={`${SAMPLE_FAMILY_THUMB_BASE}${pickedSamplePhoto}`}
-                      alt={activeSampleMeta.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <h4 className="text-[15px] font-bold text-slate-900 break-keep">
-                      {activeSampleMeta.title}
-                    </h4>
-                    <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-                      {activeSampleMeta.desc}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-4 space-y-2">
-                  <div className="text-[13px] font-bold text-rose-800">
-                    Before (일반 메신저 단톡방 공유의 불편함)
-                  </div>
-                  <ul className="space-y-1.5 text-[13px] text-slate-700 leading-relaxed break-keep list-disc pl-4">
-                    {(photoShareCase?.beforeItems || [
-                      '메신저로 보낸 사진은 압축되어 화질이 저하되고, 일정 기간이 지나면 "만료된 파일입니다"가 떠서 다운로드 불가',
-                      '수백 장의 여행·모임 사진을 내가 다시 일일이 골라 업로드하느라 피로감이 큼',
-                    ]).map((bi, idx) => (
-                      <li key={idx}>{bi}</li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-200 p-4 space-y-2">
-                  <div className="text-[13px] font-bold text-teal-800">
-                    After (귀신같이 자동 분류 사진방)
-                  </div>
-                  <ul className="space-y-1.5 text-[13px] text-slate-800 font-medium leading-relaxed break-keep list-disc pl-4">
-                    {(photoShareCase?.afterItems || [
-                      'AI가 가족·모임 사진과 같은 날 찍은 풍경 사진을 자동으로 추려주어 확인 한 번이면 전용 공간으로 즉시 정리',
-                      '만료 없는 원본 화질 그대로 보관하며 인물·장소·날짜로 1초 만에 검색',
-                    ]).map((ai, idx) => (
-                      <li key={idx}>{ai}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-              {photoShareCase?.hookLine && (
-                <div className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[13px] font-semibold text-slate-800 break-keep">
-                  {photoShareCase.hookLine}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 미리보기 하단: 다음 단계(내 가족방 만들어 보기) 직결 CTA */}
-          <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[13px] font-semibold text-slate-700 break-keep">
-              미리보기로 확인하셨다면, 이제 내 기기에 자동 분류된 사진으로 우리 {roomTypeKo} 사진방을 바로 만들어 보세요.
-            </span>
+            <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[13px] font-semibold text-slate-700 break-keep">
+                작동 방식을 확인하셨다면, 내 기기에 자동 분류된 사진으로 우리 {roomTypeKo} 사진방을 바로 만들어 보세요.
+              </span>
               <button
                 type="button"
                 onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}

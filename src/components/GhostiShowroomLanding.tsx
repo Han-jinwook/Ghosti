@@ -9,11 +9,7 @@ import { useSaySeeStore } from '../store/useSaySeeStore';
 import { Z_CORE_ZIP_URL, LATEST_Z_CORE_VERSION } from '../services/zCoreBridge';
 import { playBabyGhostChime } from './OnboardingModal';
 import { GhostiBrandLogo } from './GhostiBrandLogo';
-import {
-  SAMPLE_FAMILY_PHOTOS,
-  SAMPLE_FAMILY_GROUPS,
-  SAMPLE_FAMILY_THUMB_BASE,
-} from '../domains/free_photo_share/SampleSharedRoomExperienceCard';
+import { PhotoShareInfographicBriefing } from '../domains/free_photo_share/SampleSharedRoomExperienceCard';
 
 import {
   PATENTS_FILED,
@@ -1008,47 +1004,8 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                 {/* ③ 귀신비서 샘플 체험 (실제 본 앱 4+1 PC 손보기 성적표 + 사진 4대 스마트 정리와 100% 동일 구조) */}
                 {demoTab === 'clean' && <ShowroomSecretaryDemo />}
 
-                {/* ④ 사진 공유 샘플 체험 */}
-                {demoTab === 'share' && (
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[13.5px] font-semibold text-slate-900">
-                        가족 · 모임 공유방 안내
-                      </div>
-                      <span className="text-[11.5px] text-slate-500">만료 없는 원본 공유 앨범</span>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="rounded-xl bg-white border border-slate-200 p-3.5 space-y-1">
-                        <div className="text-[12.5px] font-semibold text-slate-800">
-                          일반 메신저 대화방의 사진 만료 · 화질 저하 문제
-                        </div>
-                        <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-                          메신저로 주고받은 사진은 일정 기간이 지나면 다운로드 기간이 만료되거나 해상도가 압축되어 원본 보관이 어렵습니다.
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px] break-keep">
-                        <div className="rounded-lg bg-white p-4 border border-slate-200 space-y-1.5">
-                          <div className="font-semibold text-slate-700">일반 메신저 대화방</div>
-                          <div className="text-slate-500 text-[12.5px] leading-relaxed">
-                            · 전송 시 화질 압축<br />
-                            · 일정 기간 경과 후 만료<br />
-                            · 예전 사진을 인물·상황으로 찾기 어려움
-                          </div>
-                        </div>
-                        <div className="rounded-lg bg-white p-4 border border-slate-900 space-y-1.5">
-                          <div className="font-semibold text-slate-900">귀신같이 사진 공유방</div>
-                          <div className="text-slate-700 text-[12.5px] leading-relaxed">
-                            · 원본 해상도 그대로 보관<br />
-                            · 초대 링크로 간편 합류<br />
-                            · 날짜·인물·장면별 빠른 검색 지원
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                {/* ④ 사진 공유 작동 방식 3단계 인포그래픽 브리핑 (앱 내부 사진방과 100% 동일 SSOT) */}
+                {demoTab === 'share' && <PhotoShareInfographicBriefing loungeType="family" />}
               </div>
             )}
                       </>
