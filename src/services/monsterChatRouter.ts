@@ -884,7 +884,7 @@ export async function callMonsterLowCostLlmJson(params: {
     '    "action": "실행할 코어 액션 요약 영문 코드",',
     '    "params": { "keyword": "추출 키워드(선택)", "siteName": "사이트명(선택)", "targetUrl": "https://...(선택)", "repairSymptom": "수리 증상(선택)" }',
     '  },',
-    '  "followUpSuggestions": ["귀신비서가 실제로 즉시 실행할 수 있는 손보기·순정백신·복원기록·귀신검색 반말 버튼 문구 1~2개 (~해줘, ~보여줘 — 사설 백신 추천·쇼핑몰 링크 추천 등 정책 외 문구 생성 절대 금지)"]',
+    '  "followUpSuggestions": ["귀신비서가 실제로 즉시 실행할 수 있는 손보기·순정백신·복원기록·귀신검색·얼굴 인식키 반말 버튼 문구 1~2개 (~해줘, ~보여줘 — 구버전 용어인 여권/귀신계 여권, 사설 백신 추천, 쇼핑몰 링크 추천 등 정책 외 문구 생성 절대 금지)"]',
     '}',
   ].join('\n');
 
@@ -5199,7 +5199,7 @@ export async function processUnifiedMonsterChatQuery(params: {
     ) &&
     clean.length >= 2 &&
     clean.length <= 30 &&
-    !/바탕화면|다운로드|휴지통|사진|동영상|문서|복원|부팅|시작\s*프로그램|사양|편의 기능|여권/i.test(clean);
+    !/바탕화면|다운로드|휴지통|사진|동영상|문서|복원|부팅|시작\s*프로그램|사양|편의 기능|인식키|여권/i.test(clean);
 
   // [죽은 시작프로그램 잔여 등록 흔적 정리 요청 ("이미 삭제되고 시작 목록에만 남은 프로그램 삭제" 등) 전용 처리]
   const isOrphanStartupCleanQuery =
