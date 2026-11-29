@@ -253,7 +253,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
       title: '2. 귀신검색',
       priceNote: '평생 0원',
       headline: '파일 이름 몰라도, 열지 않고 1초 소환',
-      subline: '계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 Ctrl+0으로 열지 않고 1초 만에 찾아줍니다.',
+      subline: '계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 아기귀신 호출(Ctrl+0)로 열지 않고 1초 만에 찾아줍니다.',
     },
     share: {
       label: '사진 공유',
