@@ -205,9 +205,8 @@ def scan_windows_recycle_bin(query: str = "", max_results: int = 25) -> Dict[str
 
 
 def scan_folder_tree_metadata(target_path: str = "", max_items: int = 80) -> Dict[str, Any]:
-    """바탕화면·다운로드 정리 후보 실측 스캔 (파일 본문 미열람). target_path='downloads'|'desktop' 지원"""
-    kind = "DOWNLOAD_INSTALLERS" if "download" in (target_path or "").lower() else "FOLDER_REORG"
-    return safe.scan_cleanup_candidates(kind, max_items=max_items)
+    """바탕화면 정리 후보 실측 스캔 (파일 본문 미열람). 다운로드 폴더는 검색 인덱싱 스캔만 수행하고 파일 이동/정리에서는 제외한다."""
+    return safe.scan_cleanup_candidates("FOLDER_REORG", max_items=max_items)
 
 
 def list_restore_points_with_precheck() -> Dict[str, Any]:

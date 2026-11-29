@@ -136,7 +136,6 @@ export interface MonsterStudioSupportPayload {
 
 export type MonsterLlmIntent =
   | 'CLEANUP_FOLDER_REORG'
-  | 'CLEANUP_DOWNLOAD_INSTALLERS'
   | 'MISSING_FILE_TRACE'
   | 'OFFICE_CRASH_RECOVER'
   | 'DESKTOP_SHORTCUT'
@@ -169,7 +168,7 @@ export interface MonsterCleanupItem {
 }
 
 export interface MonsterCleanupPreviewPayload {
-  cleanupType: 'FOLDER_REORG' | 'DOWNLOAD_INSTALLERS' | 'WINDOWS_TEMP_JUNK';
+  cleanupType: 'FOLDER_REORG' | 'WINDOWS_TEMP_JUNK';
   summaryTitle: string;
   userPrompt: string;
   targetFolderLabel: string;
@@ -879,7 +878,7 @@ export async function callMonsterLowCostLlmJson(params: {
     '5. 반드시 아래 JSON 스키마 하나만 순수 JSON으로 출력하세요 (마크다운 코드블록 없이 { 로 시작해서 } 로 끝낼 것):',
     '{',
     '  "replyKo": "따뜻하고 상냥한 귀신비서 애교 해요체(~했어요!, ~해 드릴게요!) 1~2문장 답변 (짧은 공감 + 실측 핵심 결론)",',
-    '  "intent": "CLEANUP_FOLDER_REORG" | "CLEANUP_DOWNLOAD_INSTALLERS" | "MISSING_FILE_TRACE" | "OFFICE_CRASH_RECOVER" | "DESKTOP_SHORTCUT" | "RESTORE_POINTS_LIST" | "PC_SPEC_CONSULTATION" | "STARTUP_INSPECT" | "OS_REPAIR_ACTION" | "SEARCH_ROUTING" | "BATON_TOUCH_CUTOFF" | "GENERAL_CONVERSATION",',
+    '  "intent": "CLEANUP_FOLDER_REORG" | "MISSING_FILE_TRACE" | "OFFICE_CRASH_RECOVER" | "DESKTOP_SHORTCUT" | "RESTORE_POINTS_LIST" | "PC_SPEC_CONSULTATION" | "STARTUP_INSPECT" | "OS_REPAIR_ACTION" | "SEARCH_ROUTING" | "BATON_TOUCH_CUTOFF" | "GENERAL_CONVERSATION",',
     '  "zCoreCommand": {',
     '    "endpoint": "/__zcore/cleanup-scan" | "/__zcore/omni-trace" | "/__zcore/forensic-scan" | "/__zcore/create-shortcut" | "/__zcore/restore-points" | "/__zcore/pc-spec" | "/__zcore/os-inspect" | "/__zcore/execute" | "NONE",',
     '    "action": "실행할 코어 액션 요약 영문 코드",',
@@ -3763,7 +3762,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       return reply(sourceTab, msgText, {
         healthRecordIssued: execRes.healthRecord,
         followUpSuggestions: [          '속도 개선된거야?',
-          '바탕화면이랑 다운로드 폴더 정리할 파일도 봐줘',
+          '바탕화면 정리할 파일도 봐줘',
         ],
       });
     }
@@ -3871,9 +3870,9 @@ export async function processUnifiedMonsterChatQuery(params: {
       const totalBytes = Number(scanNowData?.totalBytes ?? 0);
       const preview: MonsterCleanupPreviewPayload = {
         cleanupType: 'FOLDER_REORG',
-        summaryTitle: '바탕화면·다운로드 임시·설치파일 정리 미리보기',
+        summaryTitle: '바탕화면 임시·설치파일 정돈 미리보기',
         userPrompt: clean,
-        targetFolderLabel: '바탕화면·다운로드 폴더',
+        targetFolderLabel: '바탕화면',
         moveCount: scannedItems.length,
         totalBytes,
         reclaimSizeLabel: `총 ${formatBytes(totalBytes)}`,
@@ -3881,7 +3880,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         sampleFiles: scannedItems.map(
           (i) => `${i.name} (${i.folderLabel} · ${formatBytes(i.sizeBytes)} · ${i.ageDays}일 전)`
         ),
-        previewDescriptionKo: `승인 시 바탕화면·다운로드 폴더의 설치·임시파일 ${scannedItems.length}건을 '기타_정리함'으로 안전하게 모아드립니다.`,
+        previewDescriptionKo: `승인 시 바탕화면의 설치·임시파일 ${scannedItems.length}건을 '기타_정리함'으로 안전하게 모아드립니다.`,
         approved: false,
       };
       return reply(
@@ -3895,7 +3894,7 @@ export async function processUnifiedMonsterChatQuery(params: {
     }
     if (lastApprovedCleanupMsgEarly?.cleanupPreview) {
       const prevRid = lastApprovedCleanupMsgEarly.cleanupPreview.createdRestoreId || '#1';
-      const doneMsg = ` **이미 바탕화면·다운로드 임시 설치파일 정리가 완료되었습니다!**\n• 정리 건수: **${lastApprovedCleanupMsgEarly.cleanupPreview.moveCount}건** (\`'기타_정리함'\`안전 보관 완료)\n• 복원 번호: **\`[${prevRid} 복원 기록]\`**\n우측 상단 **[복원 기록]** 버튼을 누르시거나 채팅창에 **"원래대로 되돌려줘"**라고 입력하시면 원래 위치로 복원됩니다.`;
+      const doneMsg = ` **이미 바탕화면 파일 정돈이 완료되었습니다!**\n• 정리 건수: **${lastApprovedCleanupMsgEarly.cleanupPreview.moveCount}건** (\`'기타_정리함'\`안전 보관 완료)\n• 복원 번호: **\`[${prevRid} 복원 기록]\`**\n우측 상단 **[복원 기록]** 버튼을 누르시거나 채팅창에 **"원래대로 되돌려줘"**라고 입력하시면 원래 위치로 복원됩니다.`;
       speak('이미 정리가 완료되어 복원 기록에 보관되어 있습니다.');
       return reply(sourceTab, doneMsg, {
         followUpSuggestions: [          '최근 [복원 기록] 보여줘',
@@ -3904,8 +3903,8 @@ export async function processUnifiedMonsterChatQuery(params: {
       });
     }
     const doneCleanMsg =
-      ' **바탕화면·다운로드 폴더 스캔 및 정리가 완료되었습니다!**\n현재 이동할 불필요 임시·설치파일이 **0건**으로 모든 파일이 깨끗하게 정리된 상태입니다. 우측 상단 **[복원 기록]** 버튼에서 언제든 이전 정리·복원 내역을 확인하고 원래 위치로 되돌리실 수 있습니다.';
-    speak('바탕화면과 다운로드 폴더 정리가 완료되었습니다.');
+      ' **바탕화면 스캔 및 정돈이 완료되었습니다!**\n현재 이동할 불필요 임시·설치파일이 **0건**으로 모든 파일이 깨끗하게 정리된 상태입니다. 우측 상단 **[복원 기록]** 버튼에서 언제든 이전 정리·복원 내역을 확인하고 원래 위치로 되돌리실 수 있습니다.';
+    speak('바탕화면 파일 정돈이 완료되었습니다.');
     return reply(sourceTab, doneCleanMsg, {
       followUpSuggestions: [        '최근 [복원 기록] 보여줘',
         '지금 PC가 좀 느린데 1초 건강검진 해줘',
@@ -3975,7 +3974,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         )
       );
       const msgText = res.ok
-        ? ` **네! 방금 말씀하신 바탕화면·다운로드 정리(${preview.moveCount}건)를 즉시 실행 완료했습니다!**\n• ${res.message}\n•  **블랙박스 승인 기록 완료** — 복원 번호: \`${res.restoreId}\`\n우측 상단 **[복원 기록]** 버튼을 누르시거나 **"원래대로 되돌려줘"**라고 입력하시면 원래 자리로 복원됩니다.`
+        ? ` **네! 방금 말씀하신 바탕화면 파일 정돈(${preview.moveCount}건)을 즉시 실행 완료했습니다!**\n• ${res.message}\n•  **블랙박스 승인 기록 완료** — 복원 번호: \`${res.restoreId}\`\n우측 상단 **[복원 기록]** 버튼을 누르시거나 **"원래대로 되돌려줘"**라고 입력하시면 원래 자리로 복원됩니다.`
         : res.message;
       speak(res.ok ? '네, 방금 정리를 완료하고 복원 기록에 안전하게 보관했습니다.' : res.message);
       return reply(sourceTab, msgText, {
@@ -3988,7 +3987,7 @@ export async function processUnifiedMonsterChatQuery(params: {
     if (lastApprovedCleanupMsgEarly?.cleanupPreview) {
       const cp = lastApprovedCleanupMsgEarly.cleanupPreview;
       const rid = cp.createdRestoreId || '#1';
-      const verifiedMsg = ` **네! 바탕화면·다운로드 임시파일 정리가 정상적으로 완료되었습니다.**\n• 정리 내역: **${cp.summaryTitle}** (${cp.moveCount}건  \`'기타_정리함'\`안전 이동 완료)\n• 복원 번호: **\`[${rid} 복원 기록]\`** (승인 발화: \`"${cp.approvedTypedText || '응 진행해'}"\`)\n• 우측 상단 **[복원 기록]** 버튼을 누르시거나 채팅창에 **"원래대로 되돌려줘"**라고 입력하시면 원래 위치로 복원됩니다!`;
+      const verifiedMsg = ` **네! 바탕화면 임시파일 정돈이 정상적으로 완료되었습니다.**\n• 정리 내역: **${cp.summaryTitle}** (${cp.moveCount}건  \`'기타_정리함'\`안전 이동 완료)\n• 복원 번호: **\`[${rid} 복원 기록]\`** (승인 발화: \`"${cp.approvedTypedText || '응 진행해'}"\`)\n• 우측 상단 **[복원 기록]** 버튼을 누르시거나 채팅창에 **"원래대로 되돌려줘"**라고 입력하시면 원래 위치로 복원됩니다!`;
       speak(`네, 정리가 완료되어 ${rid} 복원 기록에 안전하게 보관되어 있습니다.`);
       return reply(sourceTab, verifiedMsg, {
         followUpSuggestions: [          '최근 [복원 기록] 보여줘',
@@ -4005,7 +4004,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         cardKind: 'RESTORE_POINTS_LIST',
         restorePoints: points,
         followUpSuggestions: [          '1번 복원해줘',
-          '바탕화면이랑 다운로드 임시 설치파일 정리해줘',
+          '바탕화면 정리할 파일 봐줘',
         ],
       });
     }
@@ -4098,12 +4097,12 @@ export async function processUnifiedMonsterChatQuery(params: {
     );
     return reply(sourceTab, directFollowUpKo, {
       followUpSuggestions: alreadyCleaned
-        ? [            '바탕화면이랑 다운로드 폴더 정리할 파일도 봐줘',
+        ? [            '바탕화면 정리할 파일도 봐줘',
             '방금 한 거 되돌려줘 (복원 기록 확인)',
           ]
         : [            '응 정리해줘',
             '응 진행해',
-            '바탕화면이랑 다운로드 폴더 정리할 파일 봐줘',
+            '바탕화면 정리할 파일 봐줘',
           ],
     });
   }
@@ -5290,7 +5289,7 @@ export async function processUnifiedMonsterChatQuery(params: {
             '요즘 컴퓨터가 좀 느린데 내 사양이랑 상태 봐줘',
           ]
         : [            '요즘 컴퓨터가 좀 느린데 내 사양이랑 상태 봐줘',
-            '바탕화면이랑 다운로드 폴더 정리할 파일 봐줘',
+            '바탕화면 정리할 파일 봐줘',
           ],
     });
   }
@@ -5392,7 +5391,7 @@ export async function processUnifiedMonsterChatQuery(params: {
           ? `현재 Windows **[휴지통]**에 **${cnt}개 항목(총 ${szLbl})**이 안전하게 보관 중이에요. (현재 C드라이브 여유 공간: **${cFree}GB**)\n\n 휴지통에 보관 중일 때는 C드라이브 남은 용량 숫자가 그대로 유지됩니다. 이상이 없거나 지금 바로 여유 공간(+${szLbl})을 확보하시려면 실수 방지를 위해 채팅창에 직접 **\`"휴지통 비워줘"\`**라고 타이핑해 주세요!`
           : `현재 Windows **[휴지통]**이 **0개(0B)**로 깨끗하게 비어 있어요! (C드라이브 여유 공간: **${cFree}GB**)`;
       return reply(sourceTab, infoKo, {
-        followUpSuggestions: ['윈도우 임시파일(Temp) 정리할 거 봐줘', '바탕화면·다운로드 정리할 파일 봐줘'],
+        followUpSuggestions: ['윈도우 임시파일(Temp) 정리할 거 봐줘', '바탕화면 정리할 파일 봐줘'],
       });
     }
   }
@@ -5691,7 +5690,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         userQuestion: clean,
       },
       followUpSuggestions: [        '내 컴퓨터 사양으로 영상편집이나 게임 잘 돌아가는지 봐 주세요',
-        '다운로드 폴더 방치된 설치파일 정리해 주세요',
+        '바탕화면 정리할 파일 봐 주세요',
         '어제 보던 파일이 사라졌는데 찾아 주세요',
       ],
     });
@@ -5825,7 +5824,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       llmActionJson: llmDecision!,
       followUpSuggestions:
         defaultFollowUps || [          '내 PC 사양이랑 남은 용량 진단해 줘',
-          '바탕화면이랑 다운로드 폴더 정리할 파일 봐줘',
+          '바탕화면 정리할 파일 봐줘',
           '어제 보던 파일이 사라졌는데 찾아줘',
         ],
     });
@@ -5860,7 +5859,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         `${llmIntro} 아직 [복원 기록]이 없습니다. 귀신비서로 정리·바로가기·복구를 실행하면 그때마다 되돌리기용 번호가 여기에 남습니다.`,
         {
           llmActionJson: actionJson,
-          followUpSuggestions: defaultFollowUps || [            '바탕화면이랑 다운로드 폴더 정리할 게 있는지 봐줘',
+          followUpSuggestions: defaultFollowUps || [            '바탕화면 정리할 게 있는지 봐줘',
             '자주 가는 사이트 바탕화면 바로가기 만들어줘',
           ],
         }
@@ -6288,9 +6287,9 @@ export async function processUnifiedMonsterChatQuery(params: {
     );
   }
 
-  // 4) 대화형 폴더 정리 / 다운로드 설치파일 / 시작프로그램 점검
-  // ⚠️ 절대 금지 가드: 유저가 바탕화면/다운로드/폴더/파일을 명시하지 않고 단순히 "속도 개선된거야?", "정리 잘 됐어?", "빨라졌어?" 같은
-  //    속도·상태 확인 질문을 했을 때는 LLM이 CLEANUP_FOLDER_REORG를 반환하더라도 절대 다운로드 .zip/파일 정리 스캔으로 들어가지 않음!
+  // 4) 대화형 바탕화면 정리 / 시작프로그램 점검
+  // ⚠️ 절대 금지 가드: 유저가 바탕화면/폴더/파일을 명시하지 않고 단순히 "속도 개선된거야?", "정리 잘 됐어?", "빨라졌어?" 같은
+  //    속도·상태 확인 질문을 했을 때는 LLM이 CLEANUP_FOLDER_REORG를 반환하더라도 절대 파일 정리 스캔으로 들어가지 않음!
   const isSpeedOrStatusQuestionNotFolderCleanup =
     !/바탕화면|다운로드|폴더|설치\s*파일|잡파일|스크린샷|\.exe|\.zip|\.apk|\.msi/i.test(clean) &&
     /(속도|개선|빨라|세이브|점유율|부하|상태\s*어때|상태\s*봐|사양|스펙|잘\s*됐|된\s*거야|된거야|된\s*건가|한\s*거야|한거야|한\s*건가|메모리|램|ram|cpu)/i.test(clean);
@@ -6306,7 +6305,6 @@ export async function processUnifiedMonsterChatQuery(params: {
     !isCloudOrWorkShareFaqNotFolderCleanup &&
     !isSmartArchiveQueryNotFolderCleanup &&
     (llmDecision?.intent === 'CLEANUP_FOLDER_REORG' ||
-      llmDecision?.intent === 'CLEANUP_DOWNLOAD_INSTALLERS' ||
       llmDecision?.intent === 'STARTUP_INSPECT' ||
       llmDecision?.zCoreCommand?.endpoint === '/__zcore/cleanup-scan' ||
       (!hasLlm &&
@@ -6332,7 +6330,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         intent: 'STARTUP_INSPECT',
         zCoreCommand: { endpoint: '/__zcore/os-inspect', action: 'INSPECT_STARTUP_PROGRAMS' },
         followUpSuggestions: [          '지금 바로 애드웨어·보안모듈 강제종료 및 속도 최적화 정리해줘',
-          '다운로드 폴더에 쌓인 설치파일도 정리해줘',
+          '바탕화면 정리할 파일도 봐줘',
         ],
       };
       if (!r.ok) {
@@ -6377,22 +6375,31 @@ export async function processUnifiedMonsterChatQuery(params: {
           },
           llmActionJson: actionJson,
           followUpSuggestions: [            '지금 바로 애드웨어·보안모듈 강제종료 및 속도 최적화 정리해줘',
-            '다운로드 폴더 방치된 설치파일(.exe) 정리해줘',
             '바탕화면 잡파일 정리할 게 있는지 봐줘',
           ],
         }
       );
     }
 
-    const kind: MonsterCleanupPreviewPayload['cleanupType'] =
-      /다운로드|설치\s*파일|apk|exe|msi|찌꺼기|수상한/i.test(clean) ||
-      llmDecision?.intent === 'CLEANUP_DOWNLOAD_INSTALLERS'
-        ? 'DOWNLOAD_INSTALLERS'
-        : 'FOLDER_REORG';
+    if (/다운로드/.test(clean) && !/바탕화면/.test(clean)) {
+      const dlGuideMsg =
+        `다운로드 폴더는 개인별 문서·작업파일 보관 기준이 달라 파일을 임의로 옮기거나 건드리지 않아요! (다운로드 폴더 안의 문서나 사진은 **『2. 귀신검색(Ctrl+0)』**으로 단어만 치면 1초 만에 찾아드립니다.)\n\n` +
+        `대신 컴퓨터 속도와 눈앞 화면을 쾌적하게 해주는 **바탕화면 파일 정돈**이나 **메모리·임시 캐시 청소**를 도와드릴까요?`;
+      speak('다운로드 폴더는 개인별 보관 기준이 달라 파일을 임의로 옮기지 않고 귀신검색으로 일초 만에 찾아드립니다. 대신 바탕화면 정돈을 도와드릴까요?');
+      return reply(sourceTab, dlGuideMsg, {
+        followUpSuggestions: [
+          '바탕화면 정리할 파일 있는지 봐줘',
+          '윈도우 임시파일(Temp) 정리할 거 봐줘',
+          '내 컴퓨터 사양이랑 속도 진단해줘',
+        ],
+      });
+    }
+
+    const kind: MonsterCleanupPreviewPayload['cleanupType'] = 'FOLDER_REORG';
 
     const actionJson: MonsterLlmActionJson = llmDecision || {
-      replyKo: '절대 파일을 임의로 지우지 않고, 정리 대상 파일을 먼저 스캔해 보여드립니다.',
-      intent: kind === 'DOWNLOAD_INSTALLERS' ? 'CLEANUP_DOWNLOAD_INSTALLERS' : 'CLEANUP_FOLDER_REORG',
+      replyKo: '절대 파일을 임의로 지우지 않고, 바탕화면 정리 대상 파일을 먼저 스캔해 보여드립니다.',
+      intent: 'CLEANUP_FOLDER_REORG',
       zCoreCommand: {
         endpoint: '/__zcore/cleanup-scan',
         action: kind,
@@ -6410,9 +6417,8 @@ export async function processUnifiedMonsterChatQuery(params: {
     }>('/__zcore/cleanup-scan', postJson({ kind }));
 
     if (!r.ok || !r.data?.ok) {
-      const fallbackMsg = kind === 'DOWNLOAD_INSTALLERS'
-        ? '다운로드 폴더의 중복 파일과 대용량 영상·설치파일 정리 점검을 준비했습니다.'
-        : '바탕화면의 어지러운 스크린샷과 임시 파일을 안전하게 한곳으로 모아 정리하는 진단을 준비했습니다.';
+      const fallbackMsg =
+        '바탕화면의 어지러운 스크린샷과 임시·설치 파일을 안전하게 한곳으로 모아 정돈하는 진단을 준비했습니다.';
       speak(fallbackMsg);
       return reply(sourceTab, `${llmIntro} **[정리 진단 알림]**\n` + fallbackMsg, {
         llmActionJson: actionJson,
@@ -6423,16 +6429,12 @@ export async function processUnifiedMonsterChatQuery(params: {
       });
     }
     const items = r.data.items || [];
-    const folderLabel = kind === 'DOWNLOAD_INSTALLERS' ? '다운로드 폴더' : '바탕화면·다운로드 폴더';
+    const folderLabel = '바탕화면';
     const minAge = Number(r.data.minAgeDays ?? 0);
     const ruleText =
-      kind === 'DOWNLOAD_INSTALLERS'
-        ? minAge > 0
-          ? `${minAge}일 이상 지난 설치·압축파일(.exe/.msi/.apk/.zip)과 받다 만 파일`
-          : `방치된 설치·압축파일(.exe/.msi/.apk/.zip)과 받다 만 임시파일`
-        : minAge > 0
+      minAge > 0
         ? `${minAge}일 이상 지난 임시·압축·설치 파일(.tmp/.bak/.log/.zip/.exe 등)`
-        : `바탕화면·다운로드의 임시·압축·설치 파일(.tmp/.bak/.log/.zip/.exe 등)`;
+        : `바탕화면의 임시·압축·설치 파일(.tmp/.bak/.log/.zip/.exe 등)`;
     if (items.length === 0) {
       speak('정리할 후보 파일이 없습니다.');
       return reply(
@@ -6449,8 +6451,7 @@ export async function processUnifiedMonsterChatQuery(params: {
     const totalBytes = Number(r.data.totalBytes ?? 0);
     const cleanupPreview: MonsterCleanupPreviewPayload = {
       cleanupType: kind,
-      summaryTitle:
-        kind === 'DOWNLOAD_INSTALLERS' ? '다운로드 폴더 오래된 설치파일 정리' : '바탕화면·다운로드 잡파일 정리',
+      summaryTitle: '바탕화면 잡파일 정돈',
       userPrompt: clean,
       targetFolderLabel: folderLabel,
       moveCount: items.length,
@@ -6458,7 +6459,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       reclaimSizeLabel: `총 ${formatBytes(totalBytes)}`,
       items,
       sampleFiles: items.map((i) => `${i.name} (${i.folderLabel} · ${formatBytes(i.sizeBytes)} · ${i.ageDays}일 전)`),
-      previewDescriptionKo: `${folderLabel}에서 ${ruleText} ${items.length}건을 찾았습니다. 확인을 누르면 각 폴더 안의 '기타_정리함'으로 옮깁니다 (삭제 아님 · [복원 기록]으로 되돌리기 가능).`,
+      previewDescriptionKo: `${folderLabel}에서 ${ruleText} ${items.length}건을 찾았습니다. 확인을 누르면 바탕화면 안의 '기타_정리함'으로 옮깁니다 (삭제 아님 · [복원 기록]으로 되돌리기 가능).`,
     };
     const tipRes = pickNextShortformTipOnCompletion({ contextTag: 'cleanup', subscribedLounges: [] });
     speak('정리할 파일 목록을 확인했습니다. 내역을 보시고 응 정리해줘라고 입력해 주세요.');
@@ -6535,12 +6536,12 @@ export async function processUnifiedMonsterChatQuery(params: {
     return reply(sourceTab, directFollowUpKo, {
       llmActionJson: llmDecision || undefined,
       followUpSuggestions: alreadyCleaned
-        ? [            '바탕화면이랑 다운로드 폴더 정리할 파일도 봐줘',
+        ? [            '바탕화면 정리할 파일도 봐줘',
             '방금 한 거 되돌려줘 (복원 기록 확인)',
           ]
         : [            '응 정리해줘',
             '응 진행해',
-            '바탕화면이랑 다운로드 폴더 정리할 파일 봐줘',
+            '바탕화면 정리할 파일 봐줘',
           ],
     });
   }
@@ -6593,7 +6594,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       zCoreCommand: { endpoint: '/__zcore/pc-spec', action: 'MEASURE_REAL_PC_SPEC' },
       followUpSuggestions: [        '은행·관공서 보안절전',
         '보안프로그램 즉시 깨우기',
-        '바탕화면이랑 다운로드 폴더 정리할 파일 있는지 봐줘',
+        '바탕화면 정리할 파일 있는지 봐줘',
       ],
     };
 
@@ -6706,7 +6707,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       pcSpecPayload,
       llmActionJson: actionJson,
       followUpSuggestions: [        '지금 바로 애드웨어·보안모듈 강제종료 및 속도 최적화 정리해줘',
-        '바탕화면이랑 다운로드 폴더 정리해서 속도 높여줘',
+        '바탕화면 파일 정돈해서 속도 높여줘',
         '부팅할 때 켜지는 시작프로그램 목록도 보여줘',
       ],
     });
@@ -6876,7 +6877,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         llmDecision.followUpSuggestions?.length > 0
           ? llmDecision.followUpSuggestions
           : [              '내 PC 사양이랑 남은 용량 진단해 줘',
-              '바탕화면이랑 다운로드 폴더 정리할 파일 봐줘',
+              '바탕화면 정리할 파일 봐줘',
               '어제 보던 파일이 사라졌는데 찾아줘',
             ],
     });
@@ -6900,12 +6901,12 @@ export async function processUnifiedMonsterChatQuery(params: {
   }
   return reply(
     sourceTab,
-    `말씀하신 **"${clean}"** 내용을 확인했어요! 조금 더 구체적으로 말씀해 주시거나 아래 기능 중 원하시는 항목을 눌러 주세요.\n• **별명(닉네임) 확인·변경** (예: "은호라고 불러줘")\n• **사라진 파일 1초 추적·복구** · **다운로드/바탕화면 정리**\n• **내 PC 실측 사양 & 속도 진단** · **[복원 기록] 되돌리기**`,
+    `말씀하신 **"${clean}"** 내용을 확인했어요! 조금 더 구체적으로 말씀해 주시거나 아래 기능 중 원하시는 항목을 눌러 주세요.\n• **별명(닉네임) 확인·변경** (예: "은호라고 불러줘")\n• **사라진 파일 1초 추적·복구** · **바탕화면 정돈**\n• **내 PC 실측 사양 & 속도 진단** · **[복원 기록] 되돌리기**`,
     {
       shortformTip: tipRes.tip,
       followUpSuggestions: [
         '내 컴퓨터 실시간 사양으로 포토샵이랑 배그 잘 돌아가?',
-        '다운로드 폴더 방치된 설치파일(.exe/.apk) 미리보고 정리해 줘',
+        '바탕화면 어지러운 임시·설치파일 미리보고 정리해 줘',
         '최근 [복원 기록] 보여줘',
       ],
     }

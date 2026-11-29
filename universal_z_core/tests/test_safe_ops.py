@@ -88,16 +88,16 @@ class RecycleBinRoundTripTest(_TempEnv):
 
 class CleanupAndRestorePointTest(_TempEnv):
     def test_scan_preview_execute_and_rollback(self):
-        old_installer = self.make(self.downloads, "Setup_old.exe", b"MZ" * 100, age_days=30)
-        self.make(self.downloads, "Setup_new.exe", b"MZ", age_days=0)  # 최근 파일은 후보 아님
-        self.make(self.downloads, "report.docx", b"doc", age_days=30)  # 업무 문서는 후보 아님
-        scan = safe.scan_cleanup_candidates("DOWNLOAD_INSTALLERS")
+        old_installer = self.make(self.desktop, "Setup_old.exe", b"MZ" * 100, age_days=30)
+        self.make(self.downloads, "Setup_in_downloads.exe", b"MZ", age_days=30)  # 다운로드 폴더는 정리 대상 아님
+        self.make(self.desktop, "report.docx", b"doc", age_days=30)  # 업무 문서는 후보 아님
+        scan = safe.scan_cleanup_candidates("FOLDER_REORG")
         names = [i["name"] for i in scan["items"]]
         self.assertEqual(names, ["Setup_old.exe"])
-        res = safe.execute_cleanup_move([i["fullPath"] for i in scan["items"]], "설치파일 정리", "다운로드 정리해줘", "이동 1건")
+        res = safe.execute_cleanup_move([i["fullPath"] for i in scan["items"]], "바탕화면 파일 정돈", "바탕화면 정리해줘", "이동 1건")
         self.assertTrue(res["ok"], res)
         self.assertFalse(old_installer.exists())
-        moved = self.downloads / safe.CLEANUP_FOLDER_NAME / "Setup_old.exe"
+        moved = self.desktop / safe.CLEANUP_FOLDER_NAME / "Setup_old.exe"
         self.assertTrue(moved.exists())
         pre = safe.precheck_restore_points()
         self.assertEqual(pre["restorePoints"][0]["integrityStatus"], "FULL_RESTORABLE")
@@ -105,17 +105,20 @@ class CleanupAndRestorePointTest(_TempEnv):
         self.assertTrue(rb["ok"], rb)
         self.assertTrue(old_installer.exists())
         self.assertFalse(moved.exists())
-        # 두 번 되돌리기는 아무것도 하지 않음
-        self.assertFalse(safe.rollback_restore_point(res["restoreId"])["ok"])
+        # 두 번 되돌리기는 아무것도 하지 않고 alreadyRolledBack=True 반환
+        rb2 = safe.rollback_restore_point(res["restoreId"])
+        self.assertTrue(rb2["alreadyRolledBack"])
+        self.assertEqual(rb2["restoredCount"], 0)
 
     def test_cleanup_rejects_paths_outside_allowed_roots(self):
         outside = self.make(self.tmp, "important.exe", b"MZ")
-        sub = self.downloads / "sub"
+        dl_file = self.make(self.downloads, "dl_file.exe", b"MZ")
+        sub = self.desktop / "sub"
         sub.mkdir()
         nested = self.make(sub, "nested.exe", b"MZ")
-        res = safe.execute_cleanup_move([str(outside), str(nested)], "x", "x", "x")
+        res = safe.execute_cleanup_move([str(outside), str(dl_file), str(nested)], "x", "x", "x")
         self.assertFalse(res["ok"])
-        self.assertTrue(outside.exists() and nested.exists())
+        self.assertTrue(outside.exists() and dl_file.exists() and nested.exists())
 
     def test_legacy_demo_restore_point_is_purged(self):
         safe.RESTORE_POINTS_FILE.write_text(

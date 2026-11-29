@@ -7,7 +7,7 @@
   1. 유저 파일은 절대 영구 삭제하지 않는다. 지우기 = Windows OS 기본 휴지통 이동(SHFileOperationW + FOF_ALLOWUNDO)만 허용.
      휴지통이 없는 드라이브(USB·네트워크 등)는 휴지통 대신 영구삭제될 위험이 있으므로 거부한다.
   2. 모든 실행은 화면 미리보기 → 유저 [⭕ 확인 완료] 이후에만 호출되며, 미리보기에 실린 '정확한 실물 경로'만 처리한다.
-  3. 처리 대상 경로는 화이트리스트(바탕화면·다운로드 바로 아래 / 사진 목록에서 발견된 파일 / 오피스 자동복구 금고)로 제한한다.
+  3. 처리 대상 경로는 화이트리스트(바탕화면 바로 아래 / 사진 목록에서 발견된 파일 / 오피스 자동복구 금고)로 제한한다.
   4. 실행 결과는 [복원 기록](restore_points.json)에 실제 경로(from → to)로 남기고, 되돌리기는 기록된 경로만 사용한다.
   5. 덮어쓰기 금지: 같은 이름이 있으면 '(복원본)', '(2)' 등 접미사로 새 이름을 만든다.
   6. 실패는 실패로 반환한다(ok=False + 사유). 가짜 성공 응답을 만들지 않는다.
@@ -1526,17 +1526,15 @@ def _temp_junk_roots() -> List[Path]:
 def _cleanup_roots(kind: str) -> List[Path]:
     if kind == "WINDOWS_TEMP_JUNK":
         return _temp_junk_roots()
-    if kind == "DOWNLOAD_INSTALLERS":
-        return [known_folder("downloads"), known_folder("desktop")]
-    return [known_folder("desktop"), known_folder("downloads")]
+    return [known_folder("desktop")]
 
 
 def scan_cleanup_candidates(kind: str, min_age_days: float = 0.0, max_items: int = 120) -> Dict[str, Any]:
-    """바탕화면·다운로드 '바로 아래' 파일만 본다(하위 폴더·바로가기·시스템 파일 제외). 파일 본문은 읽지 않는다.
+    """바탕화면 '바로 아래' 파일만 본다(하위 폴더·바로가기·시스템 파일 제외, 다운로드 폴더는 개인 보관 기준이 달라 정리 대상에서 제외). 파일 본문은 읽지 않는다.
     1회 실행 시 조건에 해당하는 설치·압축·임시 파일(.zip/.exe/.msi/.apk/.tmp 등) 전량을 빠짐없이 한 번에 스캔하여
     1회차 5건·2회차 1건처럼 쪼개어 남는 현상을 원천 차단한다.
     """
-    kind = kind if kind in ("DOWNLOAD_INSTALLERS", "FOLDER_REORG", "WINDOWS_TEMP_JUNK") else "FOLDER_REORG"
+    kind = "WINDOWS_TEMP_JUNK" if kind == "WINDOWS_TEMP_JUNK" else "FOLDER_REORG"
     if kind == "WINDOWS_TEMP_JUNK":
         t0_tmp = time.perf_counter()
         now_tmp = time.time()
@@ -1618,10 +1616,7 @@ def scan_cleanup_candidates(kind: str, min_age_days: float = 0.0, max_items: int
                         continue
                     st = e.stat()
                     age = max(0.0, (now - st.st_mtime) / 86400.0)
-                    if kind == "DOWNLOAD_INSTALLERS":
-                        hit = (ext in _INSTALLER_EXTS and age >= age_threshold) or (ext in _PARTIAL_EXTS and age >= age_threshold)
-                    else:
-                        hit = ext in _DESKTOP_JUNK_EXTS and age >= age_threshold
+                    hit = ext in _DESKTOP_JUNK_EXTS and age >= age_threshold
                     if not hit:
                         continue
                     seen_paths.add(resolved)
@@ -1629,7 +1624,7 @@ def scan_cleanup_candidates(kind: str, min_age_days: float = 0.0, max_items: int
                         {
                             "name": e.name,
                             "fullPath": resolved,
-                            "folderLabel": "바탕화면" if is_within(e, known_folder("desktop")) else "다운로드",
+                            "folderLabel": "바탕화면",
                             "sizeBytes": int(st.st_size),
                             "ageDays": round(age, 1),
                             "modifiedAt": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d"),
@@ -1657,8 +1652,8 @@ def scan_cleanup_candidates(kind: str, min_age_days: float = 0.0, max_items: int
 
 
 def execute_cleanup_move(full_paths: List[str], summary: str, user_prompt: str, preview: str, user_approval_text: str = "") -> Dict[str, Any]:
-    """승인된 실물 경로만 '기타_정리함'(바탕화면·다운로드) 또는 Windows 기본 [휴지통](Temp 쓰레기)으로 옮기고 [복원 기록]을 남긴다(영구 삭제 0%)."""
-    allowed_roots = [known_folder("desktop"), known_folder("downloads")]
+    """승인된 실물 경로만 '기타_정리함'(바탕화면) 또는 Windows 기본 [휴지통](Temp 쓰레기)으로 옮기고 [복원 기록]을 남긴다(영구 삭제 0%)."""
+    allowed_roots = [known_folder("desktop")]
     temp_roots = _temp_junk_roots()
     ops: List[Dict[str, Any]] = []
     errors: List[Dict[str, str]] = []
@@ -1694,7 +1689,7 @@ def execute_cleanup_move(full_paths: List[str], summary: str, user_prompt: str, 
                     errors.append({"file": src.name, "error": str(rb_t.get("error") or "사용 중인 임시파일")})
                 continue
             if root is None:
-                errors.append({"file": src.name, "error": "바탕화면·다운로드·Temp 바로 아래 파일만 정리할 수 있습니다."})
+                errors.append({"file": src.name, "error": "바탕화면·Temp 바로 아래 파일만 정리할 수 있습니다."})
                 continue
             if src.suffix.lower() in _NEVER_TOUCH_EXTS:
                 errors.append({"file": src.name, "error": "바로가기·시스템 파일은 정리하지 않습니다."})

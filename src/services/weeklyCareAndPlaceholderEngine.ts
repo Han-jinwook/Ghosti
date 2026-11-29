@@ -30,7 +30,7 @@ export const PC_MONSTER_ROLLING_PLACEHOLDERS_10: readonly string[] = [
   '아무것도 안 켜놨는데 CPU 100% 찍는 좀비 프로세스 손봐줘',
   '클릭하고 3초 뒤에 반응하는 답답한 크롬 창 시원하게 뚫어줘',
   '관공서 민원서류 뽑고 났더니 마우스 버벅거려, 원래대로 돌려줘',
-  '바탕화면이랑 다운로드 폴더에 쌓인 임시 설치파일 털어줘',
+  '어지러운 바탕화면에 쌓인 임시·설치파일 깔끔하게 정돈해줘',
   '게임 실행할 때 프레임 뚝뚝 떨어지는 백그라운드 앱들 잠재워줘',
   '저장 안 하고 끈 엑셀이랑 방금 사라진 문서 귀신같이 찾아줘',
   '정기 검진 요일 금요일 오후 4시로 귀신같이 바꿔줘',
@@ -446,7 +446,7 @@ export async function evaluateDualProactiveCareEngine(options?: {
         fetch(getZCoreUrl('/__zcore/cleanup-scan'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ kind: 'DOWNLOAD_INSTALLERS' }),
+          body: JSON.stringify({ kind: 'FOLDER_REORG' }),
           signal: AbortSignal.timeout(3500),
         })
           .then((r) => (r.ok ? r.json() : null))
@@ -497,7 +497,7 @@ export async function evaluateDualProactiveCareEngine(options?: {
             .join(', ')})이 확인되었습니다. 절전 전환으로 시스템 부하를 줄일 수 있습니다.`
         : `현재 내 PC 메모리 점유율은 ${ramUsedPercent ?? 58}%, 상주 보안프로그램은 0건으로 쾌적합니다.${
             junkFileCount > 0
-              ? ` 다운로드 폴더의 임시 설치파일 ${junkFileCount}건을 함께 정리해 드릴까요?`
+              ? ` 바탕화면의 임시·설치파일 ${junkFileCount}건을 함께 정돈해 드릴까요?`
               : ''
           }`;
     return {
