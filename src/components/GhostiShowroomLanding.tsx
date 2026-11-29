@@ -405,7 +405,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
             <div
               onClick={() => handleSelectMainTab('home', true)}
               className="inline-flex items-center gap-1.5 cursor-pointer select-none shrink-0"
-              title="귀신같이 앱 미리보기"
+              title="귀신같이 소개/체험관"
             >
               <GhostiBrandLogo size="desktop" />
               <span
@@ -414,7 +414,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                   textShadow: '0 1px 0 #99F6E4, 0 0 1px rgba(15, 118, 110, 0.35)',
                 }}
               >
-                앱 미리보기
+                소개/체험관
               </span>
             </div>
             <span className="hidden xl:inline-flex items-center px-2.5 py-1 rounded-md bg-[#ECFCCB] border border-[#A3E635] text-[#365314] text-[12px] font-semibold whitespace-nowrap">
