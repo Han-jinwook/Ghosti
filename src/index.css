@@ -742,3 +742,91 @@ html.dark .text-slate-500 {
     transform: translateY(0);
   }
 }
+
+@keyframes ghostiCtaGentleFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+    box-shadow:
+      0 6px 16px -3px rgba(234, 88, 12, 0.34),
+      0 2px 4px rgba(154, 52, 18, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  }
+  50% {
+    transform: translateY(-2px);
+    box-shadow:
+      0 10px 20px -4px rgba(234, 88, 12, 0.42),
+      0 4px 8px rgba(154, 52, 18, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  }
+}
+
+@keyframes ghostiCtaArrowNudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  55% {
+    transform: translateX(3.5px);
+  }
+}
+
+.ghosti-signature-orange-cta,
+html.theme-warm-light .ghosti-signature-orange-cta {
+  background-image: linear-gradient(180deg, #FB923C 0%, #EA580C 58%, #DC4C08 100%) !important;
+  background-color: #EA580C !important;
+  border: 1px solid #C2410C !important;
+  border-bottom: 3px solid #9A3412 !important;
+  color: #FFFFFF !important;
+  text-shadow: 0 1px 1px rgba(124, 45, 18, 0.26);
+  box-shadow:
+    0 6px 16px -3px rgba(234, 88, 12, 0.34),
+    0 2px 4px rgba(154, 52, 18, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36) !important;
+  animation: ghostiCtaGentleFloat 3.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ghosti-signature-orange-cta *,
+html.theme-warm-light .ghosti-signature-orange-cta * {
+  color: #FFFFFF !important;
+}
+
+.ghosti-signature-orange-cta:hover,
+html.theme-warm-light .ghosti-signature-orange-cta:hover {
+  animation-play-state: paused;
+  background-image: linear-gradient(180deg, #FDBA74 0%, #F97316 50%, #EA580C 100%) !important;
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 22px -4px rgba(234, 88, 12, 0.45),
+    0 3px 6px rgba(154, 52, 18, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+}
+
+.ghosti-signature-orange-cta:active,
+html.theme-warm-light .ghosti-signature-orange-cta:active {
+  animation: none;
+  transform: translateY(1.5px);
+  border-bottom-width: 1.5px !important;
+  box-shadow:
+    0 3px 8px -2px rgba(234, 88, 12, 0.3),
+    inset 0 1px 2px rgba(124, 45, 18, 0.25) !important;
+}
+
+.ghosti-signature-orange-cta .ghosti-cta-arrow {
+  display: inline-block;
+  animation: ghostiCtaArrowNudge 2.4s ease-in-out infinite;
+  transition: transform 0.2s ease;
+}
+
+.ghosti-signature-orange-cta:hover .ghosti-cta-arrow {
+  animation: none;
+  transform: translateX(5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghosti-signature-orange-cta,
+  .ghosti-signature-orange-cta .ghosti-cta-arrow {
+    animation: none !important;
+  }
+}

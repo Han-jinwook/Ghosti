@@ -292,9 +292,12 @@ export const SampleSharedRoomExperienceCard: React.FC<{
           <button
             type="button"
             onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-            className="ml-auto px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[13.5px] font-bold shadow-xs cursor-pointer transition-colors"
+            className="ghosti-signature-orange-cta ml-auto px-5 py-2.5 rounded-xl text-[13.5px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
           >
-            {primaryCtaLabel}
+            <span>{primaryCtaLabel}</span>
+            <span className="ghosti-cta-arrow" aria-hidden="true">
+              →
+            </span>
           </button>
         </div>
 
@@ -481,9 +484,12 @@ export const SampleSharedRoomExperienceCard: React.FC<{
               <button
                 type="button"
                 onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[13px] font-bold shadow-xs cursor-pointer transition-colors"
+                className="ghosti-signature-orange-cta px-5 py-2.5 rounded-xl text-[13px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
               >
-                {primaryCtaLabel} →
+                <span>{primaryCtaLabel}</span>
+                <span className="ghosti-cta-arrow" aria-hidden="true">
+                  →
+                </span>
               </button>
             </div>
           </div>
