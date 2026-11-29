@@ -165,6 +165,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [dbSyncStatus, setDbSyncStatus] = useState<'idle' | 'syncing' | 'synced'>('idle');
   const [isChangingEmail, setIsChangingEmail] = useState(false);
+  const [launchAlertExpanded, setLaunchAlertExpanded] = useState(false);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const heroCtaRef = useRef<HTMLDivElement | null>(null);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -275,6 +276,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
   };
 
   const scrollToEmailBox = () => {
+    setLaunchAlertExpanded(true);
     setTimeout(() => {
       heroCtaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setTimeout(() => {
@@ -446,26 +448,9 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
             })}
           </nav>
 
-          {/* 우측: 확실한 민트 CTA 버튼 (+ 개발자 전용 스위치) */}
+          {/* 우측: 출시 후 시작 버튼 (+ 개발자 전용 스위치) — 출시 전에는 하단 알림 예약 박스 중복 방지를 위해 상단 버튼 생략 */}
           <div className="flex items-center gap-2 shrink-0">
-            {!isLaunched ? (
-              verifiedUserEmail ? (
-                <div className="px-3 py-1.5 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 text-[12px] font-semibold flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-                  <span className="max-w-[90px] sm:max-w-[130px] truncate">{verifiedUserEmail}</span>
-                  <span className="hidden sm:inline text-teal-700">예약됨</span>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={scrollToEmailBox}
-                  className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 active:translate-y-[1px] border-b-2 border-teal-800 text-white text-[12.5px] sm:text-[13px] font-bold transition-all cursor-pointer items-center whitespace-nowrap shadow-sm"
-                >
-                  <span className="sm:hidden">알림 신청</span>
-                  <span className="hidden sm:inline">앱 출시 알림 신청하기</span>
-                </button>
-              )
-            ) : (
+            {isLaunched && (
               <button
                 type="button"
                 onClick={() => onEnterWorkspace(true)}
@@ -1332,166 +1317,195 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
         scrollToEmailBox={scrollToEmailBox}
         onSelectFreeTab={(tab) => handleSelectMainTab(tab, true)}
         launchAlertSlot={
-          <div ref={heroCtaRef} className="h-full flex flex-col justify-between space-y-4">
+          <div ref={heroCtaRef} className="flex flex-col space-y-3">
             {!isLaunched ? (
               <>
-                <div className="space-y-1.5">
-                  <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/90 border border-[#9CDAD0] text-teal-800 text-[12px] font-bold">
-                    정식 출시 1순위 알림 예약
+                <button
+                  type="button"
+                  onClick={() => setLaunchAlertExpanded((prev) => !prev)}
+                  aria-expanded={launchAlertExpanded}
+                  className="w-full text-left flex items-start gap-2.5 cursor-pointer group"
+                >
+                  <span className="mt-1 w-5 h-5 rounded-md bg-white/80 border border-[#9CDAD0] text-teal-800 flex items-center justify-center text-[11px] font-bold shrink-0 group-hover:bg-white transition-colors">
+                    {launchAlertExpanded ? '▾' : '▸'}
                   </span>
-                  <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-snug break-keep">
-                    정식 오픈 시 이메일로 시작 링크를 보내드립니다
-                  </h3>
-                  <p className="text-[12.5px] text-slate-600 break-keep">
-                    광고 스팸 없이 오픈 당일 딱 1회만 안내해 드립니다.
-                  </p>
-                </div>
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/90 border border-[#9CDAD0] text-teal-800 text-[12px] font-bold">
+                      정식 출시 1순위 알림 예약
+                    </span>
+                    <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-snug break-keep group-hover:text-teal-900 transition-colors">
+                      정식 오픈 시 이메일로 시작 링크를 보내드립니다
+                    </h3>
+                  </div>
+                </button>
 
-                {verifiedUserEmail && !isChangingEmail ? (
-                  <div className="rounded-xl bg-teal-50/60 border border-teal-200 p-4 space-y-3">
-                    <div>
-                      <div className="text-[14px] font-bold text-teal-900">
-                        {dbSyncStatus === 'syncing'
-                          ? '알림 예약 등록 중...'
-                          : `✓ ${verifiedUserEmail} 님, 출시 알림 신청 완료`}
-                      </div>
-                      <p className="text-[12.5px] text-slate-600 mt-1 break-keep">
-                        정식 오픈 당일 가장 먼저 시작 링크를 발송해 드립니다.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        try {
-                          localStorage.removeItem('ghosti_prelaunch_verified_email');
-                        } catch {}
-                        setLocalVerifiedEmail('');
-                        setIsChangingEmail(true);
-                        setEmailInput('');
-                        resetOtp();
-                        setTimeout(() => emailInputRef.current?.focus(), 60);
-                      }}
-                      className="text-[12.5px] text-slate-600 hover:text-slate-900 underline cursor-pointer"
-                    >
-                      다른 이메일로 변경하기
-                    </button>
-                  </div>
-                ) : otpStatus === 'sent' || otpStatus === 'verifying' ? (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[13px] font-medium text-slate-800 min-w-0 break-keep">
-                        <span className="font-semibold break-all">{emailInput.trim().toLowerCase()}</span>로 발송된 인증번호 6자리를 입력해 주세요.
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[12px] font-mono font-medium shrink-0">
-                        {formatTimer()}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-center gap-2" onPaste={handleOtpPaste}>
-                      {otpDigits.map((digit, idx) => (
-                        <input
-                          key={idx}
-                          ref={(el) => {
-                            otpInputRefs.current[idx] = el;
-                          }}
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={6}
-                          value={digit}
-                          onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
-                          onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                          className="w-10 h-11 rounded-lg bg-white border border-slate-300 focus:border-teal-600 text-center text-lg font-semibold text-slate-900 outline-none"
-                        />
-                      ))}
-                    </div>
-                    {otpError && <p className="text-[12.5px] text-rose-600 font-medium text-center">{otpError}</p>}
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={otpStatus === 'verifying' || otpDigits.join('').length < 6}
-                        onClick={() => void handleVerifyOtpCode(otpDigits.join(''))}
-                        className="flex-1 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[13px] cursor-pointer disabled:opacity-50 transition-colors"
-                      >
-                        {otpStatus === 'verifying' ? '인증 확인 중...' : '인증 완료 및 출시 알림 등록'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => resetOtp()}
-                        className="px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-[12.5px] font-medium cursor-pointer"
-                      >
-                        다시 입력
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <form onSubmit={handleRequestEmailVerification} className="space-y-3">
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        ref={emailInputRef}
-                        type="email"
-                        value={emailInput}
-                        onChange={(e) => {
-                          setEmailInput(e.target.value);
-                          if (formNotice) setFormNotice(null);
-                        }}
-                        placeholder="이메일 주소 입력 (예: myid@naver.com)"
-                        className="flex-1 px-3.5 py-2.5 rounded-lg bg-white border border-[#9CDAD0] focus:border-teal-600 text-slate-900 placeholder-slate-400 text-[13px] outline-none shadow-2xs"
-                      />
-                      <button
-                        type="submit"
-                        disabled={otpStatus === 'sending'}
-                        className="px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[13px] shrink-0 cursor-pointer transition-colors"
-                      >
-                        {otpStatus === 'sending' ? '발송 중...' : '출시 알림 신청'}
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-slate-600">
-                      <span>빠른 입력:</span>
-                      {QUICK_EMAIL_DOMAINS.map((domain) => (
+                {launchAlertExpanded && (
+                  <div className="pl-7 space-y-3 pt-1">
+                    <p className="text-[12.5px] text-slate-600 break-keep">
+                      광고 스팸 없이 오픈 당일 딱 1회만 안내해 드립니다.
+                    </p>
+
+                    {verifiedUserEmail && !isChangingEmail ? (
+                      <div className="rounded-xl bg-teal-50/60 border border-teal-200 p-4 space-y-3">
+                        <div>
+                          <div className="text-[14px] font-bold text-teal-900">
+                            {dbSyncStatus === 'syncing'
+                              ? '알림 예약 등록 중...'
+                              : `✓ ${verifiedUserEmail} 님, 출시 알림 신청 완료`}
+                          </div>
+                          <p className="text-[12.5px] text-slate-600 mt-1 break-keep">
+                            정식 오픈 당일 가장 먼저 시작 링크를 발송해 드립니다.
+                          </p>
+                        </div>
                         <button
-                          key={domain}
                           type="button"
-                          onClick={() => applyQuickDomain(domain)}
-                          className="px-2 py-0.5 rounded bg-white/90 hover:bg-white text-slate-700 border border-[#B5E2DA] font-mono text-[11.5px] cursor-pointer"
+                          onClick={() => {
+                            try {
+                              localStorage.removeItem('ghosti_prelaunch_verified_email');
+                            } catch {}
+                            setLocalVerifiedEmail('');
+                            setIsChangingEmail(true);
+                            setEmailInput('');
+                            resetOtp();
+                            setTimeout(() => emailInputRef.current?.focus(), 60);
+                          }}
+                          className="text-[12.5px] text-slate-600 hover:text-slate-900 underline cursor-pointer"
                         >
-                          {domain}
+                          다른 이메일로 변경하기
                         </button>
-                      ))}
-                    </div>
-                    {(formNotice || otpError) && (
-                      <p className="text-[12.5px] text-rose-600 font-medium">{formNotice || otpError}</p>
+                      </div>
+                    ) : otpStatus === 'sent' || otpStatus === 'verifying' ? (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[13px] font-medium text-slate-800 min-w-0 break-keep">
+                            <span className="font-semibold break-all">{emailInput.trim().toLowerCase()}</span>로 발송된 인증번호 6자리를 입력해 주세요.
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[12px] font-mono font-medium shrink-0">
+                            {formatTimer()}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-center gap-2" onPaste={handleOtpPaste}>
+                          {otpDigits.map((digit, idx) => (
+                            <input
+                              key={idx}
+                              ref={(el) => {
+                                otpInputRefs.current[idx] = el;
+                              }}
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={digit}
+                              onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                              onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                              className="w-10 h-11 rounded-lg bg-white border border-slate-300 focus:border-teal-600 text-center text-lg font-semibold text-slate-900 outline-none"
+                            />
+                          ))}
+                        </div>
+                        {otpError && <p className="text-[12.5px] text-rose-600 font-medium text-center">{otpError}</p>}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={otpStatus === 'verifying' || otpDigits.join('').length < 6}
+                            onClick={() => void handleVerifyOtpCode(otpDigits.join(''))}
+                            className="flex-1 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[13px] cursor-pointer disabled:opacity-50 transition-colors"
+                          >
+                            {otpStatus === 'verifying' ? '인증 확인 중...' : '인증 완료 및 출시 알림 등록'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => resetOtp()}
+                            className="px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-[12.5px] font-medium cursor-pointer"
+                          >
+                            다시 입력
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <form onSubmit={handleRequestEmailVerification} className="space-y-3">
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            ref={emailInputRef}
+                            type="email"
+                            value={emailInput}
+                            onChange={(e) => {
+                              setEmailInput(e.target.value);
+                              if (formNotice) setFormNotice(null);
+                            }}
+                            placeholder="이메일 주소 입력 (예: myid@naver.com)"
+                            className="flex-1 px-3.5 py-2.5 rounded-lg bg-white border border-[#9CDAD0] focus:border-teal-600 text-slate-900 placeholder-slate-400 text-[13px] outline-none shadow-2xs"
+                          />
+                          <button
+                            type="submit"
+                            disabled={otpStatus === 'sending'}
+                            className="px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[13px] shrink-0 cursor-pointer transition-colors"
+                          >
+                            {otpStatus === 'sending' ? '발송 중...' : '출시 알림 신청'}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-slate-600">
+                          <span>빠른 입력:</span>
+                          {QUICK_EMAIL_DOMAINS.map((domain) => (
+                            <button
+                              key={domain}
+                              type="button"
+                              onClick={() => applyQuickDomain(domain)}
+                              className="px-2 py-0.5 rounded bg-white/90 hover:bg-white text-slate-700 border border-[#B5E2DA] font-mono text-[11.5px] cursor-pointer"
+                            >
+                              {domain}
+                            </button>
+                          ))}
+                        </div>
+                        {(formNotice || otpError) && (
+                          <p className="text-[12.5px] text-rose-600 font-medium">{formNotice || otpError}</p>
+                        )}
+                      </form>
                     )}
-                  </form>
+                  </div>
                 )}
               </>
             ) : (
-              <div className="h-full flex flex-col justify-between gap-4">
-                <div className="space-y-1.5">
-                  <span className="inline-flex items-center px-3 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[12px] font-bold">
-                    정식 배포 오픈
+              <div className="flex flex-col space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setLaunchAlertExpanded((prev) => !prev)}
+                  aria-expanded={launchAlertExpanded}
+                  className="w-full text-left flex items-start gap-2.5 cursor-pointer group"
+                >
+                  <span className="mt-1 w-5 h-5 rounded-md bg-white/80 border border-teal-200 text-teal-800 flex items-center justify-center text-[11px] font-bold shrink-0 group-hover:bg-white transition-colors">
+                    {launchAlertExpanded ? '▾' : '▸'}
                   </span>
-                  <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900">
-                    지금 바로 무료로 시작하세요
-                  </h3>
-                  <p className="text-[12.5px] text-slate-600 break-keep">
-                    별도 카드 등록 없이 웹에서 바로 시작하거나 Windows PC 엔진을 내려받을 수 있습니다.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onEnterWorkspace(true)}
-                    className="px-5 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[13.5px] cursor-pointer transition-colors"
-                  >
-                    웹 앱 시작하기 →
-                  </button>
-                  <a
-                    href={Z_CORE_ZIP_URL}
-                    download="Merlin_Z_Core.zip"
-                    className="px-4 py-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-semibold text-[13px] transition-colors"
-                  >
-                    PC 엔진 다운로드
-                  </a>
-                </div>
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <span className="inline-flex items-center px-3 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[12px] font-bold">
+                      정식 배포 오픈
+                    </span>
+                    <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+                      지금 바로 무료로 시작하세요
+                    </h3>
+                  </div>
+                </button>
+                {launchAlertExpanded && (
+                  <div className="pl-7 space-y-3 pt-1">
+                    <p className="text-[12.5px] text-slate-600 break-keep">
+                      별도 카드 등록 없이 웹에서 바로 시작하거나 Windows PC 엔진을 내려받을 수 있습니다.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onEnterWorkspace(true)}
+                        className="px-5 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[13.5px] cursor-pointer transition-colors"
+                      >
+                        웹 앱 시작하기 →
+                      </button>
+                      <a
+                        href={Z_CORE_ZIP_URL}
+                        download="Merlin_Z_Core.zip"
+                        className="px-4 py-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-semibold text-[13px] transition-colors"
+                      >
+                        PC 엔진 다운로드
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

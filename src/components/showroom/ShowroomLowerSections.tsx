@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { GhostiBrandLogo } from '../GhostiBrandLogo';
 import {
   SHOWROOM_BEFORE_AFTER_MENU_CASES,
@@ -35,6 +35,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
   launchAlertSlot,
 }) => {
   // 마우스 뒤로가기(브라우저 Back) 및 ESC 키로 확인서/쇼츠 모달 즉시 닫기
+  const [certCardExpanded, setCertCardExpanded] = useState(false);
   const pushedModalHistoryRef = useRef(false);
   const anyModalOpen = Boolean(certModalOpen || activeShortsModal);
 
@@ -198,55 +199,70 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
       {/* 3) 공통 하단 좌·우 2분할 고정 배너: 푸터와 동일한 흰색(bg-white) 구역으로 본문 회색 영역과 완전 분리 */}
       <section id="security" className="mt-2 pt-8 pb-8 border-t border-slate-300 bg-white">
         <div className="px-4 sm:px-6 max-w-6xl mx-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* 좌측: 출시 알림 신청 (은은한 소프트 민트 틴트 카드) */}
-            <div className="lg:col-span-6 rounded-2xl bg-gradient-to-br from-[#EFFBF8] to-[#E3F6F2] border border-[#9CDAD0] shadow-sm p-6 sm:p-7">
+            <div className="lg:col-span-6 rounded-2xl bg-gradient-to-br from-[#EFFBF8] to-[#E3F6F2] border border-[#9CDAD0] shadow-sm p-5 sm:p-6">
               {launchAlertSlot}
             </div>
 
             {/* 우측: 개인 · 기업 · 공공기관 무료 사용 확인서 (C: 맑은 시트러스 오렌지·피치 틴트 카드) */}
-            <div className="lg:col-span-6 rounded-2xl bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] border border-[#FDBA74] shadow-sm p-6 sm:p-7 flex flex-col justify-between gap-4">
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-2 min-w-0 flex-1">
+            <div className="lg:col-span-6 rounded-2xl bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] border border-[#FDBA74] shadow-sm p-5 sm:p-6 flex flex-col space-y-3">
+              <button
+                type="button"
+                onClick={() => setCertCardExpanded((prev) => !prev)}
+                aria-expanded={certCardExpanded}
+                className="w-full text-left flex items-start gap-2.5 cursor-pointer group"
+              >
+                <span className="mt-1 w-5 h-5 rounded-md bg-white/80 border border-[#FDBA74] text-[#9A3412] flex items-center justify-center text-[11px] font-bold shrink-0 group-hover:bg-white transition-colors">
+                  {certCardExpanded ? '▾' : '▸'}
+                </span>
+                <div className="space-y-1.5 min-w-0 flex-1">
                   <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/90 border border-[#FDBA74] text-[#9A3412] text-[12px] font-bold">
                     무료 사용 확인서
                   </span>
-                  <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-snug break-keep">
+                  <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-snug break-keep group-hover:text-[#9A3412] transition-colors">
                     개인 · 기업 · 공공기관 누구나 평생 무료
                   </h3>
-                  <p className="text-[12.5px] text-slate-700 break-keep leading-relaxed">
-                    귀신비서·귀신검색·사진 공유는 내 기기 안에서만 직접 처리되어 일부 AI 처리 외 별도 서버 유지비가 많이 들지 않으므로, 개인·기업·공공기관 모두에게 평생 무료로 제공합니다.
-                  </p>
                 </div>
-                <div
-                  onClick={() => setCertModalOpen(true)}
-                  className="hidden sm:block w-24 md:w-28 rounded-xl overflow-hidden border-2 border-[#FDBA74] shadow-xs cursor-pointer hover:border-[#FB923C] transition-all bg-white shrink-0"
-                >
-                  <img
-                    src="/showroom/certificates/ghosti_b2b_free_certificate.png?v=20261128"
-                    alt="귀신같이 개인·기업·공공기관 무료 사용 확인서"
-                    className="w-full h-auto object-contain"
-                  />
-                </div>
-              </div>
+              </button>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setCertModalOpen(true)}
-                  className="px-4 py-2.5 rounded-lg bg-[#FED7AA] hover:bg-[#FDBA74] border border-[#FB923C] text-[#9A3412] font-semibold text-[13px] cursor-pointer transition-colors whitespace-nowrap shadow-2xs"
-                >
-                  무료 사용 확인서 크게 보기
-                </button>
-                <a
-                  href="/showroom/certificates/ghosti_b2b_free_certificate.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2.5 rounded-lg bg-white/95 hover:bg-white border border-[#FDBA74] text-slate-800 font-semibold text-[13px] transition-colors whitespace-nowrap"
-                >
-                  인쇄 · PDF 저장 ↗
-                </a>
-              </div>
+              {certCardExpanded && (
+                <div className="pl-7 space-y-4 pt-1">
+                  <div className="flex items-start justify-between gap-4">
+                    <p className="text-[12.5px] text-slate-700 break-keep leading-relaxed flex-1">
+                      귀신비서·귀신검색·사진 공유는 내 기기 안에서만 직접 처리되어 일부 AI 처리 외 별도 서버 유지비가 많이 들지 않으므로, 개인·기업·공공기관 모두에게 평생 무료로 제공합니다.
+                    </p>
+                    <div
+                      onClick={() => setCertModalOpen(true)}
+                      className="hidden sm:block w-24 md:w-28 rounded-xl overflow-hidden border-2 border-[#FDBA74] shadow-xs cursor-pointer hover:border-[#FB923C] transition-all bg-white shrink-0"
+                    >
+                      <img
+                        src="/showroom/certificates/ghosti_b2b_free_certificate.png?v=20261128"
+                        alt="귀신같이 개인·기업·공공기관 무료 사용 확인서"
+                        className="w-full h-auto object-contain"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCertModalOpen(true)}
+                      className="px-4 py-2.5 rounded-lg bg-[#FED7AA] hover:bg-[#FDBA74] border border-[#FB923C] text-[#9A3412] font-semibold text-[13px] cursor-pointer transition-colors whitespace-nowrap shadow-2xs"
+                    >
+                      무료 사용 확인서 크게 보기
+                    </button>
+                    <a
+                      href="/showroom/certificates/ghosti_b2b_free_certificate.html"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-4 py-2.5 rounded-lg bg-white/95 hover:bg-white border border-[#FDBA74] text-slate-800 font-semibold text-[13px] transition-colors whitespace-nowrap"
+                    >
+                      인쇄 · PDF 저장 ↗
+                    </a>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
