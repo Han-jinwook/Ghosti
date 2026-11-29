@@ -181,6 +181,9 @@ const BUCKET_META: Array<{
 interface SamplePhotoCard {
   id: string;
   tab: PhotoTabId;
+  groupId?: string;
+  groupTitle?: string;
+  groupDate?: string;
   label: string;
   sub: string;
   img: string;
@@ -188,39 +191,105 @@ interface SamplePhotoCard {
   best?: boolean;
 }
 
+const SAMPLE_BURST_GROUPS: Array<{ id: string; title: string; date: string }> = [
+  { id: 'set-1', title: '세트 #1 · 노을 해변 가족', date: '2025.05.10 18:42' },
+  { id: 'set-2', title: '세트 #2 · 여름 휴가 해안 풍경', date: '2025.07.20 11:36' },
+  { id: 'set-3', title: '세트 #3 · 아기 거실 첫 걸음마', date: '2025.06.18 10:45' },
+];
+
 const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
-  // 1. 중복 · 연사 사진
+  // 1. 중복 · 연사 사진 (실제 앱과 동일한 3세트 묶음)
   {
-    id: 'dup-1',
+    id: 'dup-1a',
     tab: 'duplicate',
+    groupId: 'set-1',
     label: '연사 #1 · 흔들림',
     sub: '정리 후보',
     img: '/sample_photos_301/BLUR_202510_1282_흔들린사진.jpg',
   },
   {
-    id: 'dup-2',
+    id: 'dup-1b',
     tab: 'duplicate',
+    groupId: 'set-1',
     label: '연사 #2 · 어두움',
     sub: '정리 후보',
     img: '/sample_photos_301/IMG_20250510_1001.jpg',
     imgClass: 'brightness-55 contrast-85',
   },
   {
-    id: 'dup-3',
+    id: 'dup-1c',
     tab: 'duplicate',
-    label: '베스트 원본',
-    sub: '선명도 1위 보존',
+    groupId: 'set-1',
+    label: '연사 #3 · 선명함',
+    sub: '선명도 1위',
     img: '/sample_photos_301/IMG_20250510_1002.jpg',
     imgClass: 'brightness-105',
     best: true,
   },
   {
-    id: 'dup-4',
+    id: 'dup-1d',
     tab: 'duplicate',
+    groupId: 'set-1',
     label: '연사 #4 · 구도 흔들림',
     sub: '정리 후보',
     img: '/sample_photos_301/IMG_20250510_1003.jpg',
     imgClass: 'blur-[1.5px]',
+  },
+  // 세트 #2 · 여름 휴가 해안 풍경 (3장)
+  {
+    id: 'dup-2a',
+    tab: 'duplicate',
+    groupId: 'set-2',
+    label: '연사 #1 · 선명함',
+    sub: '선명도 1위',
+    img: '/sample_photos_301/TRV_20250720_1136.jpg',
+    best: true,
+  },
+  {
+    id: 'dup-2b',
+    tab: 'duplicate',
+    groupId: 'set-2',
+    label: '연사 #2 · 구도 기울어짐',
+    sub: '정리 후보',
+    img: '/sample_photos_301/TRV_20250720_1141.jpg',
+    imgClass: 'brightness-75',
+  },
+  {
+    id: 'dup-2c',
+    tab: 'duplicate',
+    groupId: 'set-2',
+    label: '연사 #3 · 빛 번짐',
+    sub: '정리 후보',
+    img: '/sample_photos_301/TRV_20250720_1143.jpg',
+    imgClass: 'blur-[1px] brightness-115',
+  },
+  // 세트 #3 · 아기 거실 첫 걸음마 (3장)
+  {
+    id: 'dup-3a',
+    tab: 'duplicate',
+    groupId: 'set-3',
+    label: '연사 #1 · 초점 흔들림',
+    sub: '정리 후보',
+    img: '/sample_photos_301/IMG_20250515_1053.jpg',
+    imgClass: 'blur-[1.5px]',
+  },
+  {
+    id: 'dup-3b',
+    tab: 'duplicate',
+    groupId: 'set-3',
+    label: '연사 #2 · 선명함',
+    sub: '선명도 1위',
+    img: '/sample_photos_301/IMG_20250618_1045_아기거실걸음마.jpg',
+    best: true,
+  },
+  {
+    id: 'dup-3c',
+    tab: 'duplicate',
+    groupId: 'set-3',
+    label: '연사 #3 · 어두움',
+    sub: '정리 후보',
+    img: '/sample_photos_301/IMG_20250510_1001_아기이유식턱받이.jpg',
+    imgClass: 'brightness-65',
   },
   // 2. 주차 · 영수증 · 메모
   {
@@ -302,6 +371,18 @@ export const ShowroomSecretaryDemo: React.FC = () => {
 
   const [photoTab, setPhotoTab] = useState<PhotoTabId>('duplicate');
   const [trashedPhotoIds, setTrashedPhotoIds] = useState<string[]>([]);
+  const [selectedBestByGroup, setSelectedBestByGroup] = useState<Record<string, string>>({
+    'set-1': 'dup-1c',
+    'set-2': 'dup-2a',
+    'set-3': 'dup-3b',
+  });
+
+  const isPhotoKept = (p: SamplePhotoCard): boolean => {
+    if (p.tab === 'duplicate' && p.groupId) {
+      return selectedBestByGroup[p.groupId] === p.id;
+    }
+    return Boolean(p.best);
+  };
 
   const toggleItem = (id: string) => {
     setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -346,7 +427,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
   };
 
   const activePhotos = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === photoTab);
-  const activePhotoCandidates = activePhotos.filter((p) => !p.best);
+  const activePhotoCandidates = activePhotos.filter((p) => !isPhotoKept(p));
   const activePhotoTrashedCount = activePhotoCandidates.filter((p) => trashedPhotoIds.includes(p.id)).length;
   const allActivePhotosTrashed =
     activePhotoCandidates.length > 0 && activePhotoTrashedCount === activePhotoCandidates.length;
@@ -357,6 +438,18 @@ export const ShowroomSecretaryDemo: React.FC = () => {
       setTrashedPhotoIds((prev) => prev.filter((id) => !ids.includes(id)));
     } else {
       setTrashedPhotoIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const handleToggleTrashGroup = (groupId: string) => {
+    const groupCandidates = SAMPLE_PHOTO_CARDS.filter(
+      (p) => p.tab === 'duplicate' && p.groupId === groupId && !isPhotoKept(p)
+    ).map((p) => p.id);
+    const allTrashed = groupCandidates.length > 0 && groupCandidates.every((id) => trashedPhotoIds.includes(id));
+    if (allTrashed) {
+      setTrashedPhotoIds((prev) => prev.filter((id) => !groupCandidates.includes(id)));
+    } else {
+      setTrashedPhotoIds((prev) => Array.from(new Set([...prev, ...groupCandidates])));
     }
   };
 
@@ -574,7 +667,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {PHOTO_TABS_4.map((pt) => {
               const on = photoTab === pt.id;
-              const items = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === pt.id && !p.best);
+              const items = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === pt.id && !isPhotoKept(p));
               const rem = items.filter((p) => !trashedPhotoIds.includes(p.id)).length;
               return (
                 <button
@@ -598,7 +691,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                           : 'bg-[#CFFAFE] text-[#155E75] border border-[#22D3EE]'
                       }`}
                     >
-                      {rem === 0 ? '완료' : `${rem}장`}
+                      {rem === 0 ? '완료' : pt.id === 'duplicate' ? `3세트·${rem}장` : `${rem}장`}
                     </span>
                   </div>
                 </button>
@@ -608,7 +701,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p className="text-[12.5px] text-slate-600 break-keep">
-              {photoTab === 'duplicate' && '연사·중복 사진 중 가장 선명한 원본 1장만 보존하고 나머지는 OS 휴지통으로 이동합니다.'}
+              {photoTab === 'duplicate' && '3개 연사 세트마다 가장 선명한 원본 1장을 자동 추천합니다. 다른 사진을 클릭해 보존할 원본을 직접 바꿀 수도 있습니다.'}
               {photoTab === 'memo' && '지나간 주차장·택배·영수증만 골라 정리하며, 사업자등록증 등 중요 서류는 자동 보호합니다.'}
               {photoTab === 'screenshot' && '앨범을 어지럽히는 쇼핑·배달 화면 캡처만 따로 모아 한 번에 정리합니다.'}
               {photoTab === 'blurry' && '초점이 나가거나 흔들린 오촬영 사진만 선별해 용량을 확보합니다.'}
@@ -619,47 +712,132 @@ export const ShowroomSecretaryDemo: React.FC = () => {
               className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[12.5px] transition-colors cursor-pointer shrink-0"
             >
               {allActivePhotosTrashed
-                ? '↩ 휴지통에서 1초 복원하기'
+                ? '↩ 전체 휴지통에서 1초 복원'
+                : photoTab === 'duplicate'
+                ? `3세트 후보 ${activePhotoCandidates.length}장 한 번에 정리`
                 : `후보 ${activePhotoCandidates.length}장 휴지통으로 정리`}
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {activePhotos.map((shot) => {
-              const isMovedToTrash = !shot.best && trashedPhotoIds.includes(shot.id);
-              return (
-                <div
-                  key={shot.id}
-                  className={`relative rounded-lg overflow-hidden border bg-white transition-all ${
-                    shot.best
-                      ? 'border-2 border-teal-600'
-                      : isMovedToTrash
-                      ? 'border-slate-200 opacity-40 grayscale'
-                      : 'border-slate-200'
-                  }`}
-                >
-                  <div className="relative aspect-[16/11] w-full overflow-hidden">
-                    <img
-                      src={shot.img}
-                      alt={shot.label}
-                      className={`w-full h-full object-cover ${shot.imgClass || ''}`}
-                    />
-                    {shot.best && (
-                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[10.5px] font-semibold">
-                        보존
-                      </span>
-                    )}
-                  </div>
-                  <div className="px-2 py-1.5 text-center bg-white border-t border-slate-100">
-                    <div className="text-[11.5px] font-semibold text-slate-800 truncate">
-                      {isMovedToTrash ? '휴지통 이동됨' : shot.label}
+          {photoTab === 'duplicate' ? (
+            <div className="space-y-3">
+              {SAMPLE_BURST_GROUPS.map((grp) => {
+                const groupPhotos = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === 'duplicate' && p.groupId === grp.id);
+                const groupCands = groupPhotos.filter((p) => !isPhotoKept(p));
+                const groupAllTrashed =
+                  groupCands.length > 0 && groupCands.every((p) => trashedPhotoIds.includes(p.id));
+                return (
+                  <div key={grp.id} className="rounded-xl bg-white border border-slate-200 p-3 sm:p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="text-[12.5px] font-bold text-slate-900">{grp.title}</span>
+                        <span className="text-[11px] text-slate-400">{grp.date}</span>
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-medium">
+                          총 {groupPhotos.length}장 중 1장 보존 · {groupCands.length}장 후보
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleTrashGroup(grp.id)}
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                          groupAllTrashed
+                            ? 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                            : 'bg-[#CFFAFE] hover:bg-[#A5F3FC] text-[#155E75] border-[#22D3EE]'
+                        }`}
+                      >
+                        {groupAllTrashed ? '↩ 이 세트 1초 복원' : `나머지 ${groupCands.length}장 정리`}
+                      </button>
                     </div>
-                    <div className="text-[10.5px] text-slate-500 truncate">{shot.sub}</div>
+
+                    <div className={`grid grid-cols-2 ${groupPhotos.length >= 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2`}>
+                      {groupPhotos.map((shot) => {
+                        const kept = isPhotoKept(shot);
+                        const isMovedToTrash = !kept && trashedPhotoIds.includes(shot.id);
+                        return (
+                          <div
+                            key={shot.id}
+                            onClick={() => {
+                              if (kept) return;
+                              setSelectedBestByGroup((prev) => ({ ...prev, [grp.id]: shot.id }));
+                              setTrashedPhotoIds((prev) => prev.filter((id) => id !== shot.id));
+                            }}
+                            title={kept ? '보존될 베스트 원본' : '클릭하면 이 사진을 베스트 원본으로 변경합니다'}
+                            className={`relative rounded-lg overflow-hidden border bg-white transition-all ${
+                              kept
+                                ? 'border-2 border-teal-600 shadow-2xs'
+                                : isMovedToTrash
+                                ? 'border-slate-200 opacity-40 grayscale cursor-pointer'
+                                : 'border-slate-200 hover:border-teal-400 cursor-pointer'
+                            }`}
+                          >
+                            <div className="relative aspect-[16/10] w-full overflow-hidden">
+                              <img
+                                src={shot.img}
+                                alt={shot.label}
+                                className={`w-full h-full object-cover ${shot.imgClass || ''}`}
+                              />
+                              {kept ? (
+                                <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[10.5px] font-semibold">
+                                  베스트 보존
+                                </span>
+                              ) : (
+                                <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-900/70 text-white text-[10px] font-medium">
+                                  {isMovedToTrash ? '휴지통' : '정리 후보'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="px-2 py-1 text-center bg-white border-t border-slate-100">
+                              <div className="text-[11px] font-semibold text-slate-800 truncate">
+                                {isMovedToTrash ? '휴지통 이동됨' : shot.label}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {activePhotos.map((shot) => {
+                const kept = isPhotoKept(shot);
+                const isMovedToTrash = !kept && trashedPhotoIds.includes(shot.id);
+                return (
+                  <div
+                    key={shot.id}
+                    className={`relative rounded-lg overflow-hidden border bg-white transition-all ${
+                      kept
+                        ? 'border-2 border-teal-600'
+                        : isMovedToTrash
+                        ? 'border-slate-200 opacity-40 grayscale'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="relative aspect-[16/11] w-full overflow-hidden">
+                      <img
+                        src={shot.img}
+                        alt={shot.label}
+                        className={`w-full h-full object-cover ${shot.imgClass || ''}`}
+                      />
+                      {kept && (
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[10.5px] font-semibold">
+                          보존
+                        </span>
+                      )}
+                    </div>
+                    <div className="px-2 py-1.5 text-center bg-white border-t border-slate-100">
+                      <div className="text-[11.5px] font-semibold text-slate-800 truncate">
+                        {isMovedToTrash ? '휴지통 이동됨' : shot.label}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 truncate">{shot.sub}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>
