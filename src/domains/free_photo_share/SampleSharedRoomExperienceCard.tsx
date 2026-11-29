@@ -65,13 +65,10 @@ export const PhotoShareInfographicBriefing: React.FC<{
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+      <div className="pb-3 border-b border-slate-200">
         <h3 className="text-[16.5px] sm:text-[18.5px] font-extrabold text-slate-900 tracking-tight break-keep">
           우리 {roomLabel}이 정돈되고 찾아지는 3단계 과정
         </h3>
-        <span className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[12px] font-semibold">
-          외부 클라우드 업로드 0% · 내가 확인한 사진만 반영
-        </span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
