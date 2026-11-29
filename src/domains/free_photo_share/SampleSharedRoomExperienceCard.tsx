@@ -186,14 +186,18 @@ export const SampleSharedRoomExperienceCard: React.FC<{
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13.5px] font-bold text-slate-900">
-                2. 중복 정리 추천 후 고화질 원본만 공유
+                2. 겹치는 중복 없이 고화질 원본만 공유
               </span>
               <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold">
                 평생 0원
               </span>
             </div>
             <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              여러 번 찍힌 중복·흔들린 사진을 자동으로 골라 추천해 드리고, 내가 확인 후 정리하면 가장 선명한 고화질 원본만 남습니다.
+              {loungeType === 'club'
+                ? '회원들이 각자 찍어 겹치는 사진은 가장 선명한 고화질 원본 1장으로 깔끔하게 모이며, 카톡처럼 만료되거나 화질이 깨지지 않습니다.'
+                : loungeType === 'student'
+                ? '동창들이 각자 찍어 겹치는 사진은 가장 선명한 고화질 원본 1장으로 깔끔하게 모이며, 카톡처럼 만료되거나 화질이 깨지지 않습니다.'
+                : '가족끼리 각자 찍어 겹치는 사진은 가장 선명한 고화질 원본 1장으로 깔끔하게 모이며, 카톡처럼 만료되거나 화질이 깨지지 않습니다.'}
             </p>
           </div>
 
