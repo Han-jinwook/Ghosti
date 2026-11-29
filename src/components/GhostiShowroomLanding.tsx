@@ -1036,7 +1036,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                                   )}
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                  <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-4 space-y-2">
+                                  <div className="rounded-xl bg-rose-50/70 border border-rose-300 p-4 space-y-2">
                                     <div className="text-[12.5px] font-bold text-rose-800">Before (기존 불편함)</div>
                                     <ul className="space-y-1.5 text-[13px] text-slate-700 leading-relaxed break-keep list-disc pl-4">
                                       {sec.beforeItems.map((bi, idx) => (
@@ -1044,7 +1044,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                                       ))}
                                     </ul>
                                   </div>
-                                  <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-200 p-4 space-y-2">
+                                  <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-300 p-4 space-y-2">
                                     <div className="text-[12.5px] font-bold text-teal-800">After (귀신같이 도입 후)</div>
                                     <ul className="space-y-1.5 text-[13px] text-slate-800 font-medium leading-relaxed break-keep list-disc pl-4">
                                       {sec.afterItems.map((ai, idx) => (
@@ -1058,7 +1058,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-4 space-y-2">
+                            <div className="rounded-xl bg-rose-50/70 border border-rose-300 p-4 space-y-2">
                               <div className="text-[12.5px] font-bold text-rose-800">Before (기존 불편함)</div>
                               <ul className="space-y-1.5 text-[13px] text-slate-700 leading-relaxed break-keep list-disc pl-4">
                                 {matchedMenuCase.beforeItems.map((bi, idx) => (
@@ -1066,7 +1066,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                                 ))}
                               </ul>
                             </div>
-                            <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-200 p-4 space-y-2">
+                            <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-300 p-4 space-y-2">
                               <div className="text-[12.5px] font-bold text-teal-800">After (귀신같이 도입 후)</div>
                               <ul className="space-y-1.5 text-[13px] text-slate-800 font-medium leading-relaxed break-keep list-disc pl-4">
                                 {matchedMenuCase.afterItems.map((ai, idx) => (
@@ -1077,7 +1077,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                           </div>
                         )}
 
-                        <div className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[13px] font-semibold text-slate-800 break-keep">
+                        <div className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-300 text-[13px] font-semibold text-slate-800 break-keep">
                           {matchedMenuCase.hookLine}
                         </div>
 
@@ -1090,7 +1090,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                               {shareJobCases.map((jc) => (
                                 <div
                                   key={jc.persona}
-                                  className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2"
+                                  className="rounded-xl bg-slate-50 border border-slate-300 p-4 space-y-2"
                                 >
                                   <div className="text-[14px] font-bold text-slate-900">{jc.persona}</div>
                                   <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">

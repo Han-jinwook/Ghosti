@@ -526,7 +526,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
 
       {/* 1) 실제 본 앱과 동일한 PC 손보기 4+1 성적표 & 항목별 조치 선택 */}
       {subTab === 'pc' && (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div className="rounded-xl bg-slate-50 border border-slate-300 p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="text-[13.5px] font-bold text-slate-900">
@@ -577,7 +577,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                         : 'bg-emerald-50/75 hover:bg-emerald-50 border-emerald-400'
                       : isOpen
                       ? 'bg-white border-[#FB923C] ring-2 ring-[#FED7AA]/70 shadow-xs'
-                      : 'bg-white hover:bg-slate-50 border-slate-200'
+                      : 'bg-white hover:bg-slate-50 border-slate-300 hover:border-slate-400'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -588,7 +588,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                       className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
                         isDone
                           ? 'bg-emerald-700 text-white shadow-2xs'
-                          : 'bg-white text-slate-600 border border-slate-300'
+                          : 'bg-white text-slate-700 border border-slate-300'
                       }`}
                     >
                       {isDone ? '✓ 완료' : `${remaining}건`}
@@ -601,22 +601,24 @@ export const ShowroomSecretaryDemo: React.FC = () => {
           </div>
 
           {/* 선택된 칸의 세부 체크리스트 아코디언 (구체적 프로그램명 + 1클릭 조치 변경 셀렉터) */}
-          <div className="rounded-xl bg-white border border-slate-200 p-3.5 sm:p-4 space-y-2.5">
+          <div className="rounded-xl bg-white border border-slate-300 p-3.5 sm:p-4 space-y-2.5">
             {bucketItems.map((it) => {
               const isDone = cleanedIds.includes(it.id);
               const isChecked = checkedIds.includes(it.id);
               const selOpt = getSelectedOption(it);
               const toneCls =
                 selOpt.tone === 'danger'
-                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  ? 'bg-rose-50 text-rose-700 border-rose-300'
                   : selOpt.tone === 'warn'
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : 'bg-[#ECFEFF] text-[#155E75] border-[#A5F3FC]';
+                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                  : 'bg-[#ECFEFF] text-[#155E75] border-[#67E8F9]';
               return (
                 <div
                   key={it.id}
                   className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-colors ${
-                    isDone ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-white hover:bg-slate-50 border-slate-200'
+                    isDone
+                      ? 'bg-slate-50 border-slate-300 opacity-60'
+                      : 'bg-white hover:bg-slate-50 border-slate-300 hover:border-slate-400'
                   }`}
                 >
                   <input
@@ -675,7 +677,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
               );
             })}
 
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -711,7 +713,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
 
       {/* 2) 실제 본 앱과 동일한 사진 4대 스마트 정리 탭 */}
       {subTab === 'photo' && (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div className="rounded-xl bg-slate-50 border border-slate-300 p-4 sm:p-5 space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {PHOTO_TABS_4.map((pt) => {
               const on = photoTab === pt.id;
@@ -732,7 +734,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                         : 'bg-emerald-50/75 hover:bg-emerald-50 border-emerald-400'
                       : on
                       ? 'bg-white border-[#FB923C] ring-2 ring-[#FED7AA]/70 shadow-xs'
-                      : 'bg-white hover:bg-slate-50 border-slate-200'
+                      : 'bg-white hover:bg-slate-50 border-slate-300 hover:border-slate-400'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -822,7 +824,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                     className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer ${
                       active
                         ? 'bg-teal-600 text-white border-teal-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
                     {opt.label} · {opt.count}장
@@ -845,7 +847,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                 const groupAllTrashed =
                   groupCands.length > 0 && groupCands.every((p) => trashedPhotoIds.includes(p.id));
                 return (
-                  <div key={grp.id} className="rounded-xl bg-white border border-slate-200 p-3 sm:p-3.5 space-y-2.5">
+                  <div key={grp.id} className="rounded-xl bg-white border border-slate-300 p-3 sm:p-3.5 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <span className="text-[12.5px] font-bold text-slate-900">{grp.title}</span>
@@ -884,8 +886,8 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                               kept
                                 ? 'border-2 border-teal-600 shadow-2xs'
                                 : isMovedToTrash
-                                ? 'border-slate-200 opacity-40 grayscale cursor-pointer'
-                                : 'border-slate-200 hover:border-teal-400 cursor-pointer'
+                                ? 'border-slate-300 opacity-40 grayscale cursor-pointer'
+                                : 'border-slate-300 hover:border-teal-500 cursor-pointer'
                             }`}
                           >
                             <div className="relative aspect-[16/10] w-full overflow-hidden">
@@ -904,7 +906,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                                 </span>
                               )}
                             </div>
-                            <div className="px-2 py-1 text-center bg-white border-t border-slate-100">
+                            <div className="px-2 py-1 text-center bg-white border-t border-slate-200">
                               <div className="text-[11px] font-semibold text-slate-800 truncate">
                                 {isMovedToTrash ? '휴지통 이동됨' : shot.label}
                               </div>
@@ -934,10 +936,10 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                       kept
                         ? 'border-2 border-teal-600'
                         : isMovedToTrash
-                        ? 'border-slate-200 opacity-40 grayscale'
+                        ? 'border-slate-300 opacity-40 grayscale'
                         : isChecked
                         ? 'border-2 border-[#FB923C] cursor-pointer shadow-2xs'
-                        : 'border-slate-200 hover:border-slate-400 cursor-pointer'
+                        : 'border-slate-300 hover:border-slate-400 cursor-pointer'
                     }`}
                   >
                     <div className="relative aspect-[16/11] w-full overflow-hidden">
@@ -966,7 +968,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="px-2 py-1.5 text-center bg-white border-t border-slate-100">
+                    <div className="px-2 py-1.5 text-center bg-white border-t border-slate-200">
                       <div className="text-[11.5px] font-semibold text-slate-800 truncate">
                         {isMovedToTrash ? '휴지통 이동됨' : shot.label}
                       </div>

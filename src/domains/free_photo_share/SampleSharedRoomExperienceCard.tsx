@@ -137,13 +137,13 @@ export const PhotoShareInfographicBriefing: React.FC<{
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
                 isActive
                   ? 'bg-teal-600 border-teal-700 text-white shadow-xs'
-                  : 'bg-slate-50 hover:bg-teal-50/60 border-slate-200 text-slate-800'
+                  : 'bg-slate-50 hover:bg-teal-50/60 border-slate-300 text-slate-800'
               }`}
             >
               <div className="flex items-center justify-between gap-1.5">
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10.5px] font-extrabold ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-white border border-slate-200 text-teal-800'
+                    isActive ? 'bg-white/20 text-white' : 'bg-white border border-slate-300 text-teal-800'
                   }`}
                 >
                   {st.badge}
@@ -165,7 +165,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
       </div>
 
       {/* 하단 고정 높이 시각 다이어그램 스테이지 (레이아웃 흔들림 0px) */}
-      <div className="min-h-[270px] rounded-2xl bg-slate-50 border border-slate-200 p-4 sm:p-6 flex flex-col justify-center">
+      <div className="min-h-[270px] rounded-2xl bg-slate-50 border border-slate-300 p-4 sm:p-6 flex flex-col justify-center">
         {activeStep === 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-11 gap-3.5 items-center">
             {/* 입력 기기 */}
@@ -296,7 +296,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
                 </span>
               </div>
 
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-[12px]">
+              <div className="rounded-lg bg-slate-50 border border-slate-300 p-3 space-y-1.5 text-[12px]">
                 <div className="font-bold text-slate-800">
                   · 앱 안 숨김 금고에 <span className="text-teal-700">13KB 미리보기 DB</span>만 보관
                 </div>
