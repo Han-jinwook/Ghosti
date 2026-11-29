@@ -768,19 +768,19 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                       (j) => j.persona.includes('육아맘') || j.persona.includes('동창회')
                     )
                   : [];
-              const binderTabs: Array<{ id: 'experience' | 'cases' | 'videos'; label: string }> = [
-                { id: 'experience', label: '샘플 체험' },
-                { id: 'cases', label: '활용 사례' },
-                { id: 'videos', label: '15초 영상' },
+              const binderTabs: Array<{ id: 'experience' | 'cases' | 'videos'; label: string; sub: string }> = [
+                { id: 'experience', label: '샘플 체험', sub: '직접 눌러보기' },
+                { id: 'cases', label: '활용 사례', sub: 'Before vs After' },
+                { id: 'videos', label: '15초 영상', sub: '짧은 동작 영상' },
               ];
 
               return (
                 <div id="interactive-demo" className="flex flex-col md:flex-row items-stretch">
-                  {/* 좌측 클리어파일 인덱스 탭 3개 (콤팩트 너비 · 포커스 검은 링 제거 · 본문 보드와 1px 밀착 결합) */}
+                  {/* 좌측 클리어파일 인덱스 탭 3개 (점 아이콘 + 보조문구 유지, 우측 여백만 콤팩트하게 축소) */}
                   <div
                     role="tablist"
                     aria-label="기능 상세 클리어파일 탭"
-                    className="flex md:flex-col gap-1 md:gap-1.5 md:w-[116px] lg:w-[124px] shrink-0 md:pt-5 z-10 -mb-px md:mb-0 md:-mr-px px-2 md:px-0"
+                    className="flex md:flex-col gap-1 md:gap-1.5 md:w-[132px] shrink-0 md:pt-5 z-10 -mb-px md:mb-0 md:-mr-px px-2 md:px-0"
                   >
                     {binderTabs.map((bt) => {
                       const isOn = fileBinderSubTab === bt.id;
@@ -796,19 +796,33 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                               setShowStageShortVideo(false);
                             }
                           }}
-                          className={`flex-1 md:flex-initial text-center md:text-left px-3 py-2 md:pl-3.5 md:pr-2.5 md:py-2.5 rounded-t-lg md:rounded-t-none md:rounded-l-xl border transition-all cursor-pointer select-none outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB923C]/50 ${
+                          className={`flex-1 md:flex-initial text-left px-3 py-2 md:pl-3 md:pr-2.5 md:py-2.5 rounded-t-xl md:rounded-t-none md:rounded-l-xl border transition-all cursor-pointer select-none outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB923C]/50 ${
                             isOn
                               ? 'bg-white border-slate-300 border-t-[3px] border-t-[#EA580C] border-b-white md:border-t md:border-t-slate-300 md:border-l-[3.5px] md:border-l-[#EA580C] md:border-b-slate-300 md:border-r-white text-slate-900 shadow-[-2px_2px_6px_rgba(15,23,42,0.06)] relative z-20'
-                              : 'bg-[#E6ECF3] hover:bg-[#FFF3E6] border-slate-300/90 text-slate-600 hover:text-[#9A3412] md:ml-2'
+                              : 'bg-[#E6ECF3] hover:bg-[#FFF3E6] border-slate-300/90 text-slate-600 hover:text-[#9A3412] md:ml-1.5'
                           }`}
                         >
-                          <span
-                            className={`block text-[12.5px] sm:text-[13px] leading-snug whitespace-nowrap ${
-                              isOn ? 'font-extrabold text-[#9A3412]' : 'font-semibold'
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isOn ? 'bg-[#EA580C]' : 'bg-slate-400'
+                              }`}
+                            />
+                            <span
+                              className={`text-[12.5px] sm:text-[13px] leading-tight whitespace-nowrap ${
+                                isOn ? 'font-extrabold text-slate-900' : 'font-semibold'
+                              }`}
+                            >
+                              {bt.label}
+                            </span>
+                          </div>
+                          <div
+                            className={`hidden sm:block text-[10.5px] pl-3.5 mt-0.5 whitespace-nowrap ${
+                              isOn ? 'text-[#EA580C] font-semibold' : 'text-slate-500'
                             }`}
                           >
-                            {bt.label}
-                          </span>
+                            {bt.sub}
+                          </div>
                         </button>
                       );
                     })}
