@@ -2559,7 +2559,55 @@ def build_ui2_search_window(
                 justify="left",
                 wraplength=350,
                 anchor="w",
-            ).pack(fill="x", pady=(0, 8))
+            ).pack(fill="x", pady=(0, 6))
+
+            # [아이디·비밀번호 옆 작은 📋 개별 복사 아이콘]: 문서/시트/텍스트 내 자격증명 패턴 감지 시 즉시 노출
+            cred_matches = re.findall(
+                r"(?i)(아이디|계정|ID|이메일|비밀번호|비번|패스워드|PW|Password)\s*[:：=]\s*([^\s,;|/()\[\]{}]+)",
+                str(s_txt),
+            )
+            if cred_matches:
+                cred_box = tk.Frame(preview_pane, bg="#0F172A")
+                cred_box.pack(fill="x", pady=(0, 6))
+                seen_creds: set[tuple[str, str]] = set()
+                for raw_k, raw_v in cred_matches[:4]:
+                    val_c = str(raw_v).strip()
+                    if not val_c:
+                        continue
+                    is_pw_c = bool(re.search(r"(?i)비밀번호|비번|패스워드|pw|password", str(raw_k)))
+                    lbl_ko_c = "비밀번호" if is_pw_c else "아이디"
+                    dedup_k = (lbl_ko_c, val_c)
+                    if dedup_k in seen_creds:
+                        continue
+                    seen_creds.add(dedup_k)
+                    c_row = tk.Frame(cred_box, bg="#1E293B", padx=6, pady=3)
+                    c_row.pack(fill="x", pady=1)
+                    tk.Label(
+                        c_row,
+                        text=f"{lbl_ko_c}: {val_c[:28]}",
+                        fg="#E2E8F0",
+                        bg="#1E293B",
+                        font=("Malgun Gothic", 8, "bold"),
+                        anchor="w",
+                    ).pack(side="left")
+                    cp_icon_b = tk.Label(
+                        c_row,
+                        text="📋",
+                        fg="#38BDF8",
+                        bg="#0F172A",
+                        padx=5,
+                        pady=1,
+                        font=("Malgun Gothic", 8, "bold"),
+                        cursor="hand2",
+                    )
+                    cp_icon_b.pack(side="left", padx=(4, 0))
+                    cp_icon_b.bind(
+                        "<Button-1>",
+                        lambda _e, v=val_c, lk=lbl_ko_c: (
+                            _copy_item_to_clipboard(v, ""),
+                            toast_queue.put((f"📋 {lk}({v}) 복사 완료! (Ctrl+V)", 2000)),
+                        ),
+                    )
             if s_fpath:
                 if s_fpath.lower().endswith(_UI2_ARCHIVE_EXTS):
                     unz_prev_b = tk.Label(

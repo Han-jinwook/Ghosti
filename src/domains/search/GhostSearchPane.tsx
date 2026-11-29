@@ -22,6 +22,7 @@ import {
   extractLocalArchiveOneClick,
   isSmartArchiveDoc,
   openLocalDocWithMissingGuard,
+  renderDocTextWithInlineCredentialCopy,
 } from '../../components/searchModals/docAndVideoFormatUtils';
 import { GhostSearchTrainingPage } from '../../components/ghostDojo/GhostSearchTrainingPage';
 import { GhostSecretaryFirstGuard } from '../../components/GhostSecretaryFirstGuard';
@@ -544,7 +545,7 @@ export const GhostSearchPane: React.FC<{
 
                                       <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                                         <p className="text-[12px] text-slate-600 line-clamp-3 leading-relaxed m-0 p-0">
-                                          {renderHighlightedDocText(
+                                          {renderDocTextWithInlineCredentialCopy(
                                             maskSensitiveDocText(
                                               hasExecutedUserSearch && activeQuery
                                                 ? buildDocPreviewSnippet(

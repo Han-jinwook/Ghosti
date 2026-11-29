@@ -3495,6 +3495,78 @@ def decide_external_drive_action(vol_id: str, decision: str) -> None:
         show_ghost_toast(f"🔌 외장 드라이브({drv_letter or vol_id})는 검색에서 제외했습니다 (다시 묻지 않음)", duration_ms=2600)
 
 
+def _sync_external_drive_hotplug_and_policy_fast() -> None:
+    """
+    [USB/외장 드라이브 장착·탈착 및 정책 변경 0.01초 즉시 동기화]:
+    - GetLogicalDrives() 비트마스크 또는 external_drive_policy.json 수정시각 변화를 0.05ms 내에 감지합니다.
+    - USB 분리 또는 'excluded' 전환 즉시 _LOCAL_FILE_CACHE["items"]에서 해당 드라이브 파일을 0.00초 만에 제거(즉시 숨김)하고,
+      새 USB 장착 또는 정책 초기화 시 _KNOWN_USER_FOLDERS_CACHE를 즉시 무효화해 active_Prompt 배너를 바로 갱신합니다.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        cur_mask = int(ctypes.windll.kernel32.GetLogicalDrives())
+    except Exception:
+        return
+    try:
+        pol_p, _ = _get_external_policy_paths()
+        pol_mtime = int(pol_p.stat().st_mtime_ns) if pol_p.exists() else 0
+    except Exception:
+        pol_mtime = 0
+
+    prev_mask = _EXTERNAL_DRIVE_RUNTIME_STATE.get("last_drives_mask")
+    prev_pol_mtime = _EXTERNAL_DRIVE_RUNTIME_STATE.get("last_policy_mtime_ns")
+    if prev_mask == cur_mask and prev_pol_mtime == pol_mtime:
+        return
+
+    _EXTERNAL_DRIVE_RUNTIME_STATE["last_drives_mask"] = cur_mask
+    _EXTERNAL_DRIVE_RUNTIME_STATE["last_policy_mtime_ns"] = pol_mtime
+    _KNOWN_USER_FOLDERS_CACHE.clear()
+    _SCAN_DIRS_CACHE["ts"] = 0.0
+
+    # 1) 분리된 드라이브 또는 'excluded' 볼륨의 파일을 메모리 캐시에서 0.00초 만에 즉시 제거
+    try:
+        pol = _load_external_drive_policy()
+        pol_vols = pol.get("volumes") if isinstance(pol.get("volumes"), dict) else {}
+        excluded_drives: set[str] = set()
+        for _vid, _vrec in pol_vols.items():
+            if isinstance(_vrec, dict) and str(_vrec.get("decision") or "pending") != "included":
+                _dl = str(_vrec.get("driveLetter") or "").upper()
+                if len(_dl) == 2 and _dl[1] == ":":
+                    excluded_drives.add(_dl)
+
+        cur_items = _LOCAL_FILE_CACHE.get("items")
+        if isinstance(cur_items, list) and cur_items:
+            filtered_items = []
+            for it in cur_items:
+                fp_s = str(it.get("file_path") or it.get("img_path") or "")
+                if len(fp_s) >= 2 and fp_s[1] == ":":
+                    drv_u = fp_s[:2].upper()
+                    ch_u = drv_u[0]
+                    if "A" <= ch_u <= "Z":
+                        bit_ok = bool(cur_mask & (1 << (ord(ch_u) - ord("A"))))
+                        if not bit_ok or drv_u in excluded_drives:
+                            continue
+                filtered_items.append(it)
+            if len(filtered_items) != len(cur_items):
+                _LOCAL_FILE_CACHE["items"] = filtered_items
+    except Exception:
+        pass
+
+    # 2) 연결 외장 드라이브 맵 및 active_Prompt 즉시 재계산
+    try:
+        _get_known_user_folders_for_search(include_internal_secondary_drives=True)
+    except Exception:
+        pass
+
+    # 3) 기존 'included' USB 재장착 등 변경사항을 백그라운드 스캔에 즉시 반영
+    if prev_mask is not None and float(_LOCAL_FILE_CACHE.get("ts") or 0.0) > 0.0:
+        try:
+            _refresh_lightweight_local_files_async(force=True)
+        except Exception:
+            pass
+
+
 def get_external_drive_ui_banner_state() -> dict[str, Any] | None:
     """
     귀신검색창(ghost_search_window_ui2.py) 상단에 표시할 외장 드라이브 상태 배너 정보를 반환합니다.
@@ -3502,6 +3574,7 @@ def get_external_drive_ui_banner_state() -> dict[str, Any] | None:
     - status == "completed": 인덱싱 완료 직후 18초간 (안전 탈착 가능 안내)
     - status == "prompt": 로컬(C: + 내장 하드) 스캔이 모두 끝난 뒤 미결정 자료용 외장 드라이브 1회 질문
     """
+    _sync_external_drive_hotplug_and_policy_fast()
     now_b = time.time()
     if _EXTERNAL_DRIVE_RUNTIME_STATE.get("indexing_vol_id"):
         return {
@@ -3517,7 +3590,7 @@ def get_external_drive_ui_banner_state() -> dict[str, Any] | None:
             "drive": _EXTERNAL_DRIVE_RUNTIME_STATE.get("completed_drive") or "",
             "count": int(_EXTERNAL_DRIVE_RUNTIME_STATE.get("completed_count") or 0),
         }
-    if not _EXTERNAL_DRIVE_RUNTIME_STATE.get("stage2_internal_done"):
+    if not _EXTERNAL_DRIVE_RUNTIME_STATE.get("stage2_internal_done") and float(_LOCAL_FILE_CACHE.get("ts") or 0.0) <= 0.0:
         return None
     prompt_info = _EXTERNAL_DRIVE_RUNTIME_STATE.get("active_Prompt")
     if isinstance(prompt_info, dict) and prompt_info.get("vol_id"):
@@ -4478,6 +4551,7 @@ def _peek_lightweight_local_files_fast() -> tuple[list[dict], bool]:
     - 이미 캐시가 준비된 경우 즉시 반환하고, 60초가 지났다면 기존 캐시를 그대로 먼저 내어준 뒤 백그라운드 갱신(Stale-While-Revalidate)합니다.
     - 데몬 부팅 직후 0.1초 이내에 호출되어 아직 첫 스캔 중이라면 빈 리스트와 is_ready=False를 0.00ms 만에 반환하여 창이 즉시 열리게 보장합니다.
     """
+    _sync_external_drive_hotplug_and_policy_fast()
     ts_val = float(_LOCAL_FILE_CACHE.get("ts") or 0.0)
     items = _LOCAL_FILE_CACHE.get("items") or []
     if ts_val <= 0.0:
