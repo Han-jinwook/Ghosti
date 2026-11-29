@@ -1,0 +1,597 @@
+import React, { useState } from 'react';
+
+type CareBucketId = 'SPEED' | 'SECURITY' | 'STORAGE' | 'DESKTOP';
+type PhotoTabId = 'duplicate' | 'memo' | 'screenshot' | 'blurry';
+
+interface SampleCareItem {
+  id: string;
+  bucket: CareBucketId;
+  name: string;
+  roleKo: string;
+  metricKo: string;
+  badgeLabel: string;
+  badgeTone: 'danger' | 'warn' | 'safe';
+  actionVerb: string;
+  ramSavePct?: number;
+  diskSaveGb?: number;
+  isBankSleep?: boolean;
+}
+
+const SAMPLE_CARE_ITEMS: SampleCareItem[] = [
+  // ① 속도 높이기 (메모리 · CPU · 부팅 자동실행)
+  {
+    id: 'spd-1',
+    bucket: 'SPEED',
+    name: '자동실행 웹하드 도우미 (GridService)',
+    roleKo: '부팅 때마다 숨어 켜져 CPU·네트워크를 점유하는 백그라운드 앱',
+    metricKo: 'CPU 18% · 410MB',
+    badgeLabel: '삭제 권장',
+    badgeTone: 'danger',
+    actionVerb: '삭제',
+    ramSavePct: 9,
+  },
+  {
+    id: 'spd-2',
+    bucket: 'SPEED',
+    name: '클라우드 업데이터 · 메신저 자동시작 3종',
+    roleKo: 'PC 켤 때 함께 켜져 부팅을 늦추는 비필수 시작프로그램',
+    metricKo: '부팅 -14초 · 360MB',
+    badgeLabel: '자동실행 해제',
+    badgeTone: 'warn',
+    actionVerb: '자동실행 끄기',
+    ramSavePct: 7,
+  },
+  {
+    id: 'spd-3',
+    bucket: 'SPEED',
+    name: '제조사 백그라운드 텔레메트리 서비스',
+    roleKo: '사용 통계 수집용 상주 프로세스 (수동 전환 시 업무 영향 없음)',
+    metricKo: '240MB 상주',
+    badgeLabel: '수동 전환',
+    badgeTone: 'warn',
+    actionVerb: '수동 전환',
+    ramSavePct: 5,
+  },
+  // ② 광고 · 보안앱 (애드웨어 삭제 + 은행 보안프로그램 선택 절전)
+  {
+    id: 'sec-1',
+    bucket: 'SECURITY',
+    name: '무료 유틸 동반 광고 팝업 앱 (AdHelper)',
+    roleKo: '화면 구석에 광고창을 띄우는 제휴 애드웨어',
+    metricKo: '광고 팝업 · 190MB',
+    badgeLabel: '100% 삭제 안전',
+    badgeTone: 'danger',
+    actionVerb: '완전 삭제',
+    ramSavePct: 5,
+  },
+  {
+    id: 'sec-2',
+    bucket: 'SECURITY',
+    name: '장기 미사용 구형 결제 보안모듈 2종',
+    roleKo: '1년 이상 사용 흔적이 없는 옛날 결제 플러그인',
+    metricKo: '1년 미사용 · 260MB',
+    badgeLabel: '삭제 안전',
+    badgeTone: 'danger',
+    actionVerb: '완전 삭제',
+    ramSavePct: 5,
+  },
+  {
+    id: 'sec-3',
+    bucket: 'SECURITY',
+    name: '자주 쓰는 은행 키보드·인증서 보안 2종',
+    roleKo: '지우면 은행 갈 때 또 깔아야 하므로 평소엔 잠재우고 접속 시만 기상',
+    metricKo: '평소 절전 · 320MB',
+    badgeLabel: '안 지우고 잠재우기',
+    badgeTone: 'safe',
+    actionVerb: '절전 전환',
+    ramSavePct: 6,
+    isBankSleep: true,
+  },
+  // ③ 용량 · 묵은 앱 (안전 캐시 + 미사용 앱 3대 안심 힌트)
+  {
+    id: 'sto-1',
+    bucket: 'STORAGE',
+    name: '브라우저·카톡 임시 캐시 찌꺼기',
+    roleKo: '자동로그인·대화방·비밀번호는 100% 보존하고 임시 그림 파일만 정리',
+    metricKo: '+4.8GB 확보',
+    badgeLabel: '로그인 유지 · 안전',
+    badgeTone: 'safe',
+    actionVerb: '캐시 비우기',
+    diskSaveGb: 4.8,
+  },
+  {
+    id: 'sto-2',
+    bucket: 'STORAGE',
+    name: '화면 녹화 프로그램 (oCam · 마지막 사용 11개월 전)',
+    roleKo: '용도: 화면 녹화 유틸 · 내 녹화 영상은 그대로 두고 프로그램만 제거',
+    metricKo: '+1.2GB 확보',
+    badgeLabel: '장기 미사용',
+    badgeTone: 'warn',
+    actionVerb: '프로그램 제거',
+    diskSaveGb: 1.2,
+  },
+  {
+    id: 'sto-3',
+    bucket: 'STORAGE',
+    name: '데스크톱 미사용 최대절전 파일 (hiberfil.sys)',
+    roleKo: '배터리 없는 데스크톱 PC에서 쓰지 않는 대용량 시스템 예약 파일',
+    metricKo: '+6.4GB 확보',
+    badgeLabel: '즉시 용량 확보',
+    badgeTone: 'safe',
+    actionVerb: '용량 회수',
+    diskSaveGb: 6.4,
+  },
+  // ④ 바탕화면 정돈
+  {
+    id: 'dsk-1',
+    bucket: 'DESKTOP',
+    name: '바탕화면 오래된 설치파일 (.exe / .msi) 6건',
+    roleKo: '설치 끝난 뒤 바탕화면에 방치되어 부팅·화면 표시를 늦추는 파일',
+    metricKo: '6건 · 420MB',
+    badgeLabel: '정리함 안전 이동',
+    badgeTone: 'safe',
+    actionVerb: '정리함 이동',
+    diskSaveGb: 0.4,
+  },
+  {
+    id: 'dsk-2',
+    bucket: 'DESKTOP',
+    name: '바탕화면 임시 캡처·잡파일 8건',
+    roleKo: '삭제하지 않고 바탕화면 내 [기타_정리함] 폴더로 깔끔하게 모음',
+    metricKo: '8건 · 180MB',
+    badgeLabel: '1초 원복 가능',
+    badgeTone: 'safe',
+    actionVerb: '정리함 이동',
+    diskSaveGb: 0.2,
+  },
+];
+
+const BUCKET_META: Array<{
+  id: CareBucketId;
+  stepNo: string;
+  title: string;
+  sub: string;
+}> = [
+  { id: 'SPEED', stepNo: '①', title: '속도 높이기', sub: '메모리 · CPU · 자동실행' },
+  { id: 'SECURITY', stepNo: '②', title: '광고 · 보안앱', sub: '애드웨어 삭제 · 은행 절전' },
+  { id: 'STORAGE', stepNo: '③', title: '용량 · 묵은 앱', sub: '임시캐시 · 안 쓰는 앱' },
+  { id: 'DESKTOP', stepNo: '④', title: '바탕화면 정돈', sub: '방치 파일 체크 정리' },
+];
+
+interface SamplePhotoCard {
+  id: string;
+  tab: PhotoTabId;
+  label: string;
+  sub: string;
+  img: string;
+  imgClass?: string;
+  best?: boolean;
+}
+
+const SAMPLE_PHOTO_CARDS: SamplePhotoCard[] = [
+  // 1. 중복 · 연사 사진
+  {
+    id: 'dup-1',
+    tab: 'duplicate',
+    label: '연사 #1 · 흔들림',
+    sub: '정리 후보',
+    img: '/sample_photos_301/BLUR_202510_1282_흔들린사진.jpg',
+  },
+  {
+    id: 'dup-2',
+    tab: 'duplicate',
+    label: '연사 #2 · 어두움',
+    sub: '정리 후보',
+    img: '/sample_photos_301/IMG_20250510_1001.jpg',
+    imgClass: 'brightness-55 contrast-85',
+  },
+  {
+    id: 'dup-3',
+    tab: 'duplicate',
+    label: '베스트 원본',
+    sub: '선명도 1위 보존',
+    img: '/sample_photos_301/IMG_20250510_1002.jpg',
+    imgClass: 'brightness-105',
+    best: true,
+  },
+  {
+    id: 'dup-4',
+    tab: 'duplicate',
+    label: '연사 #4 · 구도 흔들림',
+    sub: '정리 후보',
+    img: '/sample_photos_301/IMG_20250510_1003.jpg',
+    imgClass: 'blur-[1.5px]',
+  },
+  // 2. 주차 · 영수증 · 메모
+  {
+    id: 'memo-1',
+    tab: 'memo',
+    label: '주차장 기둥 B2',
+    sub: '30일 경과 메모',
+    img: '/sample_photos_301/MEMO_202509_1259_주차장_기둥.jpg',
+  },
+  {
+    id: 'memo-2',
+    tab: 'memo',
+    label: '택배 송장 사진',
+    sub: '배송 완료 메모',
+    img: '/sample_photos_301/MEMO_202509_1261_택배_상자.jpg',
+  },
+  {
+    id: 'memo-3',
+    tab: 'memo',
+    label: '식당 영수증',
+    sub: '정산 끝난 영수증',
+    img: '/sample_photos_301/IMG_20250802_1002_버거영수증.jpg',
+  },
+  {
+    id: 'memo-4',
+    tab: 'memo',
+    label: '사업자등록증 · 중요서류',
+    sub: '자동 보호 (체크 잠금)',
+    img: '/sample_photos_301/IMG_20250815_1008.jpg',
+    best: true,
+  },
+  // 3. 스크린샷 · 캡처
+  {
+    id: 'scr-1',
+    tab: 'screenshot',
+    label: '쇼핑 위시리스트 캡처',
+    sub: '정리 후보',
+    img: '/sample_photos_301/Screenshot_20250802_1001_쇼핑위시리스트.jpg',
+  },
+  {
+    id: 'scr-2',
+    tab: 'screenshot',
+    label: '배달 주문내역 캡처',
+    sub: '정리 후보',
+    img: '/sample_photos_301/Screenshot_20250802_1002_배달주문내역.jpg',
+  },
+  // 4. 흔들림 · 오촬영
+  {
+    id: 'blr-1',
+    tab: 'blurry',
+    label: '초점 흐림 촬영',
+    sub: '선명도 21점',
+    img: '/sample_photos_301/BLUR_202510_1282_흔들린사진.jpg',
+  },
+  {
+    id: 'blr-2',
+    tab: 'blurry',
+    label: '이동 중 흔들린 사진',
+    sub: '선명도 18점',
+    img: '/sample_photos_301/BLUR_202510_1283_흔들린사진.jpg',
+  },
+];
+
+const PHOTO_TABS_4: Array<{ id: PhotoTabId; stepNo: string; label: string }> = [
+  { id: 'duplicate', stepNo: '1', label: '중복 · 연사' },
+  { id: 'memo', stepNo: '2', label: '주차 · 영수증' },
+  { id: 'screenshot', stepNo: '3', label: '스크린샷' },
+  { id: 'blurry', stepNo: '4', label: '흔들림' },
+];
+
+export const ShowroomSecretaryDemo: React.FC = () => {
+  const [subTab, setSubTab] = useState<'pc' | 'photo'>('pc');
+  const [activeBucket, setActiveBucket] = useState<CareBucketId>('SPEED');
+  const [checkedIds, setCheckedIds] = useState<string[]>(() => SAMPLE_CARE_ITEMS.map((i) => i.id));
+  const [cleanedIds, setCleanedIds] = useState<string[]>([]);
+
+  const [photoTab, setPhotoTab] = useState<PhotoTabId>('duplicate');
+  const [trashedPhotoIds, setTrashedPhotoIds] = useState<string[]>([]);
+
+  const toggleItem = (id: string) => {
+    setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const bucketItems = SAMPLE_CARE_ITEMS.filter((i) => i.bucket === activeBucket);
+  const bucketPendingChecked = bucketItems.filter((i) => checkedIds.includes(i.id) && !cleanedIds.includes(i.id));
+
+  const totalRamSaved = SAMPLE_CARE_ITEMS.filter((i) => cleanedIds.includes(i.id)).reduce(
+    (sum, i) => sum + (i.ramSavePct || 0),
+    0
+  );
+  const totalDiskSaved = SAMPLE_CARE_ITEMS.filter((i) => cleanedIds.includes(i.id)).reduce(
+    (sum, i) => sum + (i.diskSaveGb || 0),
+    0
+  );
+  const ramPct = Math.max(41, 84 - totalRamSaved);
+
+  const handleCleanCurrentBucket = () => {
+    const toAdd = bucketPendingChecked.map((i) => i.id);
+    if (toAdd.length === 0) return;
+    setCleanedIds((prev) => Array.from(new Set([...prev, ...toAdd])));
+  };
+
+  const handleRestoreAllPc = () => {
+    setCleanedIds([]);
+  };
+
+  const activePhotos = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === photoTab);
+  const activePhotoCandidates = activePhotos.filter((p) => !p.best);
+  const activePhotoTrashedCount = activePhotoCandidates.filter((p) => trashedPhotoIds.includes(p.id)).length;
+  const allActivePhotosTrashed =
+    activePhotoCandidates.length > 0 && activePhotoTrashedCount === activePhotoCandidates.length;
+
+  const handleToggleTrashActivePhotos = () => {
+    const ids = activePhotoCandidates.map((p) => p.id);
+    if (allActivePhotosTrashed) {
+      setTrashedPhotoIds((prev) => prev.filter((id) => !ids.includes(id)));
+    } else {
+      setTrashedPhotoIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {(
+          [
+            { key: 'pc' as const, label: 'PC 손보기 (4대 점검)' },
+            { key: 'photo' as const, label: '사진 4대 스마트 정리' },
+          ]
+        ).map((st) => {
+          const on = subTab === st.key;
+          return (
+            <button
+              key={st.key}
+              type="button"
+              onClick={() => setSubTab(st.key)}
+              className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer ${
+                on
+                  ? 'bg-[#FED7AA] text-[#9A3412] border-[#FB923C] font-semibold'
+                  : 'bg-white hover:bg-[#FFF3E6] text-slate-700 border-slate-300'
+              }`}
+            >
+              {st.label}
+            </button>
+          );
+        })}
+        <span className="text-[11.5px] text-slate-400 ml-auto">샘플 시뮬레이션 (실제 PC 설정 미변경)</span>
+      </div>
+
+      {/* 1) 실제 본 앱과 동일한 PC 손보기 4+1 성적표 & 아코디언 체크 정리 */}
+      {subTab === 'pc' && (
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-[13.5px] font-bold text-slate-900">
+                PC 손보기 4칸 요약 성적표 (원하는 칸을 눌러 체크·정리)
+              </div>
+              <div className="text-[12px] text-slate-500 break-keep">
+                메모리 점유율 <strong className="text-slate-900">{ramPct}%</strong>
+                {totalDiskSaved > 0 ? (
+                  <>
+                    {' '}
+                    · 확보 용량 <strong className="text-teal-700">+{totalDiskSaved.toFixed(1)}GB</strong>
+                  </>
+                ) : (
+                  ' · 확보 가능 용량 +13.0GB'
+                )}
+              </div>
+            </div>
+            <div className="min-w-[170px] flex-1 max-w-[230px] space-y-1">
+              <div className="flex items-center justify-between text-[11.5px] font-medium">
+                <span className="text-slate-600">현재 쾌적도</span>
+                <span className="font-bold text-slate-900">{Math.min(98, 100 - ramPct + 42)}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                <div
+                  style={{ width: `${Math.min(98, 100 - ramPct + 42)}%` }}
+                  className="h-full rounded-full bg-[#06B6D4] transition-all duration-300"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 4칸 정규 성적표 카드 */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            {BUCKET_META.map((bk) => {
+              const items = SAMPLE_CARE_ITEMS.filter((i) => i.bucket === bk.id);
+              const remaining = items.filter((i) => !cleanedIds.includes(i.id)).length;
+              const isOpen = activeBucket === bk.id;
+              return (
+                <button
+                  key={bk.id}
+                  type="button"
+                  onClick={() => setActiveBucket(bk.id)}
+                  className={`text-left rounded-xl p-3 border transition-all cursor-pointer ${
+                    isOpen
+                      ? 'bg-white border-[#FB923C] ring-2 ring-[#FED7AA]/70 shadow-xs'
+                      : 'bg-white/80 hover:bg-white border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[12.5px] font-bold text-slate-900 whitespace-nowrap">
+                      {bk.stepNo} {bk.title}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10.5px] font-bold shrink-0 ${
+                        remaining === 0
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {remaining === 0 ? '완료' : `${remaining}건`}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1 truncate">{bk.sub}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 선택된 칸의 세부 체크리스트 아코디언 */}
+          <div className="rounded-xl bg-white border border-slate-200 p-3.5 sm:p-4 space-y-2.5">
+            {bucketItems.map((it) => {
+              const isDone = cleanedIds.includes(it.id);
+              const isChecked = checkedIds.includes(it.id);
+              const badgeCls =
+                it.badgeTone === 'danger'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : it.badgeTone === 'warn'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-[#ECFEFF] text-[#155E75] border-[#A5F3FC]';
+              return (
+                <label
+                  key={it.id}
+                  className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-colors ${
+                    isDone
+                      ? 'bg-slate-50 border-slate-200 opacity-60'
+                      : 'bg-white hover:bg-slate-50 border-slate-200 cursor-pointer'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={isDone}
+                    checked={!isDone && isChecked}
+                    onChange={() => toggleItem(it.id)}
+                    className="mt-1 w-4 h-4 accent-teal-600 rounded shrink-0 cursor-pointer"
+                  />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`text-[13px] font-semibold ${isDone ? 'line-through text-slate-400' : 'text-slate-900'}`}>
+                        {it.name}
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold border ${badgeCls}`}>
+                        {isDone ? `${it.actionVerb} 완료` : it.badgeLabel}
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-500 ml-auto shrink-0">{it.metricKo}</span>
+                    </div>
+                    <p className="text-[11.5px] text-slate-500 leading-snug break-keep">{it.roleKo}</p>
+                  </div>
+                </label>
+              );
+            })}
+
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={bucketPendingChecked.length === 0}
+                  onClick={handleCleanCurrentBucket}
+                  className={`px-3.5 py-2 rounded-lg text-[12.5px] font-semibold transition-colors ${
+                    bucketPendingChecked.length > 0
+                      ? 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer'
+                      : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  {bucketPendingChecked.length > 0
+                    ? `선택한 ${bucketPendingChecked.length}건 안전 정리하기`
+                    : '이 칸 정리 완료'}
+                </button>
+                {cleanedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRestoreAllPc}
+                    className="px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                  >
+                    ↩ 1초 원래대로 되돌리기
+                  </button>
+                )}
+              </div>
+              <span className="text-[11.5px] text-slate-500">
+                +1 상시 안전핀: 모든 변경은 [복원 기록]에 남아 1초 원복
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2) 실제 본 앱과 동일한 사진 4대 스마트 정리 탭 */}
+      {subTab === 'photo' && (
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {PHOTO_TABS_4.map((pt) => {
+              const on = photoTab === pt.id;
+              const items = SAMPLE_PHOTO_CARDS.filter((p) => p.tab === pt.id && !p.best);
+              const rem = items.filter((p) => !trashedPhotoIds.includes(p.id)).length;
+              return (
+                <button
+                  key={pt.id}
+                  type="button"
+                  onClick={() => setPhotoTab(pt.id)}
+                  className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                    on
+                      ? 'bg-white border-[#FB923C] ring-2 ring-[#FED7AA]/70 shadow-xs'
+                      : 'bg-white/80 hover:bg-white border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[12.5px] font-bold text-slate-900 whitespace-nowrap">
+                      {pt.stepNo}. {pt.label}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10.5px] font-bold ${
+                        rem === 0
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-[#CFFAFE] text-[#155E75] border border-[#22D3EE]'
+                      }`}
+                    >
+                      {rem === 0 ? '완료' : `${rem}장`}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <p className="text-[12.5px] text-slate-600 break-keep">
+              {photoTab === 'duplicate' && '연사·중복 사진 중 가장 선명한 원본 1장만 보존하고 나머지는 OS 휴지통으로 이동합니다.'}
+              {photoTab === 'memo' && '지나간 주차장·택배·영수증만 골라 정리하며, 사업자등록증 등 중요 서류는 자동 보호합니다.'}
+              {photoTab === 'screenshot' && '앨범을 어지럽히는 쇼핑·배달 화면 캡처만 따로 모아 한 번에 정리합니다.'}
+              {photoTab === 'blurry' && '초점이 나가거나 흔들린 오촬영 사진만 선별해 용량을 확보합니다.'}
+            </p>
+            <button
+              type="button"
+              onClick={handleToggleTrashActivePhotos}
+              className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[12.5px] transition-colors cursor-pointer shrink-0"
+            >
+              {allActivePhotosTrashed
+                ? '↩ 휴지통에서 1초 복원하기'
+                : `후보 ${activePhotoCandidates.length}장 휴지통으로 정리`}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {activePhotos.map((shot) => {
+              const isMovedToTrash = !shot.best && trashedPhotoIds.includes(shot.id);
+              return (
+                <div
+                  key={shot.id}
+                  className={`relative rounded-lg overflow-hidden border bg-white transition-all ${
+                    shot.best
+                      ? 'border-2 border-teal-600'
+                      : isMovedToTrash
+                      ? 'border-slate-200 opacity-40 grayscale'
+                      : 'border-slate-200'
+                  }`}
+                >
+                  <div className="relative aspect-[16/11] w-full overflow-hidden">
+                    <img
+                      src={shot.img}
+                      alt={shot.label}
+                      className={`w-full h-full object-cover ${shot.imgClass || ''}`}
+                    />
+                    {shot.best && (
+                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[10.5px] font-semibold">
+                        보존
+                      </span>
+                    )}
+                  </div>
+                  <div className="px-2 py-1.5 text-center bg-white border-t border-slate-100">
+                    <div className="text-[11.5px] font-semibold text-slate-800 truncate">
+                      {isMovedToTrash ? '휴지통 이동됨' : shot.label}
+                    </div>
+                    <div className="text-[10.5px] text-slate-500 truncate">{shot.sub}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
