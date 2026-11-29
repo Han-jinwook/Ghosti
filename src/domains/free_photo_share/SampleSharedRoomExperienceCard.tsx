@@ -159,19 +159,11 @@ export const SampleSharedRoomExperienceCard: React.FC<{
       {/* 1단: 첫 방문 게스트 & 미개설(0장) 상태 전용 기본 안내 + 행동 시작 카드 */}
       <section className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[12px] font-bold">
-              {roomTypeKo} 전용 공간 · 평생 무료
-            </span>
-            <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-[12px] font-semibold">
-              인물 + 함께 찍은 풍경 자동 분류
-            </span>
-          </div>
           <h2 className="text-[19px] sm:text-[22px] font-extrabold text-slate-900 tracking-tight break-keep">
             수천 장 사진첩을 직접 뒤져 업로드할 필요 없습니다
           </h2>
           <p className="text-[13.5px] sm:text-[14.5px] text-slate-600 leading-relaxed break-keep max-w-3xl">
-            내 기기 안에서 AI가 이미 분류해 둔 <strong className="text-slate-900">{roomTypeKo} 사진과 함께 찍은 여행·풍경 사진</strong>을 눈으로 확인만 하면, 다른 개인 파일과 섞이지 않는 우리만의 전용 사진방으로 깔끔하게 정리됩니다.
+            내 기기 안에서 AI가 자동으로 추천해 준 <strong className="text-slate-900">{roomTypeKo} 사진</strong>을 내가 눈으로 확인만 하면, 내 허락 없이는 절대 건드리지 않고 다른 개인 파일과 섞이지 않는 우리만의 전용 사진방으로 깔끔하게 정리됩니다.
           </p>
         </div>
 
@@ -180,28 +172,28 @@ export const SampleSharedRoomExperienceCard: React.FC<{
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13.5px] font-bold text-slate-900">
-                1. 가족 + 동반 풍경 자동 추천
+                1. 자동 분류 추천 & 내가 확인 후 정리
               </span>
               <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold">
                 피로감 0%
               </span>
             </div>
             <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              일일이 사진을 고르지 않아도 인물·여권 매칭 사진과 같은 날 찍은 바다·산·맛집 풍경까지 한 묶음으로 추천해 줍니다.
+              일일이 사진을 찾지 않아도 우리 가족·모임 사진을 한 묶음으로 자동 추천해 드리며, 내가 확인한 사진만 안전하게 모입니다.
             </p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13.5px] font-bold text-slate-900">
-                2. 중복 정리 후 고화질 원본만 공유
+                2. 중복 정리 추천 후 고화질 원본만 공유
               </span>
               <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold">
                 평생 0원
               </span>
             </div>
             <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              여러 번 찍힌 중복·흔들린 사진은 알아서 걸러내고 가장 선명한 고화질 원본만 남기며, 카톡처럼 만료되거나 화질이 깨지지 않습니다.
+              여러 번 찍힌 중복·흔들린 사진을 자동으로 골라 추천해 드리고, 내가 확인 후 정리하면 가장 선명한 고화질 원본만 남습니다.
             </p>
           </div>
 
