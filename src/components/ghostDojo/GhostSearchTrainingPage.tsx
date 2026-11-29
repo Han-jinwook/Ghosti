@@ -380,7 +380,16 @@ const VirtualMonitorSimulator: React.FC<{
     locked ? null : initialQuery ? 'medium' : 'small',
   );
   const [anchor, setAnchor] = useState({ x: 360, y: 110 });
+  const [customPos, setCustomPos] = useState<Partial<Record<GhostSearchStage, { x: number; y: number }>>>({});
+  const [isDraggingWin, setIsDraggingWin] = useState(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
   const [sampleQueryText, setSampleQueryText] = useState<string>(initialQuery);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (locked) {
@@ -404,6 +413,12 @@ const VirtualMonitorSimulator: React.FC<{
     if (lockedRef.current) return;
     if (typeof x === 'number' && typeof y === 'number') {
       setAnchor({ x, y });
+      setCustomPos((prev) => {
+        if (!prev.small) return prev;
+        const next = { ...prev };
+        delete next.small;
+        return next;
+      });
     }
     playBabyGhostChime('summon');
     setStage((prev) => prev ?? (sampleQueryText.trim() ? 'medium' : 'small'));
@@ -422,7 +437,7 @@ const VirtualMonitorSimulator: React.FC<{
         const t = e.target as HTMLElement | null;
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
         e.preventDefault();
-        summon(360, 110);
+        summon();
       }
     };
 
@@ -459,7 +474,7 @@ const VirtualMonitorSimulator: React.FC<{
     };
 
     const onDaemonSummon = () => {
-      summon(360, 110);
+      summon();
     };
 
     window.addEventListener('keydown', onWinKeyDown);
@@ -530,25 +545,88 @@ const VirtualMonitorSimulator: React.FC<{
     setStage((prev) => (prev === 'large' ? 'small' : 'large'));
   };
 
+  const clampToWorkArea = (x: number, y: number, w: number, h: number, pad = 6) => {
+    const maxX = Math.max(pad, SIMULATOR_WORK_AREA.right - w - pad);
+    const maxY = Math.max(pad, SIMULATOR_WORK_AREA.bottom - h - pad);
+    return {
+      x: Math.round(Math.max(pad, Math.min(x, maxX))),
+      y: Math.round(Math.max(pad, Math.min(y, maxY))),
+    };
+  };
+
   const scale = monitorW / SIMULATOR_LCD_SIZE.width;
   const rect = (() => {
     if (!stage) return null;
     if (stage === 'small') {
       const w = 640;
       const h = 420;
-      const x = Math.max(18, Math.min(anchor.x, SIMULATOR_WORK_AREA.right - 18 - w));
-      const y = Math.max(18, Math.min(anchor.y, SIMULATOR_WORK_AREA.bottom - 18 - h));
-      return { stage: 'small' as const, x, y, width: w, height: h, framelessAppMode: false };
+      const raw = customPos.small ?? {
+        x: Math.max(18, Math.min(anchor.x, SIMULATOR_WORK_AREA.right - 18 - w)),
+        y: Math.max(18, Math.min(anchor.y, SIMULATOR_WORK_AREA.bottom - 18 - h)),
+      };
+      const clamped = clampToWorkArea(raw.x, raw.y, w, h);
+      return { stage: 'small' as const, x: clamped.x, y: clamped.y, width: w, height: h, framelessAppMode: false };
     }
     if (stage === 'medium') {
       const w = 980;
       const h = 580;
-      const centeredX = Math.round((SIMULATOR_WORK_AREA.right - w) / 2);
-      const centeredY = Math.round((SIMULATOR_WORK_AREA.bottom - h) / 2);
-      return { stage: 'medium' as const, x: centeredX, y: centeredY, width: w, height: h, framelessAppMode: false };
+      const raw = customPos.medium ?? {
+        x: Math.round((SIMULATOR_WORK_AREA.right - w) / 2),
+        y: Math.round((SIMULATOR_WORK_AREA.bottom - h) / 2),
+      };
+      const clamped = clampToWorkArea(raw.x, raw.y, w, h);
+      return { stage: 'medium' as const, x: clamped.x, y: clamped.y, width: w, height: h, framelessAppMode: false };
     }
-    return computeGhostSearchWindowRect('large', anchor.x, anchor.y, SIMULATOR_WORK_AREA, 18);
+    const base = computeGhostSearchWindowRect('large', anchor.x, anchor.y, SIMULATOR_WORK_AREA, 18);
+    if (!customPos.large) return base;
+    const clamped = clampToWorkArea(customPos.large.x, customPos.large.y, base.width, base.height, 4);
+    return { ...base, x: clamped.x, y: clamped.y };
   })();
+
+  const handleTitleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!stage || !rect) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    dragCleanupRef.current?.();
+
+    const dragStage = stage;
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const startRectX = rect.x;
+    const startRectY = rect.y;
+    const winW = rect.width;
+    const winH = rect.height;
+    const pad = dragStage === 'large' ? 4 : 6;
+    const liveScale = Math.max(
+      0.2,
+      (monitorRef.current?.clientWidth || monitorW) / SIMULATOR_LCD_SIZE.width,
+    );
+
+    setIsDraggingWin(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startClientX) / liveScale;
+      const dy = (ev.clientY - startClientY) / liveScale;
+      const next = clampToWorkArea(startRectX + dx, startRectY + dy, winW, winH, pad);
+      setCustomPos((prev) => ({ ...prev, [dragStage]: next }));
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      dragCleanupRef.current = null;
+      setIsDraggingWin(false);
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
+  };
 
   const qTokens = sampleQueryText
     .trim()
@@ -673,7 +751,7 @@ const VirtualMonitorSimulator: React.FC<{
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    summon(360, 110);
+                    summon();
                   }}
                   className="pointer-events-auto px-4 py-2.5 rounded-xl bg-white text-slate-900 text-[13px] font-bold shadow-xl cursor-pointer hover:bg-teal-50 hover:-translate-y-0.5 transition-all"
                 >
@@ -698,8 +776,18 @@ const VirtualMonitorSimulator: React.FC<{
                 className="origin-top-left bg-white text-slate-900"
                 style={{ width: rect.width, height: rect.height, transform: `scale(${scale})` }}
               >
-                {/* 실제 귀신검색창 순정 타이틀 바 (크기 설명 문구 없음 · 순수 창 아이콘만 배치) */}
-                <div className="h-9 px-3.5 flex items-center justify-between gap-2 bg-slate-900 text-white text-[12px] font-semibold">
+                {/* 실제 귀신검색창 순정 타이틀 바 (마우스 드래그로 모니터 내 자유 이동 지원) */}
+                <div
+                  onPointerDown={handleTitleBarPointerDown}
+                  onDoubleClick={(e) => {
+                    if ((e.target as HTMLElement | null)?.closest('button')) return;
+                    toggleWindowMaximize(e);
+                  }}
+                  title="드래그하여 모니터 안에서 창 위치를 이동할 수 있습니다"
+                  className={`h-9 px-3.5 flex items-center justify-between gap-2 bg-slate-900 text-white text-[12px] font-semibold touch-none ${
+                    isDraggingWin ? 'cursor-grabbing' : 'cursor-grab'
+                  }`}
+                >
                   <div className="flex items-center gap-2 min-w-0">
                     <img
                       src="/gwisinkachi_app_icon_512.png"
@@ -873,7 +961,7 @@ const VirtualMonitorSimulator: React.FC<{
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    summon(360, 110);
+                    summon();
                   }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/30 text-teal-300 font-semibold cursor-pointer transition-colors"
                 >
