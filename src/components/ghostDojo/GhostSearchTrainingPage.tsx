@@ -1186,50 +1186,50 @@ const SmartArchiveDojoSection: React.FC<{
         </div>
       </div>
 
-      {/* 상단 1, 2 선택 버튼 (배지 텍스트를 소제목으로 합치고 광고 단어는 아래 설명문 1회씩만) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* 상단 1, 2 선택 버튼 (2단계 카드와 100% 동일한 스타일) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <button
           type="button"
+          aria-pressed={activeTab === 'extract'}
           onClick={() => {
             setActiveTab('extract');
             setShowExtractContextMenu(true);
           }}
-          className={`text-left px-4 py-3.5 rounded-xl transition-all duration-150 flex flex-col justify-between gap-1.5 cursor-pointer ${
+          className={`group text-left px-3.5 py-3 rounded-xl transition-all duration-150 flex flex-col justify-between gap-1.5 cursor-pointer ${
             activeTab === 'extract'
               ? 'bg-slate-900 text-white border-2 border-slate-900 shadow-md'
-              : 'bg-white text-slate-800 border border-slate-300 border-b-[3px] border-b-slate-300 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-teal-500 hover:border-b-teal-600 hover:bg-teal-50/70'
+              : 'bg-white text-slate-800 border border-slate-300 border-b-[3px] border-b-slate-300 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-teal-500 hover:border-b-teal-600 hover:bg-teal-50/70 active:translate-y-0 active:scale-[0.98]'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 w-full">
+          <div className="flex items-center justify-between gap-1.5 w-full">
             <div className="flex items-center gap-2 min-w-0">
               <span
-                className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
                   isExtractDone
-                    ? 'bg-emerald-500 text-white'
+                    ? 'bg-emerald-500 text-white shadow-2xs'
                     : activeTab === 'extract'
                     ? 'bg-teal-400 text-slate-950'
-                    : 'bg-slate-100 border border-slate-300 text-slate-600'
+                    : 'bg-slate-100 border border-slate-300 text-slate-600 group-hover:border-teal-500 group-hover:bg-teal-100 group-hover:text-teal-900'
                 }`}
               >
                 {isExtractDone ? '✓' : '1'}
               </span>
-              <span className="text-[13.5px] font-extrabold truncate">
-                📦 1초 압축 풀기 (더블클릭 · 검색창 원클릭)
+              <span className="text-[13px] font-bold truncate">
+                1초 압축 풀기 (더블클릭 · 검색창 원클릭)
               </span>
             </div>
-            <span
-              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
-                activeTab === 'extract'
-                  ? 'bg-teal-500 text-slate-950'
-                  : 'bg-teal-50 text-teal-800 border border-teal-200'
-              }`}
-            >
-              {extracted ? '해제됨' : '시연 중'}
-            </span>
+            {activeTab !== 'extract' && (
+              <span
+                aria-hidden="true"
+                className="text-[14px] leading-none text-slate-400 group-hover:text-teal-600 group-hover:translate-x-0.5 transition-all shrink-0"
+              >
+                ›
+              </span>
+            )}
           </div>
           <span
-            className={`text-[12px] leading-snug ${
-              activeTab === 'extract' ? 'text-slate-300' : 'text-slate-500'
+            className={`text-[11.5px] leading-snug ${
+              activeTab === 'extract' ? 'text-slate-300' : 'text-slate-500 group-hover:text-slate-700'
             }`}
           >
             광고 팝업 없이 바탕화면 압축파일을 새 폴더로 깔끔하게 풉니다.
@@ -1238,46 +1238,46 @@ const SmartArchiveDojoSection: React.FC<{
 
         <button
           type="button"
+          aria-pressed={activeTab === 'zip'}
           onClick={() => {
             setActiveTab('zip');
             setShowZipContextMenu(true);
           }}
-          className={`text-left px-4 py-3.5 rounded-xl transition-all duration-150 flex flex-col justify-between gap-1.5 cursor-pointer ${
+          className={`group text-left px-3.5 py-3 rounded-xl transition-all duration-150 flex flex-col justify-between gap-1.5 cursor-pointer ${
             activeTab === 'zip'
               ? 'bg-slate-900 text-white border-2 border-slate-900 shadow-md'
-              : 'bg-white text-slate-800 border border-slate-300 border-b-[3px] border-b-slate-300 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-teal-500 hover:border-b-teal-600 hover:bg-teal-50/70'
+              : 'bg-white text-slate-800 border border-slate-300 border-b-[3px] border-b-slate-300 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-teal-500 hover:border-b-teal-600 hover:bg-teal-50/70 active:translate-y-0 active:scale-[0.98]'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 w-full">
+          <div className="flex items-center justify-between gap-1.5 w-full">
             <div className="flex items-center gap-2 min-w-0">
               <span
-                className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
                   isZipDone
-                    ? 'bg-emerald-500 text-white'
+                    ? 'bg-emerald-500 text-white shadow-2xs'
                     : activeTab === 'zip'
                     ? 'bg-teal-400 text-slate-950'
-                    : 'bg-slate-100 border border-slate-300 text-slate-600'
+                    : 'bg-slate-100 border border-slate-300 text-slate-600 group-hover:border-teal-500 group-hover:bg-teal-100 group-hover:text-teal-900'
                 }`}
               >
                 {isZipDone ? '✓' : '2'}
               </span>
-              <span className="text-[13.5px] font-extrabold truncate">
-                🗜️ 1초 ZIP 묶기 (탐색기 우클릭 1번)
+              <span className="text-[13px] font-bold truncate">
+                1초 ZIP 묶기 (탐색기 우클릭 1번)
               </span>
             </div>
-            <span
-              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
-                activeTab === 'zip'
-                  ? 'bg-teal-500 text-slate-950'
-                  : 'bg-slate-100 text-slate-600 border border-slate-200'
-              }`}
-            >
-              {zipped ? '압축됨' : '눌러서 전환'}
-            </span>
+            {activeTab !== 'zip' && (
+              <span
+                aria-hidden="true"
+                className="text-[14px] leading-none text-slate-400 group-hover:text-teal-600 group-hover:translate-x-0.5 transition-all shrink-0"
+              >
+                ›
+              </span>
+            )}
           </div>
           <span
-            className={`text-[12px] leading-snug ${
-              activeTab === 'zip' ? 'text-slate-300' : 'text-slate-500'
+            className={`text-[11.5px] leading-snug ${
+              activeTab === 'zip' ? 'text-slate-300' : 'text-slate-500 group-hover:text-slate-700'
             }`}
           >
             광고 창 없이 여러 파일을 오늘 날짜 이름으로 한 번에 묶습니다.
