@@ -1057,8 +1057,18 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                     {fileBinderSubTab === 'cases' && matchedMenuCase && (
                       <div className="space-y-6">
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-slate-200">
-                          <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 break-keep">
-                            {matchedMenuCase.title}
+                          <h2 className="font-display text-[16px] sm:text-[18.5px] font-bold text-slate-900 break-keep leading-snug">
+                            {matchedMenuCase.title.includes(' — ') ? (
+                              <>
+                                <span>{matchedMenuCase.title.split(' — ')[0]}</span>
+                                <span className="text-[14px] sm:text-[15.5px] font-semibold text-slate-700">
+                                  {' — '}
+                                  {matchedMenuCase.title.split(' — ').slice(1).join(' — ')}
+                                </span>
+                              </>
+                            ) : (
+                              matchedMenuCase.title
+                            )}
                           </h2>
                         </div>
 
