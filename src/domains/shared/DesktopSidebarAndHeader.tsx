@@ -333,8 +333,11 @@ export const DesktopSidebarContainer: React.FC<{
 
           return (
             <div className="flex flex-col gap-0.5">
-              <div className="px-2.5 pb-1 pt-1 text-[11px] font-medium text-slate-400">
-                기본 메뉴
+              <div className="px-2.5 pb-1 pt-1 flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-medium text-slate-400">기본 메뉴</span>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[10.5px] font-bold whitespace-nowrap">
+                  광고 팝업 0% · 평생 무료
+                </span>
               </div>
 
               {/* 1. 귀신비서 */}

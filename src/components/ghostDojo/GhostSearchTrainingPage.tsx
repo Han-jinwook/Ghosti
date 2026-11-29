@@ -1028,8 +1028,10 @@ const SmartArchiveDojoSection: React.FC<{
   monitorSectionRef?: React.RefObject<HTMLElement | null>;
 }> = ({ onStep, monitorSectionRef }) => {
   const [progress, setProgress] = useState(() => loadGhostDojoProgress());
+  const [activeTab, setActiveTab] = useState<'extract' | 'zip'>('extract');
   const [extracted, setExtracted] = useState(false);
   const [extractAnim, setExtractAnim] = useState(false);
+  const [showExtractContextMenu, setShowExtractContextMenu] = useState(true);
   const [selectedPackIds, setSelectedPackIds] = useState<string[]>([
     'pack_doc_1',
     'pack_doc_2',
@@ -1037,6 +1039,7 @@ const SmartArchiveDojoSection: React.FC<{
   ]);
   const [zipped, setZipped] = useState(false);
   const [zipAnim, setZipAnim] = useState(false);
+  const [showZipContextMenu, setShowZipContextMenu] = useState(true);
   const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1084,18 +1087,24 @@ const SmartArchiveDojoSection: React.FC<{
     {
       id: 'pack_doc_1',
       ext: 'PDF',
+      color: '#E11D48',
+      shortLabel: '사무실임대차계약서.pdf',
       name: '2026_표준_사무실임대차계약서.pdf',
       size: '420 KB',
     },
     {
       id: 'pack_doc_2',
       ext: 'XLSX',
+      color: '#16A34A',
+      shortLabel: '한일건재_납품견적서.xlsx',
       name: '2026_하반기_한일건재_납품견적서.xlsx',
       size: '185 KB',
     },
     {
       id: 'pack_photo_1',
       ext: 'JPG',
+      color: '#0284C7',
+      shortLabel: '영수증_증빙사진.jpg',
       name: '현장실사_영수증_증빙사진_3장.jpg',
       size: '1.8 MB',
     },
@@ -1103,6 +1112,8 @@ const SmartArchiveDojoSection: React.FC<{
 
   const handleExtractDemo = () => {
     if (extractAnim) return;
+    setActiveTab('extract');
+    setShowExtractContextMenu(false);
     setExtractAnim(true);
     playBabyGhostChime('summon');
     window.setTimeout(() => {
@@ -1110,7 +1121,7 @@ const SmartArchiveDojoSection: React.FC<{
       setExtracted(true);
       onStep('archive_extract');
       setArchiveNotice(
-        '짜증 나는 광고 팝업 창 하나 없이 0.1초 만에 [2026_세무결산_거래처증빙/] 폴더로 깔끔하게 풀렸습니다!',
+        '바탕화면에서 더블클릭(또는 우클릭) 한 번으로 [2026_세무결산_거래처증빙/] 새 폴더에 0.1초 만에 깔끔하게 풀렸습니다!',
       );
     }, 220);
   };
@@ -1131,10 +1142,13 @@ const SmartArchiveDojoSection: React.FC<{
       prev.includes(id) ? (prev.length > 1 ? prev.filter((x) => x !== id) : prev) : [...prev, id],
     );
     setZipped(false);
+    setShowZipContextMenu(true);
   };
 
   const handleZipDemo = () => {
     if (zipAnim || selectedPackIds.length === 0) return;
+    setActiveTab('zip');
+    setShowZipContextMenu(false);
     setZipAnim(true);
     playBabyGhostChime('summon');
     window.setTimeout(() => {
@@ -1147,7 +1161,7 @@ const SmartArchiveDojoSection: React.FC<{
           ? `261129_표준_사무실임대차계약서_외${count - 1}건.zip`
           : '261129_표준_사무실임대차계약서.zip';
       setArchiveNotice(
-        `광고 창 없이 단 한 번의 클릭으로 [${zipName}] 압축파일이 즉시 만들어졌습니다!`,
+        `바탕화면에서 선택한 파일들이 [${zipName}] 하나로 0.1초 만에 묶였습니다!`,
       );
     }, 220);
   };
@@ -1155,6 +1169,8 @@ const SmartArchiveDojoSection: React.FC<{
   const handleResetArchiveDemo = () => {
     setExtracted(false);
     setZipped(false);
+    setShowExtractContextMenu(true);
+    setShowZipContextMenu(true);
     setArchiveNotice(null);
     setSelectedPackIds(['pack_doc_1', 'pack_doc_2', 'pack_photo_1']);
   };
@@ -1166,7 +1182,7 @@ const SmartArchiveDojoSection: React.FC<{
 
   return (
     <section className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
-      {/* 헤더 */}
+      {/* 헤더 (제목에만 '광고 팝업 없는' 1회) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -1176,13 +1192,7 @@ const SmartArchiveDojoSection: React.FC<{
             <h2 className="text-[15.5px] font-extrabold text-slate-900 tracking-tight">
               광고 팝업 없는 1초 압축 풀기 & 묶기
             </h2>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
-              광고 팝업 0% · 평생 무료
-            </span>
           </div>
-          <p className="text-[12.5px] text-slate-600 cursor-default">
-            압축을 풀고 묶을 때마다 뜨던 짜증 나는 광고 창 없이, 더블클릭·우클릭 한 번으로 1초 만에 깔끔하게 끝납니다.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -1199,245 +1209,497 @@ const SmartArchiveDojoSection: React.FC<{
               onClick={handleResetArchiveDemo}
               className="px-2.5 py-1 rounded-md text-[11.5px] font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 hover:border-slate-400 shadow-2xs active:scale-95 transition-all cursor-pointer"
             >
-              다시 해보기
+              초기화
             </button>
           )}
         </div>
       </div>
 
-      {/* 좌우 2열 체험 카드: ① 광고 없이 1초 압축 풀기 / ② 광고 없이 1초 압축하기 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* 좌측: 1초 압축 풀기 */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col justify-between gap-3.5">
-          <div className="flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
-                    isExtractDone ? 'bg-emerald-500 text-white' : 'bg-slate-900 text-white'
-                  }`}
-                >
-                  {isExtractDone ? '✓' : '1'}
-                </span>
-                <h3 className="text-[14px] font-extrabold text-slate-900">
-                  📦 광고 없이 1초 압축 풀기
-                </h3>
-              </div>
-              <span className="text-[11px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md">
-                더블클릭 · 검색창 원클릭
+      {/* 상단 1, 2 선택 버튼 (배지 텍스트를 소제목으로 합치고 광고 단어는 아래 설명문 1회씩만) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('extract');
+            setShowExtractContextMenu(true);
+          }}
+          className={`text-left px-4 py-3.5 rounded-xl transition-all duration-150 flex flex-col justify-between gap-1.5 cursor-pointer ${
+            activeTab === 'extract'
+              ? 'bg-slate-900 text-white border-2 border-slate-900 shadow-md'
+              : 'bg-white text-slate-800 border border-slate-300 border-b-[3px] border-b-slate-300 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-teal-500 hover:border-b-teal-600 hover:bg-teal-50/70'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                  isExtractDone
+                    ? 'bg-emerald-500 text-white'
+                    : activeTab === 'extract'
+                    ? 'bg-teal-400 text-slate-950'
+                    : 'bg-slate-100 border border-slate-300 text-slate-600'
+                }`}
+              >
+                {isExtractDone ? '✓' : '1'}
+              </span>
+              <span className="text-[13.5px] font-extrabold truncate">
+                📦 1초 압축 풀기 (더블클릭 · 검색창 원클릭)
               </span>
             </div>
+            <span
+              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
+                activeTab === 'extract'
+                  ? 'bg-teal-500 text-slate-950'
+                  : 'bg-teal-50 text-teal-800 border border-teal-200'
+              }`}
+            >
+              {extracted ? '해제됨' : '시연 중'}
+            </span>
+          </div>
+          <span
+            className={`text-[12px] leading-snug ${
+              activeTab === 'extract' ? 'text-slate-300' : 'text-slate-500'
+            }`}
+          >
+            광고 팝업 없이 바탕화면 압축파일을 새 폴더로 깔끔하게 풉니다.
+          </span>
+        </button>
 
-            <p className="text-[12px] text-slate-600 leading-relaxed">
-              무거운 압축 프로그램 창이나 광고 팝업이 전혀 뜨지 않고, <strong>[1초 압축 풀기]</strong> 한 번에 새 폴더로 깔끔하게 풀립니다.
-            </p>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('zip');
+            setShowZipContextMenu(true);
+          }}
+          className={`text-left px-4 py-3.5 rounded-xl transition-all duration-150 flex flex-col justify-between gap-1.5 cursor-pointer ${
+            activeTab === 'zip'
+              ? 'bg-slate-900 text-white border-2 border-slate-900 shadow-md'
+              : 'bg-white text-slate-800 border border-slate-300 border-b-[3px] border-b-slate-300 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-teal-500 hover:border-b-teal-600 hover:bg-teal-50/70'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
+                  isZipDone
+                    ? 'bg-emerald-500 text-white'
+                    : activeTab === 'zip'
+                    ? 'bg-teal-400 text-slate-950'
+                    : 'bg-slate-100 border border-slate-300 text-slate-600'
+                }`}
+              >
+                {isZipDone ? '✓' : '2'}
+              </span>
+              <span className="text-[13.5px] font-extrabold truncate">
+                🗜️ 1초 ZIP 묶기 (탐색기 우클릭 1번)
+              </span>
+            </div>
+            <span
+              className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
+                activeTab === 'zip'
+                  ? 'bg-teal-500 text-slate-950'
+                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+              }`}
+            >
+              {zipped ? '압축됨' : '눌러서 전환'}
+            </span>
+          </div>
+          <span
+            className={`text-[12px] leading-snug ${
+              activeTab === 'zip' ? 'text-slate-300' : 'text-slate-500'
+            }`}
+          >
+            광고 창 없이 여러 파일을 오늘 날짜 이름으로 한 번에 묶습니다.
+          </span>
+        </button>
+      </div>
 
-            {/* 압축 파일 원본 카드 */}
-            <div className="rounded-xl bg-white border border-slate-300 p-3.5 shadow-2xs flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center font-black text-[11px] shrink-0">
-                    ZIP
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[13px] font-bold text-slate-900 truncate">
+      {/* 2단계와 동일한 가상 모니터 베젤 소환 — 바탕화면 위에서 압축 풀기·묶기 실전 시연 */}
+      <div className="flex flex-col items-center w-full select-none">
+        <div
+          data-keep-dark="true"
+          className="w-full rounded-[22px] p-3 sm:p-3.5 shadow-2xl border-2 border-zinc-600/80"
+          style={{
+            background: 'linear-gradient(180deg, #27272a 0%, #18181b 50%, #09090b 100%)',
+            boxShadow: '0 22px 50px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
+          }}
+        >
+          {/* 모니터 상단 베젤 실크 인쇄 레터링 */}
+          <div
+            data-keep-dark="true"
+            className="flex items-center justify-center pt-0.5 pb-2 px-3"
+          >
+            <span className="text-[11px] font-semibold tracking-[0.12em] text-zinc-300/80 drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)]">
+              바탕화면 1초 압축 풀기 · 묶기 미리보기 화면
+            </span>
+          </div>
+
+          {/* 모니터 LCD 바탕화면 영역 */}
+          <div
+            data-keep-dark="true"
+            className="relative w-full min-h-[390px] sm:min-h-[430px] overflow-hidden rounded-xl border-2 border-black shadow-inner pb-11"
+            style={{
+              background: 'linear-gradient(135deg, #0c192c 0%, #172554 45%, #1e1b4b 78%, #09090b 100%)',
+            }}
+          >
+            {/* 데스크톱 은은한 광원 */}
+            <div
+              data-keep-dark="true"
+              className="absolute inset-0 pointer-events-none opacity-30"
+              style={{
+                backgroundImage:
+                  'radial-gradient(circle at 75% 25%, rgba(45, 212, 191, 0.35), transparent 45%), radial-gradient(circle at 22% 72%, rgba(56, 189, 248, 0.3), transparent 50%)',
+              }}
+            />
+
+            {/* 좌측 고정 데스크톱 기본 아이콘 (내 PC, 휴지통, Chrome, 내 문서) */}
+            <div
+              data-keep-dark="true"
+              aria-hidden="true"
+              className="hidden sm:flex absolute top-3 left-3 z-0 flex-col gap-2.5 opacity-80 pointer-events-none select-none"
+            >
+              {VIRTUAL_DESKTOP_ICONS.map((item) => (
+                <div
+                  key={item.id}
+                  className="w-[64px] flex flex-col items-center gap-0.5 text-center"
+                >
+                  <DesktopIconVisual item={item} />
+                  <span className="w-full text-[9.5px] leading-tight font-normal text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] truncate">
+                    {item.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* 바탕화면 중앙 인터랙티브 압축 시연 무대 */}
+            <div className="relative z-10 w-full h-full sm:pl-[92px] pr-4 pt-5 pb-4 flex flex-col justify-center">
+              {activeTab === 'extract' ? (
+                /* ==================== [모드 1] 바탕화면 1초 압축 풀기 시연 ==================== */
+                <div className="w-full max-w-[780px] mx-auto flex flex-col md:flex-row items-center md:items-start justify-center gap-6">
+                  {/* 바탕화면 위 ZIP 아이콘 + 윈도우 우클릭 컨텍스트 메뉴 */}
+                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3">
+                    {/* 바탕화면 ZIP 아이콘 (더블클릭/클릭 가능) */}
+                    <div
+                      onClick={handleExtractDemo}
+                      onDoubleClick={handleExtractDemo}
+                      title="클릭하거나 더블클릭하여 1초 압축 풀기"
+                      className="group w-[132px] p-2.5 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/50 shadow-lg flex flex-col items-center gap-1.5 text-center cursor-pointer transition-all"
+                    >
+                      <div className="relative w-12 h-12 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 border border-amber-200 shadow-md flex flex-col items-center justify-center">
+                        <div className="w-2.5 h-4 border-x border-dashed border-amber-950/60 bg-amber-100/50 mb-0.5" />
+                        <span className="px-1.5 py-0.2 rounded bg-amber-950 text-amber-200 text-[9.5px] font-black tracking-tight">
+                          ZIP
+                        </span>
+                      </div>
+                      <span className="text-[11.5px] font-bold text-white leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] break-all">
                         2026_세무결산_거래처증빙.zip
                       </span>
+                      <span className="text-[10px] text-sky-200 font-semibold">
+                        2.4 MB · 더블클릭
+                      </span>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      2.4 MB · 내부 파일 3개 (견적서·계약서·영수증 사진)
-                    </div>
-                  </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={handleExtractDemo}
-                  className={`px-3.5 py-2 rounded-lg text-[12.5px] font-extrabold transition-all cursor-pointer shrink-0 ${
-                    extracted
-                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-b-2 border-emerald-800'
-                      : 'bg-teal-600 hover:bg-teal-500 text-white border-b-2 border-teal-800 shadow-sm hover:-translate-y-0.5 active:translate-y-0'
-                  }`}
-                >
-                  {extractAnim
-                    ? '풀리는 중...'
-                    : extracted
-                    ? '✓ 압축 풀기 완료 (다시 풀기)'
-                    : '📦 1초 압축 풀기'}
-                </button>
-              </div>
-
-              {/* 압축 해제 후 펼쳐지는 내부 파일 목록 */}
-              {extracted ? (
-                <div className="mt-1 pt-2.5 border-t border-slate-200 flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-[11.5px] font-bold text-emerald-800">
-                    <span>📁 2026_세무결산_거래처증빙/ (광고 없이 0.1초 해제 완료)</span>
-                    <span className="text-[10.5px] text-teal-700">풀린 파일 바로 검색 ↓</span>
-                  </div>
-                  {EXTRACT_INNER_FILES.map((item) => (
-                    <div
-                      key={item.id}
-                      className="px-2.5 py-2 rounded-lg bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="px-1.5 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 text-[10px] font-extrabold shrink-0">
-                          {item.ext}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-[12px] font-bold text-slate-900 truncate">{item.name}</div>
-                          <div className="text-[11px] text-slate-600 truncate">{item.sub}</div>
+                    {/* 실제 윈도우 우클릭 컨텍스트 메뉴 모양 */}
+                    {showExtractContextMenu && !extracted && (
+                      <div className="w-[240px] rounded-xl bg-white/98 text-slate-800 border border-slate-300 shadow-[0_18px_40px_rgba(0,0,0,0.55)] py-1.5 text-[12px] flex flex-col">
+                        <div className="px-3 py-1 text-[11px] text-slate-400 border-b border-slate-100">
+                          열기(O)
                         </div>
+                        <button
+                          type="button"
+                          onClick={handleExtractDemo}
+                          className="mx-1 my-1 px-2.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-extrabold flex items-center justify-between gap-2 shadow-sm cursor-pointer transition-all hover:scale-[1.01]"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <span>👻</span>
+                            <span>귀신같이 여기에 풀기</span>
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">
+                            클릭!
+                          </span>
+                        </button>
+                        <div className="px-3 py-1 text-[11px] text-slate-400">
+                          잘라내기(T)
+                        </div>
+                        <div className="px-3 py-1 text-[11px] text-slate-400">
+                          복사(C)
+                        </div>
+                        <div className="px-3 py-1 text-[11px] text-slate-400 border-t border-slate-100">
+                          속성(R)
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 우측: 풀리기 전 안내 또는 풀린 직후 바탕화면에 생성된 새 폴더 + 탐색기 창 */}
+                  {!extracted ? (
+                    <div className="flex-1 max-w-[360px] rounded-xl bg-black/50 backdrop-blur-md border border-white/15 p-4 text-white flex flex-col gap-3 shadow-xl">
+                      <div className="text-[13px] font-bold text-teal-300">
+                        👆 왼쪽 바탕화면의 ZIP 파일을 누르거나 우클릭 메뉴의 [귀신같이 여기에 풀기]를 눌러보세요!
+                      </div>
+                      <p className="text-[11.5px] text-zinc-300 leading-relaxed">
+                        무거운 압축 프로그램 창이 열리지 않고, 바탕화면 바로 옆에 깔끔한 새 폴더가 0.1초 만에 생성됩니다.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleExtractDemo}
+                        className="w-full py-2.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 text-[12.5px] font-extrabold shadow-md cursor-pointer transition-all"
+                      >
+                        {extractAnim ? '바탕화면에 푸는 중...' : '📦 지금 바탕화면에 1초 압축 풀기'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex-1 w-full max-w-[440px] flex flex-col gap-2.5">
+                      {/* 바탕화면에 새로 생긴 폴더 아이콘 + 열린 미니 탐색기 창 */}
+                      <div className="rounded-xl overflow-hidden bg-white text-slate-900 border border-slate-300 shadow-[0_20px_50px_rgba(0,0,0,0.55)]">
+                        {/* 윈도우 탐색기 타이틀바 */}
+                        <div className="h-8 px-3 bg-slate-900 text-white flex items-center justify-between text-[11.5px] font-bold">
+                          <div className="flex items-center gap-1.5 truncate">
+                            <span>📁</span>
+                            <span className="truncate">바탕화면 ▸ 2026_세무결산_거래처증빙</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold shrink-0">
+                            0.1초 해제 완료
+                          </span>
+                        </div>
+
+                        {/* 풀린 내부 파일 3개 */}
+                        <div className="p-3 bg-slate-50 flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 pb-1">
+                            <span>풀린 파일 3개 (바로 본문 검색까지 완료됨)</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExtracted(false);
+                                setShowExtractContextMenu(true);
+                              }}
+                              className="text-teal-700 hover:underline cursor-pointer"
+                            >
+                              다시 풀기 ↺
+                            </button>
+                          </div>
+                          {EXTRACT_INNER_FILES.map((item) => (
+                            <div
+                              key={item.id}
+                              className="px-2.5 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2 shadow-2xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-900 text-[10px] font-extrabold shrink-0">
+                                  {item.ext}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-[11.5px] font-bold text-slate-900 truncate">
+                                    {item.name}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-500 truncate">
+                                    {item.sub}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleInstantSearchExtracted(item.query, item.space)}
+                                className="px-2 py-1 rounded bg-teal-600 hover:bg-teal-500 text-white text-[10.5px] font-bold transition-colors cursor-pointer shrink-0"
+                              >
+                                본문 소환 ↗
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* ==================== [모드 2] 바탕화면 1초 ZIP 묶기 시연 ==================== */
+                <div className="w-full max-w-[780px] mx-auto flex flex-col md:flex-row items-center md:items-start justify-center gap-6">
+                  {/* 좌측: 바탕화면 위 다중 선택된 파일 3개 드래그 박스 + 우클릭 메뉴 */}
+                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3">
+                    {/* 바탕화면 드래그 선택 영역 */}
+                    <div className="p-3 rounded-xl bg-sky-500/15 border-2 border-dashed border-sky-300/70 flex flex-col gap-2">
+                      <div className="text-[10.5px] font-bold text-sky-200 px-1 flex items-center justify-between gap-2">
+                        <span>바탕화면 파일 선택 ({selectedPackIds.length}개)</span>
+                        <span className="text-[10px] text-sky-300/90">클릭해 선택/해제</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {PACK_CANDIDATES.map((f) => {
+                          const checked = selectedPackIds.includes(f.id);
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => togglePackSelect(f.id)}
+                              className={`w-[92px] p-2 rounded-lg flex flex-col items-center gap-1 text-center transition-all cursor-pointer relative ${
+                                checked
+                                  ? 'bg-sky-400/30 border border-sky-300 shadow-md'
+                                  : 'bg-white/5 border border-white/10 opacity-60 hover:opacity-90'
+                              }`}
+                            >
+                              <span
+                                className={`absolute top-1 left-1 w-4 h-4 rounded flex items-center justify-center text-[10px] font-bold ${
+                                  checked
+                                    ? 'bg-teal-400 text-slate-950'
+                                    : 'bg-black/40 border border-white/40 text-transparent'
+                                }`}
+                              >
+                                ✓
+                              </span>
+                              <div
+                                className="w-9 h-10 rounded-md bg-white shadow-sm flex flex-col items-center justify-center border border-slate-200"
+                              >
+                                <span
+                                  style={{ backgroundColor: f.color }}
+                                  className="px-1.5 py-0.5 rounded text-white text-[9px] font-black"
+                                >
+                                  {f.ext}
+                                </span>
+                              </div>
+                              <span className="w-full text-[10px] font-semibold text-white leading-tight truncate drop-shadow">
+                                {f.shortLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 우클릭 컨텍스트 메뉴: 귀신같이 ZIP 묶기 */}
+                    {showZipContextMenu && !zipped && (
+                      <div className="w-[235px] rounded-xl bg-white/98 text-slate-800 border border-slate-300 shadow-[0_18px_40px_rgba(0,0,0,0.55)] py-1.5 text-[12px] flex flex-col">
+                        <div className="px-3 py-1 text-[11px] text-slate-400 border-b border-slate-100">
+                          열기(O)
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleZipDemo}
+                          className="mx-1 my-1 px-2.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-extrabold flex items-center justify-between gap-2 shadow-sm cursor-pointer transition-all hover:scale-[1.01]"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <span>🗜️</span>
+                            <span>귀신같이 ZIP 묶기</span>
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">
+                            클릭!
+                          </span>
+                        </button>
+                        <div className="px-3 py-1 text-[11px] text-slate-400">
+                          보내기(N)
+                        </div>
+                        <div className="px-3 py-1 text-[11px] text-slate-400 border-t border-slate-100">
+                          속성(R)
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 우측: 묶이기 전 안내 또는 바탕화면에 즉시 생성된 ZIP 아이콘 */}
+                  {!zipped ? (
+                    <div className="flex-1 max-w-[340px] rounded-xl bg-black/50 backdrop-blur-md border border-white/15 p-4 text-white flex flex-col gap-3 shadow-xl">
+                      <div className="text-[13px] font-bold text-teal-300">
+                        👆 바탕화면에서 묶을 파일을 고르고 우클릭 메뉴의 [귀신같이 ZIP 묶기]를 눌러보세요!
+                      </div>
+                      <p className="text-[11.5px] text-zinc-300 leading-relaxed">
+                        파일 이름을 일일이 입력할 필요 없이 오늘 날짜가 붙은 <strong>{zipResultName}</strong> 파일이 바탕화면에 바로 생성됩니다.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleZipDemo}
+                        className="w-full py-2.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 text-[12.5px] font-extrabold shadow-md cursor-pointer transition-all"
+                      >
+                        {zipAnim ? '바탕화면에 묶는 중...' : '🗜️ 지금 바탕화면에 1초 ZIP 묶기'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex-1 max-w-[360px] rounded-xl bg-emerald-950/85 backdrop-blur-md border-2 border-emerald-400/70 p-4 text-white flex flex-col items-center text-center gap-2.5 shadow-2xl">
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[11px] font-extrabold">
+                        ✓ 바탕화면에 0.1초 생성 완료!
+                      </span>
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-300 via-amber-400 to-amber-600 border-2 border-amber-100 shadow-lg flex flex-col items-center justify-center">
+                        <div className="w-2.5 h-4 border-x border-dashed border-amber-950/60 bg-amber-100/50 mb-0.5" />
+                        <span className="px-1.5 py-0.2 rounded bg-amber-950 text-amber-200 text-[10px] font-black">
+                          ZIP
+                        </span>
+                      </div>
+                      <div className="text-[13.5px] font-extrabold text-white break-all">
+                        {zipResultName}
+                      </div>
+                      <div className="text-[11.5px] text-emerald-200">
+                        선택한 {selectedPackIds.length}개 파일이 오늘 날짜 이름으로 깔끔하게 묶였습니다.
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleInstantSearchExtracted(item.query, item.space)}
-                        className="px-2.5 py-1 rounded-md bg-white hover:bg-teal-600 hover:text-white text-teal-800 border border-teal-300 text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                        onClick={() => {
+                          setZipped(false);
+                          setShowZipContextMenu(true);
+                        }}
+                        className="mt-1 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11.5px] font-bold cursor-pointer transition-colors"
                       >
-                        위 검색창에서 보기 ↗
+                        다시 묶어보기 ↺
                       </button>
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="px-3 py-2 rounded-lg bg-slate-100 border border-dashed border-slate-300 text-[11.5px] text-slate-600 flex items-center justify-between gap-2">
-                  <span>광고 창 하나 없이 새 폴더로 즉시 풀립니다.</span>
-                  <span className="font-bold text-teal-700 shrink-0">버튼을 눌러 풀어보세요!</span>
+                  )}
                 </div>
               )}
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-            <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-              ✓ 광고 팝업 0%
-            </span>
-            <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-              ✓ 바탕화면에 파일이 흩어지지 않게 새 폴더로 정리
-            </span>
-          </div>
-        </div>
-
-        {/* 우측: 여러 파일 선택 ➔ 1초 ZIP 묶기 */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col justify-between gap-3.5">
-          <div className="flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2">
+            {/* 가상 윈도우 작업표시줄 */}
+            <div
+              data-keep-dark="true"
+              className="absolute bottom-0 inset-x-0 h-8 px-3 bg-black/80 backdrop-blur-md border-t border-white/10 flex items-center justify-between text-[11px] text-zinc-300 z-10"
+            >
               <div className="flex items-center gap-2">
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${
-                    isZipDone ? 'bg-emerald-500 text-white' : 'bg-slate-900 text-white'
-                  }`}
-                >
-                  {isZipDone ? '✓' : '2'}
-                </span>
-                <h3 className="text-[14px] font-extrabold text-slate-900">
-                  🗜️ 광고 없이 1초 ZIP 묶기
-                </h3>
-              </div>
-              <span className="text-[11px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md">
-                탐색기 우클릭 1번
-              </span>
-            </div>
-
-            <p className="text-[12px] text-slate-600 leading-relaxed">
-              보낼 파일들을 골라 우클릭 <strong>[귀신같이 ZIP 묶기]</strong>만 누르면, 광고 창이나 복잡한 설정 없이 오늘 날짜 이름으로 즉시 묶입니다.
-            </p>
-
-            {/* 묶을 파일 체크리스트 */}
-            <div className="rounded-xl bg-white border border-slate-300 p-3.5 shadow-2xs flex flex-col gap-2">
-              <div className="flex items-center justify-between text-[11.5px] font-bold text-slate-700 pb-1 border-b border-slate-100">
-                <span>묶을 파일 선택 ({selectedPackIds.length}개 선택됨)</span>
-                <span className="text-[11px] text-slate-500 font-normal">클릭해 선택/해제</span>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                {PACK_CANDIDATES.map((f) => {
-                  const checked = selectedPackIds.includes(f.id);
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => togglePackSelect(f.id)}
-                      className={`w-full text-left px-2.5 py-2 rounded-lg border transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                        checked
-                          ? 'bg-teal-50/60 border-teal-300 text-slate-900'
-                          : 'bg-slate-50 border-slate-200 text-slate-500 opacity-75'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-4 h-4 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${
-                            checked
-                              ? 'bg-teal-600 text-white'
-                              : 'bg-white border border-slate-300 text-transparent'
-                          }`}
-                        >
-                          ✓
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 text-[10px] font-extrabold shrink-0">
-                          {f.ext}
-                        </span>
-                        <span className="text-[12px] font-semibold truncate">{f.name}</span>
-                      </div>
-                      <span className="text-[11px] text-slate-500 shrink-0">{f.size}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[11.5px] text-slate-600 truncate">
-                  생성 파일명: <strong className="text-slate-900">{zipResultName}</strong>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleZipDemo}
-                  className={`px-3.5 py-2 rounded-lg text-[12.5px] font-extrabold transition-all cursor-pointer shrink-0 ${
-                    zipped
-                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-b-2 border-emerald-800'
-                      : 'bg-slate-900 hover:bg-slate-800 text-white border-b-2 border-black shadow-sm hover:-translate-y-0.5 active:translate-y-0'
-                  }`}
-                >
-                  {zipAnim
-                    ? '묶는 중...'
-                    : zipped
-                    ? '✓ 1초 ZIP 생성 완료!'
-                    : '🗜️ 귀신같이 ZIP 묶기'}
-                </button>
-              </div>
-
-              {zipped && (
-                <div className="mt-1 px-3 py-2.5 rounded-lg bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-black shrink-0">
-                      ZIP
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-[12.5px] font-extrabold text-emerald-950 truncate">
-                        {zipResultName}
-                      </div>
-                      <div className="text-[11px] text-emerald-800">
-                        광고 창 하나 없이 0.1초 만에 깔끔하게 압축 완료
-                      </div>
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10.5px] font-bold shrink-0">
-                    완료
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 text-white font-semibold cursor-default">
+                  <span className="grid grid-cols-2 gap-0.5 w-2.5 h-2.5">
+                    <span className="bg-sky-400 rounded-[0.5px]" />
+                    <span className="bg-sky-400 rounded-[0.5px]" />
+                    <span className="bg-sky-400 rounded-[0.5px]" />
+                    <span className="bg-sky-400 rounded-[0.5px]" />
                   </span>
-                </div>
-              )}
+                  <span>시작</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/30 text-teal-300 font-semibold">
+                  <img
+                    src="/gwisinkachi_app_icon_512.png"
+                    alt=""
+                    className="w-3.5 h-3.5 rounded-xs object-cover"
+                  />
+                  <span>귀신같이 탐색기 스마트 압축 활성</span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5 text-zinc-400 font-medium cursor-default">
+                <span>한</span>
+                <span>오후 2:05</span>
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-            <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-              ✓ 광고 팝업 0%
+          {/* 모니터 하단 턱 (Chin Bezel) */}
+          <div
+            data-keep-dark="true"
+            className="pt-2.5 px-4 flex items-center justify-between text-[11px] text-zinc-400"
+          >
+            <span className="w-16" />
+            <span className="font-black tracking-[0.22em] text-zinc-400 text-[10.5px]">
+              GHOSTI DISPLAY
             </span>
-            <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
-              ✓ 이름 입력 없이 오늘 날짜로 자동 생성
-            </span>
+            <div className="flex items-center justify-end gap-1.5 w-16">
+              <span className="text-[9.5px] text-zinc-500 font-semibold">POWER</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+            </div>
           </div>
         </div>
+
+        {/* 모니터 스탠드 다리 */}
+        <div
+          data-keep-dark="true"
+          className="w-24 h-6 border-x border-zinc-600/70 shadow-inner"
+          style={{ background: 'linear-gradient(180deg, #18181b 0%, #3f3f46 50%, #27272a 100%)' }}
+        />
+        <div
+          data-keep-dark="true"
+          className="w-60 sm:w-72 h-3 rounded-t-2xl border-t border-zinc-500/70 shadow-lg"
+          style={{ background: 'linear-gradient(90deg, #18181b 0%, #52525b 50%, #18181b 100%)' }}
+        />
       </div>
 
       {archiveNotice && (
