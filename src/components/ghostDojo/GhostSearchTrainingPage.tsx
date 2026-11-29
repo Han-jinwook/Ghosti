@@ -704,6 +704,10 @@ const VirtualMonitorSimulator: React.FC<{
         <div
           ref={monitorRef}
           data-keep-dark="true"
+          onScroll={(e) => {
+            if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0;
+            if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;
+          }}
           onContextMenu={(e) => {
             if (!locked && e.ctrlKey) e.preventDefault();
           }}
@@ -766,6 +770,10 @@ const VirtualMonitorSimulator: React.FC<{
           {rect && (
             <div
               onClick={(e) => e.stopPropagation()}
+              onScroll={(e) => {
+                if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0;
+                if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;
+              }}
               className="absolute rounded-xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.55)] border border-slate-300 bg-slate-900 z-20"
               style={{
                 left: rect.x * scale,

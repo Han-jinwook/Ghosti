@@ -626,16 +626,24 @@ export const Stage1MinimalSearchPreview: React.FC<{
     [matchedLocalDocs, visibleDocLimit]
   );
 
+  const mainRef = React.useRef<HTMLElement | null>(null);
+
   const scrollToResults = React.useCallback(() => {
-    if (typeof document !== 'undefined') {
-      window.setTimeout(() => {
-        document.getElementById('ghosti-search-results')?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        });
-      }, 60);
-    }
-  }, []);
+    if (typeof document === 'undefined') return;
+    window.setTimeout(() => {
+      if (forceSampleOnly || isGhostSearchWindowMode) {
+        const scroller = mainRef.current?.parentElement;
+        if (scroller && scroller.scrollTop > 0) {
+          scroller.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+      document.getElementById('ghosti-search-results')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }, 60);
+  }, [forceSampleOnly, isGhostSearchWindowMode]);
 
   const handleExecuteQuery = React.useCallback(
     async (q: string) => {
@@ -657,6 +665,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
   return (
     <main
+      ref={mainRef}
       className={`flex-1 w-full ${
         compactWindow ? 'px-3.5 py-3 gap-2.5' : 'px-4 sm:px-6 py-4 sm:py-5 gap-4'
       } flex flex-col bg-white text-slate-900`}
