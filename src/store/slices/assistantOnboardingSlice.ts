@@ -26,6 +26,7 @@ import {
   shouldAutoSelectTrashPhoto,
   unmarkPhotosFromCleanupKept,
 } from '../../services/mobilePhotoPicker';
+import { recordCleanupDecisionsToLedger } from '../../services/photoCleanupLedger';
 import {
   isCapacitorIosRuntime,
   isCapacitorNativeMobileRuntime,
@@ -2304,7 +2305,15 @@ export const createAssistantOnboardingSlice: StateCreator<
         const optimisticMovedSet = new Set<string>(redundantIds);
         const newlyKeptIds = new Set<string>([effectiveKeepId]);
         const keptPhotoObj = photoMap.get(effectiveKeepId);
-        if (keptPhotoObj) markPhotosAsCleanupKept([keptPhotoObj]);
+        if (keptPhotoObj) {
+          markPhotosAsCleanupKept([keptPhotoObj]);
+          recordCleanupDecisionsToLedger([keptPhotoObj], 'kept', 'pc');
+        }
+        recordCleanupDecisionsToLedger(
+          photos.filter((p) => optimisticMovedSet.has(p.id)),
+          'trashed',
+          'pc'
+        );
         const savedBytes = photos
           .filter((p) => optimisticMovedSet.has(p.id))
           .reduce((acc, p) => acc + p.size, 0);
@@ -2354,7 +2363,16 @@ export const createAssistantOnboardingSlice: StateCreator<
       const movedSet = new Set<string>(movedList);
       const newlyKeptIds = new Set<string>([effectiveKeepId]);
       const keptPhotoObj = photoMap.get(effectiveKeepId);
-      if (keptPhotoObj) markPhotosAsCleanupKept([keptPhotoObj]);
+      const ledgerOrigin = isCapacitorNativeMobileRuntime() ? 'mobile' : 'pc';
+      if (keptPhotoObj) {
+        markPhotosAsCleanupKept([keptPhotoObj]);
+        recordCleanupDecisionsToLedger([keptPhotoObj], 'kept', ledgerOrigin);
+      }
+      recordCleanupDecisionsToLedger(
+        photos.filter((p) => movedSet.has(p.id)),
+        'trashed',
+        ledgerOrigin
+      );
       const savedBytes = photos
         .filter((p) => movedSet.has(p.id))
         .reduce((acc, p) => acc + p.size, 0);
@@ -2541,12 +2559,19 @@ export const createAssistantOnboardingSlice: StateCreator<
     const moveNote = quarantineResultNote('move', moveRes);
 
     const movedSet = new Set<string>(movedList);
+    const ledgerOrigin = isCapacitorNativeMobileRuntime() ? 'mobile' : 'pc';
     // [살아남은 사진 영구 보존 제외]: 현재 화면에 노출돼 있었으나 유저가 체크 해제해 살려둔 사진은
-    // 영구 보존 목록에 기록해 이후 재스캔·재실행에서도 다시 정리 후보로 올라오지 않도록 차단합니다.
+    // 영구 보존 목록 + 기기 통합 원장(kept)에 기록해 이후 재스캔·재실행 및 타 기기에서도 다시 올라오지 않도록 차단합니다.
     const survivedPhotos = visibleTabPhotos.filter((p) => !movedSet.has(p.id));
     if (survivedPhotos.length > 0) {
       markPhotosAsCleanupKept(survivedPhotos);
+      recordCleanupDecisionsToLedger(survivedPhotos, 'kept', ledgerOrigin);
     }
+    recordCleanupDecisionsToLedger(
+      photos.filter((p) => movedSet.has(p.id)),
+      'trashed',
+      ledgerOrigin
+    );
     const savedBytes = photos
       .filter((p) => movedSet.has(p.id))
       .reduce((acc, p) => acc + p.size, 0);

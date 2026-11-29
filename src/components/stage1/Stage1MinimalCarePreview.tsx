@@ -16,6 +16,15 @@ import {
   type MemoAgeFilter,
 } from '../../services/mobilePhotoPicker';
 import {
+  PHOTO_CLEANUP_LEDGER_EVENT,
+  buildPhotoFingerprintEntry,
+  loadLocalPhotoCleanupLedger,
+  loadRemotePhotoCleanupLedger,
+  matchPhotoAgainstRemoteLedger,
+  setMobilePostSyncMode,
+  type MobilePostSyncMode,
+} from '../../services/photoCleanupLedger';
+import {
   zCoreBridge,
   hasActiveGhostiLoginSession,
   isZCoreOutdated,
@@ -150,6 +159,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
   const [skippedGroupIds, setSkippedGroupIds] = useState<Set<string>>(() => new Set());
   const [memoAgeFilter, setMemoAgeFilter] = useState<MemoAgeFilter>('1y');
   const [keptVersion, setKeptVersion] = useState<number>(0);
+  const [ledgerVersion, setLedgerVersion] = useState<number>(0);
   const [pausedSnapshot, setPausedSnapshot] = useState<{
     activeTrash: PhotoItem[];
     duplicateGroups: typeof duplicateGroups;
@@ -157,8 +167,13 @@ export const Stage1MinimalCarePreview: React.FC = () => {
 
   useEffect(() => {
     const onKeptChanged = () => setKeptVersion((v) => v + 1);
+    const onLedgerChanged = () => setLedgerVersion((v) => v + 1);
     window.addEventListener(PHOTO_CLEANUP_KEPT_EVENT, onKeptChanged);
-    return () => window.removeEventListener(PHOTO_CLEANUP_KEPT_EVENT, onKeptChanged);
+    window.addEventListener(PHOTO_CLEANUP_LEDGER_EVENT, onLedgerChanged);
+    return () => {
+      window.removeEventListener(PHOTO_CLEANUP_KEPT_EVENT, onKeptChanged);
+      window.removeEventListener(PHOTO_CLEANUP_LEDGER_EVENT, onLedgerChanged);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -263,6 +278,41 @@ export const Stage1MinimalCarePreview: React.FC = () => {
     isCleanupPaused && pausedSnapshot ? pausedSnapshot.activeTrash : liveActiveTrash;
   const quarantinedPhotos = liveCleanupSummary.quarantinedPhotos;
   const totalTrashBytes = activeTrash.reduce((a, p) => a + p.size, 0);
+
+  // [기기 통합 1단계 상단 1줄 배너 SSOT — 레드팀 패치 1·2 적용]:
+  // 별도 팝업 없이 반대쪽 기기 원장에서 Tier A(100% 동일 확정 + kept Veto 통과)로 이미 비운 사진만 1줄 배너로 제안합니다.
+  const remoteLedgerSnapshot = React.useMemo(() => {
+    void ledgerVersion;
+    return loadRemotePhotoCleanupLedger();
+  }, [ledgerVersion]);
+
+  const localPostSyncMode: MobilePostSyncMode = React.useMemo(() => {
+    void ledgerVersion;
+    const origin = isCapacitorNativeMobileRuntime() ? 'mobile' : 'pc';
+    return loadLocalPhotoCleanupLedger(origin).mobilePostSyncMode;
+  }, [ledgerVersion]);
+
+  const crossDeviceTierATrashIds = React.useMemo(() => {
+    if (!remoteLedgerSnapshot) return [] as string[];
+    const remoteEntries = Object.values(remoteLedgerSnapshot.entries || {});
+    if (remoteEntries.length === 0) return [];
+    const origin = isCapacitorNativeMobileRuntime() ? 'mobile' : 'pc';
+    const matched: string[] = [];
+    for (const p of liveCleanupSummary.activeLocalPhotos) {
+      if (p.quarantined) continue;
+      const fp = buildPhotoFingerprintEntry(p, 'untouched', origin);
+      if (matchPhotoAgainstRemoteLedger(fp, remoteEntries) === 'tier_a_exact_trash') {
+        matched.push(p.id);
+      }
+    }
+    return matched;
+  }, [remoteLedgerSnapshot, liveCleanupSummary.activeLocalPhotos]);
+
+  const handleTrashCrossDeviceMatched = React.useCallback(async () => {
+    if (crossDeviceTierATrashIds.length === 0 || quarantineMoving) return;
+    useSaySeeStore.setState({ selectedTrashIds: new Set(crossDeviceTierATrashIds) });
+    await moveSelectedToQuarantine(crossDeviceTierATrashIds);
+  }, [crossDeviceTierATrashIds, quarantineMoving, moveSelectedToQuarantine]);
 
   const dupCount = activeTrash.filter((p) => matchesPhotoTrashTab(p, 'duplicate')).length;
   const memoCount = activeTrash.filter((p) => matchesPhotoTrashTab(p, 'memo')).length;
@@ -773,6 +823,65 @@ export const Stage1MinimalCarePreview: React.FC = () => {
           {isDesktopWebMode && !zConnected && (
             <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[12.5px] text-amber-900 font-medium break-keep">
               내 PC 엔진 연결을 확인하고 있어요. 연결되기 전에는 다른 기기 사진이나 이전 캐시 사진을 섞어 띄우지 않으며, 연결 즉시 내 PC 사진만 정확히 불러옵니다.
+            </div>
+          )}
+
+          {crossDeviceTierATrashIds.length > 0 && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-cyan-50 border border-cyan-200 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12.5px] text-cyan-950 font-semibold break-keep">
+                💻 다른 기기에서 이미 비운 100% 동일 사진 {crossDeviceTierATrashIds.length}장이 남아 있습니다. (살려둔 베스트 컷은 자동 보호됨)
+              </span>
+              <button
+                type="button"
+                disabled={quarantineMoving}
+                onClick={() => void handleTrashCrossDeviceMatched()}
+                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap"
+              >
+                {crossDeviceTierATrashIds.length}장 함께 비우기
+              </button>
+            </div>
+          )}
+
+          {remoteLedgerSnapshot && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[12px] text-slate-700 break-keep">
+                <strong className="text-slate-900">PC 원본 집결(조용할 때 자동 이전) 완료 후 모바일 관리:</strong>{' '}
+                폰 용량에 맞춰 선택해 두시면 Wi-Fi·충전 중 조용할 때 맞춰드립니다.
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobilePostSyncMode(
+                      'free_mobile_keep_thumb',
+                      isCapacitorNativeMobileRuntime() ? 'mobile' : 'pc'
+                    )
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11.5px] font-semibold border cursor-pointer ${
+                    localPostSyncMode === 'free_mobile_keep_thumb'
+                      ? 'bg-teal-600 text-white border-teal-600'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  PC 보관 완료본 폰 비우기 (가볍게)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobilePostSyncMode(
+                      'mirror_originals_when_idle',
+                      isCapacitorNativeMobileRuntime() ? 'mobile' : 'pc'
+                    )
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11.5px] font-semibold border cursor-pointer ${
+                    localPostSyncMode === 'mirror_originals_when_idle'
+                      ? 'bg-teal-600 text-white border-teal-600'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  모바일도 조용할 때 원본으로 통일
+                </button>
+              </div>
             </div>
           )}
 
