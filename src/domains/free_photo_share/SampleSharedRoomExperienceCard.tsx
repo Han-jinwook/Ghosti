@@ -15,212 +15,390 @@ export const PhotoShareInfographicBriefing: React.FC<{
   loungeType: LoungeType;
   dedicatedRoomLabel?: string;
 }> = ({ loungeType, dedicatedRoomLabel }) => {
+  const [activeStep, setActiveStep] = useState<0 | 1 | 2 | 3>(0);
+  const [selectedQueryIdx, setSelectedQueryIdx] = useState<number>(0);
+
   const roomLabel =
     dedicatedRoomLabel ||
     (loungeType === 'club' ? '모임방' : loungeType === 'student' ? '동창회방' : '가족방');
 
-  const step1PeopleExample =
+  const peopleTagExample =
     loungeType === 'club'
       ? '나 · 영철 · 모임 회원'
       : loungeType === 'student'
       ? '나 · 영순 · 동창 친구'
-      : '나 · 영순 · 민준 · 반려견';
+      : '나 · 영순 · 민준 · 초코';
 
-  const step2Sources =
-    loungeType === 'club'
-      ? [
-          { from: '회원A 폰', desc: '카톡 재전송 저화질본' },
-          { from: '회원B 폰', desc: '흔들린 연사 3장' },
-        ]
-      : loungeType === 'student'
-      ? [
-          { from: '단톡방 사본', desc: '압축된 저화질 이미지' },
-          { from: '친구 폰', desc: '중복 저장된 사진 3장' },
-        ]
-      : [
-          { from: '엄마 폰', desc: '카톡 재전송 저화질본' },
-          { from: '아빠 폰', desc: '흔들린 연사 3장' },
-        ];
+  const memberLabelA =
+    loungeType === 'club' ? '박총무' : loungeType === 'student' ? '영철(동창)' : '엄마';
+  const memberLabelB =
+    loungeType === 'club' ? '영철(회원)' : loungeType === 'student' ? '영순(동창)' : '동생';
 
-  const step3Query =
-    loungeType === 'club'
-      ? '설악산 영철 정상'
-      : loungeType === 'student'
-      ? '경주 영순 수학여행'
-      : '제주도 영순 노을';
+  const searchPresets = useMemo(
+    () =>
+      loungeType === 'club'
+        ? [
+            {
+              q: '설악산 영철 정상',
+              tags: ['👤 인물: 영철 ✓', '📍 장소: 설악산 ✓', '⛰️ 상황: 정상 등반 ✓'],
+              result: '2025.10 가을 정기산행 원본 (4032×3024)',
+            },
+            {
+              q: '가을 모임 단체사진',
+              tags: ['👥 구도: 단체컷 ✓', '🍂 시기: 가을 ✓', '🏕️ 모임 앨범 ✓'],
+              result: '2025.11 정기모임 기념 단체 원본 (3840×2160)',
+            },
+            {
+              q: '남한산성 뒤풀이 맛집',
+              tags: ['📍 장소: 남한산성 ✓', '🍲 상황: 뒤풀이 식사 ✓', '📅 동반 코스 ✓'],
+              result: '2026.04 봄 산행 뒤풀이 원본 (4000×3000)',
+            },
+          ]
+        : loungeType === 'student'
+        ? [
+            {
+              q: '경주 영순 수학여행',
+              tags: ['👤 인물: 영순 ✓', '📍 장소: 경주 ✓', '🎒 상황: 수학여행 ✓'],
+              result: '1989년 봄 불국사 수학여행 스캔 원본',
+            },
+            {
+              q: '운동장 체육대회',
+              tags: ['📍 장소: 모교 운동장 ✓', '🏃 상황: 체육대회 ✓', '🎓 추억 트랙 ✓'],
+              result: '학창시절 가을 운동회 단체 원본',
+            },
+            {
+              q: '송년회 반가운 얼굴들',
+              tags: ['👥 구도: 동창 모임 ✓', '✨ 상황: 송년회 ✓', '📸 최근 근황 ✓'],
+              result: '동기 송년 모임 고해상도 원본 (4032×3024)',
+            },
+          ]
+        : [
+            {
+              q: '제주도 영순 노을',
+              tags: ['👤 인물: 영순 ✓', '📍 장소: 제주도 ✓', '🌅 상황: 해변 노을 ✓'],
+              result: '제주 가족여행 해변 노을 원본 (4032×3024)',
+            },
+            {
+              q: '거실 민준 걸음마',
+              tags: ['👤 인물: 민준 ✓', '🏠 장소: 우리집 거실 ✓', '👣 상황: 첫 걸음마 ✓'],
+              result: '우리집 거실 첫 걸음마 순간 원본 (3840×2160)',
+            },
+            {
+              q: '공원 초코 산책',
+              tags: ['🐶 반려견: 초코 ✓', '🌳 장소: 주말 공원 ✓', '☀️ 상황: 야외 산책 ✓'],
+              result: '주말 공원 잔디밭 반려견 스냅 원본 (4000×3000)',
+            },
+          ],
+    [loungeType]
+  );
 
-  const step3Chips =
-    loungeType === 'club'
-      ? ['인물: 영철 ✓', '장소: 설악산 ✓', '상황: 정상 ✓']
-      : loungeType === 'student'
-      ? ['인물: 영순 ✓', '장소: 경주 ✓', '상황: 수학여행 ✓']
-      : ['인물: 영순 ✓', '장소: 제주도 ✓', '상황: 노을 ✓'];
+  const stepsMeta: Array<{ badge: string; shortTitle: string; subBadge: string }> = [
+    { badge: 'STEP 1', shortTitle: '얼굴 인식키 자동 선별', subBadge: '사생활 제외' },
+    { badge: 'STEP 2', shortTitle: '합본 DB & 고화질 승격', subBadge: '원본 이동 0B' },
+    { badge: 'STEP 3', shortTitle: `폰은 가볍게 · PC엔 ${roomLabel} 폴더`, subBadge: '중복 용량 0B' },
+    { badge: 'STEP 4', shortTitle: '등록 이름으로 1초 검색', subBadge: '귀신검색 연동' },
+  ];
 
-  const step3MoreExamples =
-    loungeType === 'club'
-      ? '“가을 모임 단체사진”, “남한산성 뒤풀이”'
-      : loungeType === 'student'
-      ? '“운동장 체육대회”, “89년 졸업식 교실”'
-      : '“거실 민준 걸음마”, “공원 초코 산책”';
+  const activePreset = searchPresets[selectedQueryIdx] || searchPresets[0];
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="pb-3 border-b border-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
         <h3 className="text-[16.5px] sm:text-[18.5px] font-extrabold text-slate-900 tracking-tight break-keep">
-          우리 {roomLabel}이 정돈되고 찾아지는 3단계 과정
+          단계별로 눌러보는 ‘{roomLabel}’ 작동 구조 브리핑
         </h3>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveStep((prev) => ((prev + 3) % 4) as 0 | 1 | 2 | 3)}
+            className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[12px] font-bold cursor-pointer"
+          >
+            ◀ 이전
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveStep((prev) => ((prev + 1) % 4) as 0 | 1 | 2 | 3)}
+            className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[12px] font-bold cursor-pointer"
+          >
+            다음 ▶
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
-        {/* STEP 1: 자동 추천 & 내 눈으로 확인 */}
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold">
-                STEP 1
-              </span>
-              <span className="text-[11.5px] font-semibold text-teal-800">개인 사진 섞임 0%</span>
-            </div>
-            <h4 className="text-[14.5px] font-extrabold text-slate-900 break-keep pt-0.5">
-              얼굴 인식키 추천 ➔ 내 눈으로 확인
-            </h4>
-            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              수천 장을 직접 뒤질 필요 없이 등록된 얼굴 인식키와 같은 날 풍경만 추려 추천합니다.
-            </p>
-          </div>
-
-          <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col gap-2 text-[12px]">
-            <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-between text-slate-700 font-semibold">
-              <span>내 PC · 폰 전체 사진첩</span>
-              <span className="text-slate-500 text-[11px]">수천 장</span>
-            </div>
-
-            <div className="text-center text-[11px] font-bold text-teal-700">
-              ↓ 얼굴 인식키 자동 분류
-            </div>
-
-            <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-dashed border-slate-300 flex items-center justify-between gap-2">
-              <span className="line-through text-slate-400">영수증 · 캡처 · 서류 · 개인 사진</span>
-              <span className="text-[11px] font-bold text-rose-700 shrink-0">자동 제외</span>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-teal-50/90 border border-teal-300 space-y-1">
-              <div className="font-bold text-teal-950 flex items-center justify-between gap-1">
-                <span>✓ 인물 일치 ({step1PeopleExample})</span>
-                <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-white border border-teal-200 text-teal-800 shrink-0">
-                  추천됨
-                </span>
-              </div>
-              <div className="font-semibold text-teal-900 text-[11.5px]">
-                ✓ 같은 날 함께 찍은 여행·풍경 사진 포함
-              </div>
-              <div className="pt-1 mt-1 border-t border-teal-200/80 text-[11.5px] font-extrabold text-slate-900">
-                내가 보고 [✓ 확인] 누른 사진만 {roomLabel}으로 이동
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* STEP 2: 무클라우드 중복 제거 & 원본 1장 정돈 */}
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold">
-                STEP 2
-              </span>
-              <span className="text-[11.5px] font-semibold text-teal-800">클라우드 월세 0원</span>
-            </div>
-            <h4 className="text-[14.5px] font-extrabold text-slate-900 break-keep pt-0.5">
-              각자 기기 속 ‘{roomLabel}’에 원본 1장 정돈
-            </h4>
-            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              클라우드에 다 같이 올리다 뒤섞이지 않고, 겹치는 사진은 최고화질 원본 1장으로 합쳐집니다.
-            </p>
-          </div>
-
-          <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col gap-2 text-[12px]">
-            {step2Sources.map((src, idx) => (
-              <div
-                key={idx}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
-              >
-                <span className="text-slate-500">
-                  <strong className="text-slate-600">{src.from}</strong> · {src.desc}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-400 shrink-0">중복 정리</span>
-              </div>
-            ))}
-
-            <div className="px-2.5 py-1.5 rounded-lg bg-[#FFF7ED] border border-[#FDBA74] flex items-center justify-between gap-2">
-              <span className="font-bold text-slate-900">내 폰·PC · 최고화질 촬영 원본</span>
-              <span className="px-1.5 py-0.5 rounded bg-[#EA580C] text-white text-[10.5px] font-bold shrink-0">
-                원본 채택 ✓
-              </span>
-            </div>
-
-            <div className="text-center text-[11px] font-bold text-teal-700">
-              ↓ 중복 0장 · 기간 만료 없음
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-teal-50/90 border-2 border-teal-600/80 text-center space-y-0.5">
-              <div className="text-[12.5px] font-extrabold text-slate-900">
-                각자의 PC·폰 안 전용 ‘{roomLabel}’ 완성
-              </div>
-              <div className="text-[11.5px] font-semibold text-teal-900">
-                가장 선명한 고화질 원본 단 1장씩만 깨끗하게 보관
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* STEP 3: 등록 이름 + 장소·상황 1초 검색 */}
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold">
-                STEP 3
-              </span>
-              <span className="text-[11.5px] font-semibold text-teal-800">실제 이름 직결</span>
-            </div>
-            <h4 className="text-[14.5px] font-extrabold text-slate-900 break-keep pt-0.5">
-              이름 + 장소·상황으로 1초 검색
-            </h4>
-            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              일반 검색과 달리 얼굴 인식키에 등록한 이름을 넣어 누구와 어디서 찍었는지 바로 찾습니다.
-            </p>
-          </div>
-
-          <div className="rounded-xl bg-white border border-slate-200 p-3 flex flex-col gap-2.5 text-[12px]">
-            <div className="px-3 py-2 rounded-lg bg-slate-50 border-2 border-slate-300 flex items-center justify-between gap-2">
-              <span className="font-extrabold text-slate-900 text-[13px] truncate">
-                “{step3Query}”
-              </span>
-              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold shrink-0">
-                1초 소환
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {step3Chips.map((chip) => (
+      {/* 상단 4단계 클릭 탭 */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        {stepsMeta.map((st, idx) => {
+          const isActive = activeStep === idx;
+          return (
+            <button
+              key={st.badge}
+              type="button"
+              onClick={() => setActiveStep(idx as 0 | 1 | 2 | 3)}
+              className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
+                isActive
+                  ? 'bg-teal-600 border-teal-700 text-white shadow-xs'
+                  : 'bg-slate-50 hover:bg-teal-50/60 border-slate-200 text-slate-800'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
                 <span
-                  key={chip}
-                  className="px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11px] font-bold"
+                  className={`px-1.5 py-0.5 rounded text-[10.5px] font-extrabold ${
+                    isActive ? 'bg-white/20 text-white' : 'bg-white border border-slate-200 text-teal-800'
+                  }`}
                 >
-                  {chip}
+                  {st.badge}
                 </span>
-              ))}
+                <span
+                  className={`text-[10.5px] font-semibold shrink-0 ${
+                    isActive ? 'text-teal-100' : 'text-slate-500'
+                  }`}
+                >
+                  {st.subBadge}
+                </span>
+              </div>
+              <div className="text-[13px] font-extrabold tracking-tight break-keep">
+                {st.shortTitle}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 하단 고정 높이 시각 다이어그램 스테이지 (레이아웃 흔들림 0px) */}
+      <div className="min-h-[270px] rounded-2xl bg-slate-50 border border-slate-200 p-4 sm:p-6 flex flex-col justify-center">
+        {activeStep === 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-11 gap-3.5 items-center">
+            {/* 입력 기기 */}
+            <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-4 text-center space-y-1.5 shadow-2xs">
+              <div className="text-[22px]">📱 💻</div>
+              <div className="text-[13.5px] font-extrabold text-slate-900">내 폰 · PC 사진첩</div>
+              <div className="text-[11.5px] text-slate-500 font-medium">
+                일상 · 영수증 · 여행 수천 장 혼재
+              </div>
             </div>
 
-            <div className="p-2.5 rounded-lg bg-[#FFF7ED] border border-[#FDBA74] space-y-1">
-              <div className="font-extrabold text-[#9A3412] text-[12px]">
-                ✓ 수만 장 속 일치하는 원본 사진 즉시 소환
+            <div className="lg:col-span-1 text-center font-extrabold text-teal-700 text-[18px]">
+              ➔
+            </div>
+
+            {/* 필터 분기 */}
+            <div className="lg:col-span-4 flex flex-col gap-2.5">
+              <div className="rounded-xl bg-white/80 border border-dashed border-rose-300 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[16px]">🧾</span>
+                  <span className="text-[12px] line-through text-slate-400 truncate">
+                    영수증 · 캡처 · 서류 · 개인 사진
+                  </span>
+                </div>
+                <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold shrink-0">
+                  자동 제외
+                </span>
               </div>
-              <div className="text-[11.5px] text-slate-700 font-medium break-keep">
-                다른 검색 예시: {step3MoreExamples}
+
+              <div className="rounded-xl bg-teal-50 border-2 border-teal-500 px-3.5 py-3 space-y-1 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-extrabold text-teal-950">
+                    🔑 얼굴 인식키 매칭 ({peopleTagExample})
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[10.5px] font-bold shrink-0">
+                    자동 추천
+                  </span>
+                </div>
+                <div className="text-[11.5px] font-semibold text-teal-900">
+                  🌅 같은 날 함께 찍은 여행 · 풍경 · 맛집 사진 동반 포함
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-1 text-center font-extrabold text-[#EA580C] text-[18px]">
+              ➔
+            </div>
+
+            {/* 최종 내 확인 */}
+            <div className="lg:col-span-2 rounded-xl bg-[#FFF7ED] border-2 border-[#FB923C] p-4 text-center space-y-1.5 shadow-2xs">
+              <div className="text-[20px]">👆 ✅</div>
+              <div className="text-[13px] font-extrabold text-[#9A3412] break-keep">
+                내가 눈으로 보고 [확인] 클릭
+              </div>
+              <div className="text-[11px] font-semibold text-slate-700 break-keep">
+                허락 없이는 단 1장도 안 올라감
               </div>
             </div>
           </div>
-        </div>
+        )}
+
+        {activeStep === 1 && (
+          <div className="flex flex-col gap-3.5">
+            <div className="grid grid-cols-1 lg:grid-cols-11 gap-3 items-center">
+              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center">
+                <div className="text-[11px] font-bold text-teal-700">방장 기기 인덱싱</div>
+                <div className="text-[14px] font-extrabold text-slate-900">
+                  📋 가벼운 앨범 DB (A)
+                </div>
+                <div className="text-[11.5px] text-slate-500">13KB 미리보기 + 태그 목록</div>
+              </div>
+
+              <div className="lg:col-span-1 text-center font-extrabold text-teal-700 text-[18px]">
+                ＋
+              </div>
+
+              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center">
+                <div className="text-[11px] font-bold text-[#EA580C]">{memberLabelB} 기기 인덱싱</div>
+                <div className="text-[14px] font-extrabold text-slate-900">
+                  📸 새 사진 변화분만 추가
+                </div>
+                <div className="text-[11.5px] text-slate-500">방장 PC 독박 부하 0%</div>
+              </div>
+
+              <div className="lg:col-span-1 text-center font-extrabold text-teal-700 text-[18px]">
+                ➔
+              </div>
+
+              <div className="lg:col-span-3 rounded-xl bg-teal-50 border-2 border-teal-600 p-3.5 space-y-1 text-center shadow-2xs">
+                <div className="text-[11px] font-extrabold text-teal-800">방장 · 참여자 전원 동기화</div>
+                <div className="text-[14px] font-extrabold text-slate-900">
+                  ✨ 통합 앨범 DB (A2) 일치
+                </div>
+                <div className="text-[11.5px] font-bold text-teal-900">
+                  무거운 원본 이동 0 Byte!
+                </div>
+              </div>
+            </div>
+
+            {/* 중복 자동 승격 다이어그램 바 */}
+            <div className="rounded-xl bg-[#FFF7ED] border border-[#FDBA74] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold line-through">
+                  📱 {memberLabelA}가 먼저 올린 카톡 저화질본
+                </span>
+                <span className="font-bold text-[#EA580C]">➔</span>
+                <span className="px-2 py-0.5 rounded bg-[#EA580C] text-white font-bold">
+                  📸 {memberLabelB}가 올린 4K 진짜 원본 감지!
+                </span>
+              </div>
+              <span className="font-extrabold text-[#9A3412] break-keep">
+                ✓ 댓글 · 하트는 그대로 보존한 채 최고화질 원본 1장으로 자동 교체 승격!
+              </span>
+            </div>
+          </div>
+        )}
+
+        {activeStep === 2 && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            {/* 왼쪽: 평소 스마트폰 (동기화 OFF) */}
+            <div className="rounded-xl bg-white border border-slate-300 p-4 flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13.5px] font-extrabold text-slate-900">
+                  📱 평소 스마트폰 · 가벼운 기기 (기본값)
+                </span>
+                <span className="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold shrink-0">
+                  폰 용량 걱정 0%
+                </span>
+              </div>
+
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-[12px]">
+                <div className="font-bold text-slate-800">
+                  · 앱 안 숨김 금고에 <span className="text-teal-700">13KB 미리보기 DB</span>만 보관
+                </div>
+                <div className="text-slate-600">
+                  · 방장 PC가 꺼져 있어도 24시간 전체 앨범 구경 & 1초 검색
+                </div>
+                <div className="font-bold text-[#9A3412] pt-1 border-t border-slate-200">
+                  · 보다가 원하는 사진만 [🔍 고화질 원본 보기 / 1장 저장] 즉시 가능!
+                </div>
+              </div>
+            </div>
+
+            {/* 오른쪽: 소장용 내 PC (낱장 저장 또는 원본 동기화 ON) */}
+            <div className="rounded-xl bg-teal-50/70 border-2 border-teal-600 p-4 flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13.5px] font-extrabold text-slate-900">
+                  💻 원본 소장 기기 (1장 저장 · 원본 동기화 ON)
+                </span>
+                <span className="px-2 py-0.5 rounded bg-[#EA580C] text-white text-[11px] font-bold shrink-0">
+                  전용 폴더 자동 생성
+                </span>
+              </div>
+
+              <div className="rounded-lg bg-white border border-teal-200 p-3 space-y-1.5 text-[12px]">
+                <div className="font-extrabold text-teal-950">
+                  📁 내 PC [사진] \ Ghosti_Shared_Rooms \ {roomLabel}
+                </div>
+                <div className="text-slate-700">
+                  · <strong>타인이 올린 사진</strong>: 직통 터널로 진짜 고화질 원본(5~20MB) 수신
+                </div>
+                <div className="text-slate-700">
+                  · <strong>내가 올린 내 사진</strong>:{' '}
+                  <span className="font-bold text-teal-800">
+                    0 Byte 하드링크 연결 (용량 중복 0 · 귀신비서 중복 오탐 0%)
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeStep === 3 && (
+          <div className="flex flex-col gap-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[12px] font-bold text-slate-600">예시 검색어 눌러보기:</span>
+              {searchPresets.map((sp, idx) => {
+                const on = selectedQueryIdx === idx;
+                return (
+                  <button
+                    key={sp.q}
+                    type="button"
+                    onClick={() => setSelectedQueryIdx(idx)}
+                    className={`px-3 py-1.5 rounded-lg text-[12.5px] font-bold border cursor-pointer transition-colors ${
+                      on
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    “{sp.q}”
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center">
+              <div className="lg:col-span-5 rounded-xl bg-white border-2 border-slate-300 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                  <span className="text-[14.5px] font-extrabold text-slate-900">
+                    🔎 {activePreset.q}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-bold shrink-0">
+                    1초 소환
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {activePreset.tags.map((tg) => (
+                    <span
+                      key={tg}
+                      className="px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11.5px] font-bold"
+                    >
+                      {tg}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-1 text-center font-extrabold text-teal-700 text-[18px]">
+                ➔
+              </div>
+
+              <div className="lg:col-span-6 rounded-xl bg-[#FFF7ED] border border-[#FDBA74] p-4 space-y-1.5">
+                <div className="text-[13.5px] font-extrabold text-[#9A3412]">
+                  ✓ {activePreset.result} 즉시 발견!
+                </div>
+                <div className="text-[12px] font-semibold text-slate-800 leading-relaxed break-keep">
+                  이 {roomLabel} 안에서는 물론, 내 PC 전용 폴더에 받아둔 타인 공유 원본까지 바탕화면{' '}
+                  <strong className="text-teal-800">Ctrl+0 『귀신검색』</strong>에서 한 번에 검색됩니다.
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

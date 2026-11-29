@@ -412,21 +412,118 @@ async function resolveReadableImageSourceUrl(photo: PhotoItem): Promise<string> 
  * - 5~20MB 원본은 절대 업로드하지 않으며, 타 기기에서 깨지는 로컬/블롭 주소(`127.0.0.1`, `blob:`)가
  *   그대로 저장되지 않도록 반드시 `data:image/...` 포맷만 반환합니다.
  */
+function computeDhash64FromDrawable(img: HTMLImageElement): string {
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = 9;
+    cv.height = 8;
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    if (!c) return '';
+    c.drawImage(img, 0, 0, 9, 8);
+    const px = c.getImageData(0, 0, 9, 8).data;
+    let hex = '';
+    let nibble = 0;
+    let bitIdx = 0;
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const iL = (y * 9 + x) * 4;
+        const iR = (y * 9 + x + 1) * 4;
+        const gL = px[iL] * 0.299 + px[iL + 1] * 0.587 + px[iL + 2] * 0.114;
+        const gR = px[iR] * 0.299 + px[iR + 1] * 0.587 + px[iR + 2] * 0.114;
+        nibble = (nibble << 1) | (gL > gR ? 1 : 0);
+        bitIdx++;
+        if (bitIdx === 4) {
+          hex += nibble.toString(16);
+          nibble = 0;
+          bitIdx = 0;
+        }
+      }
+    }
+    return hex.length === 16 ? hex : '';
+  } catch {
+    return '';
+  }
+}
+
+function hammingDistHex64(a?: string | null, b?: string | null): number {
+  const sa = String(a || '').trim().toLowerCase();
+  const sb = String(b || '').trim().toLowerCase();
+  if (sa.length !== 16 || sb.length !== 16) return 999;
+  if (sa === sb) return 0;
+  let dist = 0;
+  for (let i = 0; i < 16; i++) {
+    let x = (parseInt(sa[i], 16) ^ parseInt(sb[i], 16)) & 0xf;
+    while (x) {
+      dist += x & 1;
+      x >>= 1;
+    }
+    if (dist > 6) return dist;
+  }
+  return dist;
+}
+
+function dedupeSharedPhotosKeepHighestRes(items: PhotoItem[]): PhotoItem[] {
+  const out: PhotoItem[] = [];
+  for (const cand of items) {
+    const dh = cand.dhash && cand.dhash.length === 16 ? cand.dhash : '';
+    if (!dh) {
+      out.push(cand);
+      continue;
+    }
+    const dupIdx = out.findIndex(
+      (ex) =>
+        ex.dhash &&
+        ex.dhash.length === 16 &&
+        ex.sharedFeedTrack === cand.sharedFeedTrack &&
+        hammingDistHex64(ex.dhash, dh) <= 5
+    );
+    if (dupIdx < 0) {
+      out.push(cand);
+      continue;
+    }
+    const prev = out[dupIdx];
+    const prevPx = Number(prev.widthPx || 0) * Number(prev.heightPx || 0);
+    const candPx = Number(cand.widthPx || 0) * Number(cand.heightPx || 0);
+    const candWins =
+      candPx > prevPx ||
+      (candPx === prevPx && Number(cand.size || 0) > Number(prev.size || 0)) ||
+      (candPx === prevPx && Number(cand.size || 0) === Number(prev.size || 0) && cand.id < prev.id);
+    if (candWins) {
+      out[dupIdx] = {
+        ...cand,
+        sharedHeartCount: Math.max(prev.sharedHeartCount || 0, cand.sharedHeartCount || 0),
+        sharedComments:
+          (cand.sharedComments?.length || 0) >= (prev.sharedComments?.length || 0)
+            ? cand.sharedComments
+            : prev.sharedComments,
+      };
+    }
+  }
+  return out;
+}
+
 export async function compressPhotoTo13KbWebpDataUrl(photo: PhotoItem): Promise<{
   thumbWebpUrl: string;
   widthPx: number;
   heightPx: number;
+  computedDhash64?: string;
 }> {
+  const existingDh = photo.dhash && String(photo.dhash).trim().length === 16 ? String(photo.dhash).trim() : '';
   const srcUrl = await resolveReadableImageSourceUrl(photo);
   if (!srcUrl) {
-    return { thumbWebpUrl: '', widthPx: 0, heightPx: 0 };
+    return { thumbWebpUrl: '', widthPx: 0, heightPx: 0, computedDhash64: existingDh || undefined };
   }
-  if (srcUrl.startsWith('data:image/') && srcUrl.length <= 24_000) {
-    return { thumbWebpUrl: srcUrl, widthPx: 420, heightPx: 420 };
+  if (srcUrl.startsWith('data:image/') && srcUrl.length <= 24_000 && existingDh) {
+    return {
+      thumbWebpUrl: srcUrl,
+      widthPx: photo.widthPx || 420,
+      heightPx: photo.heightPx || 420,
+      computedDhash64: existingDh,
+    };
   }
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
     return srcUrl.startsWith('data:image/')
-      ? { thumbWebpUrl: srcUrl, widthPx: 420, heightPx: 420 }
+      ? { thumbWebpUrl: srcUrl, widthPx: 420, heightPx: 420, computedDhash64: existingDh || undefined }
       : { thumbWebpUrl: '', widthPx: 0, heightPx: 0 };
   }
 
@@ -439,10 +536,11 @@ export async function compressPhotoTo13KbWebpDataUrl(photo: PhotoItem): Promise<
       try {
         const natW = img.naturalWidth || img.width || 420;
         const natH = img.naturalHeight || img.height || 420;
+        const finalDhash = existingDh || computeDhash64FromDrawable(img);
         const maxEdge = 420;
         const scale = Math.min(1, maxEdge / Math.max(natW, natH));
         const targetW = Math.max(1, Math.round(natW * scale));
-        const targetH = Math.max(1, Math.round(natH * scale));
+        const targetH = Math.max(1, Math.round(natW > 0 ? natH * scale : 420));
 
         const canvas = document.createElement('canvas');
         canvas.width = targetW;
@@ -451,7 +549,7 @@ export async function compressPhotoTo13KbWebpDataUrl(photo: PhotoItem): Promise<
         if (!ctx) {
           resolve(
             srcUrl.startsWith('data:image/')
-              ? { thumbWebpUrl: srcUrl, widthPx: natW, heightPx: natH }
+              ? { thumbWebpUrl: srcUrl, widthPx: natW, heightPx: natH, computedDhash64: finalDhash || undefined }
               : { thumbWebpUrl: '', widthPx: 0, heightPx: 0 }
           );
           return;
@@ -479,11 +577,12 @@ export async function compressPhotoTo13KbWebpDataUrl(photo: PhotoItem): Promise<
           thumbWebpUrl: encoded.startsWith('data:image/') ? encoded : '',
           widthPx: natW,
           heightPx: natH,
+          computedDhash64: finalDhash || undefined,
         });
       } catch {
         resolve(
           srcUrl.startsWith('data:image/')
-            ? { thumbWebpUrl: srcUrl, widthPx: 420, heightPx: 420 }
+            ? { thumbWebpUrl: srcUrl, widthPx: 420, heightPx: 420, computedDhash64: existingDh || undefined }
             : { thumbWebpUrl: '', widthPx: 0, heightPx: 0 }
         );
       }
@@ -1195,8 +1294,8 @@ export async function fetchScopedSharedRoomPhotos(opts: {
         });
       }
     }
-    const finalPhotos = Array.from(mergedById.values()).sort(
-      (a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0)
+    const finalPhotos = dedupeSharedPhotosKeepHighestRes(
+      Array.from(mergedById.values()).sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0))
     );
     // 병합·삭제 정리된 최종 목록 1회만 로컬 금고에 비차단 저장 (upsert와 delete 경합 원천 제거)
     void saveMemberLocalRoomPhotos(currentEmail, targetRoomId, finalPhotos).catch(() => {});
@@ -1256,33 +1355,30 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
   const validUuid =
     jwtClaims?.sub && /^[0-9a-f-]{36}$/i.test(jwtClaims.sub) ? jwtClaims.sub : null;
 
-  const candidateDhashes = Array.from(
-    new Set(opts.photos.map((p) => (p.dhash ? String(p.dhash).trim() : '')).filter(Boolean))
-  );
-  const existingRoomByDhash = new Map<
-    string,
-    {
-      id: string;
-      widthPx: number;
-      heightPx: number;
-      originalByteSize: number;
-      hasOriginalExif: boolean;
-      createdAt: string;
-    }
-  >();
-  if (candidateDhashes.length > 0) {
+  const existingRoomRows: Array<{
+    id: string;
+    dhash64: string;
+    widthPx: number;
+    heightPx: number;
+    originalByteSize: number;
+    hasOriginalExif: boolean;
+    createdAt: string;
+  }> = [];
+  {
     const { data: existingRows } = await authed
       .from('ghosti_room_shared_photos')
       .select('id, dhash_64, width_px, height_px, original_byte_size, has_original_exif, created_at')
       .eq('room_id', opts.roomId)
       .eq('is_hidden_by_master', false)
-      .in('dhash_64', candidateDhashes);
+      .not('dhash_64', 'is', null)
+      .limit(300);
     if (Array.isArray(existingRows)) {
       for (const er of existingRows) {
         const dh = String((er as Record<string, unknown>).dhash_64 || '').trim();
-        if (!dh || !er?.id) continue;
-        existingRoomByDhash.set(dh, {
+        if (dh.length !== 16 || !er?.id) continue;
+        existingRoomRows.push({
           id: String(er.id),
+          dhash64: dh,
           widthPx: Number((er as Record<string, unknown>).width_px || 0),
           heightPx: Number((er as Record<string, unknown>).height_px || 0),
           originalByteSize: Number((er as Record<string, unknown>).original_byte_size || 0),
@@ -1318,9 +1414,13 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
     const newH = compressed.heightPx || Number(p.heightPx || 0);
     const newBytes = Number(p.size || 0);
     const newHasExif = Boolean(p.date || p.locationKo);
-    const cleanDh = p.dhash ? String(p.dhash).trim() : '';
+    const cleanDh = compressed.computedDhash64 || (p.dhash ? String(p.dhash).trim() : '');
 
-    const existingMatch = cleanDh ? existingRoomByDhash.get(cleanDh) : undefined;
+    // 카톡 재전송·JPEG 재압축에 의한 1~5 bit 미세 차이를 허용해 동일 사진(<= 5 bit) 정밀 포착
+    const existingMatch =
+      cleanDh.length === 16
+        ? existingRoomRows.find((er) => hammingDistHex64(er.dhash64, cleanDh) <= 5)
+        : undefined;
     if (existingMatch) {
       const oldPixels = existingMatch.widthPx * existingMatch.heightPx;
       const newPixels = newW * newH;

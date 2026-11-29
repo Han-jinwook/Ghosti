@@ -1219,20 +1219,37 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       targetLounge,
       targetFeedTrack
     );
-    const existingByDhash = new Map<string, PhotoItem>();
-    for (const ep of currentTrackCorpus) {
-      if (ep.dhash) existingByDhash.set(String(ep.dhash), ep);
-    }
+    const dhashDist64 = (a?: string, b?: string): number => {
+      const sa = String(a || '').trim().toLowerCase();
+      const sb = String(b || '').trim().toLowerCase();
+      if (sa.length !== 16 || sb.length !== 16) return 999;
+      if (sa === sb) return 0;
+      let d = 0;
+      for (let i = 0; i < 16; i++) {
+        let x = (parseInt(sa[i], 16) ^ parseInt(sb[i], 16)) & 0xf;
+        while (x) {
+          d += x & 1;
+          x >>= 1;
+        }
+        if (d > 6) return d;
+      }
+      return d;
+    };
+    const existingWithDhash = currentTrackCorpus.filter(
+      (ep) => ep.dhash && String(ep.dhash).trim().length === 16
+    );
     const pickedRaw = state.photos.filter((p) => {
       if (!idSet.has(p.id)) return false;
-      if (p.dhash && existingByDhash.has(String(p.dhash))) {
-        const prev = existingByDhash.get(String(p.dhash))!;
-        const prevPixels = Number(prev.widthPx || 0) * Number(prev.heightPx || 0);
-        const candPixels = Number(p.widthPx || 0) * Number(p.heightPx || 0);
-        const canUpgradeToHigherRes =
-          (candPixels > 0 && candPixels > prevPixels) ||
-          Number(p.size || 0) > Number(prev.size || 0) * 1.1;
-        return canUpgradeToHigherRes;
+      if (p.dhash && String(p.dhash).trim().length === 16) {
+        const prev = existingWithDhash.find((ep) => dhashDist64(ep.dhash, p.dhash) <= 5);
+        if (prev) {
+          const prevPixels = Number(prev.widthPx || 0) * Number(prev.heightPx || 0);
+          const candPixels = Number(p.widthPx || 0) * Number(p.heightPx || 0);
+          const canUpgradeToHigherRes =
+            (candPixels > 0 && candPixels > prevPixels) ||
+            Number(p.size || 0) > Number(prev.size || 0) * 1.1;
+          return canUpgradeToHigherRes;
+        }
       }
       return true;
     });

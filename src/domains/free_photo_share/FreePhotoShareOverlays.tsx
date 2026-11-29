@@ -551,13 +551,26 @@ export const FreePhotoShareOverlays: React.FC = () => {
         void syncActiveSharedRoomFromSupabase();
       }
     }
+    let lastFocusSyncTs = Date.now();
+    const onFocusOrVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (!isSharedPhotoLounge(useSaySeeStore.getState().activeLoungeType)) return;
+      const now = Date.now();
+      if (now - lastFocusSyncTs < 8_000) return;
+      lastFocusSyncTs = now;
+      void useSaySeeStore.getState().syncActiveSharedRoomFromSupabase();
+    };
     const onUserSynced = () => {
       useSaySeeStore.setState({ isGuestPreviewMode: false, guestJoinWallReason: null });
       void useSaySeeStore.getState().syncActiveSharedRoomFromSupabase();
     };
     window.addEventListener('ghostiSupabaseUserSynced', onUserSynced);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       window.removeEventListener('ghostiSupabaseUserSynced', onUserSynced);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [activeLoungeType, activeFamilyRoom, activeSharedRoomId, syncActiveSharedRoomFromSupabase]);
 

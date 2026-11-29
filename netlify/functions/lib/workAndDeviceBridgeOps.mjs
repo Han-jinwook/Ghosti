@@ -4787,12 +4787,16 @@ export async function handleAuthedWorkAndDeviceAction({
       return { status: 200, body: { ok: true, upgraded: false, reason: 'EXISTING_ALREADY_HIGHER_OR_EQUAL' } };
     }
     const cleanUpgraderNick = String(body.uploaderNickname || '').trim();
+    const nowIso = new Date().toISOString();
+    const nextSeedExpIso = new Date(Date.now() + 14 * 86_400_000).toISOString();
     const patchBody = {
       thumb_webp_url: String(body.thumbWebpUrl || ''),
       width_px: newW,
       height_px: newH,
       original_byte_size: newBytes,
       has_original_exif: newHasExif,
+      created_at: nowIso,
+      seed_expires_at: nextSeedExpIso,
       ...(access.email ? { uploader_email: String(access.email).trim().toLowerCase() } : {}),
       ...(cleanUpgraderNick ? { uploader_nickname: cleanUpgraderNick } : {}),
       ...(body.shotDateDisplay ? { shot_date_display: String(body.shotDateDisplay) } : {}),
