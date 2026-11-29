@@ -192,16 +192,23 @@ export const SampleSharedRoomExperienceCard: React.FC<{
   const activeSampleMeta =
     SAMPLE_PHOTO_CAPTIONS[pickedSamplePhoto] || SAMPLE_PHOTO_CAPTIONS[SAMPLE_FAMILY_PHOTOS[0]];
 
+  const dedicatedRoomLabel =
+    loungeType === 'club' ? '모임방' : loungeType === 'student' ? '동창회방' : '가족방';
+  const targetPhotoLabel =
+    loungeType === 'club' ? '모임 사진' : loungeType === 'student' ? '동창회 사진' : '가족 사진';
+
   return (
     <div className="flex flex-col gap-5" data-allow-secretary-jump="true">
       {/* 1단: 첫 방문 게스트 & 미개설(0장) 상태 전용 기본 안내 + 행동 시작 카드 */}
       <section className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-6">
         <div className="flex flex-col gap-2">
           <h2 className="text-[19px] sm:text-[22px] font-extrabold text-slate-900 tracking-tight break-keep">
-            수천 장 사진첩을 직접 뒤져 업로드할 필요 없습니다
+            클라우드에 올려 뒤섞이던 공유는 끝, 각자의 PC·폰 안에 전용 ‘{dedicatedRoomLabel}’을 만듭니다
           </h2>
-          <p className="text-[13.5px] sm:text-[14.5px] text-slate-600 leading-relaxed break-keep max-w-3xl">
-            내 기기 안에서 AI가 자동으로 추천해 준 <strong className="text-slate-900">{roomTypeKo} 사진</strong>을 내가 눈으로 확인만 하면, 내 허락 없이는 절대 건드리지 않고 다른 개인 파일과 섞이지 않는 우리만의 전용 사진방으로 깔끔하게 정리됩니다.
+          <p className="text-[13.5px] sm:text-[14.5px] text-slate-600 leading-relaxed break-keep max-w-4xl">
+            용량 요금을 내며 클라우드에 올리다 사진첩이 엉망이 되던 방식이 아닙니다. 등록해 둔{' '}
+            <strong className="text-slate-900">‘얼굴 인식키’</strong>를 기준으로 {targetPhotoLabel}을 찾아 추천해 주니, 필요할 때 확인만 눌러주면 돈 한 푼 안 들이고 각자의 {dedicatedRoomLabel} 속이{' '}
+            <strong className="text-slate-900">중복 없는 고화질 원본 하나</strong>로 깨끗하게 정돈됩니다.
           </p>
         </div>
 
