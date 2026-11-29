@@ -1172,6 +1172,14 @@ const SmartArchiveDojoSection: React.FC<{
       >
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
+            {onHeaderClick && (
+              <span
+                aria-hidden="true"
+                className="text-[12px] text-slate-400 group-hover:text-teal-700 font-bold select-none transition-colors"
+              >
+                {collapsed ? '▸' : '▾'}
+              </span>
+            )}
             <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tracking-tight select-none">
               3단계
             </span>
@@ -1200,11 +1208,6 @@ const SmartArchiveDojoSection: React.FC<{
             >
               초기화
             </button>
-          )}
-          {onHeaderClick && (
-            <span className="px-2 py-0.5 rounded-md bg-slate-100 group-hover:bg-teal-50 text-slate-600 group-hover:text-teal-800 text-[11.5px] font-bold transition-colors">
-              {collapsed ? '펼치기 ▾' : '열림 ▴'}
-            </span>
           )}
         </div>
       </div>
