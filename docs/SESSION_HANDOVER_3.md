@@ -1,13 +1,16 @@
 ﻿# 🟠 `[3귀신]` 세션 인계장 (`SESSION_HANDOVER_3.md` — 사진 공유 · 내 기기 통합 · 모바일 앱)
 
-- **최종 갱신 일시**: 2026-11-28 00:33 (KST)
+- **최종 갱신 일시**: 2026-11-29 09:57 (KST)
 - **담당 역할**: `[3귀신]` (사진 공유 · 내 기기 통합 Pro · 모바일 웹 브릿지 · 양대 스토어 앱)
 - **QA 담당 테스터**: **달나라님** (노션 `담당 = 달나라` 고정 · 3·4귀신 테스터는 해나라님이 아닌 달나라님으로 호칭)
-- **최신 배포 버전**: **`Merlin Z-Core v2.13.39`** · 양대 스토어 **`v1.0.130 (130)`** (Google Play 내부 테스트 & Apple TestFlight 동시 출시)
-- **세션 창 제목**: `3귀신 사진공유·모바일통합`
+- **최신 배포 버전**: **`Merlin Z-Core v2.14.9`** · 양대 스토어 **`v1.0.130 (130)`** (Google Play 내부 테스트 & Apple TestFlight 동시 출시)
+- **세션 창 제목**: `3귀신 사이드바·압축이관`
 
-## 완료 내역 (2026-11-25 ~ 11-28)
-1. **사진 공유 누락 4건 멀린님 최종 확정 정공법 일괄 완결 & 달나라님 노션 QA 미션 카드 2건 분할 출제 (`49a1a828`, `Z-Core v2.13.39`) (2026-11-27~28)**
+## 완료 내역 (2026-11-25 ~ 11-29)
+1. **사이드바 `4. 내 기기 통합` 단일 서브메뉴(`기기 연결`) 제거 및 1클릭 직결 통일 & 스마트 압축 `2귀신` 이관 / `1귀신` 채팅 슬림화 2단계 릴레이 조율 완결 (`c2914c85`, `2153b2bb`, `e927be03`, `Z-Core v2.14.9`) (2026-11-29)**
+   - **① 사이드바 `4. 내 기기 통합` 1클릭 직결 (`DesktopSidebarAndHeader.tsx` · `ghostkey/src/App.tsx` · `귀신같이_기획서.md` · `기능명세.md`)**: `4. 내 기기 통합` 하위에 단 1개만 존재하던 서브메뉴(`기기 연결 (PC · 모바일)`) 및 `▾/▸` 화살표를 제거하여 1회 클릭으로 즉시 진입하도록 개편하고 `귀신Key` 사이드바도 동일 구조로 통일.
+   - **② 스마트 압축 `2귀신` 관할 이관 & `1귀신` 채팅 슬림화 2단계 릴레이 완결**: 멀린님 결정(*"압축은 앱 안 채팅창이 아니라 앱 밖 탐색기 기반이므로 `2귀신` 관할로 분리하고 `1귀신` 비서는 간단히 사용법만 안내"*)에 따라, 1단계 `2귀신`이 `plugin_ghosti_archive.py` 독립 모듈 분리 및 탐색기 더블클릭·우클릭 + `Ctrl+0` `[📦 1초 압축 풀기]` 직결(`2153b2bb`, `v2.14.9`)을 완료하고, 2단계 `1귀신`이 `monsterChatRouter.ts` 대화형 압축 실행 루프(`-728줄`) 제거 및 간단 사용법 안내 전환 + `손보기_최종기획안.md` In-Place 동기화(`e927be03`)까지 100% 완결.
+2. **사진 공유 누락 4건 멀린님 최종 확정 정공법 일괄 완결 & 달나라님 노션 QA 미션 카드 2건 분할 출제 (`49a1a828`, `Z-Core v2.13.39`) (2026-11-27~28)**
    - **① 중복 사진 `EXIF + 픽셀 해상도(width × height)` 비교·고화질 자동 교체**: `sharedPhotoRoomSupabase.ts`(`isHigherQualityOriginalCandidate` · `upgradeHigherQualitySharedPhoto`), `workAndDeviceBridgeOps.mjs`(`photo_upgrade_higher_quality`), `FreePhotoShareOverlays.tsx`, `freePhotoShareSlice.ts` 구현으로 `dHash` 일치 시 기존 댓글·하트 100% 보존하며 고화질 원본 자동 교체.
    - **② 모바일 24시간 삭제 제한 적용 & 방장 권한 설정 서버 동기화**: `MobileAppView.tsx`에 PC와 동일한 `evaluateSharedPhotoDeletePermission` 연결 + `workAndDeviceBridgeOps.mjs`(`photo_get_room_settings` / `photo_set_room_settings`) · `ghosti_zero_cloud_schema.sql`(`host_retains_hide_permission`) · `LoungeCustomSettingsHeader.tsx` · `GhostSearchPane.tsx` 방별 서버 동기화 완결.
    - **③ 동창회 연도 제보 반쪽 버튼 1차 출시 숨김(2웨이브 이관)**: `AlumniRetroBannerAndTwoTrackBar.tsx` 미작동 `연도 제보 승인` 버튼 제거 및 `기능명세.md` In-Place 반영.
