@@ -1994,27 +1994,22 @@ export const GhostSearchTrainingPage: React.FC = () => {
             role="status"
             className="px-5 py-4 rounded-2xl bg-amber-50/95 border border-amber-300 border-l-[5px] border-l-amber-500 shadow-sm flex flex-wrap items-center justify-between gap-4 cursor-default"
           >
-            <div className="flex flex-col gap-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-500/20 text-amber-900 text-[11px] font-bold tracking-tight">
-                  샘플 체험 모드
-                </span>
-                <span className="text-[14.5px] font-extrabold text-amber-950">
-                  체험해 보셨나요? 이제 내 컴퓨터를 연결해 진짜 내 문서·사진·영상을 1초 만에 찾아보세요!
-                </span>
-              </div>
-              <span className="text-[13px] text-amber-900/85 leading-relaxed">
-                위 화면은 체험용 샘플 미리보기입니다. 귀신비서에서 내 컴퓨터를 연결하면 바탕화면 어디서든 Ctrl + 0으로 내 실제 파일을 바로 찾습니다.
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-500/20 text-amber-900 text-[11px] font-bold tracking-tight">
+                샘플 체험 모드
+              </span>
+              <span className="text-[14.5px] font-extrabold text-amber-950">
+                체험해 보셨나요? 이제 내 컴퓨터를 연결해 진짜 내 문서·사진·영상을 1초 만에 찾아보세요!
               </span>
             </div>
             <button
               type="button"
               data-allow-secretary-jump="true"
               onClick={jumpToGhostSecretary}
-              className="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white text-[13px] font-bold border-b-2 border-teal-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-150 cursor-pointer shrink-0"
+              className="ghosti-signature-orange-cta px-5 py-2.5 rounded-xl text-[13.5px] font-extrabold inline-flex items-center gap-2 cursor-pointer shrink-0 transition-all"
             >
               <span>귀신비서에서 내 컴퓨터 연결하기</span>
-              <span className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true">
+              <span className="ghosti-cta-arrow" aria-hidden="true">
                 →
               </span>
             </button>
