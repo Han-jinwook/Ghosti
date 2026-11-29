@@ -1,51 +1,41 @@
-# 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 미디어)
+# 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-11-28 00:33 (KST)
-- **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세)
-- **세션 창 제목**: `2귀신 6종배포완결`
+- **최종 갱신 일시**: 2026-11-29 09:58 (KST)
+- **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
+- **세션 창 제목**: `2귀신 수련장·압축이관`
 - **배포 버전 현황**:
-  - **데스크톱 Z-코어**: **`v2.13.39`** (Track A 3·4호기 무중단 스왑 및 Track B 1·2·5·6호기 GitHub Releases Auto-Update 배포 완료, 커밋 `fbbadc8d` · `4bb4fda3`)
-  - **웹 앱 (Netlify)**: 실시간 최신 번들 빌드 및 배포 완료
-  - **모바일 양대 스토어**: **`v1.0.119 (119)`** 출시 유지 중 (Android 번들 동기화 완료)
+  - **데스크톱 Z-코어**: **`v2.14.9`** (MS 코드서명 빌드 · `Merlin_Z_Core.zip` & GitHub Releases `z-core-latest` 업로드 완료, 커밋 `2153b2bb`)
+  - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료 (`e89a30da` · `2153b2bb`)
+  - **모바일 양대 스토어**: **`v1.0.131 (131)`** 기준 동기화 유지
 
-## 금일 완료 내역 (2026-11-27)
-1. **64비트 Windows ctypes 핸들 절단 버그 해결 및 검색창 프리징 원천 박멸 (`Z-Core v2.12.79`)**
-   - **근본 원인**: `kernel32.GetCurrentProcess()`가 64비트에서 포인터(HANDLE)를 반환하지만 ctypes 기본 반환형(32비트 int)으로 잘리며(`0xFFFFFFFF -> 0xFFFFFFFF7FFFFFFF`), 작업스케줄러 기동 시 `prio=7 (BelowNormal + LowMem + LowIO)`에 영구 고착. 크롬 다중 탭 구동 시 Z-코어 워킹셋이 0~6MB로 디스크 스왑아웃되어 `Ctrl+0` 입력 시 수 초간 프리징 발생.
-   - **조치 내용**: `k32.GetCurrentProcess.restype = wintypes.HANDLE` 명시, `AboveNormal(0x8000)` 우선순위 복원, 메모리/IO 우선순위 정상화 (`ws 76~98MB` 안정 확보).
+## 최근 완료 내역 (2026-11-28 ~ 2026-11-29)
+1. **`2. 👻 귀신검색` 웹 수련장(`GhostSearchTrainingPage.tsx`) UX 정밀 고도화 (`b83aa21e` ~ `e89a30da`)**
+   - **가상 모니터 바탕화면 & 반응형 창 축소 고스팅 제거 (`b83aa21e`, `9954e721`, `5d180aeb`, `a76ae9da`)**:
+     - 모니터 속 바탕화면 데코 아이콘을 표준 윈도우 아이콘(`내 PC · 휴지통 · Chrome · 내 문서`, 비클릭 데코)으로 교체하고 가상 모니터 해상도(`1360×800`, 작업표시줄 위 `WorkArea 1360×762`)를 고정하여 `[작게]`(`640×420`) ↔ `[크게(갤러리)]`(`1324×726`, 샘플 사진 8장 + 우측 상세 패널) 크기 전환 체감을 극대화.
+     - 외부 래퍼 `transition-all duration-300` 제거로 창 축소 시 뒤에 흰 잔상이 남던 현상 원천 해소, 2단계 중복 부제목 제거 및 모니터 상단 검정 베젤에 삼성모니터 느낌의 실크 레터링(`귀신검색창 미리보기 화면`) 배치.
+   - **1단계 ➔ 2단계 잠금 해제 게이트 & 단축키 호출 귀속 분리 (`abef2224`)**:
+     - 키보드(`Ctrl+0`) 3/3 + 마우스(`Ctrl+우클릭`) 3/3 완료 상태를 `localStorage`에 동기화. 1단계 미완료 시 2단계 4대 기능 버튼 잠금 및 가상 모니터 빈 바탕화면 대기, 1단계 완료 즉시 2단계 자동 해금 후 `✕`로 닫고 재호출 시 1단계가 아닌 2단계 가상 모니터 속 `귀신검색창`만 단독 소환되도록 분리.
+   - **현실형 3단어 약어·부분어절 검색 시연 & 풀 디테일 하이라이트 (`aeec767c`, `db68866e`, `e89a30da`)**:
+     - 4대 샘플 검색어를 변별력 높은 현실 3단어 조합(`"한일 LED 단가"`, `"노을 해변 가족"`, `"수제버거 배달 38,500"`, `"화이트보드 매출 35억"`)으로 개편하고 경쟁 견적서/계약서 포함 샘플 문서 4종 구성 (`forceSampleOnly` 시 유료 전용 `귀신라벨링` 버튼·문구 비노출).
+     - 약어·부분어절로 검색해도 문서 전문·사진 OCR 전문·동영상 타임스탬프 구간 대사가 풀 디테일로 펼쳐지며 노란 하이라이트가 정확히 적중하도록 보강.
 
-2. **클립보드 무한 블로킹 격리 및 캡처 도구 GIL 점유 해소 (`Z-Core v2.12.29 ~ v2.12.49`)**
-   - **근본 원인**: 윈도우 SnippingTool 캡처 직후 클립보드 지연 렌더링(Delayed Rendering)으로 인해 PIL `ImageGrab.grabclipboard()` 호출 시 파이썬 GIL을 최대 30초 점유하여 소켓 accept 기아 현상 발생.
-   - **조치 내용**: `_run_clipboard_read_bounded` 비동기 워커 격리, ctypes 기반 논블로킹(`_grab_clipboard_image_raw`) 전면 전환, 워치독 1초 폴링 + 10초 자가복구 안전망 구축.
+2. **스마트 압축 모듈 `2귀신` 정식 관할 분리 이관(`plugin_ghosti_archive.py`) 및 `Ctrl+0` 귀신검색창·검색 카드 `[📦 1초 압축 풀기]` 직결 (`Z-Core v2.14.9`, `2153b2bb`)**
+   - **독립 모듈 신설 & 100% 하위 호환**:
+     - `universal_z_core/os_agent/plugin_ghosti_archive.py` 및 `core_power_agent/plugin_ghosti_archive.py` 분리 신설 (탐색기 `Ghosti.Archive` 더블클릭 · 우클릭 풀기/ZIP 묶기, 맥 `NFD➔NFC`·`CP949`·이중 인코딩 한글 복원, 압축 폭탄·Zip-Slip 차단, `_1` 무덮어쓰기 폴더, 다중 선택 `YYMMDD_대표_외N건.zip` 병합, 엑셀 열림 파일 공유 읽기, 암호 압축 Tk 재입력창, 해제 직후 `extracted_files_index_queue.json` 즉시 색인 및 Defender AMSI 검문).
+     - `plugin_ghosti_care_suite.py`에서 전 심볼 Re-export 유지 + `merlin_z_core_daemon.py` 직통 라우트(`POST /__archive/extract`, `/__archive/create`, `/__archive/peek`, `GET /__archive/explorer-selected`, `/__archive/context-menu/*`) 및 패키징(`build_signed_merlin_z_core.py`, `deploy_z_core_cluster.py`) 배선 완료.
+   - **봉인 존중(`sealedArchiveRespect`) 기반 검색 노출 & 원클릭 해제**:
+     - `plugin_ghosti_os.py` · `seq_paste_daemon.py`에서 `.zip/.7z/.rar/.tar/.gz/.tgz`를 풀기 전 내부 미열람 원칙을 지키며 파일명 색인에 편입(`merlin_z_core*.zip` 및 분할 보조 볼륨 제외), 네이티브 `ghost_search_window_ui2.py` 및 웹 검색 카드(`Stage1MinimalSearchPreview.tsx`, `GhostSearchPane.tsx`, `docAndVideoFormatUtils.tsx`)에 `[📦 1초 압축 풀기]` 원클릭 해제·즉시 재색인 연동.
+   - **검증 & 우체국 회신**:
+     - `docs/귀신같이_기획서.md`, `docs/기능명세.md` In-Place 최신화, 패키징된 `Merlin_Z_Core_Setup.exe` `v2.14.9` 실타격 `test_care_suite_edges.py` 8대 스위트 100% 통과, 우체국 `Ghosti_3귀신_Ghosti_2귀신_답변_스마트압축2귀신이관및귀신창연동완료_20261129_0206.md` 발송·푸시(`91bdb00`) 완료.
 
-3. **구글 드라이브(G:) 가상 드라이브 탐색 및 검색 웹+`Ctrl+0` 완전 연동 (`Z-Core v2.12.69 ~ v2.13.09`)**
-   - **근본 원인**: Google DriveFS(`G:`) 공유 바로가기 실폴더(`.shortcut-targets-by-id`) 탐색 차단 문제 및 5199(웹)와 51988(`Ctrl+0` 데몬) 간 프로세스 분리로 인한 G드라이브 색인 미공유 현상.
-   - **조치 내용**: `.shortcut-targets-by-id` 실폴더 탐색 허용, 온라인 전용 파일(`cloudOnly`) 대량 다운로드 방지 + 셸 썸네일(`SIIGBF_THUMBNAILONLY`) 전용 처리. `virtual_drive_listing_cache_v1.json` 디스크 SSOT 캐시를 구축하여 5199와 51988 간 10,353개 파일 즉시 공유 연동 완료.
+3. **직전 주요 기반 안정화 유지 요약 (`Z-Core v2.12.29 ~ v2.13.39`)**
+   - 64비트 `GetCurrentProcess` `wintypes.HANDLE` 명시로 우선순위 절단·스왑아웃 프리징 박멸, 클립보드 논블로킹 워커 격리, `G:` 가상 드라이브 `.shortcut-targets-by-id` 및 `virtual_drive_listing_cache_v1.json` 5199↔51988 공유, 비밀번호 `📋` 인라인 복사 · 최근 검색어 5개 FIFO · 동영상 장면 캡처 복사 · 가족방 담기 분기 · 라벨러 `Ctrl+Z` 원복 완료.
 
-4. **검색 결과 오인 방지 상태바 알약 제거 및 외장 드라이브(USB 2/2) 정책 초기화**
-   - 상태바에 '방금 본 파일' 알약이 떠서 실제 검색 결과로 혼동되던 문제를 멀린님 지침(옵션 3)에 따라 완전 제거 (`SilentIndexingStatusBar.tsx`).
-   - 외장 드라이브 정책 파일(`external_drive_policy.json`) 리셋 후 재테스트 대기 상태 전환 완료.
-
-5. **2귀신 누락 6종 최종 확정 스펙 완전 구현 및 문서 In-Place 동기화 (전사 우체국 회신 완료)**
-   - **비밀번호 문서 카드 `📋` 인라인 복사**: 아이디/패스워드 패턴 1클릭 복사 버튼 탑재. (기획 변경 반영: TTS 비번 낭독 차단 문구는 기획서/가격표/명세서에서 In-Place 삭제).
-   - **검색창 `⏱️ 최근 검색어` 5개 FIFO**: `ghost_search_window_ui2.py`에 별도 삭제 버튼 없는 자동 밀어내기 1줄 칩 바 탑재.
-   - **동영상 `📸 이 장면(MM:SS) 캡처 이미지 복사`**: 네이티브 `Ctrl+0` 미리보기 창에 버튼 탑재하여 DIB 비트맵 클립보드 즉시 복사 연동.
-   - **인물 검색 시 가족방 연결 분기**: 기존 방 유무에 따른 `[👨‍👩‍👧‍👦 '우리집' 가족방에 담기]` vs `[👨‍👩‍👧‍👦 이 사진들로 가족방 만들기]` 자동 전환 및 dHash/중복 자동 스킵 토스트 연동.
-   - **30일 무료체험 만료 특정 손실회피 성적표**: OCR(`feat_6_screen_ocr`) 및 라벨러(`feat_ghost_labeler`) 실제 1회 이상 사용 시 동적 성적표 노출 연동.
-   - **라벨러 `Ctrl+Z` 원복**: 네이티브 UI 버튼 없이 `Ctrl+Z` 1초 원복 로직 유지 및 토스트 안내(`(되돌리기: Ctrl+Z)`).
-
-6. **노션 QA 신규 미션 출제 완료 (제16조 2항목 이하 · 노란 콜아웃 박스 준수, 담당: `해나라`)**
-   - `🟢 [귀신같이] [2귀신] 비밀번호 옆 복사 아이콘(📋) · 최근 검색어 5개`
-   - `🟢 [귀신같이] [2귀신] 동영상 장면 캡처 복사 · 갤러리 가족방 담기`
-   - `🟢 [귀신같이] [2귀신] 라벨링 Ctrl+Z 되돌리기 · 체험 만료 기능별 성적표`
-   - `Z-Core v2.13.39` 빌드·서명·GitHub Releases 업로드 및 3·4호기 Track A 무중단 배포 + 1·2·5·6호기 Track B Auto-Update 완료
-
-## 노션 QA 현황
-- **발견된 버그**: **`0건`**
-- **버그 수정중**: **`0건`**
-- **재테스트 대기**: 총 **9건** (해나라님 확인 대기 중)
-- **테스트 미션**: 신규 3장 추가 등록 완료
+## 노션 QA & 작업판 현황
+- **발견된 버그 / 버그 수정중**: **`0건`**
 - **문패 상태**: `zcore_board.py` 락 정상 반납 완료 (점유 0건)
+- **백그라운드 감시병**: 체크아웃에 따라 `--role 2 --watch` 데몬 정상 종료 완료
 
 ## 다음 체크인 Todo
-- [ ] 해나라님의 `[테스트 미션]` 및 `[재테스트 대기]` 피드백 실시간 확인 및 필요 시 핀셋 보강
-- [ ] 신규 버그 발생 시 Single-Piece Flow(`1카드 = 1턴`) 즉시 착수
+- [ ] 체크인 시 `python z_core_watcher.py --role 2 --watch` 기동 및 우체국·노션 QA(`[발견된 버그]`) 실시간 확인
+- [ ] `1귀신`의 2단계 `1. 귀신비서` 채팅창 슬림화 완료 후 스마트 압축(`/__archive/*`) 교차 호출 이상 유무 모니터링 및 해나라님 QA 피드백 즉시 대응
