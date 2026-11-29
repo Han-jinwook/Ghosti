@@ -3,15 +3,21 @@ import React, { useState } from 'react';
 type CareBucketId = 'SPEED' | 'SECURITY' | 'STORAGE' | 'DESKTOP';
 type PhotoTabId = 'duplicate' | 'memo' | 'screenshot' | 'blurry';
 
+interface ActionOption {
+  value: string;
+  label: string;
+  shortVerb: string;
+  tone: 'danger' | 'warn' | 'safe';
+}
+
 interface SampleCareItem {
   id: string;
   bucket: CareBucketId;
-  name: string;
+  programName: string;
   roleKo: string;
   metricKo: string;
-  actionTag: string;
-  actionGroup: string;
-  badgeTone: 'danger' | 'warn' | 'safe';
+  defaultAction: string;
+  options: ActionOption[];
   ramSavePct?: number;
   diskSaveGb?: number;
 }
@@ -21,125 +27,141 @@ const SAMPLE_CARE_ITEMS: SampleCareItem[] = [
   {
     id: 'spd-1',
     bucket: 'SPEED',
-    name: '웹하드 다운로드 도우미 (그리드 프로그램)',
+    programName: 'OO웹하드 전송 도우미 (그리드)',
     roleKo: '파일을 안 받을 때도 뒤에서 몰래 켜져 인터넷과 PC 속도를 잡아먹는 대표적인 주범',
     metricKo: 'CPU 18% · 410MB',
-    actionTag: '권장 조치: 완전 삭제',
-    actionGroup: '삭제',
-    badgeTone: 'danger',
+    defaultAction: 'delete',
+    options: [
+      { value: 'delete', label: '완전 삭제 (권장)', shortVerb: '완전 삭제', tone: 'danger' },
+      { value: 'disable', label: '자동실행만 끄기', shortVerb: '자동실행 끄기', tone: 'warn' },
+    ],
     ramSavePct: 9,
   },
   {
     id: 'spd-2',
     bucket: 'SPEED',
-    name: '윈도우 켤 때 몰래 켜지는 자동실행 앱 4종 (업데이터·런처)',
-    roleKo: '부팅 때마다 한꺼번에 켜져서 컴퓨터 켜지는 시간을 길게 만드는 비필수 앱',
+    programName: 'Adobe · 게임런처 자동 업데이터',
+    roleKo: '윈도우를 켤 때마다 자동으로 실행되어 부팅 시간을 길게 만드는 비필수 업데이터',
     metricKo: '부팅 -14초 · 360MB',
-    actionTag: '권장 조치: 자동실행 끄기',
-    actionGroup: '자동실행 끄기',
-    badgeTone: 'warn',
+    defaultAction: 'disable',
+    options: [
+      { value: 'disable', label: '자동실행 끄기 (권장)', shortVerb: '자동실행 끄기', tone: 'warn' },
+      { value: 'delete', label: '완전 삭제', shortVerb: '완전 삭제', tone: 'danger' },
+    ],
     ramSavePct: 7,
   },
   {
     id: 'spd-3',
     bucket: 'SPEED',
-    name: '안 쓰는 프린터·제조사 상시 알림 도우미',
-    roleKo: '프린터를 쓰지 않을 때도 24시간 떠 있는 알림 앱 (자동실행만 꺼도 인쇄는 정상 작동)',
+    programName: 'HP 프린터 상태 알림 도우미',
+    roleKo: '인쇄하지 않을 때도 24시간 상주하는 알림 앱 (자동실행만 꺼도 인쇄는 정상 작동)',
     metricKo: '240MB 상주',
-    actionTag: '권장 조치: 자동실행 끄기',
-    actionGroup: '자동실행 끄기',
-    badgeTone: 'warn',
+    defaultAction: 'disable',
+    options: [
+      { value: 'disable', label: '자동실행 끄기 (권장)', shortVerb: '자동실행 끄기', tone: 'warn' },
+      { value: 'delete', label: '완전 삭제', shortVerb: '완전 삭제', tone: 'danger' },
+    ],
     ramSavePct: 5,
   },
-  // ② 광고 · 보안앱 (악명 높은 광고팝업 삭제 + 은행 보안프로그램만 선택 절전)
+  // ② 광고 · 보안앱 (악명 높은 광고팝업 삭제 + 은행 보안프로그램만 선택 절전/삭제)
   {
     id: 'sec-1',
     bucket: 'SECURITY',
-    name: '우측 하단 광고창 띄우는 제휴 프로그램 (무료앱 동반 설치)',
-    roleKo: '무료 프로그램 깔 때 슬쩍 같이 깔려 화면 구석에 광고 팝업을 띄우는 앱',
+    programName: '무료앱 동반 쇼핑 알림 팝업 (AdHelper)',
+    roleKo: '무료 프로그램 깔 때 슬쩍 같이 깔려 화면 우측 하단에 광고 팝업을 띄우는 앱',
     metricKo: '광고 팝업 · 190MB',
-    actionTag: '권장 조치: 완전 삭제',
-    actionGroup: '삭제',
-    badgeTone: 'danger',
+    defaultAction: 'delete',
+    options: [
+      { value: 'delete', label: '완전 삭제 (권장)', shortVerb: '완전 삭제', tone: 'danger' },
+      { value: 'disable', label: '자동실행만 끄기', shortVerb: '자동실행 끄기', tone: 'warn' },
+    ],
     ramSavePct: 5,
   },
   {
     id: 'sec-2',
     bucket: 'SECURITY',
-    name: '1년 넘게 안 쓴 옛날 쇼핑몰 결제 보안앱 2종',
-    roleKo: '예전에 한 번 결제하고 방치되어 메모리만 차지하고 있는 구형 보안 프로그램',
+    programName: '구형 쇼핑몰 결제 플러그인 (1년 미사용)',
+    roleKo: '예전에 한 번 결제하고 1년 넘게 쓰지 않아 메모리만 차지하고 있는 구형 보안앱',
     metricKo: '1년 미사용 · 260MB',
-    actionTag: '권장 조치: 완전 삭제',
-    actionGroup: '삭제',
-    badgeTone: 'danger',
+    defaultAction: 'delete',
+    options: [
+      { value: 'delete', label: '완전 삭제 (권장)', shortVerb: '완전 삭제', tone: 'danger' },
+      { value: 'sleep', label: '안 지우고 잠재우기', shortVerb: '잠재우기', tone: 'safe' },
+    ],
     ramSavePct: 5,
   },
   {
     id: 'sec-3',
     bucket: 'SECURITY',
-    name: '연말정산·은행 보안프로그램 (키보드 보안 · 공동인증서 4종)',
-    roleKo: '지우면 은행 갈 때 또 깔아야 하므로 지우지 않고 평소엔 잠재웠다가 은행 켤 때만 기상',
+    programName: 'OO은행 키보드 보안 · 공동인증서 모듈',
+    roleKo: '지우면 은행 갈 때 또 깔아야 하므로 평소엔 잠재웠다가 은행 켤 때만 자동 기상',
     metricKo: '평소 절전 · 320MB',
-    actionTag: '권장 조치: 안 지우고 잠재우기',
-    actionGroup: '잠재우기',
-    badgeTone: 'safe',
+    defaultAction: 'sleep',
+    options: [
+      { value: 'sleep', label: '안 지우고 잠재우기 (권장)', shortVerb: '잠재우기', tone: 'safe' },
+      { value: 'delete', label: '완전 삭제', shortVerb: '완전 삭제', tone: 'danger' },
+    ],
     ramSavePct: 6,
   },
   // ③ 용량 · 묵은 앱 (브라우저·카톡 캐시 + 안 쓰는 옛날 앱 + 데스크톱 대용량 예약 파일)
   {
     id: 'sto-1',
     bucket: 'STORAGE',
-    name: '크롬·엣지·카카오톡에 쌓인 임시 캐시',
+    programName: '크롬 · 엣지 · 카카오톡 임시 캐시',
     roleKo: '자동로그인·비밀번호·카톡 대화방은 100% 그대로 두고 쌓인 임시 그림 파일만 정리',
     metricKo: '+4.8GB 확보',
-    actionTag: '권장 조치: 임시파일 비우기',
-    actionGroup: '캐시 비우기',
-    badgeTone: 'safe',
+    defaultAction: 'clean_cache',
+    options: [{ value: 'clean_cache', label: '임시파일만 비우기 (권장)', shortVerb: '캐시 비우기', tone: 'safe' }],
     diskSaveGb: 4.8,
   },
   {
     id: 'sto-2',
     bucket: 'STORAGE',
-    name: '1년 넘게 안 열어본 옛날 설치 프로그램 (화면녹화·변환기)',
-    roleKo: '마지막 사용 11개월 전 · 내가 만든 동영상·문서는 건드리지 않고 프로그램만 제거',
+    programName: 'oCam 화면 녹화기 (마지막 사용 11개월 전)',
+    roleKo: '내가 녹화해 둔 동영상 파일은 건드리지 않고 안 쓰는 프로그램만 깔끔하게 제거',
     metricKo: '+1.2GB 확보',
-    actionTag: '권장 조치: 프로그램 삭제',
-    actionGroup: '삭제',
-    badgeTone: 'warn',
+    defaultAction: 'delete',
+    options: [
+      { value: 'delete', label: '완전 삭제 (권장)', shortVerb: '완전 삭제', tone: 'danger' },
+      { value: 'disable', label: '자동실행만 끄기', shortVerb: '자동실행 끄기', tone: 'warn' },
+    ],
     diskSaveGb: 1.2,
   },
   {
     id: 'sto-3',
     bucket: 'STORAGE',
-    name: '데스크톱에서 안 쓰는 윈도우 대용량 절전 예약 파일',
+    programName: '윈도우 최대절전 예약 파일 (데스크톱 미사용)',
     roleKo: '노트북 배터리 절전용 파일이라 일반 데스크톱 PC에서는 꺼두면 C드라이브가 바로 늘어남',
     metricKo: '+6.4GB 확보',
-    actionTag: '권장 조치: 용량 바로 회수',
-    actionGroup: '용량 회수',
-    badgeTone: 'safe',
+    defaultAction: 'reclaim',
+    options: [{ value: 'reclaim', label: '용량 바로 회수 (권장)', shortVerb: '용량 회수', tone: 'safe' }],
     diskSaveGb: 6.4,
   },
   // ④ 바탕화면 정돈
   {
     id: 'dsk-1',
     bucket: 'DESKTOP',
-    name: '설치 끝난 뒤 바탕화면에 방치된 설치파일 (.exe) 6건',
+    programName: '바탕화면 방치 설치파일 (Setup_*.exe 등 6건)',
     roleKo: '이미 설치가 끝났는데 바탕화면에 남아 화면을 어지럽히고 부팅을 늦추는 파일',
     metricKo: '6건 · 420MB',
-    actionTag: '권장 조치: 정리함 이동',
-    actionGroup: '정리함 이동',
-    badgeTone: 'safe',
+    defaultAction: 'move',
+    options: [
+      { value: 'move', label: '정리함 이동 (권장)', shortVerb: '정리함 이동', tone: 'safe' },
+      { value: 'trash', label: '휴지통으로 보내기', shortVerb: '휴지통 이동', tone: 'warn' },
+    ],
     diskSaveGb: 0.4,
   },
   {
     id: 'dsk-2',
     bucket: 'DESKTOP',
-    name: '바탕화면 여기저기 흩어진 캡처·임시파일 8건',
+    programName: '바탕화면 캡처·임시파일 (화면캡처_*.png 등 8건)',
     roleKo: '지우지 않고 바탕화면 안의 [기타_정리함] 폴더 한곳으로 깔끔하게 모아둠',
     metricKo: '8건 · 180MB',
-    actionTag: '권장 조치: 정리함 이동',
-    actionGroup: '정리함 이동',
-    badgeTone: 'safe',
+    defaultAction: 'move',
+    options: [
+      { value: 'move', label: '정리함 이동 (권장)', shortVerb: '정리함 이동', tone: 'safe' },
+      { value: 'trash', label: '휴지통으로 보내기', shortVerb: '휴지통 이동', tone: 'warn' },
+    ],
     diskSaveGb: 0.2,
   },
 ];
@@ -151,7 +173,7 @@ const BUCKET_META: Array<{
   sub: string;
 }> = [
   { id: 'SPEED', stepNo: '①', title: '속도 높이기', sub: '메모리 · CPU · 자동실행' },
-  { id: 'SECURITY', stepNo: '②', title: '광고 · 보안앱', sub: '애드웨어 삭제 · 은행 절전' },
+  { id: 'SECURITY', stepNo: '②', title: '광고 · 보안앱', sub: '광고팝업 삭제 · 은행 절전' },
   { id: 'STORAGE', stepNo: '③', title: '용량 · 묵은 앱', sub: '임시캐시 · 안 쓰는 앱' },
   { id: 'DESKTOP', stepNo: '④', title: '바탕화면 정돈', sub: '방치 파일 체크 정리' },
 ];
@@ -274,6 +296,9 @@ export const ShowroomSecretaryDemo: React.FC = () => {
   const [activeBucket, setActiveBucket] = useState<CareBucketId>('SPEED');
   const [checkedIds, setCheckedIds] = useState<string[]>(() => SAMPLE_CARE_ITEMS.map((i) => i.id));
   const [cleanedIds, setCleanedIds] = useState<string[]>([]);
+  const [chosenActions, setChosenActions] = useState<Record<string, string>>(() =>
+    Object.fromEntries(SAMPLE_CARE_ITEMS.map((i) => [i.id, i.defaultAction]))
+  );
 
   const [photoTab, setPhotoTab] = useState<PhotoTabId>('duplicate');
   const [trashedPhotoIds, setTrashedPhotoIds] = useState<string[]>([]);
@@ -282,12 +307,18 @@ export const ShowroomSecretaryDemo: React.FC = () => {
     setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  const getSelectedOption = (item: SampleCareItem): ActionOption => {
+    const val = chosenActions[item.id] || item.defaultAction;
+    return item.options.find((o) => o.value === val) || item.options[0];
+  };
+
   const bucketItems = SAMPLE_CARE_ITEMS.filter((i) => i.bucket === activeBucket);
   const bucketPendingChecked = bucketItems.filter((i) => checkedIds.includes(i.id) && !cleanedIds.includes(i.id));
   const pendingActionSummary = (() => {
     const counts = new Map<string, number>();
     for (const item of bucketPendingChecked) {
-      counts.set(item.actionGroup, (counts.get(item.actionGroup) || 0) + 1);
+      const verb = getSelectedOption(item).shortVerb;
+      counts.set(verb, (counts.get(verb) || 0) + 1);
     }
     return Array.from(counts.entries())
       .map(([verb, cnt]) => `${verb} ${cnt}`)
@@ -357,13 +388,13 @@ export const ShowroomSecretaryDemo: React.FC = () => {
         <span className="text-[11.5px] text-slate-400 ml-auto">샘플 시뮬레이션 (실제 PC 설정 미변경)</span>
       </div>
 
-      {/* 1) 실제 본 앱과 동일한 PC 손보기 4+1 성적표 & 아코디언 체크 정리 */}
+      {/* 1) 실제 본 앱과 동일한 PC 손보기 4+1 성적표 & 항목별 조치 선택 */}
       {subTab === 'pc' && (
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="text-[13.5px] font-bold text-slate-900">
-                PC 손보기 4칸 요약 성적표 (원하는 칸을 눌러 체크·정리)
+                PC 손보기 4칸 요약 성적표 (원하는 칸과 조치를 직접 선택)
               </div>
               <div className="text-[12px] text-slate-500 break-keep">
                 메모리 점유율 <strong className="text-slate-900">{ramPct}%</strong>
@@ -428,24 +459,23 @@ export const ShowroomSecretaryDemo: React.FC = () => {
             })}
           </div>
 
-          {/* 선택된 칸의 세부 체크리스트 아코디언 */}
+          {/* 선택된 칸의 세부 체크리스트 아코디언 (구체적 프로그램명 + 1클릭 조치 변경 셀렉터) */}
           <div className="rounded-xl bg-white border border-slate-200 p-3.5 sm:p-4 space-y-2.5">
             {bucketItems.map((it) => {
               const isDone = cleanedIds.includes(it.id);
               const isChecked = checkedIds.includes(it.id);
-              const badgeCls =
-                it.badgeTone === 'danger'
+              const selOpt = getSelectedOption(it);
+              const toneCls =
+                selOpt.tone === 'danger'
                   ? 'bg-rose-50 text-rose-700 border-rose-200'
-                  : it.badgeTone === 'warn'
+                  : selOpt.tone === 'warn'
                   ? 'bg-amber-50 text-amber-800 border-amber-200'
                   : 'bg-[#ECFEFF] text-[#155E75] border-[#A5F3FC]';
               return (
-                <label
+                <div
                   key={it.id}
                   className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-colors ${
-                    isDone
-                      ? 'bg-slate-50 border-slate-200 opacity-60'
-                      : 'bg-white hover:bg-slate-50 border-slate-200 cursor-pointer'
+                    isDone ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-white hover:bg-slate-50 border-slate-200'
                   }`}
                 >
                   <input
@@ -455,19 +485,52 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                     onChange={() => toggleItem(it.id)}
                     className="mt-1 w-4 h-4 accent-teal-600 rounded shrink-0 cursor-pointer"
                   />
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`text-[13px] font-semibold ${isDone ? 'line-through text-slate-400' : 'text-slate-900'}`}>
-                        {it.name}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        onClick={() => !isDone && toggleItem(it.id)}
+                        className={`text-[13px] font-bold ${
+                          isDone ? 'line-through text-slate-400' : 'text-slate-900 cursor-pointer'
+                        }`}
+                      >
+                        {it.programName}
                       </span>
-                      <span className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold border ${badgeCls}`}>
-                        {isDone ? `${it.actionGroup} 완료` : it.actionTag}
-                      </span>
-                      <span className="text-[11px] font-medium text-slate-500 ml-auto shrink-0">{it.metricKo}</span>
+                      <span className="text-[11px] font-medium text-slate-500 shrink-0">{it.metricKo}</span>
+
+                      <div className="ml-auto shrink-0">
+                        {isDone ? (
+                          <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold border ${toneCls}`}>
+                            ✓ {selOpt.shortVerb} 완료
+                          </span>
+                        ) : it.options.length > 1 ? (
+                          <select
+                            aria-label={`${it.programName} 조치 선택`}
+                            value={selOpt.value}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setChosenActions((prev) => ({ ...prev, [it.id]: nextVal }));
+                              if (!checkedIds.includes(it.id)) {
+                                setCheckedIds((prev) => [...prev, it.id]);
+                              }
+                            }}
+                            className={`px-2 py-1 rounded-md text-[11.5px] font-semibold border cursor-pointer outline-none ${toneCls}`}
+                          >
+                            {it.options.map((opt) => (
+                              <option key={opt.value} value={opt.value} className="bg-white text-slate-900">
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold border ${toneCls}`}>
+                            {selOpt.label}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <p className="text-[11.5px] text-slate-500 leading-snug break-keep">{it.roleKo}</p>
                   </div>
-                </label>
+                </div>
               );
             })}
 
@@ -484,7 +547,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                   }`}
                 >
                   {bucketPendingChecked.length > 0
-                    ? `선택한 ${bucketPendingChecked.length}건 권장 조치 그대로 적용 (${pendingActionSummary})`
+                    ? `선택한 ${bucketPendingChecked.length}건 적용하기 (${pendingActionSummary})`
                     : '이 칸 조치 완료'}
                 </button>
                 {cleanedIds.length > 0 && (
@@ -498,7 +561,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                 )}
               </div>
               <span className="text-[11.5px] text-slate-500">
-                +1 상시 안전핀: 모든 변경은 [복원 기록]에 남아 1초 원복
+                항목별 조치는 우측 선택창에서 직접 변경 가능 · 모든 변경 1초 원복
               </span>
             </div>
           </div>
