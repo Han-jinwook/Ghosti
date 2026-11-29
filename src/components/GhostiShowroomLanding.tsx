@@ -202,7 +202,9 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
     preferredSearchSub?: 'video' | 'doc'
   ) => {
     setActiveMainTab(tab);
-    setFileBinderSubTab('experience');
+    if (tab === 'home') {
+      setFileBinderSubTab('experience');
+    }
     setShowStageShortVideo(false);
     if (tab === 'secretary') {
       setDemoTab('clean');
