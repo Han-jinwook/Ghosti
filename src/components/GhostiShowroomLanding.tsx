@@ -1080,24 +1080,66 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-4 space-y-2">
-                            <div className="text-[12.5px] font-bold text-rose-800">Before (기존 불편함)</div>
-                            <ul className="space-y-1.5 text-[13px] text-slate-700 leading-relaxed break-keep list-disc pl-4">
-                              {matchedMenuCase.beforeItems.map((bi, idx) => (
-                                <li key={idx}>{bi}</li>
-                              ))}
-                            </ul>
+                        {matchedMenuCase.deviceSections && matchedMenuCase.deviceSections.length > 0 ? (
+                          <div className="space-y-5">
+                            {matchedMenuCase.deviceSections.map((sec) => (
+                              <div key={sec.deviceLabel} className="space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="inline-flex items-center gap-2">
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 text-white text-[12px] font-bold">
+                                      <span className="material-symbols-outlined text-[15px]">
+                                        {sec.deviceIcon === 'pc' ? 'computer' : 'smartphone'}
+                                      </span>
+                                      {sec.deviceLabel}
+                                    </span>
+                                  </div>
+                                  {sec.deviceNote && (
+                                    <span className="text-[11.5px] text-slate-500 font-medium break-keep">
+                                      {sec.deviceNote}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                  <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-4 space-y-2">
+                                    <div className="text-[12.5px] font-bold text-rose-800">Before (기존 불편함)</div>
+                                    <ul className="space-y-1.5 text-[13px] text-slate-700 leading-relaxed break-keep list-disc pl-4">
+                                      {sec.beforeItems.map((bi, idx) => (
+                                        <li key={idx}>{bi}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                  <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-200 p-4 space-y-2">
+                                    <div className="text-[12.5px] font-bold text-teal-800">After (귀신같이 도입 후)</div>
+                                    <ul className="space-y-1.5 text-[13px] text-slate-800 font-medium leading-relaxed break-keep list-disc pl-4">
+                                      {sec.afterItems.map((ai, idx) => (
+                                        <li key={idx}>{ai}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
                           </div>
-                          <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-200 p-4 space-y-2">
-                            <div className="text-[12.5px] font-bold text-teal-800">After (귀신같이 도입 후)</div>
-                            <ul className="space-y-1.5 text-[13px] text-slate-800 font-medium leading-relaxed break-keep list-disc pl-4">
-                              {matchedMenuCase.afterItems.map((ai, idx) => (
-                                <li key={idx}>{ai}</li>
-                              ))}
-                            </ul>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-4 space-y-2">
+                              <div className="text-[12.5px] font-bold text-rose-800">Before (기존 불편함)</div>
+                              <ul className="space-y-1.5 text-[13px] text-slate-700 leading-relaxed break-keep list-disc pl-4">
+                                {matchedMenuCase.beforeItems.map((bi, idx) => (
+                                  <li key={idx}>{bi}</li>
+                                ))}
+                              </ul>
+                            </div>
+                            <div className="rounded-xl bg-[#ECFDF5]/80 border border-teal-200 p-4 space-y-2">
+                              <div className="text-[12.5px] font-bold text-teal-800">After (귀신같이 도입 후)</div>
+                              <ul className="space-y-1.5 text-[13px] text-slate-800 font-medium leading-relaxed break-keep list-disc pl-4">
+                                {matchedMenuCase.afterItems.map((ai, idx) => (
+                                  <li key={idx}>{ai}</li>
+                                ))}
+                              </ul>
+                            </div>
                           </div>
-                        </div>
+                        )}
 
                         <div className="px-4 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[13px] font-semibold text-slate-800 break-keep">
                           {matchedMenuCase.hookLine}
