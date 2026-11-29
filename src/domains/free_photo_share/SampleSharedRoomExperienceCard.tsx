@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { FamilyRoomId, LoungeType } from '../../types/saysee';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
-import { parseShareInviteInput } from '../../services/shareInviteDeepLinkBridge';
 import { SHOWROOM_BEFORE_AFTER_MENU_CASES } from '../../components/showroom/showroomDataAndUtils';
 import { jumpToGhostSecretary } from '../../components/GhostSecretaryFirstGuard';
 import {
@@ -69,8 +68,8 @@ const SAMPLE_PHOTO_CAPTIONS: Record<string, { title: string; badge: string; desc
   },
   'IMG_20250618_1045_아기거실걸음마.jpg': {
     title: '거실 첫 걸음마 순간',
-    badge: '인물·상황 1초 검색',
-    desc: '“걸음마”, “거실 아기”처럼 기억나는 단어만 치면 수천 장 중 원하는 사진을 1초 만에 찾습니다.',
+    badge: '인물·장소·상황 1초 검색',
+    desc: '“거실 민준 걸음마”, “제주도 영순 노을”처럼 이름과 장소·상황만 치면 수천 장 중 원하는 사진을 1초 만에 찾습니다.',
   },
   'IMG_20250904_1120_아기애착인형낮잠.jpg': {
     title: '애착인형과 낮잠 자는 모습',
@@ -91,8 +90,6 @@ export const SampleSharedRoomExperienceCard: React.FC<{
   const isLoadingSharedRoomPhotos = useSaySeeStore((s) => s.isLoadingSharedRoomPhotos);
   const faceClusters = useSaySeeStore((s) => s.faceClusters);
   const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
-  const [showInvitePasteBox, setShowInvitePasteBox] = useState(false);
-  const [invitePasteDraft, setInvitePasteDraft] = useState('');
   const [showOnboardingPreview, setShowOnboardingPreview] = useState(false);
   const [previewSubTab, setPreviewSubTab] = useState<'experience' | 'cases'>('experience');
   const [selectedGroupKey, setSelectedGroupKey] = useState<'summer2024' | 'outing2026'>('summer2024');
@@ -139,10 +136,10 @@ export const SampleSharedRoomExperienceCard: React.FC<{
 
   const primaryCtaLabel =
     loungeType === 'club'
-      ? '자동 분류된 모임 사진 확인하고 방 열기'
+      ? '자동 분류된 모임 사진 확인하고 방 만들기'
       : loungeType === 'student'
-      ? '자동 분류된 동창회 사진 확인하고 방 열기'
-      : `자동 분류된 ${roomTypeKo} 사진 확인하고 방 열기`;
+      ? '자동 분류된 동창회 사진 확인하고 방 만들기'
+      : `자동 분류된 ${roomTypeKo} 사진 확인하고 방 만들기`;
 
   if (isLoadingSharedRoomPhotos) {
     return (
@@ -159,32 +156,6 @@ export const SampleSharedRoomExperienceCard: React.FC<{
       </div>
     );
   }
-
-  const handleOpenReceivedInvite = async () => {
-    try {
-      const clipText = await navigator.clipboard?.readText?.();
-      if (clipText && parseShareInviteInput(clipText)) {
-        await useSaySeeStore.getState().applyShareInviteDeepLink(clipText);
-        return;
-      }
-    } catch {
-      /* 브라우저/iOS 권한에 따라 직접 입력칸 오픈 */
-    }
-    setShowInvitePasteBox((prev) => !prev);
-  };
-
-  const handleSubmitInviteDraft = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const ok = await useSaySeeStore.getState().applyShareInviteDeepLink(invitePasteDraft);
-    if (ok) {
-      setShowInvitePasteBox(false);
-      setInvitePasteDraft('');
-    } else {
-      useSaySeeStore
-        .getState()
-        .showToast('유효한 공유방 초대 링크 또는 초대 문구를 입력해 주세요.');
-    }
-  };
 
   const photoShareCase = SHOWROOM_BEFORE_AFTER_MENU_CASES.find((c) => c.id === 'photo-share');
   const activeSampleGroup =
@@ -268,7 +239,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
               <span className="text-[13.5px] font-bold text-slate-900">
                 2. 겹치는 중복 없이 고화질 원본만 공유
               </span>
-              <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold">
+              <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold shrink-0 whitespace-nowrap">
                 평생 0원
               </span>
             </div>
@@ -284,71 +255,44 @@ export const SampleSharedRoomExperienceCard: React.FC<{
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13.5px] font-bold text-slate-900">
-                3. 인물·장소 1초 검색 & 크게 보기
+                3. 인물·장소·상황 1초 검색
               </span>
-              <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold">
-                TV·모니터 연동
+              <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-teal-700 text-[11px] font-semibold shrink-0 whitespace-nowrap">
+                이름으로 바로 찾기
               </span>
             </div>
             <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              “제주도 노을”, “아기 걸음마” 한 마디로 1초 만에 찾고, 명절이나 모임 날 거실 모니터·TV에 띄워 다 같이 감상합니다.
+              {loungeType === 'club'
+                ? '“설악산 영철 정상”, “가을 모임 단체사진”처럼 등록한 회원 이름에 장소·상황을 더해 수천 장 속에서도 1초 만에 찾아냅니다.'
+                : loungeType === 'student'
+                ? '“경주 영순 수학여행”, “운동장 체육대회”처럼 등록한 친구 이름에 장소·상황을 더해 수십 년 추억 속에서도 1초 만에 찾아냅니다.'
+                : '“제주도 영순 노을”, “거실 민준 걸음마”처럼 얼굴 인식키에 등록한 이름에 장소·상황을 더해 수만 장 속에서도 1초 만에 찾아냅니다.'}
             </p>
           </div>
         </div>
 
-        {/* 방문자 목적별 명확한 3대 행동 버튼 (샘플 미리보기 / 내 방 열기 / 받은 초대장 입장) */}
-        <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-              className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[13.5px] font-bold shadow-xs cursor-pointer transition-colors"
-            >
-              {primaryCtaLabel}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowOnboardingPreview((prev) => !prev)}
-              className={`px-4 py-2.5 rounded-xl border text-[13px] font-bold cursor-pointer transition-colors ${
-                showOnboardingPreview
-                  ? 'bg-slate-900 border-slate-900 text-white'
-                  : 'bg-teal-50/80 hover:bg-teal-100/80 border-teal-300 text-teal-900'
-              }`}
-            >
-              {showOnboardingPreview ? '샘플 가족방 미리보기 접기 ▴' : '온보딩 샘플 가족방 미리보기 ▾'}
-            </button>
-          </div>
+        {/* 방문자 목적별 핵심 행동 버튼 (내 방 만들기 / 샘플 미리보기) */}
+        <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+            className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[13.5px] font-bold shadow-xs cursor-pointer transition-colors"
+          >
+            {primaryCtaLabel}
+          </button>
 
           <button
             type="button"
-            onClick={() => void handleOpenReceivedInvite()}
-            className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-[12.5px] font-semibold cursor-pointer transition-colors self-start sm:self-auto"
+            onClick={() => setShowOnboardingPreview((prev) => !prev)}
+            className={`px-4 py-2.5 rounded-xl border text-[13px] font-bold cursor-pointer transition-colors ${
+              showOnboardingPreview
+                ? 'bg-slate-900 border-slate-900 text-white'
+                : 'bg-teal-50/80 hover:bg-teal-100/80 border-teal-300 text-teal-900'
+            }`}
           >
-            받은 초대 링크로 바로 입장하기
+            {showOnboardingPreview ? '샘플 가족방 미리보기 접기 ▴' : '온보딩 샘플 가족방 미리보기 ▾'}
           </button>
         </div>
-
-        {showInvitePasteBox && (
-          <form
-            onSubmit={(e) => void handleSubmitInviteDraft(e)}
-            className="w-full max-w-xl p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
-          >
-            <input
-              type="text"
-              value={invitePasteDraft}
-              onChange={(e) => setInvitePasteDraft(e.target.value)}
-              placeholder="카톡이나 문자로 전달받은 초대 링크(URL)를 여기에 붙여넣어 주세요"
-              className="flex-1 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-[13px] outline-none focus:border-teal-600"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[13px] font-bold cursor-pointer shrink-0 transition-colors"
-            >
-              초대방 입장
-            </button>
-          </form>
-        )}
       </section>
 
       {/* 2단: 온보딩 페이지에 구현된 사진 공유 샘플 체험 & Before/After 활용 사례 그대로 펼쳐보기 */}
@@ -361,7 +305,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
                   온보딩 미리보기 · 가입 없이 체험
                 </span>
                 <span className="text-[12.5px] text-slate-500 font-medium">
-                  실제 사진방이 열렸을 때 어떻게 보이고 정리되는지 미리 확인해 보세요
+                  실제 사진방이 만들어졌을 때 어떻게 보이고 정리되는지 미리 확인해 보세요
                 </span>
               </div>
               <h3 className="text-[17px] sm:text-[19px] font-extrabold text-slate-900">
@@ -530,7 +474,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
           {/* 미리보기 하단: 다음 단계(내 가족방 만들어 보기) 직결 CTA */}
           <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <span className="text-[13px] font-semibold text-slate-700 break-keep">
-              미리보기로 확인하셨다면, 이제 내 기기에 자동 분류된 사진으로 우리 {roomTypeKo} 사진방을 바로 열어보세요.
+              미리보기로 확인하셨다면, 이제 내 기기에 자동 분류된 사진으로 우리 {roomTypeKo} 사진방을 바로 만들어 보세요.
             </span>
             <button
               type="button"
