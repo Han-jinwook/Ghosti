@@ -1116,6 +1116,7 @@ export async function analyzeMobilePickedPhotoFiles(
         const photoName = file.name || `내폰사진_${index + 1}.jpg`;
         const photoSize = file.size || 1840000;
         const photoMtime = file.lastModified || batchTs + index * 500;
+        registerMobileOriginalFileHandle(itemId, photoName, photoSize, file);
         registerMobilePickedPhotoMeta({
           id: itemId,
           name: photoName,
@@ -1159,6 +1160,7 @@ export async function analyzeMobilePickedPhotoFiles(
         const photoName = file.name || `내폰사진_${index + 1}.jpg`;
         const photoSize = file.size || 1500000;
         const photoMtime = file.lastModified || batchTs + index * 500;
+        registerMobileOriginalFileHandle(itemId, photoName, photoSize, file);
         registerMobilePickedPhotoMeta({
           id: itemId,
           name: photoName,
@@ -2443,4 +2445,147 @@ export async function saveCachedMobileGalleryIndex(
   } catch {
     /* ignore quota errors */
   }
+}
+
+const MOBILE_ORIGINAL_HANDLE_LIMIT = 120;
+const mobileOriginalFileHandleMap = new Map<string, File>();
+
+function registerMobileOriginalFileHandle(
+  itemId: string,
+  fileName: string,
+  fileSize: number,
+  file: File
+): void {
+  if (!file || !(file instanceof Blob) || file.size <= 15_000) return;
+  const setBounded = (key: string) => {
+    if (!key) return;
+    if (mobileOriginalFileHandleMap.has(key)) {
+      mobileOriginalFileHandleMap.delete(key);
+    } else if (mobileOriginalFileHandleMap.size >= MOBILE_ORIGINAL_HANDLE_LIMIT) {
+      const oldestKey = mobileOriginalFileHandleMap.keys().next().value;
+      if (oldestKey) mobileOriginalFileHandleMap.delete(oldestKey);
+    }
+    mobileOriginalFileHandleMap.set(key, file);
+  };
+  setBounded(itemId);
+  if (fileName && fileSize > 0) {
+    setBounded(`${fileName}__${fileSize}`);
+  }
+}
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = typeof reader.result === 'string' ? reader.result : '';
+        resolve(res.startsWith('data:') ? res : '');
+      };
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(blob);
+    } catch {
+      resolve('');
+    }
+  });
+}
+
+/**
+ * [스마트폰·웹 업로더 ➔ 동기화 PC 터널 고화질 원본 직송용 단건 추출기]
+ * - iOS WKWebView / Android WebView OOM 방지를 위해 한 번에 단 1장씩만 원본 바이트를 읽어 반환합니다.
+ * - 1순위: <input type="file"> 선택 시 0KB 파일 디스크립터로 보존된 원본 File 핸들 (5~20MB 무손실 원본)
+ * - 2순위: Android 네이티브 MediaStore 인터셉트 스트림(/__ghosti_media_photo/<id>.jpg) 무손실 원본
+ * - 3순위: photo.fullUrl (blob: 또는 >15.5KB 고해상도 data:image/ URL, 13KB 썸네일은 제외)
+ */
+export async function extractOriginalPhotoBase64ForRoomTunnel(
+  photo: PhotoItem
+): Promise<{ base64Data: string; fileName: string; byteSize: number } | null> {
+  if (!photo) return null;
+  const MAX_ORIGINAL_BYTES = 34 * 1024 * 1024;
+  const MIN_ORIGINAL_BYTES = 15_500;
+
+  // 1) 브라우저/앱 <input type="file"> 원본 File 디스크립터 핸들 (무손실 100% 카메라 원본)
+  const fileHandle =
+    mobileOriginalFileHandleMap.get(photo.id) ||
+    (photo.name && photo.size ? mobileOriginalFileHandleMap.get(`${photo.name}__${photo.size}`) : undefined);
+  if (fileHandle && fileHandle.size >= MIN_ORIGINAL_BYTES && fileHandle.size <= MAX_ORIGINAL_BYTES) {
+    const dataUrl = await readBlobAsDataUrl(fileHandle);
+    if (dataUrl) {
+      return {
+        base64Data: dataUrl,
+        fileName: fileHandle.name || photo.name || 'shared_photo.jpg',
+        byteSize: fileHandle.size,
+      };
+    }
+  }
+
+  // 2) Android Capacitor MediaStore 자동 인덱싱 사진(ms_img_<id>) 원본 스트림 조회
+  const photoIdStr = String(photo.id || '');
+  if (typeof window !== 'undefined' && /^ms_img_\d+$/.test(photoIdStr)) {
+    const cap = (
+      window as unknown as {
+        Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string };
+      }
+    ).Capacitor;
+    if (cap?.isNativePlatform?.() && cap?.getPlatform?.() === 'android') {
+      const digits = photoIdStr.replace(/^ms_img_/, '').replace(/[^0-9]/g, '');
+      if (digits) {
+        try {
+          const resp = await fetch(`${window.location.origin}/__ghosti_media_photo/${digits}.jpg`);
+          if (resp.ok) {
+            const blob = await resp.blob();
+            if (blob.size >= MIN_ORIGINAL_BYTES && blob.size <= MAX_ORIGINAL_BYTES) {
+              const dataUrl = await readBlobAsDataUrl(blob);
+              if (dataUrl) {
+                return {
+                  base64Data: dataUrl,
+                  fileName: photo.name || `IMG_${digits}.jpg`,
+                  byteSize: blob.size,
+                };
+              }
+            }
+          }
+        } catch {
+          /* 구버전 APK 등 미지원 환경은 3순위로 안전 폴백 */
+        }
+      }
+    }
+  }
+
+  // 3) photo.fullUrl (blob: 또는 >15.5KB data:image/ 고화질 프리뷰, 13KB 썸네일 제외)
+  const fullUrl = String(photo.fullUrl || '').trim();
+  if (fullUrl.startsWith('blob:')) {
+    try {
+      const resp = await fetch(fullUrl);
+      if (resp.ok) {
+        const blob = await resp.blob();
+        if (blob.size >= MIN_ORIGINAL_BYTES && blob.size <= MAX_ORIGINAL_BYTES) {
+          const dataUrl = await readBlobAsDataUrl(blob);
+          if (dataUrl) {
+            return {
+              base64Data: dataUrl,
+              fileName: photo.name || 'shared_photo.jpg',
+              byteSize: blob.size,
+            };
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  } else if (fullUrl.startsWith('data:image/') && fullUrl.length > 22_000) {
+    const commaIdx = fullUrl.indexOf(',');
+    if (commaIdx > 0) {
+      const b64Len = fullUrl.length - commaIdx - 1;
+      const approxBytes = Math.floor((b64Len * 3) / 4);
+      if (approxBytes >= MIN_ORIGINAL_BYTES && approxBytes <= MAX_ORIGINAL_BYTES) {
+        return {
+          base64Data: fullUrl,
+          fileName: photo.name || 'shared_photo.jpg',
+          byteSize: approxBytes,
+        };
+      }
+    }
+  }
+
+  return null;
 }

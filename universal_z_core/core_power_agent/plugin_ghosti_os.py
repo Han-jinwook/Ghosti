@@ -6696,6 +6696,206 @@ def _resolve_shared_room_sync_dir(room_label: str, custom_dir: str = "") -> Path
         return fallback
 
 
+def _photo_tunnel_key_path() -> Path:
+    local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    p = Path(local_app) / "Merlin_Z_Core" / "photo_tunnel_key.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def get_or_create_photo_tunnel_key() -> str:
+    import secrets
+
+    kp = _photo_tunnel_key_path()
+    try:
+        if kp.exists():
+            obj = json.loads(kp.read_text(encoding="utf-8", errors="ignore"))
+            key = str(obj.get("photoTunnelKey") or "").strip()
+            if len(key) >= 32:
+                return key
+    except Exception:
+        pass
+    new_key = secrets.token_urlsafe(32)
+    try:
+        kp.write_text(json.dumps({"photoTunnelKey": new_key}, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return new_key
+
+
+def verify_photo_tunnel_access_key(provided: str) -> bool:
+    import hmac
+
+    clean = str(provided or "").strip()
+    if not clean or len(clean) < 16:
+        return False
+    expected = get_or_create_photo_tunnel_key()
+    return hmac.compare_digest(clean, expected)
+
+
+def ensure_photo_room_outbound_tunnel(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    photo_key = get_or_create_photo_tunnel_key()
+    try:
+        from plugins import plugin_paid_work_sdrive as _work_plugin  # type: ignore
+
+        st = _work_plugin.get_outbound_work_tunnel_status()
+        url = str(st.get("tunnelUrl") or "").strip()
+        if not url:
+            ensured = _work_plugin.ensure_outbound_work_tunnel({"force": False})
+            url = str(ensured.get("tunnelUrl") or "").strip()
+            st = ensured
+        if url:
+            return {
+                "ok": True,
+                "tunnelUrl": url,
+                "photoTunnelKey": photo_key,
+                "provider": str(st.get("provider") or "dual_tunnel"),
+                "running": True,
+            }
+        return {
+            "ok": False,
+            "tunnelUrl": "",
+            "photoTunnelKey": photo_key,
+            "running": False,
+            "status": str(st.get("status") or "starting"),
+        }
+    except Exception as exc:
+        return {"ok": False, "tunnelUrl": "", "photoTunnelKey": photo_key, "error": str(exc)}
+
+
+def _is_valid_image_magic_bytes(raw: bytes) -> bool:
+    if not raw or len(raw) < 16:
+        return False
+    if raw[:3] == b"\xff\xd8\xff":
+        return True
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return True
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return True
+    if raw[:6] in (b"GIF87a", b"GIF89a"):
+        return True
+    if raw[:2] == b"BM":
+        return True
+    if raw[4:8] == b"ftyp" and raw[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"avif"):
+        return True
+    return False
+
+
+def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    import base64
+
+    payload = data or {}
+    room_label = str(payload.get("roomLabel") or payload.get("roomTitle") or "가족_모임_공유방").strip()
+    custom_dir = str(payload.get("customDir") or "").strip()
+    shared_photo_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(payload.get("sharedPhotoId") or "").replace("shared_sb_", ""))
+    raw_file_name = os.path.basename(str(payload.get("fileName") or "").strip())
+    b64_data = str(payload.get("base64Data") or "").strip()
+    if "," in b64_data and b64_data.startswith("data:"):
+        b64_data = b64_data.split(",", 1)[1]
+
+    if not b64_data:
+        return {"ok": False, "error": "EMPTY_ORIGINAL_PAYLOAD"}
+    try:
+        raw_bytes = base64.b64decode(b64_data)
+    except Exception:
+        return {"ok": False, "error": "INVALID_BASE64"}
+
+    byte_len = len(raw_bytes)
+    if byte_len <= 15_000:
+        return {"ok": False, "error": "THUMBNAIL_REJECTED_NEED_ORIGINAL", "byteLength": byte_len}
+    if byte_len > 35 * 1024 * 1024:
+        return {"ok": False, "error": "FILE_TOO_LARGE", "byteLength": byte_len}
+    if not _is_valid_image_magic_bytes(raw_bytes):
+        return {"ok": False, "error": "INVALID_IMAGE_MAGIC_BYTES"}
+
+    ext = Path(raw_file_name).suffix.lower() if raw_file_name else ""
+    if ext not in _IMAGE_EXTS or (ext == ".webp" and raw_bytes[:3] == b"\xff\xd8\xff"):
+        if raw_bytes[:3] == b"\xff\xd8\xff":
+            ext = ".jpg"
+        elif raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+            ext = ".png"
+        elif raw_bytes[4:8] == b"ftyp":
+            ext = ".heic"
+        elif raw_bytes[:4] == b"RIFF":
+            ext = ".webp"
+        else:
+            ext = ".jpg"
+
+    if shared_photo_id and len(shared_photo_id) >= 8:
+        canonical_stem = f"shared_{shared_photo_id[:8]}"
+    else:
+        clean_stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", Path(raw_file_name).stem).strip("._ ") or "shared_mobile"
+        canonical_stem = clean_stem[:48]
+
+    target_dir = _resolve_shared_room_sync_dir(room_label, custom_dir)
+    dest = target_dir / f"{canonical_stem}{ext}"
+    tmp_dest = dest.with_name(f".{dest.name}.tmp")
+    try:
+        tmp_dest.write_bytes(raw_bytes)
+        os.replace(tmp_dest, dest)
+    except Exception as exc:
+        return {"ok": False, "error": f"WRITE_FAILED: {exc}"}
+
+    _PHOTO_PATH_INDEX[dest.name] = dest
+    _PHOTO_PATH_INDEX[f"{canonical_stem}.webp"] = dest
+    if raw_file_name:
+        _PHOTO_PATH_INDEX[raw_file_name] = dest
+
+    return {
+        "ok": True,
+        "savedPath": str(dest),
+        "fileName": dest.name,
+        "byteLength": byte_len,
+        "downloadDir": str(target_dir),
+    }
+
+
+def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple[Optional[Path], str, int]:
+    import mimetypes
+
+    params = qp or {}
+    raw_name = os.path.basename(str(params.get("name") or "").strip())
+    try:
+        orig_size = int(params.get("origSize") or 0)
+    except Exception:
+        orig_size = 0
+    if not raw_name and orig_size <= 0:
+        return (None, "application/octet-stream", 400)
+    if ".." in raw_name:
+        return (None, "application/octet-stream", 400)
+
+    cand = _resolve_listed_photo(raw_name) if raw_name else None
+    if cand is None and raw_name:
+        try:
+            shared_root = safe.known_folder("pictures") / "Ghosti_Shared_Rooms"
+            if shared_root.exists():
+                stem_q = Path(raw_name).stem
+                for sub_f in shared_root.rglob("*"):
+                    if (
+                        sub_f.is_file()
+                        and sub_f.suffix.lower() in _IMAGE_EXTS
+                        and (sub_f.name == raw_name or (stem_q and sub_f.stem == stem_q))
+                    ):
+                        cand = sub_f
+                        break
+        except Exception:
+            pass
+    if cand is None and orig_size > 35_000:
+        try:
+            for indexed_p in list(_PHOTO_PATH_INDEX.values()):
+                if indexed_p.is_file() and indexed_p.suffix.lower() in _IMAGE_EXTS and indexed_p.stat().st_size == orig_size:
+                    cand = indexed_p
+                    break
+        except Exception:
+            pass
+    if cand is None or not cand.exists() or not cand.is_file():
+        return (None, "application/octet-stream", 404)
+    if cand.suffix.lower() not in _IMAGE_EXTS:
+        return (None, "application/octet-stream", 403)
+    mime = mimetypes.guess_type(str(cand))[0] or "image/jpeg"
+    return (cand, mime, 200)
+
+
 def _link_or_copy_local_original(src_p: Path, dest: Path) -> bool:
     """내 PC에 이미 존재하는 원본 사진은 OS 하드링크(os.link, 추가 디스크 용량 0 Byte)를 최우선 생성합니다."""
     import shutil

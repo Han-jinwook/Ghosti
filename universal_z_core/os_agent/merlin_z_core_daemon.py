@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.32"
+CORE_VERSION = "2.14.33"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -491,9 +491,11 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 req_path in (
                     "/__work/download",
                     "/api/work/download",
+                    "/__club/original-file",
+                    "/api/ghosti/club/original-file",
                 )
                 and self._is_external_tunnel_request()
-                and sec_dest in ("document", "empty", "")
+                and sec_dest in ("image", "document", "empty", "")
             ):
                 # 외부 직통 터널 첨부파일 직접 다운로드(<a target="_blank"> / 시스템 DownloadManager)는
                 # do_GET 최상단 _reject_if_unauthorized_tunnel(path, qp)에서 이미 256-bit workKey 검증을 통과한 요청에 한해 허용합니다.
@@ -593,6 +595,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
     _TUNNEL_ALLOWED_PHOTO_PATHS = {
         "/__club/original-file",
         "/api/ghosti/club/original-file",
+        "/__club/upload-original",
+        "/api/ghosti/club/upload-original",
     }
 
     def _reject_if_unauthorized_tunnel(self, path: str, params_or_body: Dict[str, Any] | None = None) -> bool:
@@ -1345,6 +1349,10 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             if self._reject_untrusted():
                 return
             self._send_json(plugin_ghosti_os.ensure_photo_room_outbound_tunnel(body))
+            return
+
+        if path in ("/__club/upload-original", "/api/ghosti/club/upload-original"):
+            self._send_json(plugin_ghosti_os.receive_shared_room_uploaded_original(body))
             return
 
         if path in ("/__club/download-originals", "/api/ghosti/club/download-originals"):

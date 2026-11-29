@@ -19,7 +19,8 @@ import {
   saveVerifiedInviteRoomMeta,
   stripConsumedInviteParamsFromLoggedInUrl,
 } from './shareInviteDeepLinkBridge';
-import { getZCoreUrl } from './zCoreBridge';
+import { extractOriginalPhotoBase64ForRoomTunnel } from './mobilePhotoPicker';
+import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
 
 /**
  * [2026-11-20 멀린님 확정 — 사진 공유방 14일(2주) 초대 골든타임 마중물 버퍼(TTL)]
@@ -1392,7 +1393,9 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
   const resolvedTrack =
     opts.feedTrack || (opts.loungeType === 'club' ? 'recent_now' : 'memories_1989');
   const rowsToInsert: Array<Record<string, unknown>> = [];
+  const pendingInsertedSourcePhotos: PhotoItem[] = [];
   const upgradedItems: PhotoItem[] = [];
+  const mobileOriginalUploadPairs: Array<{ localPhoto: PhotoItem; sharedPhotoId: string }> = [];
 
   for (const p of opts.photos) {
     const compressed = await compressPhotoTo13KbWebpDataUrl(p);
@@ -1445,6 +1448,10 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
           captionKo: p.captionKo || undefined,
         });
         if (upg.ok && upg.upgraded) {
+          mobileOriginalUploadPairs.push({
+            localPhoto: p,
+            sharedPhotoId: existingMatch.id,
+          });
           upgradedItems.push(
             dtoToPhotoItem(
               {
@@ -1497,6 +1504,7 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
         p.sharedFeedTrack ||
         resolvedTrack,
     });
+    pendingInsertedSourcePhotos.push(p);
   }
 
   if (rowsToInsert.length === 0 && upgradedItems.length === 0) {
@@ -1525,8 +1533,15 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
       return { ok: false, uploadedPhotos: [], error: error?.message || 'INSERT_FAILED' };
     }
     if (Array.isArray(data)) {
-      insertedPhotos = data.map((row) =>
-        dtoToPhotoItem(
+      insertedPhotos = data.map((row, idx) => {
+        const srcLocal = pendingInsertedSourcePhotos[idx];
+        if (srcLocal && row?.id) {
+          mobileOriginalUploadPairs.push({
+            localPhoto: srcLocal,
+            sharedPhotoId: String(row.id),
+          });
+        }
+        return dtoToPhotoItem(
           {
             id: String(row.id),
             roomId: String(row.room_id),
@@ -1560,13 +1575,29 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
           opts.loungeType,
           opts.familyRoom,
           cleanEmail
-        )
-      );
+        );
+      });
     }
   }
 
   const uploadedPhotos = [...upgradedItems, ...insertedPhotos];
   await upsertMemberLocalRoomPhotos(cleanEmail, opts.roomId, uploadedPhotos);
+
+  // [스마트폰·웹(비-Z코어) 업로더 ➔ 동기화 PC 터널 고화질 원본 무클라우드 직송 & 오프라인 대기큐]:
+  // 클라우드 서버 스토리지 비용 0원을 지키면서 스마트폰 단독 업로더의 고화질 원본도 방장·동기화 PC 전용 폴더에 즉시 안착!
+  if (!opts.preserveOriginalUploader && !zCoreBridge.isConnected && mobileOriginalUploadPairs.length > 0) {
+    const roomFolderLabel =
+      opts.loungeType === 'family'
+        ? `${opts.familyRoom}_가족방`
+        : opts.loungeType === 'club'
+        ? '동호회_모임방'
+        : '동창회_추억방';
+    void pushOrQueueMobileOriginalsToRoomTunnels({
+      roomId: opts.roomId,
+      roomLabel: roomFolderLabel,
+      pairs: mobileOriginalUploadPairs,
+    });
+  }
 
   return { ok: true, uploadedPhotos };
 }
@@ -2277,4 +2308,268 @@ export async function fetchSharedPhotoRoomTunnel(
     hostOnline: Boolean(res.hostOnline),
     peers: Array.isArray(res.peers) ? res.peers : [],
   };
+}
+
+interface PendingTunnelOriginalItem {
+  queueKey: string;
+  roomId: string;
+  roomLabel: string;
+  sharedPhotoId: string;
+  fileName: string;
+  base64Data: string;
+  byteSize: number;
+  createdAtMs: number;
+}
+
+const PENDING_ORIGINALS_DB_NAME = 'ghosti_pending_tunnel_originals_v1';
+const PENDING_ORIGINALS_STORE = 'pending_originals';
+const PENDING_ORIGINALS_MAX_COUNT = 30;
+let isFlushingPendingOriginals = false;
+
+function openPendingOriginalsDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(PENDING_ORIGINALS_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(PENDING_ORIGINALS_STORE)) {
+          db.createObjectStore(PENDING_ORIGINALS_STORE, { keyPath: 'queueKey' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readAllPendingTunnelOriginals(): Promise<PendingTunnelOriginalItem[]> {
+  const db = await openPendingOriginalsDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(PENDING_ORIGINALS_STORE, 'readonly');
+      const req = tx.objectStore(PENDING_ORIGINALS_STORE).getAll();
+      req.onsuccess = () => {
+        const list = Array.isArray(req.result) ? (req.result as PendingTunnelOriginalItem[]) : [];
+        resolve(list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)));
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+async function putPendingTunnelOriginal(item: PendingTunnelOriginalItem): Promise<void> {
+  const db = await openPendingOriginalsDb();
+  if (!db) return;
+  try {
+    const existing = await readAllPendingTunnelOriginals();
+    const now = Date.now();
+    const expiredKeys = existing
+      .filter((x) => now - (x.createdAtMs || 0) > SHARED_PHOTO_SEED_BUFFER_TTL_MS)
+      .map((x) => x.queueKey);
+    const activeCount = existing.length - expiredKeys.length;
+    const overflowKeys =
+      activeCount >= PENDING_ORIGINALS_MAX_COUNT
+        ? existing
+            .filter((x) => !expiredKeys.includes(x.queueKey) && x.queueKey !== item.queueKey)
+            .slice(0, activeCount - PENDING_ORIGINALS_MAX_COUNT + 1)
+            .map((x) => x.queueKey)
+        : [];
+
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(PENDING_ORIGINALS_STORE, 'readwrite');
+      const store = tx.objectStore(PENDING_ORIGINALS_STORE);
+      for (const k of [...expiredKeys, ...overflowKeys]) {
+        store.delete(k);
+      }
+      store.put(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+async function deletePendingTunnelOriginal(queueKey: string): Promise<void> {
+  const db = await openPendingOriginalsDb();
+  if (!db || !queueKey) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(PENDING_ORIGINALS_STORE, 'readwrite');
+      tx.objectStore(PENDING_ORIGINALS_STORE).delete(queueKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function collectActiveRoomTunnelTargets(
+  info: SharedPhotoRoomTunnelInfo
+): Array<{ tunnelUrl: string; photoTunnelKey: string }> {
+  const targets: Array<{ tunnelUrl: string; photoTunnelKey: string }> = [];
+  const seenUrls = new Set<string>();
+  const addTarget = (rawUrl?: string, rawKey?: string) => {
+    const cleanUrl = String(rawUrl || '').trim().replace(/\/+$/, '');
+    const cleanKey = String(rawKey || '').trim();
+    if (!cleanUrl || !cleanKey || !/^https?:\/\//i.test(cleanUrl)) return;
+    if (seenUrls.has(cleanUrl)) return;
+    seenUrls.add(cleanUrl);
+    targets.push({ tunnelUrl: cleanUrl, photoTunnelKey: cleanKey });
+  };
+  if (info.hostOnline && info.tunnelUrl && info.photoTunnelKey) {
+    addTarget(info.tunnelUrl, info.photoTunnelKey);
+  }
+  for (const peer of info.peers || []) {
+    addTarget(peer.tunnelUrl, peer.photoTunnelKey);
+  }
+  if (targets.length === 0 && info.tunnelUrl && info.photoTunnelKey) {
+    addTarget(info.tunnelUrl, info.photoTunnelKey);
+  }
+  return targets;
+}
+
+async function postOriginalToRoomTunnelTargets(opts: {
+  targets: Array<{ tunnelUrl: string; photoTunnelKey: string }>;
+  roomLabel: string;
+  sharedPhotoId: string;
+  fileName: string;
+  base64Data: string;
+}): Promise<boolean> {
+  if (opts.targets.length === 0 || !opts.base64Data) return false;
+  let deliveredCount = 0;
+  for (const target of opts.targets) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25_000) : null;
+    try {
+      const resp = await fetch(`${target.tunnelUrl}/__club/upload-original`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Ghosti-Photo-Key': target.photoTunnelKey,
+        },
+        body: JSON.stringify({
+          roomLabel: opts.roomLabel,
+          photoId: opts.sharedPhotoId,
+          fileName: opts.fileName,
+          base64Data: opts.base64Data,
+        }),
+        signal: ctrl?.signal,
+      });
+      if (resp.ok) {
+        const json = (await resp.json().catch(() => null)) as { ok?: boolean } | null;
+        if (json?.ok) {
+          deliveredCount += 1;
+        }
+      }
+    } catch {
+      /* 개별 오프라인 터널 무시 후 다음 온라인 동기화 PC 시도 */
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  return deliveredCount > 0;
+}
+
+async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
+  roomId: string;
+  roomLabel: string;
+  pairs: Array<{ localPhoto: PhotoItem; sharedPhotoId: string }>;
+}): Promise<void> {
+  const cleanRoomId = (opts.roomId || '').trim();
+  if (!cleanRoomId || opts.pairs.length === 0) return;
+
+  const tunnelInfo = await fetchSharedPhotoRoomTunnel(cleanRoomId);
+  const targets = collectActiveRoomTunnelTargets(tunnelInfo);
+
+  for (const pair of opts.pairs) {
+    const sharedId = (pair.sharedPhotoId || '').replace(/^shared_sb_/, '').trim();
+    if (!sharedId) continue;
+    const extracted = await extractOriginalPhotoBase64ForRoomTunnel(pair.localPhoto);
+    if (!extracted || !extracted.base64Data) continue;
+
+    const queueKey = `${cleanRoomId}::${sharedId}`;
+    const delivered = await postOriginalToRoomTunnelTargets({
+      targets,
+      roomLabel: opts.roomLabel,
+      sharedPhotoId: sharedId,
+      fileName: extracted.fileName,
+      base64Data: extracted.base64Data,
+    });
+
+    if (delivered) {
+      await deletePendingTunnelOriginal(queueKey);
+    } else {
+      await putPendingTunnelOriginal({
+        queueKey,
+        roomId: cleanRoomId,
+        roomLabel: opts.roomLabel,
+        sharedPhotoId: sharedId,
+        fileName: extracted.fileName,
+        base64Data: extracted.base64Data,
+        byteSize: extracted.byteSize,
+        createdAtMs: Date.now(),
+      });
+    }
+  }
+}
+
+/**
+ * [스마트폰 오프라인 대기열 ➔ 동기화 PC 온라인 복귀 시 자동 직송 플러시]
+ * - 스마트폰에서 업로드할 당시 방장·가족 PC가 모두 꺼져 있어 로컬 IndexedDB에 보관된 고화질 원본을,
+ *   추후 공유방 진입 또는 포커스 복귀 시 온라인 터널을 감지해 자동으로 이어 보냅니다.
+ */
+export async function flushPendingRoomTunnelOriginals(targetRoomId?: string): Promise<number> {
+  if (isFlushingPendingOriginals || zCoreBridge.isConnected || !hasAuthenticatedHubAccountSession()) {
+    return 0;
+  }
+  isFlushingPendingOriginals = true;
+  let flushedCount = 0;
+  try {
+    const allItems = await readAllPendingTunnelOriginals();
+    if (allItems.length === 0) return 0;
+
+    const now = Date.now();
+    const byRoom = new Map<string, PendingTunnelOriginalItem[]>();
+    for (const item of allItems) {
+      if (now - (item.createdAtMs || 0) > SHARED_PHOTO_SEED_BUFFER_TTL_MS) {
+        await deletePendingTunnelOriginal(item.queueKey);
+        continue;
+      }
+      if (targetRoomId && item.roomId !== targetRoomId) continue;
+      const bucket = byRoom.get(item.roomId) || [];
+      bucket.push(item);
+      byRoom.set(item.roomId, bucket);
+    }
+
+    for (const [rId, items] of byRoom.entries()) {
+      const tunnelInfo = await fetchSharedPhotoRoomTunnel(rId);
+      const targets = collectActiveRoomTunnelTargets(tunnelInfo);
+      if (targets.length === 0) continue;
+
+      for (const item of items) {
+        const ok = await postOriginalToRoomTunnelTargets({
+          targets,
+          roomLabel: item.roomLabel,
+          sharedPhotoId: item.sharedPhotoId,
+          fileName: item.fileName,
+          base64Data: item.base64Data,
+        });
+        if (ok) {
+          flushedCount += 1;
+          await deletePendingTunnelOriginal(item.queueKey);
+        }
+      }
+    }
+    return flushedCount;
+  } finally {
+    isFlushingPendingOriginals = false;
+  }
 }

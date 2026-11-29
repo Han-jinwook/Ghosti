@@ -23,7 +23,10 @@ import {
   readActiveInviteToken,
   readCurrentInviteDisplayMeta,
 } from '../../services/shareInviteDeepLinkBridge';
-import { registerLocalPhotoPreviewDataUrl } from '../../services/sharedPhotoRoomSupabase';
+import {
+  flushPendingRoomTunnelOriginals,
+  registerLocalPhotoPreviewDataUrl,
+} from '../../services/sharedPhotoRoomSupabase';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { parseWorkInviteInput } from '../../services/workRoomSyncService';
 import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
@@ -550,6 +553,9 @@ export const FreePhotoShareOverlays: React.FC = () => {
       if (!hasUrlInvite || !useSaySeeStore.getState().isLoadingSharedRoomPhotos) {
         void syncActiveSharedRoomFromSupabase();
       }
+      if (!zCoreBridge.isConnected) {
+        void flushPendingRoomTunnelOriginals(activeSharedRoomId || undefined);
+      }
     }
     let lastFocusSyncTs = Date.now();
     const onFocusOrVisible = () => {
@@ -559,6 +565,11 @@ export const FreePhotoShareOverlays: React.FC = () => {
       if (now - lastFocusSyncTs < 8_000) return;
       lastFocusSyncTs = now;
       void useSaySeeStore.getState().syncActiveSharedRoomFromSupabase();
+      if (!zCoreBridge.isConnected) {
+        void flushPendingRoomTunnelOriginals(
+          useSaySeeStore.getState().activeSharedRoomId || undefined
+        );
+      }
     };
     const onUserSynced = () => {
       useSaySeeStore.setState({ isGuestPreviewMode: false, guestJoinWallReason: null });

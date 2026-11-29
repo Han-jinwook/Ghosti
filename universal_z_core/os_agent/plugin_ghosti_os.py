@@ -6859,6 +6859,99 @@ def _link_or_copy_local_original(src_p: Path, dest: Path) -> bool:
             return False
 
 
+def _is_valid_image_magic_bytes(raw: bytes) -> bool:
+    """위장 실행파일(.exe 등) 업로드를 원천 차단하기 위해 실제 이미지 매직 바이트 시그니처만 허용합니다."""
+    if not raw or len(raw) < 16:
+        return False
+    if raw[:3] == b"\xff\xd8\xff":  # JPEG
+        return True
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":  # PNG
+        return True
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":  # WebP
+        return True
+    if raw[:6] in (b"GIF87a", b"GIF89a"):  # GIF
+        return True
+    if raw[:2] == b"BM":  # BMP
+        return True
+    if raw[4:8] == b"ftyp" and raw[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"avif"):  # HEIC/AVIF
+        return True
+    return False
+
+
+def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """스마트폰 앱·웹 업로더가 공유방에 사진을 올릴 때 방장/동기화 PC의 직통 터널(POST /__club/upload-original)로
+    진짜 고화질 원본(15KB 초과 ~ 35MB 이하)을 직송해 Pictures\\Ghosti_Shared_Rooms\\<방이름> 전용 폴더에 안착시킵니다."""
+    import base64
+
+    payload = data or {}
+    room_label = str(payload.get("roomLabel") or payload.get("roomTitle") or "가족_모임_공유방").strip()
+    custom_dir = str(payload.get("customDir") or "").strip()
+    shared_photo_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(payload.get("sharedPhotoId") or "").replace("shared_sb_", ""))
+    raw_file_name = os.path.basename(str(payload.get("fileName") or "").strip())
+    b64_data = str(payload.get("base64Data") or "").strip()
+    if "," in b64_data and b64_data.startswith("data:"):
+        b64_data = b64_data.split(",", 1)[1]
+
+    if not b64_data:
+        return {"ok": False, "error": "EMPTY_ORIGINAL_PAYLOAD"}
+
+    try:
+        raw_bytes = base64.b64decode(b64_data)
+    except Exception:
+        return {"ok": False, "error": "INVALID_BASE64"}
+
+    byte_len = len(raw_bytes)
+    # 13KB 썸네일 오저장 방지(> 15KB) 및 과대 파일 방어(<= 35MB)
+    if byte_len <= 15_000:
+        return {"ok": False, "error": "THUMBNAIL_REJECTED_NEED_ORIGINAL", "byteLength": byte_len}
+    if byte_len > 35 * 1024 * 1024:
+        return {"ok": False, "error": "FILE_TOO_LARGE", "byteLength": byte_len}
+    if not _is_valid_image_magic_bytes(raw_bytes):
+        return {"ok": False, "error": "INVALID_IMAGE_MAGIC_BYTES"}
+
+    ext = Path(raw_file_name).suffix.lower() if raw_file_name else ""
+    if ext not in _IMAGE_EXTS or ext == ".webp" and raw_bytes[:3] == b"\xff\xd8\xff":
+        if raw_bytes[:3] == b"\xff\xd8\xff":
+            ext = ".jpg"
+        elif raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+            ext = ".png"
+        elif raw_bytes[4:8] == b"ftyp":
+            ext = ".heic"
+        elif raw_bytes[:4] == b"RIFF":
+            ext = ".webp"
+        else:
+            ext = ".jpg"
+
+    if shared_photo_id and len(shared_photo_id) >= 8:
+        canonical_stem = f"shared_{shared_photo_id[:8]}"
+    else:
+        clean_stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", Path(raw_file_name).stem).strip("._ ") or "shared_mobile"
+        canonical_stem = clean_stem[:48]
+
+    target_dir = _resolve_shared_room_sync_dir(room_label, custom_dir)
+    dest = target_dir / f"{canonical_stem}{ext}"
+    tmp_dest = dest.with_name(f".{dest.name}.tmp")
+    try:
+        tmp_dest.write_bytes(raw_bytes)
+        os.replace(tmp_dest, dest)
+    except Exception as exc:
+        return {"ok": False, "error": f"WRITE_FAILED: {exc}"}
+
+    # 타 멤버가 GET /__club/original-file?name=shared_xxxxxxxx.webp 로 요청할 때 0.01ms 즉시 매칭되도록 양쪽 키 등록
+    _PHOTO_PATH_INDEX[dest.name] = dest
+    _PHOTO_PATH_INDEX[f"{canonical_stem}.webp"] = dest
+    if raw_file_name:
+        _PHOTO_PATH_INDEX[raw_file_name] = dest
+
+    return {
+        "ok": True,
+        "savedPath": str(dest),
+        "fileName": dest.name,
+        "byteLength": byte_len,
+        "downloadDir": str(target_dir),
+    }
+
+
 def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple[Optional[Path], str, int]:
     """외부 터널 경유 타 멤버 요청 시 방장/업로더 PC의 실제 고화질 원본 사진 파일만 안전하게 해석합니다."""
     import mimetypes
@@ -6877,13 +6970,18 @@ def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple
 
     # 1순위: 로컬 사진 인덱스 파일명 직접 매칭
     cand = _resolve_listed_photo(raw_name) if raw_name else None
-    # 2순위: 사진 공유 원본 동기화 폴더(Pictures\Ghosti_Shared_Rooms\*)
+    # 2순위: 사진 공유 원본 동기화 폴더(Pictures\Ghosti_Shared_Rooms\* — shared_<id>.webp 요청 시 .jpg/.png/.heic 변환본 포함 매칭)
     if cand is None and raw_name:
         try:
             shared_root = safe.known_folder("pictures") / "Ghosti_Shared_Rooms"
             if shared_root.exists():
-                for sub_f in shared_root.rglob(raw_name):
-                    if sub_f.is_file() and sub_f.suffix.lower() in _IMAGE_EXTS:
+                stem_q = Path(raw_name).stem
+                for sub_f in shared_root.rglob("*"):
+                    if (
+                        sub_f.is_file()
+                        and sub_f.suffix.lower() in _IMAGE_EXTS
+                        and (sub_f.name == raw_name or (stem_q and sub_f.stem == stem_q))
+                    ):
                         cand = sub_f
                         break
         except Exception:

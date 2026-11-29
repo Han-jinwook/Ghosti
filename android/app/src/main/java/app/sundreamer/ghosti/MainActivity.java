@@ -142,6 +142,12 @@ public class MainActivity extends BridgeActivity {
                                 return vidResp;
                             }
                         }
+                        if (path != null && path.startsWith("/__ghosti_media_photo/")) {
+                            WebResourceResponse imgResp = serveMediaStorePhoto(request, path);
+                            if (imgResp != null) {
+                                return imgResp;
+                            }
+                        }
                     }
                     return super.shouldInterceptRequest(view, request);
                 }
@@ -353,6 +359,36 @@ public class MainActivity extends BridgeActivity {
             Log.w("GhostiMainActivity", "materializeSeekableVideoCache failed: " + t.getMessage());
         }
         return null;
+    }
+
+    private WebResourceResponse serveMediaStorePhoto(WebResourceRequest request, String path) {
+        try {
+            Map<String, String> corsHeaders = new HashMap<>();
+            corsHeaders.put("Access-Control-Allow-Origin", "*");
+            corsHeaders.put("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+            corsHeaders.put("Access-Control-Allow-Headers", "Range, Content-Type");
+            if (request != null && "OPTIONS".equalsIgnoreCase(request.getMethod())) {
+                return new WebResourceResponse("text/plain", "UTF-8", 200, "OK", corsHeaders, new java.io.ByteArrayInputStream(new byte[0]));
+            }
+            String tail = path.substring("/__ghosti_media_photo/".length());
+            String digits = tail.replaceAll("[^0-9]", "");
+            if (digits.isEmpty()) {
+                return null;
+            }
+            long mediaId = Long.parseLong(digits);
+            Uri photoUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, mediaId);
+            ContentResolver resolver = getContentResolver();
+            String rawMime = resolver.getType(photoUri);
+            String mimeType = (rawMime != null && !rawMime.trim().isEmpty()) ? rawMime : "image/jpeg";
+            InputStream in = resolver.openInputStream(photoUri);
+            if (in == null) {
+                return null;
+            }
+            corsHeaders.put("Cache-Control", "no-store");
+            return new WebResourceResponse(mimeType, null, 200, "OK", corsHeaders, in);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private WebResourceResponse serveMediaStoreVideoRange(WebResourceRequest request, String path) {

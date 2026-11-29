@@ -326,7 +326,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
                   📁 내 PC [사진] \ Ghosti_Shared_Rooms \ {roomLabel}
                 </div>
                 <div className="text-slate-700">
-                  · <strong>타인이 올린 사진</strong>: 직통 터널로 진짜 고화질 원본(5~20MB) 수신
+                  · <strong>가족·멤버가 폰·PC로 올린 사진</strong>: 직통 터널로 진짜 고화질 원본(5~20MB) 자동 안착 (클라우드 저장비 0원)
                 </div>
                 <div className="text-slate-700">
                   · <strong>내가 올린 내 사진</strong>:{' '}
