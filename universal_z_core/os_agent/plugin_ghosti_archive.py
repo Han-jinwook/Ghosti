@@ -1549,12 +1549,23 @@ def _cli_smart_zip_coalesced(arg_path: str) -> Optional[Dict[str, Any]]:
     _ensure_care_dir()
     dir_hash = hashlib.sha1(str(src.parent).lower().encode("utf-8")).hexdigest()[:14]
     batch_file = CARE_DIR / f"smart_zip_batch_{dir_hash}.jsonl"
+    dedup_file = CARE_DIR / f"smart_zip_done_{dir_hash}.json"
     k32 = ctypes.windll.kernel32
 
     stage_mutex = k32.CreateMutexW(None, False, f"Local\\Ghosti_ZipStage_{dir_hash}")
     try:
         if stage_mutex:
-            k32.WaitForSingleObject(stage_mutex, 2000)
+            k32.WaitForSingleObject(stage_mutex, 2500)
+        # 직전 4.5초 이내에 리더가 이미 본 파일을 포함해 통합 압축을 완료했다면 중복 ZIP 생성 원천 차단
+        if dedup_file.exists():
+            try:
+                _dd = json.loads(dedup_file.read_text(encoding="utf-8"))
+                if (time.time() - float(_dd.get("ts") or 0)) <= 4.5:
+                    _done_set = {str(p).lower() for p in (_dd.get("paths") or [])}
+                    if str(src).lower() in _done_set:
+                        return None
+            except Exception:
+                pass
         with open(batch_file, "a", encoding="utf-8") as bf:
             bf.write(json.dumps({"path": str(src), "ts": time.time()}, ensure_ascii=False) + "\n")
     finally:
@@ -1572,12 +1583,12 @@ def _cli_smart_zip_coalesced(arg_path: str) -> Optional[Dict[str, Any]]:
     try:
         last_size = -1
         stable_ticks = 0
-        for _ in range(15):
-            time.sleep(0.075)
+        for _ in range(25):
+            time.sleep(0.1)
             cur_size = batch_file.stat().st_size if batch_file.exists() else 0
             if cur_size == last_size:
                 stable_ticks += 1
-                if stable_ticks >= 3:
+                if stable_ticks >= 8:
                     break
             else:
                 last_size = cur_size
@@ -1585,7 +1596,7 @@ def _cli_smart_zip_coalesced(arg_path: str) -> Optional[Dict[str, Any]]:
 
         collected: List[str] = []
         if stage_mutex := k32.CreateMutexW(None, False, f"Local\\Ghosti_ZipStage_{dir_hash}"):
-            k32.WaitForSingleObject(stage_mutex, 2000)
+            k32.WaitForSingleObject(stage_mutex, 2500)
             try:
                 if batch_file.exists():
                     now_t = time.time()
@@ -1601,19 +1612,33 @@ def _cli_smart_zip_coalesced(arg_path: str) -> Optional[Dict[str, Any]]:
                 k32.ReleaseMutex(stage_mutex)
                 k32.CloseHandle(stage_mutex)
 
-        if len(collected) == 1:
-            try:
-                sel = get_explorer_selected_paths_non_destructive()
-                same_dir_sel = [
-                    sp for sp in sel
-                    if Path(sp).resolve().parent == src.parent
-                ]
-                if len(same_dir_sel) > 1 and any(Path(sp).resolve() == src for sp in same_dir_sel):
-                    collected = [str(src)] + [sp for sp in same_dir_sel if Path(sp).resolve() != src]
-            except Exception:
-                pass
+        # 탐색기에서 실제로 드래그 선택된 같은 폴더 파일 전부를 합집합 병합 (늦게 부팅되는 프로세스 누락 0%)
+        try:
+            sel = get_explorer_selected_paths_non_destructive()
+            same_dir_sel = [
+                str(Path(sp).resolve()) for sp in sel
+                if Path(sp).exists() and Path(sp).resolve().parent == src.parent
+            ]
+            if same_dir_sel and any(sp.lower() == str(src).lower() for sp in same_dir_sel):
+                seen_low = {str(Path(c).resolve()).lower() for c in collected if Path(c).exists()}
+                for sp in same_dir_sel:
+                    if sp.lower() not in seen_low:
+                        collected.append(sp)
+                        seen_low.add(sp.lower())
+        except Exception:
+            pass
 
-        return smart_create_zip(collected or [str(src)])
+        final_list = collected or [str(src)]
+        # 뒤늦게 도착하는 형제 프로세스가 중복 ZIP을 만들지 못하도록 완료 목록 즉시 기록
+        try:
+            dedup_file.write_text(
+                json.dumps({"ts": time.time(), "paths": final_list}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+        return smart_create_zip(final_list)
     finally:
         if leader_mutex:
             k32.ReleaseMutex(leader_mutex)
