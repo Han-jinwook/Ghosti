@@ -550,7 +550,7 @@ export const SampleSharedRoomExperienceCard: React.FC<{
     loungeType === 'club' ? '모임 사진' : loungeType === 'student' ? '동창회 사진' : '가족 사진';
 
   return (
-    <div className="flex flex-col gap-5" data-allow-secretary-jump="true">
+    <div id="photo-share-main-top" className="flex flex-col gap-5 scroll-mt-24" data-allow-secretary-jump="true">
       {/* 1단: 첫 방문 게스트 & 미개설(0장) 상태 전용 기본 안내 카드 */}
       <section className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-6">
         <div className="flex flex-col gap-2">
@@ -661,9 +661,14 @@ export const SampleSharedRoomExperienceCard: React.FC<{
             onClick={() => {
               setShowOnboardingPreview((prev) => {
                 const nextState = !prev;
-                // 펼쳐진 상태에서 접기(▴)를 누를 때 화면 맨 위로 매끄럽게 복귀
+                // 펼쳐진 상태(▴)에서 접을 때나 클릭 시 상단(#photo-share-main-top)으로 부드럽게 복귀
                 if (!nextState) {
-                  scrollAppToTop();
+                  const targetEl = document.getElementById('photo-share-main-top');
+                  if (targetEl) {
+                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } else {
+                    scrollAppToTop();
+                  }
                 }
                 return nextState;
               });

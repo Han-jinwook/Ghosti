@@ -2,11 +2,45 @@ import { create } from 'zustand';
 import type { PhotoItem } from '../../types/saysee';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 
+let savedPhotoShareScrollPos = 0;
+
+export function capturePhotoShareScroll(): void {
+  if (typeof window !== 'undefined') {
+    savedPhotoShareScrollPos =
+      window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+  }
+}
+
+export function restorePhotoShareScroll(): void {
+  if (typeof window !== 'undefined' && savedPhotoShareScrollPos > 0) {
+    const pos = savedPhotoShareScrollPos;
+    // 0ms + rAF + 20ms 3중으로 렌더링 후 스크롤 위치 강제 보존
+    window.scrollTo({ top: pos, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = pos;
+    document.body.scrollTop = pos;
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: pos, left: 0, behavior: 'auto' });
+      document.documentElement.scrollTop = pos;
+      document.body.scrollTop = pos;
+    });
+    setTimeout(() => {
+      window.scrollTo({ top: pos, left: 0, behavior: 'auto' });
+      document.documentElement.scrollTop = pos;
+      document.body.scrollTop = pos;
+    }, 25);
+  }
+}
+
 export function scrollAppToTop(): void {
   if (typeof window !== 'undefined') {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
+    // main-content-stage 등 개별 스크롤 컨테이너 방어
+    const mainEl = document.getElementById('photo-share-main-top');
+    if (mainEl) {
+      mainEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
   }
 }
 

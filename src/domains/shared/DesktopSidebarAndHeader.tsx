@@ -12,7 +12,9 @@ import {
   type SuperpowerTrialStatus,
 } from '../../components/OnboardingModal';
 import {
+  capturePhotoShareScroll,
   resetToZenCanvas,
+  restorePhotoShareScroll,
   scrollAppToTop,
   useDashboardNavStore,
 } from './dashboardNavState';
@@ -452,11 +454,13 @@ export const DesktopSidebarContainer: React.FC<{
                           key={sub.id}
                           type="button"
                           onClick={() => {
+                            capturePhotoShareScroll();
                             setIsDeviceIntegrationOpen(false);
                             setActiveLoungeType(sub.id);
                             setDesktopTab('dashboard');
                             resetToZenCanvas();
                             if (isMobileDrawer) setIsMobileDrawerOpen(false);
+                            restorePhotoShareScroll();
                           }}
                           className={subBtnClass(subActive)}
                         >
