@@ -509,6 +509,9 @@ export function HubAppSwitcher({
   const resolvedGhostiIconSrc = GUISHINFAM_ICON_BASE64;
   const isBottomUp = placement === 'bottom-up' || variant === 'sidebar';
 
+  const isSidebarVariant = variant === 'sidebar';
+  const logoPx = isSidebarVariant ? '19px' : '26px';
+
   const renderAppLogo = (app: FamilyApp) => {
     const cleanId = normalizeAppId(app.id);
     const localAsset = LOCAL_LOGOS[cleanId];
@@ -519,7 +522,7 @@ export function HubAppSwitcher({
           src={src}
           alt={app.name}
           className="w-full h-full object-cover block"
-          style={{ width: '26px', height: '26px', objectFit: 'cover', display: 'block' }}
+          style={{ width: logoPx, height: logoPx, objectFit: 'cover', display: 'block' }}
         />
       );
     }
@@ -529,11 +532,11 @@ export function HubAppSwitcher({
           src={app.icon}
           alt={app.name}
           className="w-full h-full object-cover block"
-          style={{ width: '26px', height: '26px', objectFit: 'cover', display: 'block' }}
+          style={{ width: logoPx, height: logoPx, objectFit: 'cover', display: 'block' }}
         />
       );
     }
-    return <span className="text-base leading-none">{app.icon}</span>;
+    return <span className={isSidebarVariant ? 'text-[13px] leading-none' : 'text-base leading-none'}>{app.icon}</span>;
   };
 
   return (
@@ -548,13 +551,13 @@ export function HubAppSwitcher({
       }}
       className={`relative text-left shrink-0 select-none ${variant === 'sidebar' ? 'w-full block' : 'inline-flex flex-col items-start'}`}
     >
-      {/* 트리거 버튼: sidebar & icon(어그로필터 기준 동일 캡슐 규격) | circle(30px 원형 뱃지) */}
+      {/* 트리거 버튼: sidebar(70% 컴팩트 스케일) & icon(어그로필터 기준 동일 캡슐 규격) | circle(30px 원형 뱃지) */}
       {variant === 'sidebar' ? (
         <button
           type="button"
           onClick={handleToggleManual}
           title="귀신팸 — 귀신같이 똑똑한 가족 앱 모음"
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-2xl border transition-all cursor-pointer select-none focus:outline-none active:scale-95 shadow-sm ${
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-xl border transition-all cursor-pointer select-none focus:outline-none active:scale-95 shadow-xs ${
             isOpen
               ? 'bg-white border-amber-400 ring-2 ring-amber-400/30'
               : 'bg-white hover:bg-slate-50/90 border-amber-300/90 hover:border-amber-400'
@@ -564,11 +567,11 @@ export function HubAppSwitcher({
           <img
             src={GUISHINFAM_CAPSULE_BASE64}
             alt="귀신팸"
-            className="h-9 sm:h-11 w-auto min-w-[100px] sm:min-w-[122px] object-contain pointer-events-none"
-            style={{ height: '44px', minWidth: '122px', width: 'auto' }}
+            className="h-[30px] w-auto min-w-[85px] object-contain pointer-events-none"
+            style={{ height: '30px', minWidth: '85px', width: 'auto' }}
           />
           <span
-            className={`text-xs leading-none font-black ml-0.5 transition-colors ${
+            className={`text-[10px] leading-none font-black ml-0.5 transition-colors ${
               isOpen ? 'text-indigo-600' : 'text-slate-400'
             }`}
           >
@@ -624,13 +627,13 @@ export function HubAppSwitcher({
         </button>
       )}
 
-      {/* 스르륵 롤스크린 컨테이너: 어그로필터 표준 규격(156px 폭, 26px 로고, 12.5px 폰트) */}
+      {/* 스르륵 롤스크린 컨테이너: sidebar는 70% 컴팩트 규격(120px 폭, 19px 로고, 10.5px 폰트), 그 외 어그로필터 표준 규격(156px 폭, 26px 로고, 12.5px 폰트) */}
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ width: '156px' }}
+        style={{ width: isSidebarVariant ? '120px' : '156px' }}
         className={`absolute z-[99999] transition-all duration-300 ease-out ${
           isBottomUp
-            ? 'left-0 bottom-full mb-1.5 w-[156px] origin-bottom-left'
+            ? `left-0 bottom-full mb-1 ${isSidebarVariant ? 'w-[120px]' : 'w-[156px]'} origin-bottom-left`
             : isDesktopWingAvailable && variant !== 'circle'
               ? 'left-0 top-full mt-1.5 w-[156px] origin-top-left'
               : 'right-0 top-full mt-1.5 w-[156px] origin-top-right'
@@ -645,13 +648,13 @@ export function HubAppSwitcher({
         {/* 버튼과 롤스크린 사이 마우스 이동 브릿지 */}
         {!isBottomUp && <div className="absolute -top-2.5 left-0 right-0 h-2.5 bg-transparent" />}
 
-        <div className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-slate-200/90 dark:border-zinc-700/80 rounded-2xl shadow-[0_12px_30px_rgba(15,23,42,0.12)] p-1.5 text-slate-800 dark:text-zinc-100">
+        <div className={`bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-slate-200/90 dark:border-zinc-700/80 ${isSidebarVariant ? 'rounded-xl p-1' : 'rounded-2xl p-1.5'} shadow-[0_12px_30px_rgba(15,23,42,0.12)] text-slate-800 dark:text-zinc-100`}>
           {/* 세로형(bottom-up)일 때는 상단 끝단에 접기 손잡이 바 배치 */}
           {isBottomUp && (
             <button
               type="button"
               onClick={handleToggleManual}
-              className="w-full flex items-center justify-center gap-1 py-1 mb-1 rounded-lg bg-slate-50/80 dark:bg-zinc-800/60 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[10px] font-extrabold text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+              className={`w-full flex items-center justify-center gap-1 ${isSidebarVariant ? 'py-0.5 mb-0.5 text-[9px]' : 'py-1 mb-1 text-[10px]'} rounded-lg bg-slate-50/80 dark:bg-zinc-800/60 hover:bg-slate-100 dark:hover:bg-zinc-800 font-extrabold text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 transition-colors cursor-pointer`}
               title="귀신팸 접기"
             >
               <span>▾ 접기</span>
@@ -682,20 +685,20 @@ export function HubAppSwitcher({
                       target={app.isLinkActive !== false ? '_blank' : undefined}
                       rel={app.isLinkActive !== false ? 'noopener noreferrer' : undefined}
                       onClick={() => handleAppClick(app.id)}
-                      className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl transition-all duration-150 group/item ${
+                      className={`flex items-center justify-between ${isSidebarVariant ? 'gap-1.5 px-1.5 py-1 rounded-lg' : 'gap-2 px-2 py-1.5 rounded-xl'} transition-all duration-150 group/item ${
                         app.isLinkActive !== false
                           ? 'hover:bg-indigo-50/80 dark:hover:bg-indigo-950/40 cursor-pointer active:scale-[0.98]'
                           : 'opacity-75 cursor-default'
                       }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className={`flex items-center ${isSidebarVariant ? 'gap-1.5' : 'gap-2'} min-w-0`}>
                         <div
-                          className="rounded-lg bg-white shadow-xs border border-slate-100 flex items-center justify-center overflow-hidden shrink-0 group-hover/item:scale-105 transition-transform"
-                          style={{ width: '26px', height: '26px', minWidth: '26px', maxWidth: '26px', maxHeight: '26px' }}
+                          className={`${isSidebarVariant ? 'rounded-md' : 'rounded-lg'} bg-white shadow-xs border border-slate-100 flex items-center justify-center overflow-hidden shrink-0 group-hover/item:scale-105 transition-transform`}
+                          style={{ width: logoPx, height: logoPx, minWidth: logoPx, maxWidth: logoPx, maxHeight: logoPx }}
                         >
                           {renderAppLogo(app)}
                         </div>
-                        <span className="text-[12.5px] font-extrabold text-slate-800 dark:text-zinc-100 group-hover/item:text-indigo-600 dark:group-hover/item:text-indigo-400 whitespace-nowrap">
+                        <span className={`${isSidebarVariant ? 'text-[10.5px]' : 'text-[12.5px]'} font-extrabold text-slate-800 dark:text-zinc-100 group-hover/item:text-indigo-600 dark:group-hover/item:text-indigo-400 whitespace-nowrap`}>
                           {app.name}
                         </span>
                       </div>
@@ -703,11 +706,11 @@ export function HubAppSwitcher({
                       {/* 우측 초소형 상태 표시 (최근 본 앱 에메랄드 점 vs 미방문 N) */}
                       {app.isRecent ? (
                         <span
-                          className="w-1.5 h-1.5 rounded-full bg-emerald-500/80 shrink-0"
+                          className={`${isSidebarVariant ? 'w-1 h-1' : 'w-1.5 h-1.5'} rounded-full bg-emerald-500/80 shrink-0`}
                           title="최근 본 앱"
                         />
                       ) : (
-                        <span className="text-[8.5px] font-black text-rose-500 bg-rose-50 border border-rose-200/80 px-1 py-0.2 rounded-full shrink-0">
+                        <span className={`${isSidebarVariant ? 'text-[7.5px] px-1' : 'text-[8.5px] px-1 py-0.2'} font-black text-rose-500 bg-rose-50 border border-rose-200/80 rounded-full shrink-0`}>
                           N
                         </span>
                       )}
