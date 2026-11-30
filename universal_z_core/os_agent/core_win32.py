@@ -118,11 +118,40 @@ def ensure_persistent_frozen_install() -> str:
                     os.replace(tmp_exe, target_exe)
                 except OSError:
                     try:
-                        os.remove(tmp_exe)
+                        # target_exe가 잠겨 있으면 옆으로 치운 뒤 교체 시도
+                        zombie_exe = f"{target_exe}.zombie_{int(time.time())}.tmp"
+                        os.replace(target_exe, zombie_exe)
+                        os.replace(tmp_exe, target_exe)
                     except OSError:
-                        pass
+                        try:
+                            os.remove(tmp_exe)
+                        except OSError:
+                            pass
     except Exception:
         pass
+
+    # target_exe가 실제로 cur_exe와 동일한 최신 바이너리로 동기화되었는지 검증
+    target_synced_ok = False
+    try:
+        if os.path.normcase(cur_exe) == os.path.normcase(target_exe):
+            target_synced_ok = True
+        elif os.path.exists(target_exe) and os.path.getsize(cur_exe) == os.path.getsize(target_exe):
+            import hashlib
+
+            with open(cur_exe, "rb") as f1, open(target_exe, "rb") as f2:
+                target_synced_ok = (
+                    hashlib.sha256(f1.read(262144)).digest() == hashlib.sha256(f2.read(262144)).digest()
+                )
+    except Exception:
+        target_synced_ok = False
+
+    if not target_synced_ok and os.path.normcase(cur_exe) != os.path.normcase(target_exe):
+        # 헌 집(target_exe)이 잠겨 구버전이 남아 있다면 재부팅 시 구버전이 실행되지 않도록 구버전 exe 무력화
+        try:
+            if os.path.exists(target_exe):
+                os.replace(target_exe, f"{target_exe}.zombie_{int(time.time())}.tmp")
+        except Exception:
+            pass
 
     # 보조 에셋(아이콘 및 LGPL 7z 해제기)을 영구 경로(%LOCALAPPDATA%\Ghosti\bin)에 동기화
     try:
@@ -148,7 +177,7 @@ def ensure_persistent_frozen_install() -> str:
     except Exception:
         pass
 
-    return target_exe if os.path.exists(target_exe) else cur_exe
+    return target_exe if target_synced_ok else cur_exe
 
 
 def bind_interactive_desktop() -> bool:
