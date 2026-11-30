@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.35"
+CORE_VERSION = "2.14.36"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1967,7 +1967,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 f'del /f /q "{current_exe.parent}\\*.zombie_*.tmp" > NUL 2>&1\r\n'
                 f'rmdir /s /q "{current_exe.parent}\\{zombie_int_name}" > NUL 2>&1\r\n'
                 f'rmdir /s /q "{extract_root}" > NUL 2>&1\r\n'
-                'schtasks /run /tn "StartMerlinZCore5199" > NUL 2>&1 || start "" "' + str(current_exe) + '" --replace\r\n'
+                'start "" "' + str(current_exe) + '" --replace\r\n'
                 'del "%~f0"\r\n'
             )
             bat_path.write_text(bat_content, encoding="mbcs", errors="replace")
