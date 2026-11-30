@@ -16,7 +16,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
   loungeType: LoungeType;
   dedicatedRoomLabel?: string;
 }> = ({ loungeType, dedicatedRoomLabel }) => {
-  const [activeStep, setActiveStep] = useState<0 | 1 | 2 | 3>(0);
+  const [activeStep, setActiveStep] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [selectedQueryIdx, setSelectedQueryIdx] = useState<number>(0);
 
   const roomLabel =
@@ -98,6 +98,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
     { badge: 'STEP 2', shortTitle: '초대 수락 ➔ 썸네일 즉시 쏙', subBadge: '원본 전송 없음' },
     { badge: 'STEP 3', shortTitle: '가족도 사진 추가 & 최고화질 정돈', subBadge: '용량 걱정 없음' },
     { badge: 'STEP 4', shortTitle: '등록 이름으로 1초 검색', subBadge: '귀신검색 연동' },
+    { badge: 'STEP 5', shortTitle: '10장으로 바로 실전 테스트', subBadge: '⚡ 1초 체험' },
   ];
 
   const activePreset = searchPresets[selectedQueryIdx] || searchPresets[0];
@@ -106,43 +107,43 @@ export const PhotoShareInfographicBriefing: React.FC<{
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
         <h3 className="text-[16.5px] sm:text-[18.5px] font-extrabold text-slate-900 tracking-tight break-keep">
-          {roomLabel} 자동 정리 4단계
+          {roomLabel} 자동 정리 및 실전 체험 5단계
         </h3>
       </div>
 
-      {/* 상단 4단계 클릭 폴더 탭 ↔ 하단 다이어그램 스테이지 일체형 */}
+      {/* 상단 5단계 클릭 폴더 탭 ↔ 하단 다이어그램 스테이지 일체형 */}
       <div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 items-end">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 items-end">
           {stepsMeta.map((st, idx) => {
             const isActive = activeStep === idx;
             return (
               <button
                 key={st.badge}
                 type="button"
-                onClick={() => setActiveStep(idx as 0 | 1 | 2 | 3)}
-                className={`p-3 text-left transition-all cursor-pointer flex flex-col gap-1 relative ${
+                onClick={() => setActiveStep(idx as 0 | 1 | 2 | 3 | 4)}
+                className={`p-2.5 sm:p-3 text-left transition-all cursor-pointer flex flex-col gap-1 relative ${
                   isActive
-                    ? 'bg-slate-50 border-2 border-teal-600 lg:border-b-0 rounded-xl lg:rounded-t-xl lg:rounded-b-none lg:pb-4 lg:-mb-[2px] text-teal-950 z-20'
+                    ? 'bg-slate-50 border-2 border-teal-600 lg:border-b-0 rounded-xl lg:rounded-t-xl lg:rounded-b-none lg:pb-4 lg:-mb-[2px] text-teal-950 z-20 shadow-xs'
                     : 'bg-slate-100/90 hover:bg-white border border-slate-300 hover:border-slate-400 rounded-xl lg:mb-1.5 text-slate-700 opacity-85 hover:opacity-100'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10.5px] font-extrabold ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] sm:text-[10.5px] font-extrabold ${
                       isActive ? 'bg-teal-600 text-white' : 'bg-white border border-slate-300 text-teal-800'
                     }`}
                   >
                     {st.badge}
                   </span>
                   <span
-                    className={`text-[10.5px] font-semibold shrink-0 ${
+                    className={`text-[9.5px] sm:text-[10px] font-semibold shrink-0 ${
                       isActive ? 'text-teal-700' : 'text-slate-500'
                     }`}
                   >
                     {st.subBadge}
                   </span>
                 </div>
-                <div className="text-[13px] font-extrabold tracking-tight break-keep">
+                <div className="text-[12px] sm:text-[13px] font-extrabold tracking-tight break-keep">
                   {st.shortTitle}
                 </div>
               </button>
@@ -152,13 +153,6 @@ export const PhotoShareInfographicBriefing: React.FC<{
 
         {/* 하단 고정 높이 시각 다이어그램 스테이지 (선택된 STEP 탭과 2px 테두리 일체형) */}
         <div className="min-h-[270px] rounded-xl lg:rounded-t-none lg:rounded-b-2xl bg-slate-50 border-2 border-teal-600 p-4 sm:p-6 flex flex-col justify-center relative z-10 mt-2 lg:mt-0">
-          {/* 하단 체험 권장 안내 띠지 */}
-          <div className="mb-4 px-3.5 py-2 rounded-lg bg-teal-100/70 border border-teal-300 flex items-center justify-between gap-2 text-[12px] text-teal-950">
-            <span className="font-semibold break-keep">
-              💡 아직 감이 잘 안 오신다면, <strong>우선 몇 장의 일상 사진만 골라 가볍게 공유해 보세요!</strong> 직접 한 번 해보시면 얼마나 가볍고 편리한지 바로 감이 옵니다.
-            </span>
-          </div>
-
           {activeStep === 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-11 gap-3.5 items-center">
             {/* 입력 기기 */}
@@ -400,6 +394,76 @@ export const PhotoShareInfographicBriefing: React.FC<{
                   <strong className="text-teal-800">Ctrl+0 『귀신검색』</strong>에서 한 번에 검색됩니다.
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 5: 10장으로 바로 실전 테스트 */}
+        {activeStep === 4 && (
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-11 gap-3 items-center">
+              {/* 1) 10장만 가볍게 선택 */}
+              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-4 space-y-1.5 text-center shadow-2xs">
+                <div className="text-[22px]">📸 🔟</div>
+                <div className="text-[14px] font-extrabold text-slate-900">
+                  아무 생각 없이 10장만 콕!
+                </div>
+                <div className="text-[11.5px] text-slate-500 font-medium break-keep">
+                  수천 장 고민 없이 최근 일상·여행 사진 10장만 선택
+                </div>
+              </div>
+
+              <div className="lg:col-span-1 text-center font-extrabold text-[#EA580C] text-[18px]">
+                ➔
+              </div>
+
+              {/* 2) 가족 1명 or 내 다른 계정(폰/PC) 초대 */}
+              <div className="lg:col-span-4 rounded-xl bg-[#FFF7ED] border-2 border-[#FB923C] p-4 space-y-1.5 shadow-2xs">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[13px] font-extrabold text-[#9A3412]">
+                    💌 딱 1명만 링크 초대해 보기
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#EA580C] text-white text-[10px] font-bold shrink-0">
+                    부담 0%
+                  </span>
+                </div>
+                <div className="text-[12px] text-slate-700 leading-relaxed break-keep">
+                  · <strong>가족 1명</strong>에게 초대장 카톡으로 톡 보내거나,
+                  <br />· <strong>내 다른 계정</strong>을 초대해 내 핸드폰 ⇄ PC 간에 1초 만에 썸네일 뜨는 걸 바로 테스트해 보세요!
+                </div>
+              </div>
+
+              <div className="lg:col-span-1 text-center font-extrabold text-teal-700 text-[18px]">
+                ➔
+              </div>
+
+              {/* 3) 즉시 실감 */}
+              <div className="lg:col-span-2 rounded-xl bg-teal-50 border-2 border-teal-600 p-4 space-y-1.5 text-center shadow-2xs">
+                <div className="text-[20px]">⚡ 😲</div>
+                <div className="text-[13px] font-extrabold text-teal-950">
+                  “아! 이렇게 가볍네!”
+                </div>
+                <div className="text-[11px] font-semibold text-teal-800 break-keep">
+                  폰 용량 0% · 1초 열람 실감
+                </div>
+              </div>
+            </div>
+
+            {/* 바로 해보기 액션 바 */}
+            <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[12.5px] font-bold text-slate-700 break-keep">
+                복잡하게 생각할 것 없이, 지금 바로 10장 골라서 우리 {roomLabel} 방 만들고 테스트해 보세요!
+              </span>
+              <button
+                type="button"
+                onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                className="ghosti-signature-orange-cta px-4 py-2 rounded-xl text-[12.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-md transition-all"
+              >
+                <span>지금 10장 골라 바로 실전 테스트해보기</span>
+                <span className="ghosti-cta-arrow" aria-hidden="true">
+                  →
+                </span>
+              </button>
             </div>
           </div>
         )}
