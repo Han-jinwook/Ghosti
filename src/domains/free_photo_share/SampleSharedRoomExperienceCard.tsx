@@ -30,10 +30,10 @@ export const PhotoShareInfographicBriefing: React.FC<{
       ? '나 · 동창 친구들'
       : '나 · 배우자 · 아이 · 반려동물';
 
-  const memberLabelA =
-    loungeType === 'club' ? '박총무' : loungeType === 'student' ? '영철(동창)' : '엄마';
-  const memberLabelB =
-    loungeType === 'club' ? '영철(회원)' : loungeType === 'student' ? '영순(동창)' : '동생';
+  const memberTitleA =
+    loungeType === 'club' ? '박총무 스마트폰/PC' : loungeType === 'student' ? '영철(동창) 스마트폰/PC' : '엄마 스마트폰/PC';
+  const memberGroupRoleKo =
+    loungeType === 'club' ? '회원' : loungeType === 'student' ? '동창' : '가족';
 
   const searchPresets = useMemo(
     () =>
@@ -96,7 +96,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
   const stepsMeta: Array<{ badge: string; shortTitle: string; subBadge: string }> = [
     { badge: 'STEP 1', shortTitle: '얼굴 인식키 자동 선별', subBadge: '사생활 제외' },
     { badge: 'STEP 2', shortTitle: '초대 수락 ➔ 썸네일 즉시 쏙', subBadge: '원본 전송 없음' },
-    { badge: 'STEP 3', shortTitle: '가족도 사진 추가 & 최고화질 정돈', subBadge: '용량 걱정 없음' },
+    { badge: 'STEP 3', shortTitle: `${memberGroupRoleKo}도 사진 추가 & 원본 정돈`, subBadge: '용량 걱정 없음' },
     { badge: 'STEP 4', shortTitle: '등록 이름으로 1초 검색', subBadge: '귀신검색 연동' },
     { badge: 'STEP 5', shortTitle: '10장으로 바로 실전 테스트', subBadge: '⚡ 1초 체험' },
   ];
@@ -222,7 +222,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
               <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center shadow-2xs">
                 <div className="text-[11px] font-bold text-teal-700">방장 기기 (PC / 폰)</div>
                 <div className="text-[14px] font-extrabold text-slate-900">
-                  💻 고화질 원본 1,000장
+                  💻 고화질 원본 수천 장
                 </div>
                 <div className="text-[11.5px] text-slate-500">수십 GB 원본은 내 자리에 보존</div>
               </div>
@@ -246,14 +246,14 @@ export const PhotoShareInfographicBriefing: React.FC<{
                 ➔
               </div>
 
-              {/* 가족 스마트폰 */}
+              {/* 참여자 기기 */}
               <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center shadow-2xs">
-                <div className="text-[11px] font-bold text-[#EA580C]">{memberLabelA} 스마트폰</div>
+                <div className="text-[11px] font-bold text-[#EA580C]">{memberTitleA}</div>
                 <div className="text-[14px] font-extrabold text-slate-900">
                   📱 1초 만에 전체 앨범 구경
                 </div>
                 <div className="text-[11.5px] font-semibold text-slate-700">
-                  용량 걱정 없음 (1,000장에 불과 몇 MB)
+                  용량 걱정 없음 (수천 장에 불과 몇 MB)
                 </div>
               </div>
             </div>
@@ -263,7 +263,7 @@ export const PhotoShareInfographicBriefing: React.FC<{
               <div className="flex items-center gap-2">
                 <span className="text-[16px]">💌</span>
                 <span className="font-extrabold text-teal-950">
-                  방장이 초대장을 보내고 가족이 수락하면?
+                  방장이 초대장을 보내고 {memberGroupRoleKo}이 수락하면?
                 </span>
                 <span className="text-teal-900">
                   무거운 사진 원본 대신 <strong>가벼운 썸네일과 인물·장소 태그</strong>만 1초 만에 쏙 전달되어 폰 용량을 전혀 차지하지 않습니다.
@@ -280,9 +280,9 @@ export const PhotoShareInfographicBriefing: React.FC<{
         {activeStep === 2 && (
           <div className="flex flex-col gap-3.5">
             <div className="grid grid-cols-1 lg:grid-cols-11 gap-3 items-center">
-              {/* 가족 사진 추가 */}
+              {/* 참여자 사진 추가 */}
               <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center shadow-2xs">
-                <div className="text-[11px] font-bold text-[#EA580C]">{memberLabelB} 기기에서</div>
+                <div className="text-[11px] font-bold text-[#EA580C]">{memberGroupRoleKo} 기기에서</div>
                 <div className="text-[14px] font-extrabold text-slate-900">
                   📸 내가 찍은 사진 1탭 추가
                 </div>
@@ -306,11 +306,11 @@ export const PhotoShareInfographicBriefing: React.FC<{
                 ➔
               </div>
 
-              {/* 진짜 원본 고화질 자동 승격 */}
+              {/* 진짜 원본 선별 정리 */}
               <div className="lg:col-span-3 rounded-xl bg-[#FFF7ED] border-2 border-[#FB923C] p-3.5 space-y-1 text-center shadow-2xs">
-                <div className="text-[11px] font-extrabold text-[#9A3412]">진짜 원본 고화질 선별 정리</div>
+                <div className="text-[11px] font-extrabold text-[#9A3412]">진짜 원본 선별 정리</div>
                 <div className="text-[14px] font-extrabold text-[#9A3412]">
-                  ✨ 최고화질 1장으로 자동 교체
+                  ✨ 진짜 원본 1장으로 자동 교체
                 </div>
                 <div className="text-[11.5px] font-bold text-slate-700">
                   중복 없이 앨범 자동 정돈
@@ -322,15 +322,15 @@ export const PhotoShareInfographicBriefing: React.FC<{
             <div className="rounded-xl bg-[#FFF7ED] border border-[#FDBA74] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold line-through">
-                  📱 {memberLabelA}가 먼저 올린 카톡 저화질본
+                  📱 먼저 올라와 있던 카톡 저화질본
                 </span>
                 <span className="font-bold text-[#EA580C]">➔</span>
                 <span className="px-2 py-0.5 rounded bg-[#EA580C] text-white font-bold">
-                  📸 {memberLabelB}가 올린 4K 진짜 원본 감지!
+                  📸 다른 {memberGroupRoleKo}이 올린 4K 진짜 원본 감지!
                 </span>
               </div>
               <span className="font-extrabold text-[#9A3412] break-keep">
-                ✓ 댓글 · 반응은 그대로 보존한 채 진짜 원본이나 고화질로 선별 정리됩니다!
+                ✓ 댓글 · 반응은 그대로 보존한 채 진짜 원본 1장으로 자동 교체 선별 정리됩니다!
               </span>
             </div>
           </div>
@@ -449,10 +449,10 @@ export const PhotoShareInfographicBriefing: React.FC<{
               </div>
             </div>
 
-            {/* 바로 해보기 액션 바 */}
-            <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            {/* 바로 해보기 액션 안내 */}
+            <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-3">
               <span className="text-[12.5px] font-bold text-slate-700 break-keep">
-                복잡하게 생각할 것 없이, 지금 바로 10장 골라서 우리 {roomLabel} 방 만들고 테스트해 보세요!
+                복잡한 설정 없이, 아래 [방 만들기] 버튼으로 10장만 골라 바로 시작해보세요!
               </span>
               <button
                 type="button"
@@ -705,13 +705,14 @@ export const SampleSharedRoomExperienceCard: React.FC<{
               dedicatedRoomLabel={dedicatedRoomLabel}
             />
 
-            <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            {/* 하단 단일 안내 & 액션 바 (중복 멘트 제거 및 깔끔 통합) */}
+            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-0.5">
                 <span className="text-[13px] font-bold text-slate-800 break-keep">
-                  💡 처음엔 일부 사진 몇 장만으로 가볍게 공유해서 테스트해 보세요.
+                  💡 처음엔 부담 없이 일상 사진 10장만 골라 가볍게 공유해 보세요!
                 </span>
                 <span className="text-[12px] text-slate-500 break-keep">
-                  직접 해보시면 폰 용량 걱정 없이 얼마나 쉽게 앨범이 완성되는지 바로 감이 옵니다.
+                  폰 용량 걱정 없이 얼마나 가볍고 편리하게 우리 {dedicatedRoomLabel}이 완성되는지 바로 감이 옵니다.
                 </span>
               </div>
               <button
