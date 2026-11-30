@@ -359,6 +359,41 @@ struct PullPcClipboardIntent: AppIntent {
 }
 
 @available(iOS 16.0, *)
+struct SendToPcClipboardIntent: AppIntent {
+    static var title: LocalizedStringResource = "PC로 보내기"
+    static var description = IntentDescription("아이폰에 복사해 둔 최신 글자를 연결된 내 PC(Ctrl+V)로 바로 보냅니다.")
+    static var openAppWhenRun: Bool = false
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let clipText: String = await MainActor.run {
+            (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !clipText.isEmpty else {
+            return .result(dialog: IntentDialog("보낼 복사 내용이 비어 있습니다. 먼저 글자를 복사해 주세요."))
+        }
+        let nowIso = GhostKeySharedClipboardStore.formatIsoUtcNow()
+        let entry = GhostKeyClipEntry(
+            clipHash: GhostKeySharedClipboardStore.sha256Hex(clipText),
+            text: clipText,
+            senderName: "내 아이폰 (단축어 전송)",
+            createdAt: nowIso,
+            createdAtMs: Date().timeIntervalSince1970 * 1000.0
+        )
+        let ok: Bool = await withCheckedContinuation { continuation in
+            GhostKeySharedClipboardStore.pushEntryAsync(entry) { success in
+                continuation.resume(returning: success)
+            }
+        }
+        if ok {
+            let preview = clipText.replacingOccurrences(of: "\n", with: " ")
+            let shortPreview = preview.count > 36 ? String(preview.prefix(36)) + "…" : preview
+            return .result(dialog: IntentDialog("PC로 전송 완료: \(shortPreview)"))
+        }
+        return .result(dialog: IntentDialog("전송에 실패했습니다. 귀신같이 앱 로그인 상태를 확인해 주세요."))
+    }
+}
+
+@available(iOS 16.0, *)
 struct GhostiAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -370,6 +405,16 @@ struct GhostiAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "PC 복사 가져오기",
             systemImageName: "doc.on.clipboard"
+        )
+        AppShortcut(
+            intent: SendToPcClipboardIntent(),
+            phrases: [
+                "\(.applicationName) PC로 보내기",
+                "\(.applicationName) 피씨로 보내기",
+                "PC로 보내기 \(.applicationName)"
+            ],
+            shortTitle: "PC로 보내기",
+            systemImageName: "paperplane"
         )
     }
 }

@@ -455,57 +455,70 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
             <div className="flex flex-col min-w-0 flex-1">
               <span className="text-[12px] font-semibold text-teal-900">
                 {isAndroid
-                  ? '⚡ 상단바에서 앱 안 열고 [PC 복사] 1탭 가져오기'
-                  : '🍎 제어센터 · 뒷면 2번 탭으로 앱 안 열고 [PC 복사] 가져오기'}
+                  ? '⚡ 상단바에서 앱 안 열고 PC ⇄ 폰 1탭 복사'
+                  : '🍎 제어센터 · 뒷면 2번 탭으로 앱 안 열고 PC ⇄ 폰 복사'}
               </span>
               <span className="text-[11px] text-teal-800/90 leading-snug break-keep mt-0.5">
                 {isAndroid
-                  ? 'PC에서 평소대로 Ctrl+C만 해두세요. 카톡·메모 중에 화면 위를 내려 [PC 복사] 1탭하면 0.3초 만에 복사됩니다.'
-                  : 'PC에서 평소대로 Ctrl+C 후, [단축어] 또는 [설정 ➔ 손쉬운 사용 ➔ 터치 ➔ 뒷면 탭]에서 「PC 복사 가져오기」를 연결하면 앱을 열지 않고 바로 복사됩니다.'}
+                  ? '화면 위를 내려 [PC 복사](PC➔폰) · [PC로 보내기](폰➔PC) 버튼 1탭으로 앱을 열지 않고 바로 주고받으세요.'
+                  : '[단축어] 또는 [설정 ➔ 손쉬운 사용 ➔ 터치 ➔ 뒷면 탭]에서 「PC 복사 가져오기」 · 「PC로 보내기」를 연결해 앱 없이 바로 주고받으세요.'}
               </span>
             </div>
             {isAndroid && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const cap = (window as unknown as {
-                      Capacitor?: {
-                        Plugins?: {
-                          GhostiMobileCare?: {
-                            requestAddPcClipTile?: () => Promise<{
-                              ok?: boolean;
-                              alreadyAdded?: boolean;
-                              manualRequired?: boolean;
-                            }>;
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {(
+                  [
+                    { mode: 'pull' as const, label: '[PC 복사] 추가' },
+                    { mode: 'send' as const, label: '[PC로 보내기] 추가' },
+                  ]
+                ).map((btn) => (
+                  <button
+                    key={btn.mode}
+                    type="button"
+                    onClick={async () => {
+                      const tileName = btn.mode === 'send' ? 'PC로 보내기' : 'PC 복사';
+                      try {
+                        const cap = (window as unknown as {
+                          Capacitor?: {
+                            Plugins?: {
+                              GhostiMobileCare?: {
+                                requestAddPcClipTile?: (opts?: { mode?: 'pull' | 'send' }) => Promise<{
+                                  ok?: boolean;
+                                  alreadyAdded?: boolean;
+                                  manualRequired?: boolean;
+                                }>;
+                              };
+                            };
                           };
-                        };
-                      };
-                    }).Capacitor;
-                    const res = await cap?.Plugins?.GhostiMobileCare?.requestAddPcClipTile?.();
-                    if (res?.alreadyAdded) {
-                      useSaySeeStore.setState({
-                        lastQuarantineToast: '이미 상단 빠른 설정에 [PC 복사] 버튼이 추가되어 있습니다.',
-                      });
-                    } else if (res?.manualRequired) {
-                      useSaySeeStore.setState({
-                        lastQuarantineToast: '화면 위를 두 번 내려 [편집(연필)]에서 [PC 복사] 버튼을 추가해 주세요.',
-                      });
-                    } else if (res?.ok) {
-                      useSaySeeStore.setState({
-                        lastQuarantineToast: '상단바에 [PC 복사] 버튼이 추가되었습니다! 이제 앱을 열지 않고 1탭으로 가져오세요.',
-                      });
-                    }
-                  } catch {
-                    useSaySeeStore.setState({
-                      lastQuarantineToast: '화면 위를 내려 빠른 설정 편집에서 [PC 복사] 버튼을 추가해 주세요.',
-                    });
-                  }
-                }}
-                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11.5px] font-semibold shrink-0 cursor-pointer"
-              >
-                상단바에 1초 추가
-              </button>
+                        }).Capacitor;
+                        const res = await cap?.Plugins?.GhostiMobileCare?.requestAddPcClipTile?.({
+                          mode: btn.mode,
+                        });
+                        if (res?.alreadyAdded) {
+                          useSaySeeStore.setState({
+                            lastQuarantineToast: `이미 상단 빠른 설정에 [${tileName}] 버튼이 추가되어 있습니다.`,
+                          });
+                        } else if (res?.manualRequired) {
+                          useSaySeeStore.setState({
+                            lastQuarantineToast: `화면 위를 두 번 내려 [편집(연필)]에서 [${tileName}] 버튼을 추가해 주세요.`,
+                          });
+                        } else if (res?.ok) {
+                          useSaySeeStore.setState({
+                            lastQuarantineToast: `상단바에 [${tileName}] 버튼이 추가되었습니다! 이제 앱을 열지 않고 1탭으로 사용하세요.`,
+                          });
+                        }
+                      } catch {
+                        useSaySeeStore.setState({
+                          lastQuarantineToast: `화면 위를 내려 빠른 설정 편집에서 [${tileName}] 버튼을 추가해 주세요.`,
+                        });
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         );

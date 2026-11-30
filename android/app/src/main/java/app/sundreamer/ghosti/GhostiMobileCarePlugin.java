@@ -4164,11 +4164,15 @@ public class GhostiMobileCarePlugin extends Plugin {
         }
         if (Build.VERSION.SDK_INT >= 33) {
             try {
+                String mode = call.getString("mode", "pull");
+                boolean isSend = "send".equalsIgnoreCase(mode);
                 android.app.StatusBarManager sbm = ctx.getSystemService(android.app.StatusBarManager.class);
                 if (sbm != null) {
-                    android.content.ComponentName cn = new android.content.ComponentName(ctx, GhostiPcClipboardTileService.class);
+                    Class<?> tileCls = isSend ? GhostiSendToPcTileService.class : GhostiPcClipboardTileService.class;
+                    String tileLabel = isSend ? "PC로 보내기" : "PC 복사";
+                    android.content.ComponentName cn = new android.content.ComponentName(ctx, tileCls);
                     android.graphics.drawable.Icon icon = android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_stat_ghosti_clip);
-                    sbm.requestAddTileService(cn, "PC 복사", icon, ctx.getMainExecutor(), resultCode -> {
+                    sbm.requestAddTileService(cn, tileLabel, icon, ctx.getMainExecutor(), resultCode -> {
                         ret.put("ok", resultCode == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
                             || resultCode == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED);
                         ret.put("alreadyAdded", resultCode == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED);
