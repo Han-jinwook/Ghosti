@@ -52,6 +52,38 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
   );
   const [reloadingPhotoClip, setReloadingPhotoClip] = useState(false);
 
+  // [1안 정공법: 백업 중 새로고침(F5) 시 자동 이어받기]
+  useEffect(() => {
+    const authedEmail = (merlinAuth?.email || '').trim().toLowerCase();
+    if (!authedEmail || !merlinAuth?.userId || merlinAuth.userId === 'guest' || typeof window === 'undefined') return;
+    const raw = localStorage.getItem('ghosti_pending_device_sync_resume_v1');
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as { email?: string; startedAt?: number };
+      const ageMs = Date.now() - Number(parsed?.startedAt || 0);
+      if (
+        parsed?.email &&
+        parsed.email.toLowerCase() === authedEmail &&
+        ageMs >= 0 &&
+        ageMs <= 15 * 60 * 1000
+      ) {
+        const tid = window.setTimeout(() => {
+          const st = useSaySeeStore.getState();
+          if (!st.syncState.syncing) {
+            useSaySeeStore.setState({
+              lastQuarantineToast: '새로고침 전 진행 중이던 사진 백업을 남은 파일부터 자동으로 이어서 진행합니다.',
+            });
+            void st.triggerSyncNow();
+          }
+        }, 1400);
+        return () => window.clearTimeout(tid);
+      }
+      localStorage.removeItem('ghosti_pending_device_sync_resume_v1');
+    } catch {
+      localStorage.removeItem('ghosti_pending_device_sync_resume_v1');
+    }
+  }, [merlinAuth?.email, merlinAuth?.userId]);
+
   useEffect(() => zCoreBridge.subscribe((alive) => setZCoreConnected(alive)), []);
 
   const isLoggedIn = Boolean(

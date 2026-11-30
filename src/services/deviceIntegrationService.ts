@@ -1473,6 +1473,7 @@ const inflightMailboxPullByEmail = new Map<
   Promise<{
     ok?: boolean;
     canonicalUserId?: string;
+    unchanged?: boolean;
     items?: Array<{
       clipHash: string;
       cipherB64: string;
@@ -2179,10 +2180,12 @@ export async function pullDelayedE2eeClipboardMailbox(opts: {
   }
   loadDeliveredEnvelopesOnce(normEmail);
   const ident = getThisDeviceIdentity(normEmail);
+  const cachedClips = loadCachedSyncedClips(normEmail);
   let inflight = inflightMailboxPullByEmail.get(normEmail);
   if (!inflight) {
     inflight = callGhostiServerBridge<{
       canonicalUserId?: string;
+      unchanged?: boolean;
       items?: Array<{
         clipHash: string;
         cipherB64: string;
@@ -2191,15 +2194,25 @@ export async function pullDelayedE2eeClipboardMailbox(opts: {
         senderName: string;
         createdAt: string;
       }>;
-    }>('device_pull_e2ee_clips', {}).finally(() => {
+    }>('device_pull_e2ee_clips', {
+      knownTopClipHash: cachedClips[0]?.clipHash || '',
+      knownCount: cachedClips.length,
+    }).finally(() => {
       inflightMailboxPullByEmail.delete(normEmail);
     });
     inflightMailboxPullByEmail.set(normEmail, inflight);
   }
   const res = await inflight;
 
+  if (res.ok && res.unchanged) {
+    if (res.canonicalUserId) {
+      saveCanonicalE2eeUid(normEmail, res.canonicalUserId);
+    }
+    return { items: cachedClips, newlyDeliveredExternal: null };
+  }
+
   if (!res.ok || !Array.isArray(res.items)) {
-    return { items: loadCachedSyncedClips(normEmail), newlyDeliveredExternal: null };
+    return { items: cachedClips, newlyDeliveredExternal: null };
   }
 
   if (res.canonicalUserId) {
@@ -3149,6 +3162,12 @@ export async function executeRealDeviceSyncNow(opts: {
           }
         }
       }
+      const checkedSoFar = Math.min(pendingOriginals.length, sIdx + batchShas.length);
+      opts.onProgress?.({
+        phase: `원본 백업 대상 확인 중 (${checkedSoFar}/${pendingOriginals.length})`,
+        current: Math.max(1, Math.min(checkedSoFar, pendingOriginals.length)),
+        total: pendingOriginals.length,
+      });
     }
 
     const pendingToActuallyUpload: Array<{ photo: PhotoItem; shaKey: string }> = [];
@@ -4654,7 +4673,7 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
           if (!rtHealthy) {
             void setupRealtimeChannel(true);
             void syncRemoteMailboxToUi(true);
-          } else if (mailboxTickCounter % 2 === 0) {
+          } else if (mailboxTickCounter % 15 === 0) {
             void syncRemoteMailboxToUi(true);
           }
           const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -4759,15 +4778,20 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       };
     } else {
       // 모바일: 포그라운드 체류 중에는 OS 클립보드를 건드리지 않고 7일 보관함 UI 목록만 조용히 동기화
+      // Realtime 정상 연결 시 15초 주기(6틱)로 완화해 Egress 95%+ 절감 (Realtime 0.05초·포커스 즉시 동기화는 유지)
       const mobileTimerId = window.setInterval(() => {
         if (disposed || thisDeviceRevokedLocally) return;
         if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
         mailboxTickCounter += 1;
-        if (!isRealtimeChannelActuallyHealthy()) {
+        const rtHealthy = isRealtimeChannelActuallyHealthy();
+        if (!rtHealthy) {
           void setupRealtimeChannel(true);
-        }
-        void pullPendingPhonePushInboxToMobile({ email: normEmail, userId: opts.userId });
-        if (mailboxTickCounter % 2 === 0) {
+          void pullPendingPhonePushInboxToMobile({ email: normEmail, userId: opts.userId });
+          if (mailboxTickCounter % 2 === 0) {
+            void syncRemoteMailboxToUi(false);
+          }
+        } else if (mailboxTickCounter % 6 === 0) {
+          void pullPendingPhonePushInboxToMobile({ email: normEmail, userId: opts.userId });
           void syncRemoteMailboxToUi(false);
         }
       }, 2500);

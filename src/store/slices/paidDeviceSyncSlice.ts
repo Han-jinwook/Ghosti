@@ -1091,6 +1091,36 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       return;
     }
 
+    const SYNC_RESUME_KEY = 'ghosti_pending_device_sync_resume_v1';
+    const normEmailLower = merlinAuth.email.trim().toLowerCase();
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '사진 원본 백업이 진행 중입니다. 페이지를 나가시겠습니까?';
+      return e.returnValue;
+    };
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(
+          SYNC_RESUME_KEY,
+          JSON.stringify({ email: normEmailLower, startedAt: Date.now() })
+        );
+      } catch {
+        /* ignore */
+      }
+      window.addEventListener('beforeunload', handleBeforeUnload);
+    }
+    const clearSyncResumeGuard = () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', handleBeforeUnload);
+        try {
+          localStorage.removeItem(SYNC_RESUME_KEY);
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+
+    try {
     // 2) 실제 13KB 섀도우 카탈로그(사진 + PC 문서 양방향) + 원본 배치 미러링 실행
     const curState = get();
     const syncRes = await executeRealDeviceSyncNow({
@@ -1220,6 +1250,9 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       (syncRes.remotePhotosToMerge.length > 0 || syncRes.remoteDocsToMerge.length > 0)
     ) {
       void saveRemoteShadowCache(merlinAuth.email, nextPhotosForCache, nextDocsForCache);
+    }
+    } finally {
+      clearSyncResumeGuard();
     }
   },
 
