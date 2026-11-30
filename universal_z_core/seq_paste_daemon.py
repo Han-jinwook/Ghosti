@@ -6241,12 +6241,45 @@ def _toast_worker() -> None:
                                 cursor="hand2",
                             )
                             _ui1_unzip_btn.pack(side="left", padx=(0, 6))
+                            def _run_ui1_direct_unzip(fp: str) -> None:
+                                _close_win()
+                                _toast_queue.put((f"⏳ '{Path(fp).name}' 1초 압축 해제 중...", 2400))
+
+                                def _w() -> None:
+                                    try:
+                                        _bdir = Path(getattr(sys, "_MEIPASS", str(Path(__file__).resolve().parent)))
+                                        for _cand_ag in (
+                                            _bdir,
+                                            Path(__file__).resolve().parent,
+                                            Path(__file__).resolve().parent / "os_agent",
+                                            Path(r"D:\Ghosti\universal_z_core\os_agent"),
+                                        ):
+                                            if _cand_ag.exists() and str(_cand_ag) not in sys.path:
+                                                sys.path.insert(0, str(_cand_ag))
+                                        import plugin_ghosti_archive as _arch_mod
+
+                                        res = _arch_mod.smart_extract_archive(fp)
+                                        if res.get("ok"):
+                                            out_folder = str(res.get("extractedFolder") or "")
+                                            cnt = int(res.get("extractedCount") or 0)
+                                            _toast_queue.put((f"✅ 압축 해제 완료! ({cnt}개 파일) 폴더를 엽니다.", 3200))
+                                            if out_folder and os.path.isdir(out_folder):
+                                                try:
+                                                    os.startfile(out_folder)
+                                                except Exception:
+                                                    pass
+                                        elif res.get("needPassword"):
+                                            _toast_queue.put((f"__UI4_ARCHIVE__|{fp}", 11000))
+                                        else:
+                                            _toast_queue.put((f"⚠️ 압축 해제 실패: {res.get('message') or res.get('error')}", 3200))
+                                    except Exception as _ex:
+                                        _toast_queue.put((f"⚠️ 압축 해제 오류: {_ex}", 3200))
+
+                                threading.Thread(target=_w, daemon=True).start()
+
                             _ui1_unzip_btn.bind(
                                 "<Button-1>",
-                                lambda _e, fp=_arch_cand_ui1: (
-                                    _close_win(),
-                                    _toast_queue.put((f"__UI4_ARCHIVE__|{fp}", 11000)),
-                                ),
+                                lambda _e, fp=_arch_cand_ui1: _run_ui1_direct_unzip(fp),
                             )
 
                         extra_panel_box = tk.Frame(container, bg="#0B1120")
