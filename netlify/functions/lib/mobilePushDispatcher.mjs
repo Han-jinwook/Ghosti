@@ -342,11 +342,11 @@ export async function dispatchPcClipPushToTokens({
           aps: {
             alert: {
               title: `📋 ${cleanSender}에서 보낸 클립보드`,
-              subtitle: '아래로 당겨 [📋 복사] 또는 배너 한 번 터치',
+              subtitle: '길게 누르거나 아래로 당겨 [📋 복사] (앱 안 열림)',
               body: alertBody,
             },
             sound: 'default',
-            category: 'GHOSTI_PC_CLIP',
+            category: 'GHOSTI_PC_CLIP_SILENT_V2',
             'mutable-content': 1,
             'content-available': 1,
           },

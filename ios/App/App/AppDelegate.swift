@@ -103,13 +103,19 @@ final class GhostiPcClipNotificationProxy: NSObject, UNUserNotificationCenterDel
             title: "📋 복사",
             options: []
         )
-        let clipCat = UNNotificationCategory(
+        let clipCatV2 = UNNotificationCategory(
             identifier: AppDelegate.pcClipCategoryIdentifier,
             actions: [copyAction],
             intentIdentifiers: [],
             options: [.customDismissAction]
         )
-        center.setNotificationCategories([clipCat])
+        let clipCatLegacy = UNNotificationCategory(
+            identifier: "GHOSTI_PC_CLIP",
+            actions: [copyAction],
+            intentIdentifiers: [],
+            options: [.customDismissAction]
+        )
+        center.setNotificationCategories([clipCatV2, clipCatLegacy])
     }
 
     func userNotificationCenter(
@@ -204,7 +210,7 @@ final class GhostiPcClipNotificationProxy: NSObject, UNUserNotificationCenterDel
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
-    static let pcClipCategoryIdentifier = "GHOSTI_PC_CLIP"
+    static let pcClipCategoryIdentifier = "GHOSTI_PC_CLIP_SILENT_V2"
     static let pcClipCopyActionIdentifier = "COPY_PC_CLIP"
 
     func application(
@@ -240,7 +246,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             let content = UNMutableNotificationContent()
             let cleanSender = senderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "내 PC" : senderName
             content.title = "📋 \(cleanSender)에서 보낸 클립보드"
-            content.subtitle = "아래로 당겨 [📋 복사] 또는 배너 한 번 터치"
+            content.subtitle = "길게 누르거나 아래로 당겨 [📋 복사] (앱 안 열림)"
             let preview = trimmed.replacingOccurrences(of: "\n", with: " ")
             content.body = preview.count > 96 ? String(preview.prefix(96)) + "…" : preview
             content.sound = .default
