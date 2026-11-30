@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.34"
+CORE_VERSION = "2.14.35"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1866,7 +1866,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                     "Cache-Control": "no-cache",
                 },
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=90) as resp:
                 zip_bytes = resp.read()
             zip_path.write_bytes(zip_bytes)
 
