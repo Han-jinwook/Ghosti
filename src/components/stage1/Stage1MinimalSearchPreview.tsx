@@ -1108,37 +1108,25 @@ export const Stage1MinimalSearchPreview: React.FC<{
                       {availableDriveLetters.map((drv) => {
                         const isChecked = !excludedDrives.includes(drv);
                         return (
-                          <div
+                          <label
                             key={drv}
-                            className="flex items-center justify-between gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-50"
+                            className="flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-50 text-[12.5px] font-medium text-slate-800 cursor-pointer"
                           >
-                            <label className="flex items-center gap-2 text-[12.5px] font-medium text-slate-800 cursor-pointer flex-1 min-w-0">
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={() => {
-                                  if (isChecked) {
-                                    // 마지막 남은 1개 드라이브까지 꺼서 0개가 되지 않도록 방어
-                                    if (includedDriveLetters.length <= 1) return;
-                                    setExcludedDrives((prev) => [...prev, drv]);
-                                  } else {
-                                    setExcludedDrives((prev) => prev.filter((x) => x !== drv));
-                                  }
-                                }}
-                                className="w-3.5 h-3.5 accent-teal-600 rounded cursor-pointer"
-                              />
-                              <span className="truncate">{formatDriveFilterOptionLabel(drv)}</span>
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExcludedDrives(availableDriveLetters.filter((x) => x !== drv))
-                              }
-                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-teal-50 text-slate-500 hover:text-teal-700 text-[10.5px] font-medium shrink-0 cursor-pointer"
-                            >
-                              만 보기
-                            </button>
-                          </div>
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => {
+                                if (isChecked) {
+                                  if (includedDriveLetters.length <= 1) return;
+                                  setExcludedDrives((prev) => [...prev, drv]);
+                                } else {
+                                  setExcludedDrives((prev) => prev.filter((x) => x !== drv));
+                                }
+                              }}
+                              className="w-3.5 h-3.5 accent-teal-600 rounded cursor-pointer"
+                            />
+                            <span className="truncate">{formatDriveFilterOptionLabel(drv)}</span>
+                          </label>
                         );
                       })}
                     </div>
