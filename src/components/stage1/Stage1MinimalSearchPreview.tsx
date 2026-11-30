@@ -344,6 +344,11 @@ export const Stage1MinimalSearchPreview: React.FC<{
       '찾아줘',
       '보여줘',
       '알려줘',
+      '확인',
+      '확인해줘',
+      '봐줘',
+      '검색',
+      '내역',
       '얼마야',
       '얼마',
       '어디',
@@ -420,8 +425,8 @@ export const Stage1MinimalSearchPreview: React.FC<{
     if (globalMaxHits <= 0) {
       return { photos: [], videos: [], docs: [] };
     }
-    const minRequiredHits = tokens.length >= 2 ? Math.max(2, globalMaxHits) : globalMaxHits;
-    const threshold = Math.min(globalMaxHits, minRequiredHits);
+    // 2어절 이상 검색 시 최소 2개 토큰 이상 적중해야 매칭으로 인정 (1단어만 우연히 겹친 무관한 샘플 사진·문서 노출 원천 차단)
+    const threshold = tokens.length >= 2 ? Math.max(2, globalMaxHits) : 1;
     return {
       photos: pScored.filter((x) => x.hitCount >= threshold).map((x) => x.item),
       videos: vScored.filter((x) => x.hitCount >= threshold).map((x) => x.item),
@@ -942,7 +947,16 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
               {matchedVideoScenes.length < videoSceneItems.length && (
                 <button
-                  onClick={() => resetSearchSpaceToAll('video')}
+                  onClick={() => {
+                    setClearInputSignal((c) => c + 1);
+                    if (forceSampleOnly) {
+                      setDemoQuery('');
+                      setDemoExecuted(false);
+                      setSearchSpace('video');
+                    } else {
+                      resetSearchSpaceToAll('video');
+                    }
+                  }}
                   className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-[12px] font-medium border border-slate-200 cursor-pointer"
                 >
                   전체 {videoSceneItems.length}개 보기
@@ -965,10 +979,19 @@ export const Stage1MinimalSearchPreview: React.FC<{
                 {videoSceneItems.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => resetSearchSpaceToAll('video')}
+                    onClick={() => {
+                      setClearInputSignal((c) => c + 1);
+                      if (forceSampleOnly) {
+                        setDemoQuery('');
+                        setDemoExecuted(false);
+                        setSearchSpace('video');
+                      } else {
+                        resetSearchSpaceToAll('video');
+                      }
+                    }}
                     className="mt-1 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer"
                   >
-                    전체 동영상 보기 ({videoSceneItems.length})
+                    검색 해제하고 전체 동영상 보기 ({videoSceneItems.length})
                   </button>
                 )}
               </div>
@@ -1110,10 +1133,19 @@ export const Stage1MinimalSearchPreview: React.FC<{
                 {totalIndexedDocs > 0 && hasExecutedUserSearch && (
                   <button
                     type="button"
-                    onClick={() => resetSearchSpaceToAll('vault')}
+                    onClick={() => {
+                      setClearInputSignal((c) => c + 1);
+                      if (forceSampleOnly) {
+                        setDemoQuery('');
+                        setDemoExecuted(false);
+                        setSearchSpace('vault');
+                      } else {
+                        resetSearchSpaceToAll('vault');
+                      }
+                    }}
                     className="mt-1 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer"
                   >
-                    전체 문서 보기 ({totalIndexedDocs})
+                    검색 해제하고 전체 문서 보기 ({totalIndexedDocs})
                   </button>
                 )}
               </div>

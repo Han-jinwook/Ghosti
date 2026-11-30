@@ -5075,13 +5075,17 @@ export async function processUnifiedMonsterChatQuery(params: {
     );
     if (ttsEnabled) void speakWithHyunsuOrSunhi(factAnswerKo, voiceRole);
     const refLabel = matchedDoc?.title || matchedDoc?.fileName || voiceDocCmd.targetDocKeyword;
+    const routingQuery =
+      matchedDoc && matchedDoc.matchType === 'EXACT'
+        ? matchedDoc.title || voiceDocCmd.targetDocKeyword
+        : voiceDocCmd.targetDocKeyword;
     return reply(
       sourceTab,
       ` **[양방향 자동 토스  스마트 서류함 핵심 수치 즉답]**\n` +
         ` ${factAnswerKo}`,
       {
         cardKind: 'SEARCH_ROUTING',
-        searchKeyword: matchedDoc?.title || voiceDocCmd.targetDocKeyword,
+        searchKeyword: routingQuery,
         followUpSuggestions: buildContextualDocFollowUpSuggestions(refLabel, 'DOC_FACT_QA_READ'),
       }
     );

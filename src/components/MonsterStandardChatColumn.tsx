@@ -1846,9 +1846,6 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         onTriggerOsRepair?.(assistantMsg.repairSymptomQuery);
         onRepairSymptomDetected?.(assistantMsg.repairSymptomQuery);
       }
-      if (assistantMsg.cardKind === 'SEARCH_ROUTING' && assistantMsg.searchKeyword) {
-        onJumpToSearch(assistantMsg.searchKeyword);
-      }
     } finally {
       setSharedMonsterBusy(false);
     }

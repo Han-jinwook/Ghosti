@@ -493,7 +493,7 @@ export function scoreAndAnnotateDocumentMatch(
       } else if (/(여권|신분증|영문이름|만료일)/.test(tk) && /여권/.test(fullHay)) {
         score += 6;
         tokenHit = true;
-      } else if (/(자동차|정비|엔진오일|브레이크|타이어|명세서|영수증)/.test(tk) && /정기점검|엔진오일/.test(fullHay)) {
+      } else if (/(자동차|정비|엔진오일|브레이크|타이어)/.test(tk) && /정기점검|엔진오일/.test(fullHay)) {
         score += 6;
         tokenHit = true;
       }
@@ -504,6 +504,18 @@ export function scoreAndAnnotateDocumentMatch(
     } else {
       unmatchedTokens.push(tk);
     }
+  }
+
+  // 사용자가 명시적 문서 종류(영수증·견적서·계약서·세금계산서·여권·면허증·등본·사업자등록)를 지정했는데
+  // 해당 문서에 그 종류 단어가 전혀 없으면('단가' 등 부수 단어만 우연히 겹친 경우) 오매칭 방지를 위해 0점 처리
+  const explicitDocTypeTokens = queryTokens.filter((t) =>
+    /^(영수증|견적서|계약서|세금계산서|청구서|여권|운전면허증|면허증|주민등록등본|등본|사업자등록증|사업자등록)$/.test(t)
+  );
+  if (
+    explicitDocTypeTokens.length > 0 &&
+    !explicitDocTypeTokens.some((dt) => fullHay.includes(dt) || fullHay.replace(/\s+/g, '').includes(dt))
+  ) {
+    score = 0;
   }
 
   const isExactMatch = matchedTokens.length === queryTokens.length && queryTokens.length > 0;
@@ -564,17 +576,17 @@ export function resolveTargetDocAndBuildFactAnswer(
     .map((d) => scoreAndAnnotateDocumentMatch(d, queryTokens))
     .sort((a, b) => b.score - a.score);
 
-  // 연관 점수가 있는 문서들을 점수순 정렬 (연관 문서가 1건도 없으면 최상위 유사 문서로 안내)
+  // 연관 점수가 있는 문서들을 점수순 정렬 (연관 문서가 1건도 없으면 엉뚱한 첫 문서를 강제 매칭하지 않고 null 반환)
   const positiveMatches = scoredList.filter((item) => item.score > 0);
-  const bestEntry = positiveMatches[0] || {
-    ...scoredList[0],
-    isExactMatch: false,
-    annotatedDoc: {
-      ...scoredList[0].annotatedDoc,
-      matchType: 'SIMILAR'as const,
-      similarityNoticeKo: '검색어와 100% 일치하는 문서가 없어 유사한 문서를 찾았습니다!',
-    },
-  };
+  if (positiveMatches.length === 0) {
+    return {
+      matchedDoc: null,
+      rankedDocs: [],
+      factAnswerKo: `내 문서함에서 '${combinedQuery || targetDocKeyword}' 관련 문서를 찾지 못했습니다. 사진으로 찍은 영수증이나 이미지에 있을 수 있으니 귀신검색에서 확인해 보세요.`,
+      voiceRole: 'hyunsu_briefing',
+    };
+  }
+  const bestEntry = positiveMatches[0];
 
   const doc = bestEntry.annotatedDoc;
   const rankedDocs =
