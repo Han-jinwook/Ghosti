@@ -829,7 +829,15 @@ export const WorkLoungeB2BHub: React.FC = () => {
           }
           return;
         }
-        const invitedRoom = res.rooms.find((r) => !r.isHost) || null;
+        const nonHostRooms = res.rooms.filter((r) => !r.isHost);
+        const invitedRoom =
+          (inviteMeta.hasWorkInvite && inviteMeta.roomId
+            ? nonHostRooms.find((r) => r.roomId === inviteMeta.roomId)
+            : null) ||
+          nonHostRooms.find((r) => r.ownerUnlocked && Boolean(r.hostTunnel?.tunnelUrl)) ||
+          nonHostRooms.find((r) => r.ownerUnlocked) ||
+          nonHostRooms[0] ||
+          null;
         const hostedRoom = res.rooms.find((r) => r.isHost) || null;
         if (!invitedRoom) {
           const prevJoined = readCachedJoinedWorkRoomMeta(resolvedEmail);

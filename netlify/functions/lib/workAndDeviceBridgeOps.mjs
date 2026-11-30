@@ -1478,6 +1478,7 @@ export async function handleAuthedWorkAndDeviceAction({
         hostNickname: hostMember?.nickname || masterEmail.split('@')[0] || '방장',
         isHost,
         role,
+        joinedAt: m.joined_at || null,
         ownerUnlocked: Boolean(ownerGate.ok),
         seatLimit: ownerGate.entitlement?.workSeatLimit || 5,
         lockReason: resolvedLockReason,
@@ -1495,6 +1496,24 @@ export async function handleAuthedWorkAndDeviceAction({
             : undefined,
       });
     }
+    // 다중 초대방(과거 테스트 잔류 방 포함)이 있을 때 옛날 빈/죽은 방이 먼저 열리는 현상을 원천 차단:
+    // ① 활성 구독(ownerUnlocked) -> ② 직통 터널 보유(tunnelUrl) -> ③ 내 최신 합류(joinedAt 내림차순) -> ④ 방장 터널 최신 갱신순 정렬
+    outRooms.sort((a, b) => {
+      if (a.isHost !== b.isHost) return a.isHost ? 1 : -1;
+      const aUnl = a.ownerUnlocked ? 1 : 0;
+      const bUnl = b.ownerUnlocked ? 1 : 0;
+      if (aUnl !== bUnl) return bUnl - aUnl;
+      const aTun = a.hostTunnel?.tunnelUrl ? 1 : 0;
+      const bTun = b.hostTunnel?.tunnelUrl ? 1 : 0;
+      if (aTun !== bTun) return bTun - aTun;
+      const aJoin = Date.parse(a.joinedAt || '') || 0;
+      const bJoin = Date.parse(b.joinedAt || '') || 0;
+      if (aJoin !== bJoin) return bJoin - aJoin;
+      const aUpd = Date.parse(a.hostTunnel?.updatedAt || '') || 0;
+      const bUpd = Date.parse(b.hostTunnel?.updatedAt || '') || 0;
+      if (aUpd !== bUpd) return bUpd - aUpd;
+      return String(a.roomId).localeCompare(String(b.roomId));
+    });
     return { status: 200, body: { ok: true, rooms: outRooms } };
   }
 
