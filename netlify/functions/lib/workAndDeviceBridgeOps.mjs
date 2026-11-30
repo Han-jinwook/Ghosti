@@ -279,28 +279,52 @@ function resolveCleanWorkMemberNickname(rawNick, fallbackHubNick, memberEmail) {
  * 2순위: 합류 시각(joined_at) 오름차순 (권한 PATCH 후 F5 시에도 순서 불변)
  * 3순위: 이메일(member_email) 사전순 오름차순
  */
-function sortAndMapWorkMembers(rawMembers, masterEmail, fallbackHostNickname = '') {
+function sortAndMapWorkMembers(rawMembers, masterEmail, fallbackHostNickname = '', memberProfiles = {}) {
   const cleanMaster = String(masterEmail || '').trim().toLowerCase();
+  const profMap = memberProfiles && typeof memberProfiles === 'object' ? memberProfiles : {};
   const byEmail = new Map();
   for (const m of Array.isArray(rawMembers) ? rawMembers : []) {
     const mEmail = String(m?.member_email || m?.email || '').trim().toLowerCase();
     if (!mEmail || !mEmail.includes('@')) continue;
     const isRoomMaster = Boolean(cleanMaster && mEmail === cleanMaster);
+    const prof = profMap[mEmail] && typeof profMap[mEmail] === 'object' ? profMap[mEmail] : null;
+    const realName = String(prof?.realName || m?.real_name || '').trim().slice(0, 20);
+    const jobTitle = String(prof?.jobTitle || m?.job_title || '').trim().slice(0, 20);
+    const composedProfileName = realName && jobTitle ? `${realName} ${jobTitle}` : '';
+    const approvalStatus = isRoomMaster
+      ? 'approved'
+      : prof?.approvalStatus === 'pending' || m?.approval_status === 'pending'
+      ? 'pending'
+      : 'approved';
     byEmail.set(mEmail, {
       email: mEmail,
-      nickname: resolveCleanWorkMemberNickname(
-        m.room_persona_nickname || m.nickname,
-        isRoomMaster ? fallbackHostNickname : '',
-        mEmail
-      ),
+      nickname:
+        composedProfileName ||
+        resolveCleanWorkMemberNickname(
+          m.room_persona_nickname || m.nickname,
+          isRoomMaster ? fallbackHostNickname : '',
+          mEmail
+        ),
+      realName: realName || undefined,
+      jobTitle: jobTitle || undefined,
+      approvalStatus,
+      requestedAt: prof?.requestedAt || undefined,
       role: normalizeWorkRoleFromDb(m.role, isRoomMaster),
       joinedAt: m.joined_at || m.joinedAt || null,
     });
   }
   if (cleanMaster && cleanMaster.includes('@') && !byEmail.has(cleanMaster)) {
+    const masterProf = profMap[cleanMaster] && typeof profMap[cleanMaster] === 'object' ? profMap[cleanMaster] : null;
+    const mReal = String(masterProf?.realName || '').trim().slice(0, 20);
+    const mTitle = String(masterProf?.jobTitle || '').trim().slice(0, 20);
     byEmail.set(cleanMaster, {
       email: cleanMaster,
-      nickname: resolveCleanWorkMemberNickname(fallbackHostNickname, '', cleanMaster),
+      nickname:
+        (mReal && mTitle ? `${mReal} ${mTitle}` : '') ||
+        resolveCleanWorkMemberNickname(fallbackHostNickname, '', cleanMaster),
+      realName: mReal || undefined,
+      jobTitle: mTitle || undefined,
+      approvalStatus: 'approved',
       role: 'master',
       joinedAt: null,
     });
@@ -400,6 +424,8 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
         masterServerName: '사내 방장 PC (S:)',
         promotedMasterEmail: '',
         backupServers: [],
+        requireHostApproval: false,
+        memberProfiles: {},
         deletedTombstones: {},
       }
     ),
@@ -415,6 +441,10 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
     p2pState?.deletedTombstones,
     tombFile?.deletedTombstones
   );
+  const rawProfiles =
+    p2pState?.memberProfiles && typeof p2pState.memberProfiles === 'object'
+      ? p2pState.memberProfiles
+      : {};
   return {
     state: {
       hostTunnelUrl: String(p2pState?.hostTunnelUrl || '').trim(),
@@ -423,6 +453,8 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
       masterServerName: String(p2pState?.masterServerName || '사내 방장 PC (S:)').slice(0, 48),
       promotedMasterEmail: String(p2pState?.promotedMasterEmail || '').trim().toLowerCase(),
       backupServers: Array.isArray(p2pState?.backupServers) ? p2pState.backupServers.slice(0, 2) : [],
+      requireHostApproval: Boolean(p2pState?.requireHostApproval),
+      memberProfiles: rawProfiles,
       deletedTombstones: mergedTombstones,
     },
     tombstones: mergedTombstones,
@@ -431,6 +463,10 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
 
 async function writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, nextState) {
   const cleanTombs = mergeWorkTombstones(nextState?.deletedTombstones, {});
+  const cleanProfiles =
+    nextState?.memberProfiles && typeof nextState.memberProfiles === 'object'
+      ? nextState.memberProfiles
+      : {};
   const payload = {
     updatedAt: new Date().toISOString(),
     hostTunnelUrl: String(nextState?.hostTunnelUrl || '').trim(),
@@ -439,6 +475,8 @@ async function writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, nextState)
     masterServerName: String(nextState?.masterServerName || '사내 방장 PC (S:)').slice(0, 48),
     promotedMasterEmail: String(nextState?.promotedMasterEmail || '').trim().toLowerCase(),
     backupServers: Array.isArray(nextState?.backupServers) ? nextState.backupServers.slice(0, 2) : [],
+    requireHostApproval: Boolean(nextState?.requireHostApproval),
+    memberProfiles: cleanProfiles,
     deletedTombstones: cleanTombs,
   };
   const [okState, okTomb] = await Promise.all([
@@ -1143,8 +1181,16 @@ export async function handleAuthedWorkAndDeviceAction({
           );
           const membersList = sortAndMapWorkMembers(
             existingCtx.members,
-            existingCtx.room.master_email
+            existingCtx.room.master_email,
+            '',
+            state.memberProfiles
           );
+          const myMapped = membersList.find((m) => m.email === email);
+          const myApprovalStatus = existingCtx.isMaster
+            ? 'approved'
+            : myMapped?.approvalStatus === 'pending'
+            ? 'pending'
+            : 'approved';
           const hostMem = membersList.find((m) => m.role === 'master');
           return {
             status: 200,
@@ -1155,15 +1201,20 @@ export async function handleAuthedWorkAndDeviceAction({
               hostNickname: hostMem?.nickname || '방장',
               role: existingCtx.isMaster ? 'host' : existingCtx.role,
               seatLimit: ownerGate.entitlement.workSeatLimit || 5,
+              requireHostApproval: Boolean(state.requireHostApproval),
+              myApprovalStatus,
               members: membersList,
-              deletedTombstones: tombstones,
-              hostTunnel: {
-                tunnelUrl: state.hostTunnelUrl,
-                accessKey: state.hostAccessKey,
-                updatedAt: state.hostUpdatedAt,
-                masterServerName: state.masterServerName,
-                backupServers: state.backupServers,
-              },
+              deletedTombstones: myApprovalStatus === 'pending' ? {} : tombstones,
+              hostTunnel:
+                myApprovalStatus === 'pending'
+                  ? undefined
+                  : {
+                      tunnelUrl: state.hostTunnelUrl,
+                      accessKey: state.hostAccessKey,
+                      updatedAt: state.hostUpdatedAt,
+                      masterServerName: state.masterServerName,
+                      backupServers: state.backupServers,
+                    },
             },
           };
         }
@@ -1201,7 +1252,15 @@ export async function handleAuthedWorkAndDeviceAction({
       effectiveMemberEmails.add(cleanMasterEmail);
     }
 
+    const { state, tombstones } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const reqRealName = String(body.realName || '').trim().slice(0, 20);
+    const reqJobTitle = String(body.jobTitle || '').trim().slice(0, 20);
+    const effectiveJoinNick =
+      reqRealName && reqJobTitle ? `${reqRealName} ${reqJobTitle}` : actorNick;
     const seatLimit = ownerGate.entitlement.workSeatLimit || 5;
+    let stateMutated = false;
+    const nextProfiles = { ...(state.memberProfiles || {}) };
+
     if (!isMaster && !existingMember) {
       if (effectiveMemberEmails.size >= seatLimit) {
         return {
@@ -1231,7 +1290,7 @@ export async function handleAuthedWorkAndDeviceAction({
             member_email: email,
             // 업무방 신규 초대 팀원은 기본 편집·업로드 허용(DB 'admin' = UI 'editor', CHECK 제약 100% 준수)
             role: targetDbRole,
-            room_persona_nickname: actorNick,
+            room_persona_nickname: effectiveJoinNick,
           }),
         }
       );
@@ -1243,9 +1302,16 @@ export async function handleAuthedWorkAndDeviceAction({
       members.push({
         member_email: email,
         role: insertedRow?.role || targetDbRole,
-        room_persona_nickname: insertedRow?.room_persona_nickname || actorNick,
+        room_persona_nickname: insertedRow?.room_persona_nickname || effectiveJoinNick,
         joined_at: insertedRow?.joined_at || new Date().toISOString(),
       });
+      nextProfiles[email] = {
+        realName: reqRealName,
+        jobTitle: reqJobTitle,
+        approvalStatus: state.requireHostApproval ? 'pending' : 'approved',
+        requestedAt: new Date().toISOString(),
+      };
+      stateMutated = true;
       // 초대 토큰 사용 횟수(used_count) 원자적 증가
       const nextUsed = Number(verified.invite.used_count || 0) + 1;
       await fetch(
@@ -1259,32 +1325,58 @@ export async function handleAuthedWorkAndDeviceAction({
           body: JSON.stringify({ used_count: nextUsed }),
         }
       );
-    } else if (
-      existingMember &&
-      actorNick &&
-      !isGenericPlaceholderWorkNick(actorNick) &&
-      existingMember.room_persona_nickname !== actorNick
-    ) {
-      existingMember.room_persona_nickname = actorNick;
-      await fetch(
-        `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&member_email=eq.${encodeURIComponent(email)}`,
-        {
-          method: 'PATCH',
-          headers: srvHeaders(serviceKey, {
-            'Content-Type': 'application/json',
-            Prefer: 'return=minimal',
-          }),
-          body: JSON.stringify({ room_persona_nickname: actorNick }),
-        }
-      ).catch(() => null);
+    } else if (existingMember) {
+      if (reqRealName && reqJobTitle) {
+        const prevProf = nextProfiles[email] || {};
+        nextProfiles[email] = {
+          ...prevProf,
+          realName: reqRealName,
+          jobTitle: reqJobTitle,
+          approvalStatus: isMaster
+            ? 'approved'
+            : prevProf.approvalStatus === 'pending'
+            ? 'pending'
+            : 'approved',
+        };
+        stateMutated = true;
+      }
+      if (
+        effectiveJoinNick &&
+        !isGenericPlaceholderWorkNick(effectiveJoinNick) &&
+        existingMember.room_persona_nickname !== effectiveJoinNick
+      ) {
+        existingMember.room_persona_nickname = effectiveJoinNick;
+        await fetch(
+          `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&member_email=eq.${encodeURIComponent(email)}`,
+          {
+            method: 'PATCH',
+            headers: srvHeaders(serviceKey, {
+              'Content-Type': 'application/json',
+              Prefer: 'return=minimal',
+            }),
+            body: JSON.stringify({ room_persona_nickname: effectiveJoinNick }),
+          }
+        ).catch(() => null);
+      }
     }
 
-    const { state, tombstones } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    if (stateMutated) {
+      state.memberProfiles = nextProfiles;
+      await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    }
+
     const membersList = sortAndMapWorkMembers(
       members,
       verified.room.master_email,
-      verified.hostNickname
+      verified.hostNickname,
+      state.memberProfiles
     );
+    const myMapped = membersList.find((m) => m.email === email);
+    const myApprovalStatus = isMaster
+      ? 'approved'
+      : myMapped?.approvalStatus === 'pending'
+      ? 'pending'
+      : 'approved';
     const myRole = isMaster
       ? 'host'
       : existingMember
@@ -1302,16 +1394,22 @@ export async function handleAuthedWorkAndDeviceAction({
         hostNickname: verified.hostNickname,
         role: myRole,
         seatLimit,
+        requireHostApproval: Boolean(state.requireHostApproval),
+        myApprovalStatus,
+        isNewMemberJoin: !isMaster && !existingMember,
         members: membersList,
-        deletedTombstones: tombstones,
-        hostTunnel: {
-          tunnelUrl: state.hostTunnelUrl,
-          accessKey: state.hostAccessKey,
-          updatedAt: state.hostUpdatedAt,
-          masterServerName: state.masterServerName,
-          promotedMasterEmail: state.promotedMasterEmail || undefined,
-          backupServers: state.backupServers,
-        },
+        deletedTombstones: myApprovalStatus === 'pending' ? {} : tombstones,
+        hostTunnel:
+          myApprovalStatus === 'pending'
+            ? undefined
+            : {
+                tunnelUrl: state.hostTunnelUrl,
+                accessKey: state.hostAccessKey,
+                updatedAt: state.hostUpdatedAt,
+                masterServerName: state.masterServerName,
+                promotedMasterEmail: state.promotedMasterEmail || undefined,
+                backupServers: state.backupServers,
+              },
       },
     };
   }
@@ -1468,9 +1566,21 @@ export async function handleAuthedWorkAndDeviceAction({
       if (isHost && !ownerGate.ok) {
         continue;
       }
-      const sortedMembers = sortAndMapWorkMembers(membersByRoomId.get(rId) || [], masterEmail);
-      const hostMember = sortedMembers.find((sm) => sm.role === 'master');
       const p2p = p2pByRoomId.get(rId);
+      const sortedMembers = sortAndMapWorkMembers(
+        membersByRoomId.get(rId) || [],
+        masterEmail,
+        '',
+        p2p?.state?.memberProfiles
+      );
+      const myMapped = sortedMembers.find((sm) => sm.email === email);
+      const myApprovalStatus = isHost
+        ? 'approved'
+        : myMapped?.approvalStatus === 'pending'
+        ? 'pending'
+        : 'approved';
+      const isPendingApproval = !isHost && myApprovalStatus === 'pending';
+      const hostMember = sortedMembers.find((sm) => sm.role === 'master');
       outRooms.push({
         roomId: rId,
         roomTitle: String(room.room_title || '우리팀 업무 공유방 (S:)'),
@@ -1482,10 +1592,12 @@ export async function handleAuthedWorkAndDeviceAction({
         ownerUnlocked: Boolean(ownerGate.ok),
         seatLimit: ownerGate.entitlement?.workSeatLimit || 5,
         lockReason: resolvedLockReason,
+        requireHostApproval: Boolean(p2p?.state?.requireHostApproval),
+        myApprovalStatus,
         members: sortedMembers,
-        deletedTombstones: ownerGate.ok ? p2p?.tombstones || {} : {},
+        deletedTombstones: ownerGate.ok && !isPendingApproval ? p2p?.tombstones || {} : {},
         hostTunnel:
-          ownerGate.ok && p2p?.state
+          ownerGate.ok && !isPendingApproval && p2p?.state
             ? {
                 tunnelUrl: p2p.state.hostTunnelUrl,
                 accessKey: p2p.state.hostAccessKey,
@@ -1715,7 +1827,19 @@ export async function handleAuthedWorkAndDeviceAction({
         }
       ).catch(() => null);
     }
-    const membersList = sortAndMapWorkMembers(ctx.members, ctx.room.master_email);
+    const membersList = sortAndMapWorkMembers(
+      ctx.members,
+      ctx.room.master_email,
+      '',
+      state.memberProfiles
+    );
+    const myMapped = membersList.find((m) => m.email === email);
+    const myApprovalStatus = ctx.isMaster
+      ? 'approved'
+      : myMapped?.approvalStatus === 'pending'
+      ? 'pending'
+      : 'approved';
+    const isPendingApproval = !ctx.isMaster && myApprovalStatus === 'pending';
     return {
       status: 200,
       body: {
@@ -1723,17 +1847,21 @@ export async function handleAuthedWorkAndDeviceAction({
         roomId,
         role: ctx.isMaster ? 'host' : ctx.role,
         seatLimit: ownerGate.entitlement.workSeatLimit || 5,
+        requireHostApproval: Boolean(state.requireHostApproval),
+        myApprovalStatus,
         members: membersList,
-        hostTunnel: {
-          tunnelUrl: state.hostTunnelUrl,
-          accessKey: state.hostAccessKey,
-          updatedAt: state.hostUpdatedAt,
-          masterServerName: state.masterServerName,
-          promotedMasterEmail: state.promotedMasterEmail || undefined,
-          backupServers: state.backupServers,
-        },
+        hostTunnel: isPendingApproval
+          ? undefined
+          : {
+              tunnelUrl: state.hostTunnelUrl,
+              accessKey: state.hostAccessKey,
+              updatedAt: state.hostUpdatedAt,
+              masterServerName: state.masterServerName,
+              promotedMasterEmail: state.promotedMasterEmail || undefined,
+              backupServers: state.backupServers,
+            },
         files: [], // Zero-Cloud: 서버에는 파일·본문을 0 Byte 보관하며 방장 PC 터널에서 직접 조회
-        deletedTombstones: tombstones,
+        deletedTombstones: isPendingApproval ? {} : tombstones,
         entitlement: ownerGate.entitlement,
       },
     };
@@ -2103,10 +2231,22 @@ export async function handleAuthedWorkAndDeviceAction({
       }
     }
 
+    const { state: rmState } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    if (rmState.memberProfiles && rmState.memberProfiles[targetEmail]) {
+      const nextProf = { ...rmState.memberProfiles };
+      delete nextProf[targetEmail];
+      rmState.memberProfiles = nextProf;
+      await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, rmState);
+    }
     const remainingRaw = (ctx.members || []).filter(
       (m) => String(m?.member_email || '').trim().toLowerCase() !== targetEmail
     );
-    const sortedMembers = sortAndMapWorkMembers(remainingRaw, ctx.room.master_email);
+    const sortedMembers = sortAndMapWorkMembers(
+      remainingRaw,
+      ctx.room.master_email,
+      '',
+      rmState.memberProfiles
+    );
     return {
       status: 200,
       body: {
@@ -2115,6 +2255,141 @@ export async function handleAuthedWorkAndDeviceAction({
         removedEmail: targetEmail,
         members: sortedMembers,
         ...(rotatedInviteToken ? { inviteToken: rotatedInviteToken } : {}),
+      },
+    };
+  }
+
+  if (action === 'work_set_room_settings') {
+    const roomId = String(body.roomId || '').trim();
+    const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email);
+    if (!ctx || !ctx.isMaster) {
+      return { status: 403, body: { ok: false, reason: 'ONLY_MASTER_CAN_UPDATE_SETTINGS' } };
+    }
+    const { state } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    state.requireHostApproval = Boolean(body.requireHostApproval);
+    await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        roomId,
+        requireHostApproval: state.requireHostApproval,
+      },
+    };
+  }
+
+  if (action === 'work_update_member_profile') {
+    const roomId = String(body.roomId || '').trim();
+    const realName = String(body.realName || '').trim().slice(0, 20);
+    const jobTitle = String(body.jobTitle || '').trim().slice(0, 20);
+    if (!roomId || !realName || !jobTitle) {
+      return { status: 400, body: { ok: false, reason: 'REAL_NAME_AND_JOB_TITLE_REQUIRED' } };
+    }
+    const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email);
+    if (!ctx) {
+      return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
+    }
+    const composedNick = `${realName} ${jobTitle}`;
+    await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&member_email=ilike.${encodeURIComponent(email)}`,
+      {
+        method: 'PATCH',
+        headers: srvHeaders(serviceKey, {
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        }),
+        body: JSON.stringify({ room_persona_nickname: composedNick }),
+      }
+    ).catch(() => null);
+    const { state } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const prevProf = (state.memberProfiles && state.memberProfiles[email]) || {};
+    state.memberProfiles = {
+      ...(state.memberProfiles || {}),
+      [email]: {
+        ...prevProf,
+        realName,
+        jobTitle,
+        approvalStatus: ctx.isMaster
+          ? 'approved'
+          : prevProf.approvalStatus === 'pending'
+          ? 'pending'
+          : 'approved',
+      },
+    };
+    await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    const updatedRaw = (ctx.members || []).map((m) =>
+      String(m?.member_email || '').trim().toLowerCase() === email
+        ? { ...m, room_persona_nickname: composedNick }
+        : m
+    );
+    const sortedMembers = sortAndMapWorkMembers(
+      updatedRaw,
+      ctx.room.master_email,
+      '',
+      state.memberProfiles
+    );
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        roomId,
+        realName,
+        jobTitle,
+        nickname: composedNick,
+        members: sortedMembers,
+      },
+    };
+  }
+
+  if (action === 'work_review_member_approval') {
+    const roomId = String(body.roomId || '').trim();
+    const targetEmail = String(body.memberEmail || '').trim().toLowerCase();
+    const decision = String(body.decision || '').trim().toLowerCase() === 'reject' ? 'reject' : 'approve';
+    if (!roomId || !targetEmail) {
+      return { status: 400, body: { ok: false, reason: 'MISSING_ROOM_OR_MEMBER_EMAIL' } };
+    }
+    const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email);
+    if (!ctx || !ctx.isMaster) {
+      return { status: 403, body: { ok: false, reason: 'ONLY_MASTER_CAN_REVIEW_APPROVAL' } };
+    }
+    const { state } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const nextProf = { ...(state.memberProfiles || {}) };
+    let nextRawMembers = [...(ctx.members || [])];
+    if (decision === 'reject') {
+      await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&member_email=ilike.${encodeURIComponent(targetEmail)}`,
+        {
+          method: 'DELETE',
+          headers: srvHeaders(serviceKey),
+        }
+      );
+      delete nextProf[targetEmail];
+      nextRawMembers = nextRawMembers.filter(
+        (m) => String(m?.member_email || '').trim().toLowerCase() !== targetEmail
+      );
+    } else {
+      const prev = nextProf[targetEmail] || {};
+      nextProf[targetEmail] = {
+        ...prev,
+        approvalStatus: 'approved',
+      };
+    }
+    state.memberProfiles = nextProf;
+    await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    const sortedMembers = sortAndMapWorkMembers(
+      nextRawMembers,
+      ctx.room.master_email,
+      '',
+      state.memberProfiles
+    );
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        roomId,
+        memberEmail: targetEmail,
+        decision,
+        members: sortedMembers,
       },
     };
   }

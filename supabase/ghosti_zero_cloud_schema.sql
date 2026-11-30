@@ -278,6 +278,7 @@ create table if not exists public.ghosti_lounge_rooms (
   master_outbound_tunnel_url text,
   master_pc_online boolean not null default true,
   host_retains_hide_permission boolean not null default true,
+  require_host_approval boolean not null default false,
   gpu_cloud_helper_until timestamptz,
   custom_watermark_text text,
   created_at timestamptz not null default now(),
@@ -306,8 +307,11 @@ create table if not exists public.ghosti_lounge_members (
   member_email text not null,
   passport_id uuid references public.ghosti_face_passports(passport_id) on delete set null,
   role text not null default 'member' check (role in ('master', 'admin', 'member')),
-  -- 해당 방에서 불릴 독립 호칭 (예: 처가방에서는 '👑 둘째사위', 동창회방에서는 '지우짱')
+  -- 해당 방에서 불릴 독립 호칭 (예: 업무 공유방 '한진욱 부장', 처가방 '👑 둘째사위')
   room_persona_nickname text not null,
+  real_name text,
+  job_title text,
+  approval_status text not null default 'approved' check (approval_status in ('approved', 'pending')),
   joined_at timestamptz not null default now(),
   unique (room_id, member_email)
 );

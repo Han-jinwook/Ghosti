@@ -61,6 +61,7 @@ import {
   removeWorkRoomMemberOnServer,
   resolveCleanWorkClientNickname,
   resolveCurrentWorkAccountEmail,
+  reviewWorkRoomMemberApprovalOnServer,
   sanitizeWorkLockOwner,
   saveCachedJoinedWorkRoomMeta,
   saveCachedLocalWorkMountMeta,
@@ -72,7 +73,9 @@ import {
   sortWorkRoomServerMembers,
   syncCachedMyWorkRoomMetaFromServer,
   syncPeerWorkLocksToLocalEngine,
+  updateWorkRoomMemberProfileOnServer,
   updateWorkRoomMemberRoleOnServer,
+  updateWorkRoomSettingsOnServer,
   uploadWorkFileToNativeSDrive,
   upsertWorkFilesToSupabase,
   type JoinedWorkRoomSummary,
@@ -142,6 +145,9 @@ function areWorkServerMembersEqual(
     if (
       a[i].email !== b[i].email ||
       a[i].nickname !== b[i].nickname ||
+      (a[i].realName || '') !== (b[i].realName || '') ||
+      (a[i].jobTitle || '') !== (b[i].jobTitle || '') ||
+      (a[i].approvalStatus || 'approved') !== (b[i].approvalStatus || 'approved') ||
       a[i].role !== b[i].role ||
       (a[i].joinedAt || '') !== (b[i].joinedAt || '')
     ) {
@@ -530,10 +536,71 @@ export const WorkLoungeB2BHub: React.FC = () => {
       (serverHostedRoomUnlocked && !isWorkTrialExpired)
   );
   const isJoinedInvitedMember = isAuthenticated && Boolean(joinedInvitedRoom);
+  const [requireHostApproval, setRequireHostApproval] = useState<boolean>(false);
+  const [togglingHostApproval, setTogglingHostApproval] = useState<boolean>(false);
+  const [myApprovalStatus, setMyApprovalStatus] = useState<'approved' | 'pending'>(() =>
+    readCachedJoinedWorkRoomMeta(merlinAuth?.email || undefined)?.myApprovalStatus === 'pending'
+      ? 'pending'
+      : 'approved'
+  );
+  const [inviteRealNameInput, setInviteRealNameInput] = useState<string>('');
+  const [inviteJobTitleInput, setInviteJobTitleInput] = useState<string>('');
+  const [submittedInviteProfile, setSubmittedInviteProfile] = useState<{
+    inviteKey: string;
+    realName: string;
+    jobTitle: string;
+  } | null>(null);
+  const [existingRealNameInput, setExistingRealNameInput] = useState<string>('');
+  const [existingJobTitleInput, setExistingJobTitleInput] = useState<string>('');
+  const [savingExistingProfile, setSavingExistingProfile] = useState<boolean>(false);
+  const [hostJoinAlert, setHostJoinAlert] = useState<{
+    email: string;
+    name: string;
+    approvalStatus: 'approved' | 'pending';
+  } | null>(null);
+  const knownHostMemberEmailsRef = useRef<Set<string> | null>(null);
+  const knownHostMemberRoomRef = useRef<string>('');
+
+  const myServerMemberRow = useMemo(() => {
+    const scope = resolveCurrentWorkAccountEmail(merlinAuth?.email || undefined);
+    if (!scope || scope === 'anonymous') return null;
+    return serverMembers.find((m) => m.email.toLowerCase() === scope) || null;
+  }, [merlinAuth?.email, serverMembers]);
+
+  const effectiveMyApprovalStatus: 'approved' | 'pending' =
+    !isJoinedInvitedMember
+      ? 'approved'
+      : myServerMemberRow?.approvalStatus === 'pending'
+      ? 'pending'
+      : myServerMemberRow?.approvalStatus === 'approved'
+      ? 'approved'
+      : myApprovalStatus;
+
+  const isMyApprovalPending = Boolean(isJoinedInvitedMember && effectiveMyApprovalStatus === 'pending');
+  const isOwnHostInviteClick = Boolean(
+    inviteMeta.hasWorkInvite &&
+      inviteMeta.roomId &&
+      readCachedMyWorkRoomMeta(merlinAuth?.email || undefined)?.roomId === inviteMeta.roomId
+  );
+  const activeInviteKey = `${inviteMeta.roomId}::${inviteMeta.inviteToken}`;
+  const needsInviteProfileInput = Boolean(
+    isPendingWorkInviteVerification &&
+      !isOwnHostInviteClick &&
+      (!submittedInviteProfile || submittedInviteProfile.inviteKey !== activeInviteKey)
+  );
+
   const isWorkUnlocked =
     isAuthenticated &&
     !isPendingWorkInviteVerification &&
+    !isMyApprovalPending &&
     (isJoinedInvitedMember ? !remoteRoomLockReason : isOwnWorkUnlocked);
+
+  const needsExistingMemberProfile = Boolean(
+    isWorkUnlocked &&
+      isJoinedInvitedMember &&
+      myServerMemberRow &&
+      (!myServerMemberRow.realName || !myServerMemberRow.jobTitle)
+  );
   const hasOwnExpiredHostVault = Boolean(
     isAuthenticated &&
       !isJoinedInvitedMember &&
@@ -865,6 +932,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
           }
           setMyRoomRole(invitedRoom.role);
           setRoomSeatLimit(invitedRoom.seatLimit || 5);
+          setRequireHostApproval(Boolean(invitedRoom.requireHostApproval));
+          setMyApprovalStatus(invitedRoom.myApprovalStatus === 'pending' ? 'pending' : 'approved');
           setRemoteRoomLockReason(
             invitedRoom.ownerUnlocked
               ? null
@@ -937,6 +1006,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
           }
           setMyRoomRole('host');
           setRoomSeatLimit(hostedRoom.seatLimit || 5);
+          setRequireHostApproval(Boolean(hostedRoom.requireHostApproval));
+          setMyApprovalStatus('approved');
           setRemoteRoomLockReason(
             hostedRoom.ownerUnlocked
               ? null
@@ -1059,6 +1130,173 @@ export const WorkLoungeB2BHub: React.FC = () => {
         : '✅ 업무 공유방 표시 이름을 기본 닉네임으로 되돌렸습니다.'
     );
   };
+
+  const handleToggleRequireHostApproval = useCallback(
+    async (nextEnabled: boolean) => {
+      if (!activeWorkRoomId || togglingHostApproval) return;
+      setTogglingHostApproval(true);
+      try {
+        const res = await updateWorkRoomSettingsOnServer({
+          roomId: activeWorkRoomId,
+          requireHostApproval: nextEnabled,
+        });
+        if (res.ok) {
+          setRequireHostApproval(Boolean(res.requireHostApproval));
+          showToast(
+            nextEnabled
+              ? '🔒 [방장 승인 후 열람]이 켜졌습니다. 신규 초대 팀원은 방장 승인 후 문서함이 열립니다.'
+              : '🔓 [방장 승인 후 열람]이 꺼졌습니다. 신규 초대 팀원은 실명·직책 입력 후 즉시 합류합니다.'
+          );
+        } else {
+          showToast('방 설정 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        }
+      } finally {
+        setTogglingHostApproval(false);
+      }
+    },
+    [activeWorkRoomId, showToast, togglingHostApproval]
+  );
+
+  const handleSaveWorkMemberProfile = useCallback(
+    async (realName: string, jobTitle: string): Promise<boolean> => {
+      const cleanReal = realName.trim().slice(0, 20);
+      const cleanTitle = jobTitle.trim().slice(0, 20);
+      if (!activeWorkRoomId || !cleanReal || !cleanTitle) {
+        showToast('실명과 직책을 모두 입력해 주세요.');
+        return false;
+      }
+      const res = await updateWorkRoomMemberProfileOnServer({
+        roomId: activeWorkRoomId,
+        realName: cleanReal,
+        jobTitle: cleanTitle,
+      });
+      if (!res.ok) {
+        showToast('실명·직책 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        return false;
+      }
+      const composed = res.nickname || `${cleanReal} ${cleanTitle}`;
+      setWorkDisplayName(composed);
+      try {
+        localStorage.setItem('ghosti_work_display_name_v1', composed);
+      } catch {
+        /* ignore */
+      }
+      if (Array.isArray(res.members) && res.members.length > 0) {
+        setServerMembers(res.members);
+        saveCachedServerMembers(activeWorkRoomId, res.members, merlinAuth?.email || undefined);
+        realtimeRef.current?.broadcastMembersUpdated(res.members);
+      }
+      showToast(`✅ 표시 이름이 '${composed}'(으)로 저장되었습니다.`);
+      return true;
+    },
+    [activeWorkRoomId, merlinAuth?.email, saveCachedServerMembers, showToast]
+  );
+
+  // 방장 화면: 신규 멤버 합류 또는 입장 승인 요청 감지 시 즉시 상단 알림 배너 & 토스트 표시
+  useEffect(() => {
+    if (!activeWorkRoomId || myRoomRole !== 'host' || isJoinedInvitedMember) {
+      return;
+    }
+    if (knownHostMemberRoomRef.current !== activeWorkRoomId) {
+      knownHostMemberRoomRef.current = activeWorkRoomId;
+      knownHostMemberEmailsRef.current = null;
+      setHostJoinAlert(null);
+    }
+    if (serverMembers.length === 0) return;
+
+    const myLow = resolveCurrentWorkAccountEmail(merlinAuth?.email || undefined);
+    if (knownHostMemberEmailsRef.current === null) {
+      knownHostMemberEmailsRef.current = new Set(
+        serverMembers.map((m) => m.email.toLowerCase())
+      );
+      const firstPending = serverMembers.find(
+        (m) => m.role !== 'master' && m.email.toLowerCase() !== myLow && m.approvalStatus === 'pending'
+      );
+      if (firstPending) {
+        setHostJoinAlert({
+          email: firstPending.email,
+          name: firstPending.nickname,
+          approvalStatus: 'pending',
+        });
+      }
+      return;
+    }
+
+    const prevSet = knownHostMemberEmailsRef.current;
+    const newlyArrived = serverMembers.filter(
+      (m) =>
+        m.role !== 'master' &&
+        m.email.toLowerCase() !== myLow &&
+        !prevSet.has(m.email.toLowerCase())
+    );
+    knownHostMemberEmailsRef.current = new Set(serverMembers.map((m) => m.email.toLowerCase()));
+    if (newlyArrived.length > 0) {
+      const latest = newlyArrived[newlyArrived.length - 1];
+      const status: 'approved' | 'pending' =
+        latest.approvalStatus === 'pending' ? 'pending' : 'approved';
+      setHostJoinAlert({
+        email: latest.email,
+        name: latest.nickname,
+        approvalStatus: status,
+      });
+      showToast(
+        status === 'pending'
+          ? `🔔 [${latest.nickname} (${latest.email})]님이 입장 승인을 요청했습니다.`
+          : `🔔 [${latest.nickname} (${latest.email})]님이 업무 공유방에 합류했습니다.`
+      );
+    }
+  }, [activeWorkRoomId, isJoinedInvitedMember, merlinAuth?.email, myRoomRole, serverMembers, showToast]);
+
+  // 승인 대기 중인 신규 팀원: 방장이 [승인] 또는 [거절]을 누르면 F5 없이 5초 내 자동 반영
+  useEffect(() => {
+    if (!isMyApprovalPending || !activeWorkRoomId || !isAuthenticated) return undefined;
+    let cancelled = false;
+    const pollApproval = async () => {
+      const st = await fetchWorkRoomAuthedState(activeWorkRoomId, '', {
+        skipBlockingTunnelFetch: true,
+      });
+      if (cancelled) return;
+      if (!st.ok) {
+        if (st.reason === 'NOT_A_WORK_ROOM_MEMBER') {
+          performKickedOrRemovedCleanup(
+            activeWorkRoomId,
+            joinedInvitedRoom?.roomTitle || '업무 공유방',
+            false
+          );
+          showToast('방장님이 입장 요청을 거절했거나 연결이 해제되었습니다.');
+        }
+        return;
+      }
+      if (Array.isArray(st.members)) {
+        setServerMembers(st.members);
+      }
+      if (st.myApprovalStatus === 'approved') {
+        setMyApprovalStatus('approved');
+        if (joinedInvitedRoom) {
+          const updated: JoinedWorkRoomSummary = {
+            ...joinedInvitedRoom,
+            myApprovalStatus: 'approved',
+          };
+          setJoinedInvitedRoom(updated);
+          saveCachedJoinedWorkRoomMeta(updated, merlinAuth?.email || undefined);
+        }
+        showToast('🎉 방장님이 입장을 승인했습니다! 이제 업무 공유방(S:)을 바로 이용할 수 있습니다.');
+      }
+    };
+    const timer = window.setInterval(() => void pollApproval(), 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [
+    activeWorkRoomId,
+    isAuthenticated,
+    isMyApprovalPending,
+    joinedInvitedRoom,
+    merlinAuth?.email,
+    performKickedOrRemovedCleanup,
+    showToast,
+  ]);
 
   const peerIdRef = useRef<string>(`peer_${Math.random().toString(36).slice(2, 10)}`);
 
@@ -1730,6 +1968,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return;
     }
     const inviteKey = `${inviteMeta.roomId}::${inviteMeta.inviteToken}`;
+    // 첫 입장(합류) 시 방장이 팀원을 한눈에 식별할 수 있도록 실명 + 직책 2칸 필수 입력을 먼저 받습니다
+    if (
+      !isOwnHostInviteClick &&
+      (!submittedInviteProfile || submittedInviteProfile.inviteKey !== inviteKey)
+    ) {
+      return;
+    }
     if (
       inFlightInviteKeyRef.current === inviteKey ||
       completedInviteKeyRef.current === inviteKey
@@ -1750,11 +1995,18 @@ export const WorkLoungeB2BHub: React.FC = () => {
     const reqRoomId = inviteMeta.roomId;
     const reqRoomTitle = inviteMeta.roomTitle;
     const reqHostNickname = inviteMeta.hostNickname;
+    const profileRealName = submittedInviteProfile?.realName || '';
+    const profileJobTitle = submittedInviteProfile?.jobTitle || '';
 
     void acceptWorkRoomInvite({
       inviteToken: reqInviteToken,
       roomId: reqRoomId,
-      nickname: resolveCleanWorkClientNickname(undefined, effectiveEmailAtCall),
+      nickname:
+        profileRealName && profileJobTitle
+          ? `${profileRealName} ${profileJobTitle}`
+          : resolveCleanWorkClientNickname(undefined, effectiveEmailAtCall),
+      ...(profileRealName ? { realName: profileRealName } : {}),
+      ...(profileJobTitle ? { jobTitle: profileJobTitle } : {}),
     })
       .then((accepted) => {
         if (unmountedRef.current) return;
@@ -1844,7 +2096,25 @@ export const WorkLoungeB2BHub: React.FC = () => {
         const nextRole = accepted.role || 'editor';
         setMyRoomRole(nextRole);
         if (accepted.seatLimit) setRoomSeatLimit(accepted.seatLimit);
+        setRequireHostApproval(Boolean(accepted.requireHostApproval));
+        const nextApproval: 'approved' | 'pending' =
+          nextRole === 'host'
+            ? 'approved'
+            : accepted.myApprovalStatus === 'pending'
+            ? 'pending'
+            : 'approved';
+        setMyApprovalStatus(nextApproval);
         setRemoteRoomLockReason(null);
+        if (profileRealName && profileJobTitle) {
+          const composed = `${profileRealName} ${profileJobTitle}`;
+          setWorkDisplayName(composed);
+          try {
+            const key = `ghosti_work_display_name::${(saveEmail || 'default').toLowerCase()}`;
+            localStorage.setItem(key, composed);
+          } catch {
+            /* ignore */
+          }
+        }
 
         if (targetRoomId && nextRole !== 'host') {
           const joinedSummary: JoinedWorkRoomSummary = {
@@ -1857,9 +2127,14 @@ export const WorkLoungeB2BHub: React.FC = () => {
             ownerUnlocked: true,
             seatLimit: accepted.seatLimit || 5,
             lockReason: null,
+            requireHostApproval: Boolean(accepted.requireHostApproval),
+            myApprovalStatus: nextApproval,
           };
           setJoinedInvitedRoom(joinedSummary);
           saveCachedJoinedWorkRoomMeta(joinedSummary, saveEmail);
+        }
+        if (nextApproval === 'pending') {
+          showToast('🔒 입장 승인 요청이 방장님께 전달되었습니다. 방장 승인 후 문서함이 열립니다.');
         }
         // 정식 DB 멤버(ghosti_lounge_members) 편입이 완료되는 즉시 일회성 초대 쿼리·sessionStorage 잔상을 소거
         // (이후 추방되더라도 옛 초대 배너·가짜 방장 카드가 남거나 F5로 재진입하는 현상 원천 차단)
@@ -1931,6 +2206,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
     authSyncTick,
     deviceEntitlement,
     isOwnWorkUnlocked,
+    isOwnHostInviteClick,
+    submittedInviteProfile,
     filterOutRecentlyKicked,
     saveCachedServerMembers,
     mergeAndPersistTombstones,
@@ -2022,6 +2299,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
         }
         setRemoteRoomLockReason(null);
         if (authed.seatLimit) setRoomSeatLimit(authed.seatLimit);
+        if (typeof authed.requireHostApproval === 'boolean') {
+          setRequireHostApproval(authed.requireHostApproval);
+        }
+        if (authed.myApprovalStatus) {
+          setMyApprovalStatus(authed.myApprovalStatus);
+        }
         if (inviteMeta.hasWorkInvite && inviteMeta.roomId === activeWorkRoomId) {
           clearActiveWorkRoomInviteMeta();
         }
@@ -2738,8 +3021,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
           id: m.email,
           email: m.email,
           name: isMe ? `${disambiguatedNick} (나)` : disambiguatedNick,
+          realName: m.realName,
+          jobTitle: m.jobTitle,
+          approvalStatus: isHost ? ('approved' as const) : (m.approvalStatus || 'approved'),
           dept: isHost
             ? '방장 PC (S: 서버 관리자)'
+            : m.approvalStatus === 'pending'
+            ? '방장 승인 대기 중'
             : isOnline
             ? 'S:\\ 실시간 직결 중'
             : '등록된 팀원',
@@ -3505,6 +3793,85 @@ export const WorkLoungeB2BHub: React.FC = () => {
             </button>
           </div>
         </div>
+      ) : needsInviteProfileInput ? (
+        <div
+          data-testid="work-invite-profile-gate-card"
+          className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col gap-4 max-w-xl"
+        >
+          <div className="flex flex-col gap-1.5">
+            <span className="inline-flex items-center self-start px-2.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11.5px] font-bold">
+              업무 공유방 첫 입장 · 실명·직책 필수 입력
+            </span>
+            <h3 className="text-[17.5px] text-slate-900 font-extrabold tracking-tight break-keep">
+              {inviteMeta.hostNickname}님이 초대한 [{inviteMeta.roomTitle}] 업무 공유방
+            </h3>
+            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+              방장님과 팀원이 서로를 한눈에 확인하고 안전하게 협업할 수 있도록 <b>실명</b>과 <b>직책</b>을 입력해 주세요.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[12px] font-bold text-slate-700">실명 *</span>
+              <input
+                type="text"
+                value={inviteRealNameInput}
+                onChange={(e) => setInviteRealNameInput(e.target.value)}
+                placeholder="예: 김민지"
+                maxLength={16}
+                autoFocus
+                data-testid="work-invite-realname-input"
+                className="px-3 py-2 rounded-lg bg-slate-50 focus:bg-white border border-slate-300 focus:border-teal-600 text-[13.5px] text-slate-900 outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[12px] font-bold text-slate-700">직책 *</span>
+              <input
+                type="text"
+                value={inviteJobTitleInput}
+                onChange={(e) => setInviteJobTitleInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && inviteRealNameInput.trim() && inviteJobTitleInput.trim()) {
+                    setSubmittedInviteProfile({
+                      inviteKey: activeInviteKey,
+                      realName: inviteRealNameInput.trim(),
+                      jobTitle: inviteJobTitleInput.trim(),
+                    });
+                  }
+                }}
+                placeholder="예: 대리, 팀장, 부장"
+                maxLength={16}
+                data-testid="work-invite-jobtitle-input"
+                className="px-3 py-2 rounded-lg bg-slate-50 focus:bg-white border border-slate-300 focus:border-teal-600 text-[13.5px] text-slate-900 outline-none"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="text-[12px] text-slate-500">
+              표시 이름:{' '}
+              <strong className="text-slate-800">
+                {inviteRealNameInput.trim() || '홍길동'} {inviteJobTitleInput.trim() || '대리'}
+              </strong>
+            </span>
+            <button
+              type="button"
+              disabled={!inviteRealNameInput.trim() || !inviteJobTitleInput.trim()}
+              data-testid="work-invite-profile-submit-btn"
+              onClick={() => {
+                const rName = inviteRealNameInput.trim();
+                const jTitle = inviteJobTitleInput.trim();
+                if (!rName || !jTitle) return;
+                setSubmittedInviteProfile({
+                  inviteKey: activeInviteKey,
+                  realName: rName,
+                  jobTitle: jTitle,
+                });
+              }}
+              className="px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-45 text-white text-[13px] font-bold cursor-pointer shadow-xs transition-colors"
+            >
+              실명·직책 등록하고 업무 공유방 합류
+            </button>
+          </div>
+        </div>
       ) : isPendingWorkInviteVerification ? (
         <div
           data-testid="work-invite-verifying-card"
@@ -3514,6 +3881,104 @@ export const WorkLoungeB2BHub: React.FC = () => {
           <span className="text-[13.5px] text-slate-700 font-semibold break-keep">
             초대받은 [{inviteMeta.roomTitle}] 업무 공유방의 정원 및 참여 권한을 확인하고 있습니다...
           </span>
+        </div>
+      ) : isMyApprovalPending ? (
+        <div
+          data-testid="work-pending-approval-card"
+          className="p-5 sm:p-6 rounded-2xl bg-white border border-amber-300 shadow-sm flex flex-col gap-3.5 max-w-xl"
+        >
+          <div className="flex flex-col gap-1.5">
+            <span className="inline-flex items-center self-start px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11.5px] font-bold">
+              🔒 방장 승인 대기 중
+            </span>
+            <h3 className="text-[17px] text-slate-900 font-extrabold tracking-tight break-keep">
+              [{joinedInvitedRoom?.roomTitle || inviteMeta.roomTitle}] 방장님의 입장 승인을 기다리고 있습니다
+            </h3>
+            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+              방장님이 <b>[승인]</b>을 누르는 즉시 이 화면이 자동으로 열리며 공용 폴더(S:) 문서를 함께 볼 수 있습니다.
+              (승인 전까지는 보안상 문서 목록과 S: 드라이브 연결이 차단됩니다)
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[12px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              신청 정보: <strong>{myServerMemberRow?.nickname || workDisplayName || actorNickname}</strong>{' '}
+              ({merlinAuth?.email})
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!activeWorkRoomId) return;
+                const rmRes = await removeWorkRoomMemberOnServer({ roomId: activeWorkRoomId });
+                if (rmRes.members) {
+                  realtimeRef.current?.broadcastMembersUpdated(rmRes.members);
+                }
+                performKickedOrRemovedCleanup(activeWorkRoomId, undefined, false);
+                showToast('입장 승인 요청을 취소했습니다.');
+              }}
+              className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-[11.5px] font-semibold cursor-pointer"
+            >
+              입장 요청 취소
+            </button>
+          </div>
+        </div>
+      ) : needsExistingMemberProfile ? (
+        <div
+          data-testid="work-existing-profile-gate-card"
+          className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col gap-4 max-w-xl"
+        >
+          <div className="flex flex-col gap-1.5">
+            <span className="inline-flex items-center self-start px-2.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11.5px] font-bold">
+              필수 안내 · 실명·직책 등록
+            </span>
+            <h3 className="text-[17px] text-slate-900 font-extrabold tracking-tight break-keep">
+              업무 공유방 이용을 위해 실명과 직책을 입력해 주세요
+            </h3>
+            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+              한 번만 입력해 두시면 방장님과 팀원 목록에 <b>실명 + 직책</b>(예: 김민지 대리)으로 깔끔하게 표시됩니다.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[12px] font-bold text-slate-700">실명 *</span>
+              <input
+                type="text"
+                value={existingRealNameInput}
+                onChange={(e) => setExistingRealNameInput(e.target.value)}
+                placeholder="예: 김민지"
+                maxLength={16}
+                autoFocus
+                className="px-3 py-2 rounded-lg bg-slate-50 focus:bg-white border border-slate-300 focus:border-teal-600 text-[13.5px] text-slate-900 outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[12px] font-bold text-slate-700">직책 *</span>
+              <input
+                type="text"
+                value={existingJobTitleInput}
+                onChange={(e) => setExistingJobTitleInput(e.target.value)}
+                placeholder="예: 대리, 팀장, 부장"
+                maxLength={16}
+                className="px-3 py-2 rounded-lg bg-slate-50 focus:bg-white border border-slate-300 focus:border-teal-600 text-[13.5px] text-slate-900 outline-none"
+              />
+            </label>
+          </div>
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              disabled={savingExistingProfile || !existingRealNameInput.trim() || !existingJobTitleInput.trim()}
+              onClick={async () => {
+                setSavingExistingProfile(true);
+                try {
+                  await handleSaveWorkMemberProfile(existingRealNameInput, existingJobTitleInput);
+                } finally {
+                  setSavingExistingProfile(false);
+                }
+              }}
+              className="px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-45 text-white text-[13px] font-bold cursor-pointer shadow-xs"
+            >
+              {savingExistingProfile ? '저장 중...' : '저장하고 문서함 열기'}
+            </button>
+          </div>
         </div>
       ) : isMobileOrStore && (!isAuthenticated || !activeWorkRoomId || !isWorkUnlocked) ? (
         <div
@@ -3609,6 +4074,78 @@ export const WorkLoungeB2BHub: React.FC = () => {
         </div>
       ) : (
         <>
+      {myRoomRole === 'host' && !isJoinedInvitedMember && hostJoinAlert && (
+        <div
+          data-testid="work-host-join-alert-banner"
+          className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 shadow-xs ${
+            hostJoinAlert.approvalStatus === 'pending'
+              ? 'bg-amber-50 border-amber-300 text-amber-950'
+              : 'bg-teal-50 border-teal-200 text-teal-950'
+          }`}
+        >
+          <span className="text-[13px] font-bold break-keep">
+            {hostJoinAlert.approvalStatus === 'pending'
+              ? `🔔 [${hostJoinAlert.name} (${hostJoinAlert.email})]님이 입장 승인을 요청했습니다.`
+              : `🔔 [${hostJoinAlert.name} (${hostJoinAlert.email})]님이 업무 공유방에 합류했습니다.`}
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hostJoinAlert.approvalStatus === 'pending' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!activeWorkRoomId) return;
+                    const res = await reviewWorkRoomMemberApprovalOnServer({
+                      roomId: activeWorkRoomId,
+                      memberEmail: hostJoinAlert.email,
+                      decision: 'approve',
+                    });
+                    if (res.ok && Array.isArray(res.members)) {
+                      setServerMembers(res.members);
+                      saveCachedServerMembers(activeWorkRoomId, res.members, merlinAuth?.email || undefined);
+                      realtimeRef.current?.broadcastMembersUpdated(res.members);
+                      setHostJoinAlert(null);
+                      showToast(`✓ ${hostJoinAlert.name}님의 입장을 승인했습니다.`);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-bold cursor-pointer"
+                >
+                  ✓ 승인
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!activeWorkRoomId) return;
+                    const res = await reviewWorkRoomMemberApprovalOnServer({
+                      roomId: activeWorkRoomId,
+                      memberEmail: hostJoinAlert.email,
+                      decision: 'reject',
+                    });
+                    if (res.ok && Array.isArray(res.members)) {
+                      setServerMembers(res.members);
+                      saveCachedServerMembers(activeWorkRoomId, res.members, merlinAuth?.email || undefined);
+                      realtimeRef.current?.broadcastMembersUpdated(res.members);
+                      setHostJoinAlert(null);
+                      showToast(`${hostJoinAlert.name}님의 입장 요청을 거절했습니다.`);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-[12px] font-semibold cursor-pointer"
+                >
+                  ✕ 거절
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setHostJoinAlert(null)}
+                className="px-3 py-1 rounded-lg bg-white hover:bg-teal-100 border border-teal-200 text-teal-900 text-[11.5px] font-bold cursor-pointer"
+              >
+                확인
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {seatLimitExceededNotice && (
         <div
           data-testid="work-room-seat-limit-banner"
@@ -3913,6 +4450,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 displayNameDraft={displayNameDraft}
                 setDisplayNameDraft={setDisplayNameDraft}
                 handleSaveWorkDisplayName={handleSaveWorkDisplayName}
+                requireHostApproval={requireHostApproval}
+                togglingHostApproval={togglingHostApproval}
+                onToggleRequireHostApproval={handleToggleRequireHostApproval}
+                onSaveWorkMemberProfile={handleSaveWorkMemberProfile}
               />
             </div>
           </div>
@@ -4239,6 +4780,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
             displayNameDraft={displayNameDraft}
             setDisplayNameDraft={setDisplayNameDraft}
             handleSaveWorkDisplayName={handleSaveWorkDisplayName}
+            requireHostApproval={requireHostApproval}
+            togglingHostApproval={togglingHostApproval}
+            onToggleRequireHostApproval={handleToggleRequireHostApproval}
+            onSaveWorkMemberProfile={handleSaveWorkMemberProfile}
           />
         )}
 

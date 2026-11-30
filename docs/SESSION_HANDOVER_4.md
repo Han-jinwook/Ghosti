@@ -7,7 +7,10 @@
 - **세션 창 제목**: `4귀신 업무공유UI정돈`
 
 ## 1. 금일(2026-11-30) 주요 확정 정책 및 해결 내역
-0. **방장 PC `S:` 휴지통 복원 파일 재삭제 무한 루프 및 목록 미노출 근본 해결 (`428f9ffd-2c1d-802a-ab1d-ce4011c8eb9a`)**
+0. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
+   - **SQL·서버 (`ghosti_zero_cloud_schema.sql`, `workAndDeviceBridgeOps.mjs`)**: `ghosti_lounge_rooms.require_host_approval`(기본 `false`) 및 `ghosti_lounge_members.real_name`/`job_title`/`approval_status` 정식 컬럼 반영, `work_set_room_settings` / `work_update_member_profile` / `work_review_member_approval` 엔드포인트 신설 및 `pending` 상태 멤버에 대한 터널 주소·문서 목록·`S:` 마운트 서버 원천 차단.
+   - **프론트 UI (`workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `WorkLoungeHostAdminPanels.tsx`)**: 첫 입장 및 실명·직책 미입력 기존 팀원 진입 시 2칸 필수 입력 카드(`work-invite-profile-gate-card` / `work-existing-profile-gate-card`), 내 카드 `[✏️ 이름 변경]` 2칸 편집, 방장 상단 합류·승인 요청 즉시 알림 배너(`work-host-join-alert-banner`) 및 `[🔒 방장 승인 후 열람]` 토글 + 승인 대기 요청 목록(`[✓ 승인]`/`[✕ 거절]`), 대기 팀원 5초 자동 해금 폴링까지 완결.
+1. **방장 PC `S:` 휴지통 복원 파일 재삭제 무한 루프 및 목록 미노출 근본 해결 (`428f9ffd-2c1d-802a-ab1d-ce4011c8eb9a`)**
    - **원인**: 과거 오삭제 기록(`deletedTombstones`)이 서버·로컬에 남은 상태에서 방장 PC 윈도우 `[휴지통]`에서 파일을 복원하면 윈도우가 예전 `mtime`을 유지하기 때문에, ① 방장 PC 자신이 `pullSyncRemoteWorkFilesToLocalSDrive`를 실행해 복원된 파일을 다시 휴지통으로 보내고, ② `mtime <= deletedAt + 5초` 조건에 걸려 방장 PC 목록에서도 숨겨지던 연쇄 버그 확인.
    - **4중 근본 수정 (`WorkLoungeB2BHub.tsx`, `workRoomSyncService.ts`, `workAndDeviceBridgeOps.mjs`, `plugin_paid_work_sdrive.py`)**: ① 방장 PC는 정본이므로 자기 자신에 대한 `pull-sync`·삭제 기록 역반영을 영구 차단(`isJoinedInvitedMember` 전용), ② 방장 PC 정본 디스크에 실존하는 파일은 `mtime`과 무관하게 항상 목록 노출 + 로컬/엔진/서버(`work_upsert_files`)의 낡은 삭제 기록 자동 소거, ③ 2호컴 터널 조회 시 방장 실존 파일의 낡은 삭제 기록 자동 무시, ④ Z-코어 `list_work_files`도 삭제 후 5초 경과 시 실존 파일 부활을 `now - deletedAt > 5초` 기준으로 자동 해제.
 1. **업무 파일 추가 시 `04_현장시공_도면_미디어` 임의 폴더 자동 생성 원천 차단 & `[4귀신]` 노션 감시병 필터 누락 수정 (`428f9ffd-2c1d-8078-8907-eef1324d8a72`)**

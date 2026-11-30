@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   removeWorkRoomMemberOnServer,
+  reviewWorkRoomMemberApprovalOnServer,
   updateWorkRoomMemberRoleOnServer,
   type WorkBackupServerNodeDto,
   type WorkBackupVersionItemDto,
@@ -11,6 +12,9 @@ export interface WorkTeamMemberViewItem {
   id: string;
   email: string;
   name: string;
+  realName?: string;
+  jobTitle?: string;
+  approvalStatus?: 'approved' | 'pending';
   dept: string;
   role: 'host' | 'editor' | 'viewer' | string;
   sDriveConnected: boolean;
@@ -66,6 +70,10 @@ export interface WorkLoungeHostAdminPanelsProps {
   displayNameDraft?: string;
   setDisplayNameDraft?: (draft: string) => void;
   handleSaveWorkDisplayName?: () => void;
+  requireHostApproval?: boolean;
+  togglingHostApproval?: boolean;
+  onToggleRequireHostApproval?: (nextEnabled: boolean) => Promise<void>;
+  onSaveWorkMemberProfile?: (realName: string, jobTitle: string) => Promise<boolean>;
 }
 
 export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps> = ({
@@ -113,6 +121,10 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
   displayNameDraft = '',
   setDisplayNameDraft,
   handleSaveWorkDisplayName,
+  requireHostApproval = false,
+  togglingHostApproval = false,
+  onToggleRequireHostApproval,
+  onSaveWorkMemberProfile,
 }) => {
   const [pendingKickMember, setPendingKickMember] = React.useState<WorkTeamMemberViewItem | null>(
     null
@@ -121,6 +133,50 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
   const [showVersionHistory, setShowVersionHistory] = React.useState<boolean>(false);
   const [selectedBackupMemberEmail, setSelectedBackupMemberEmail] = React.useState<string>('');
   const [promotingMasterNow, setPromotingMasterNow] = React.useState<boolean>(false);
+  const [reviewingEmail, setReviewingEmail] = React.useState<string>('');
+  const [realNameDraft, setRealNameDraft] = React.useState<string>('');
+  const [jobTitleDraft, setJobTitleDraft] = React.useState<string>('');
+  const [savingProfileNow, setSavingProfileNow] = React.useState<boolean>(false);
+
+  const pendingApprovalMembers = React.useMemo(
+    () => teamMembers.filter((m) => m.role !== 'host' && m.approvalStatus === 'pending'),
+    [teamMembers]
+  );
+  const approvedTeamMembers = React.useMemo(
+    () => teamMembers.filter((m) => m.role === 'host' || m.approvalStatus !== 'pending'),
+    [teamMembers]
+  );
+
+  const handleReviewApproval = async (
+    member: WorkTeamMemberViewItem,
+    decision: 'approve' | 'reject'
+  ) => {
+    if (!activeWorkRoomId || !member.email || reviewingEmail) return;
+    setReviewingEmail(member.email);
+    onMarkMemberMutation?.(decision === 'reject' ? member.email : undefined);
+    try {
+      const res = await reviewWorkRoomMemberApprovalOnServer({
+        roomId: activeWorkRoomId,
+        memberEmail: member.email,
+        decision,
+      });
+      onMarkMemberMutation?.(decision === 'reject' ? member.email : undefined);
+      if (res.ok && Array.isArray(res.members)) {
+        setServerMembers(res.members);
+        onPersistMembersCache?.(res.members);
+        onBroadcastMembersUpdated?.(res.members);
+        showToast(
+          decision === 'approve'
+            ? `✓ ${member.name}님의 업무 공유방 입장을 승인했습니다.`
+            : `${member.name}님의 입장 요청을 거절했습니다.`
+        );
+      } else {
+        showToast('승인 처리에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+      }
+    } finally {
+      setReviewingEmail('');
+    }
+  };
 
   const cleanCurrentEmail = currentUserEmail.trim().toLowerCase();
   const isCurrentPcDesignatedBackup = Boolean(
@@ -551,19 +607,111 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-col gap-0.5">
               <span className="text-[14px] text-slate-900 font-semibold">
-                팀원 권한 및 S: 드라이브 연결 관리 ({teamMembers.length}/{roomSeatLimit}명)
+                팀원 권한 및 S: 드라이브 연결 관리 ({approvedTeamMembers.length}/{roomSeatLimit}명)
               </span>
               <span className="text-[12px] text-slate-500">
                 방장 1인 구독으로 초대된 팀원은 추가 비용 없이 공용 드라이브를 함께 사용하며, 열람 중인 문서는 실시간으로 사용 중 표시됩니다.
               </span>
             </div>
             <span className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-medium">
-              정원 {teamMembers.length} / {roomSeatLimit}인
+              정원 {approvedTeamMembers.length} / {roomSeatLimit}인
             </span>
           </div>
 
+          {/* 방장 전용 보안 설정: [🔒 방장 승인 후 열람] 토글 (기본 OFF) */}
+          {myRoomRole === 'host' && onToggleRequireHostApproval && (
+            <div className="p-3 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                <span className="text-[12.5px] text-slate-900 font-bold">
+                  🔒 방장 승인 후 열람
+                </span>
+                <span className="text-[11.5px] text-slate-500 break-keep">
+                  {requireHostApproval
+                    ? '켜짐: 초대 링크로 실명·직책을 입력한 신규 팀원은 방장이 [승인] 버튼을 누를 때까지 문서 열람과 S: 연결이 차단됩니다.'
+                    : '꺼짐(기본): 초대 링크로 실명·직책을 입력하면 대기 없이 즉시 업무 공유방에 합류합니다.'}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={requireHostApproval}
+                disabled={togglingHostApproval}
+                data-testid="work-require-host-approval-toggle"
+                onClick={() => void onToggleRequireHostApproval(!requireHostApproval)}
+                className={`px-3 py-1.5 rounded-lg border text-[12px] font-bold cursor-pointer shrink-0 transition-colors disabled:opacity-50 ${
+                  requireHostApproval
+                    ? 'bg-teal-600 hover:bg-teal-700 border-teal-600 text-white'
+                    : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
+                }`}
+              >
+                {togglingHostApproval
+                  ? '저장 중...'
+                  : requireHostApproval
+                  ? 'ON (승인 후 열람)'
+                  : 'OFF (즉시 합류)'}
+              </button>
+            </div>
+          )}
+
+          {/* 방장 전용: 승인 대기 중인 신규 팀원 요청 목록 */}
+          {myRoomRole === 'host' && pendingApprovalMembers.length > 0 && (
+            <div
+              data-testid="work-pending-approval-list"
+              className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col gap-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] text-amber-950 font-extrabold">
+                  🔔 입장 승인 대기 요청 ({pendingApprovalMembers.length}명)
+                </span>
+                <span className="text-[11px] text-amber-800 font-medium">
+                  승인 전까지 문서 열람·S: 연결이 차단됩니다
+                </span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {pendingApprovalMembers.map((pm) => {
+                  const busy = reviewingEmail === pm.email;
+                  return (
+                    <div
+                      key={pm.id}
+                      className="p-2.5 rounded-lg bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-[13px] text-slate-900 font-bold truncate">
+                          {pm.name}
+                        </span>
+                        <span className="text-[11px] text-slate-500 font-mono truncate">
+                          {pm.email}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleReviewApproval(pm, 'approve')}
+                          data-testid={`work-approve-member-btn-${pm.email}`}
+                          className="px-3 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[11.5px] font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          ✓ 승인
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleReviewApproval(pm, 'reject')}
+                          data-testid={`work-reject-member-btn-${pm.email}`}
+                          className="px-2.5 py-1.5 rounded-md bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          ✕ 거절
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {teamMembers.map((member) => {
+            {approvedTeamMembers.map((member) => {
               const cleanCurEmail = currentUserEmail.trim().toLowerCase();
               const isMe = Boolean(
                 (cleanCurEmail && member.email.toLowerCase() === cleanCurEmail) ||
@@ -573,7 +721,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
               return (
               <div
                 key={member.id}
-                className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-2"
+                className="p-3 rounded-xl bg-white border border-slate-200 flex flex-col justify-between gap-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-col min-w-0">
@@ -582,7 +730,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                     </span>
                     <span className="text-[11px] text-slate-500 truncate">{member.dept}</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 text-[10.5px] font-medium shrink-0">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-700 text-[10.5px] font-medium shrink-0">
                     {member.role === 'host'
                       ? '👑 방장'
                       : isStoreAppMode
@@ -591,43 +739,75 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                   </span>
                 </div>
 
-                {/* 내 팀원 카드일 때 표시 이름+직책 변경 인라인 UI 제공 */}
+                {/* 내 팀원 카드일 때 실명 + 직책 2칸 변경 인라인 UI 제공 */}
                 {isMe && (
                   <div className="mt-1 p-2 rounded-lg bg-teal-50/70 border border-teal-200/80 flex flex-col gap-1.5">
                     {editingDisplayName ? (
-                      <div className="flex flex-col gap-1">
-                        <div className="flex items-center gap-1">
+                      <div className="flex flex-col gap-1.5">
+                        <div className="grid grid-cols-2 gap-1.5">
                           <input
                             type="text"
-                            value={displayNameDraft}
-                            onChange={(e) => setDisplayNameDraft?.(e.target.value)}
+                            value={realNameDraft}
+                            onChange={(e) => setRealNameDraft(e.target.value)}
+                            placeholder="실명 (예: 김민지)"
+                            maxLength={16}
+                            autoFocus
+                            className="px-2 py-1 rounded bg-white border border-teal-300 text-[12px] text-slate-900 placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-teal-500"
+                          />
+                          <input
+                            type="text"
+                            value={jobTitleDraft}
+                            onChange={(e) => setJobTitleDraft(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSaveWorkDisplayName?.();
                               if (e.key === 'Escape') setEditingDisplayName?.(false);
                             }}
-                            placeholder="이름 + 직책 (예: 김민수 팀장)"
-                            maxLength={24}
-                            autoFocus
-                            className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-teal-300 text-[12px] text-slate-900 placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-teal-500"
+                            placeholder="직책 (예: 대리)"
+                            maxLength={16}
+                            className="px-2 py-1 rounded bg-white border border-teal-300 text-[12px] text-slate-900 placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-teal-500"
                           />
-                          <button
-                            type="button"
-                            onClick={() => handleSaveWorkDisplayName?.()}
-                            className="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-700 text-white text-[11.5px] font-bold cursor-pointer shrink-0 shadow-xs"
-                          >
-                            저장
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingDisplayName?.(false)}
-                            className="px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-[11.5px] font-medium cursor-pointer shrink-0"
-                          >
-                            취소
-                          </button>
                         </div>
-                        <span className="text-[10px] text-teal-700 break-keep">
-                          팀원들에게 공유되는 내 표시 이름입니다.
-                        </span>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[10.5px] text-teal-700 truncate">
+                            표시: {realNameDraft.trim() || '실명'} {jobTitleDraft.trim() || '직책'}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={
+                                savingProfileNow ||
+                                !realNameDraft.trim() ||
+                                !jobTitleDraft.trim()
+                              }
+                              onClick={async () => {
+                                const rName = realNameDraft.trim();
+                                const jTitle = jobTitleDraft.trim();
+                                if (!rName || !jTitle) return;
+                                if (onSaveWorkMemberProfile) {
+                                  setSavingProfileNow(true);
+                                  try {
+                                    const ok = await onSaveWorkMemberProfile(rName, jTitle);
+                                    if (ok) setEditingDisplayName?.(false);
+                                  } finally {
+                                    setSavingProfileNow(false);
+                                  }
+                                } else {
+                                  setDisplayNameDraft?.(`${rName} ${jTitle}`);
+                                  handleSaveWorkDisplayName?.();
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-45"
+                            >
+                              {savingProfileNow ? '저장 중' : '저장'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingDisplayName?.(false)}
+                              className="px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-medium cursor-pointer"
+                            >
+                              취소
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     ) : (
                       <div className="flex items-center justify-between gap-2">
@@ -636,12 +816,23 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                             내 표시 이름: {actorNickname || workDisplayName || '기본 닉네임'}
                           </span>
                           <span className="text-[10px] text-teal-600 leading-snug break-keep">
-                            이름과 직책을 적어두면 팀원 구분이 쉬워집니다
+                            실명과 직책으로 팀원들에게 표시됩니다
                           </span>
                         </div>
                         <button
                           type="button"
                           onClick={() => {
+                            const curParts = (
+                              member.realName && member.jobTitle
+                                ? `${member.realName} ${member.jobTitle}`
+                                : workDisplayName || actorNickname || ''
+                            )
+                              .trim()
+                              .split(/\s+/);
+                            setRealNameDraft(member.realName || curParts[0] || '');
+                            setJobTitleDraft(
+                              member.jobTitle || (curParts.length > 1 ? curParts.slice(1).join(' ') : '')
+                            );
                             setDisplayNameDraft?.(workDisplayName || actorNickname);
                             setEditingDisplayName?.(true);
                           }}

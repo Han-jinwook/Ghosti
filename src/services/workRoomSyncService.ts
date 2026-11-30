@@ -92,6 +92,10 @@ export interface WorkHostTunnelEndpointDto {
 export interface WorkRoomServerMemberDto {
   email: string;
   nickname: string;
+  realName?: string;
+  jobTitle?: string;
+  approvalStatus?: 'approved' | 'pending';
+  requestedAt?: string;
   role: 'master' | 'editor' | 'viewer';
   joinedAt?: string | null;
 }
@@ -1056,6 +1060,8 @@ export async function acceptWorkRoomInvite(opts: {
   inviteToken: string;
   roomId?: string;
   nickname: string;
+  realName?: string;
+  jobTitle?: string;
 }): Promise<{
   ok: boolean;
   roomId?: string;
@@ -1064,6 +1070,9 @@ export async function acceptWorkRoomInvite(opts: {
   role?: 'host' | 'editor' | 'viewer';
   seatLimit?: number;
   currentMemberCount?: number;
+  requireHostApproval?: boolean;
+  myApprovalStatus?: 'approved' | 'pending';
+  isNewMemberJoin?: boolean;
   members?: WorkRoomServerMemberDto[];
   deletedTombstones?: WorkDeletedTombstoneMap;
   hostTunnel?: WorkHostTunnelEndpointDto;
@@ -1075,6 +1084,8 @@ export async function acceptWorkRoomInvite(opts: {
   if ((!cleanTok && !cleanRoomId) || !hasAuthenticatedHubAccountSession()) {
     return { ok: false };
   }
+  const cleanRealName = (opts.realName || '').trim().slice(0, 20);
+  const cleanJobTitle = (opts.jobTitle || '').trim().slice(0, 20);
   const res = await callGhostiServerBridge<{
     roomId?: string;
     roomTitle?: string;
@@ -1082,6 +1093,9 @@ export async function acceptWorkRoomInvite(opts: {
     role?: 'host' | 'editor' | 'viewer';
     seatLimit?: number;
     currentMemberCount?: number;
+    requireHostApproval?: boolean;
+    myApprovalStatus?: 'approved' | 'pending';
+    isNewMemberJoin?: boolean;
     members?: WorkRoomServerMemberDto[];
     deletedTombstones?: WorkDeletedTombstoneMap;
     hostTunnel?: WorkHostTunnelEndpointDto;
@@ -1090,9 +1104,14 @@ export async function acceptWorkRoomInvite(opts: {
   }>('work_accept_invite', {
     inviteToken: cleanTok,
     ...(cleanRoomId ? { roomId: cleanRoomId } : {}),
-    nickname: resolveCleanWorkClientNickname(opts.nickname),
+    nickname:
+      cleanRealName && cleanJobTitle
+        ? `${cleanRealName} ${cleanJobTitle}`
+        : resolveCleanWorkClientNickname(opts.nickname),
+    ...(cleanRealName ? { realName: cleanRealName } : {}),
+    ...(cleanJobTitle ? { jobTitle: cleanJobTitle } : {}),
   });
-  if (res.ok && res.roomId && res.hostTunnel?.tunnelUrl) {
+  if (res.ok && res.roomId && res.hostTunnel?.tunnelUrl && res.myApprovalStatus !== 'pending') {
     setActiveHostTunnelSession(res.roomId, res.hostTunnel);
   }
   const sortedMembers = Array.isArray(res.members)
@@ -1106,6 +1125,9 @@ export async function acceptWorkRoomInvite(opts: {
     role: res.role,
     seatLimit: res.seatLimit,
     currentMemberCount: res.currentMemberCount,
+    requireHostApproval: Boolean(res.requireHostApproval),
+    myApprovalStatus: res.myApprovalStatus === 'pending' ? 'pending' : 'approved',
+    isNewMemberJoin: Boolean(res.isNewMemberJoin),
     members: sortedMembers,
     deletedTombstones: normalizeWorkTombstoneMap(res.deletedTombstones),
     hostTunnel: res.hostTunnel,
@@ -1124,6 +1146,8 @@ export interface JoinedWorkRoomSummary {
   ownerUnlocked: boolean;
   seatLimit: number;
   lockReason: string | null;
+  requireHostApproval?: boolean;
+  myApprovalStatus?: 'approved' | 'pending';
   members?: WorkRoomServerMemberDto[];
   deletedTombstones?: WorkDeletedTombstoneMap;
   hostTunnel?: WorkHostTunnelEndpointDto;
@@ -1182,6 +1206,8 @@ export function readCachedJoinedWorkRoomMeta(accountEmail?: string): JoinedWorkR
       ownerUnlocked: parsed.ownerUnlocked !== false,
       seatLimit: Number(parsed.seatLimit || 5),
       lockReason: parsed.lockReason || null,
+      requireHostApproval: Boolean(parsed.requireHostApproval),
+      myApprovalStatus: parsed.myApprovalStatus === 'pending' ? 'pending' : 'approved',
     };
   } catch {
     return null;
@@ -1208,6 +1234,8 @@ export function saveCachedJoinedWorkRoomMeta(
         ownerUnlocked: summary.ownerUnlocked,
         seatLimit: summary.seatLimit,
         lockReason: summary.lockReason,
+        requireHostApproval: Boolean(summary.requireHostApproval),
+        myApprovalStatus: summary.myApprovalStatus === 'pending' ? 'pending' : 'approved',
       })
     );
   } catch {
@@ -3083,6 +3111,8 @@ export async function fetchWorkRoomAuthedState(
   ok: boolean;
   role?: 'host' | 'editor' | 'viewer';
   seatLimit?: number;
+  requireHostApproval?: boolean;
+  myApprovalStatus?: 'approved' | 'pending';
   members?: WorkRoomServerMemberDto[];
   hostTunnel?: WorkHostTunnelEndpointDto;
   docs: WorkLoungeDocDto[];
@@ -3096,6 +3126,8 @@ export async function fetchWorkRoomAuthedState(
   const res = await callGhostiServerBridge<{
     role?: 'host' | 'editor' | 'viewer';
     seatLimit?: number;
+    requireHostApproval?: boolean;
+    myApprovalStatus?: 'approved' | 'pending';
     members?: WorkRoomServerMemberDto[];
     hostTunnel?: WorkHostTunnelEndpointDto;
     files?: Array<Record<string, unknown>>;
@@ -3123,7 +3155,7 @@ export async function fetchWorkRoomAuthedState(
     ? sortWorkRoomServerMembers(res.members)
     : undefined;
   let tunnelDocs: WorkLoungeDocDto[] = [];
-  if (res.hostTunnel?.tunnelUrl) {
+  if (res.hostTunnel?.tunnelUrl && res.myApprovalStatus !== 'pending') {
     setActiveHostTunnelSession(roomId, res.hostTunnel);
     // skipBlockingTunnelFetch 활성화 시 팀원 목록(members)·권한을 0ms 먼저 반환하고 터널 파일 조회는 비동기로 분리
     if (!opts?.skipBlockingTunnelFetch && (!zCoreBridge.isConnected || res.role !== 'host')) {
@@ -3141,10 +3173,99 @@ export async function fetchWorkRoomAuthedState(
     ok: true,
     role: res.role,
     seatLimit: res.seatLimit,
+    requireHostApproval: Boolean(res.requireHostApproval),
+    myApprovalStatus: res.myApprovalStatus === 'pending' ? 'pending' : 'approved',
     members: sortedMembers,
     hostTunnel: res.hostTunnel,
     docs: tunnelDocs,
     deletedTombstones: tombstones,
+  };
+}
+
+export async function updateWorkRoomSettingsOnServer(opts: {
+  roomId: string;
+  requireHostApproval: boolean;
+}): Promise<{ ok: boolean; requireHostApproval?: boolean; reason?: string }> {
+  if (!opts.roomId || !hasAuthenticatedHubAccountSession()) return { ok: false };
+  const res = await callGhostiServerBridge<{
+    requireHostApproval?: boolean;
+    reason?: string;
+  }>('work_set_room_settings', {
+    roomId: opts.roomId,
+    requireHostApproval: Boolean(opts.requireHostApproval),
+  });
+  return {
+    ok: Boolean(res.ok),
+    requireHostApproval: Boolean(res.requireHostApproval),
+    reason: res.reason,
+  };
+}
+
+export async function updateWorkRoomMemberProfileOnServer(opts: {
+  roomId: string;
+  realName: string;
+  jobTitle: string;
+}): Promise<{
+  ok: boolean;
+  realName?: string;
+  jobTitle?: string;
+  nickname?: string;
+  members?: WorkRoomServerMemberDto[];
+  reason?: string;
+}> {
+  const realName = (opts.realName || '').trim().slice(0, 20);
+  const jobTitle = (opts.jobTitle || '').trim().slice(0, 20);
+  if (!opts.roomId || !realName || !jobTitle || !hasAuthenticatedHubAccountSession()) {
+    return { ok: false, reason: 'REAL_NAME_AND_JOB_TITLE_REQUIRED' };
+  }
+  const res = await callGhostiServerBridge<{
+    realName?: string;
+    jobTitle?: string;
+    nickname?: string;
+    members?: WorkRoomServerMemberDto[];
+    reason?: string;
+  }>('work_update_member_profile', {
+    roomId: opts.roomId,
+    realName,
+    jobTitle,
+  });
+  return {
+    ok: Boolean(res.ok),
+    realName: res.realName,
+    jobTitle: res.jobTitle,
+    nickname: res.nickname,
+    members: Array.isArray(res.members) ? sortWorkRoomServerMembers(res.members) : undefined,
+    reason: res.reason,
+  };
+}
+
+export async function reviewWorkRoomMemberApprovalOnServer(opts: {
+  roomId: string;
+  memberEmail: string;
+  decision: 'approve' | 'reject';
+}): Promise<{
+  ok: boolean;
+  decision?: 'approve' | 'reject';
+  members?: WorkRoomServerMemberDto[];
+  reason?: string;
+}> {
+  if (!opts.roomId || !opts.memberEmail || !hasAuthenticatedHubAccountSession()) {
+    return { ok: false };
+  }
+  const res = await callGhostiServerBridge<{
+    decision?: 'approve' | 'reject';
+    members?: WorkRoomServerMemberDto[];
+    reason?: string;
+  }>('work_review_member_approval', {
+    roomId: opts.roomId,
+    memberEmail: opts.memberEmail.trim().toLowerCase(),
+    decision: opts.decision,
+  });
+  return {
+    ok: Boolean(res.ok),
+    decision: res.decision,
+    members: Array.isArray(res.members) ? sortWorkRoomServerMembers(res.members) : undefined,
+    reason: res.reason,
   };
 }
 
