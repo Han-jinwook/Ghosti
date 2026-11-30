@@ -491,7 +491,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
                       }),
                     });
                     useSaySeeStore.setState({
-                      lastQuarantineToast: '사진을 PC 클립보드(Ctrl+V)에 다시 담았습니다.',
+                      lastQuarantineToast: '사진을 PC에 다시 복사했습니다. 바로 붙여넣기(Ctrl+V)하세요.',
                     });
                   } catch {
                     /* ignore */
@@ -501,7 +501,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
                 }}
                 className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
               >
-                {reloadingPhotoClip ? '장전 중...' : 'Ctrl+V 다시 담기'}
+                {reloadingPhotoClip ? '복사 중...' : '다시 복사하기'}
               </button>
             )}
             <button

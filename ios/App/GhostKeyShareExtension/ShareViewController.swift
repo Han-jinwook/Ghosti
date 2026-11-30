@@ -22,7 +22,7 @@ class ShareViewController: UIViewController {
         view.addSubview(cardView)
 
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        statusLabel.text = "💻 PC(Ctrl+V)로 바로 전송 중…"
+        statusLabel.text = "💻 PC로 바로 전송 중…"
         statusLabel.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
         statusLabel.textColor = .white
         statusLabel.textAlignment = .center
@@ -151,7 +151,7 @@ class ShareViewController: UIViewController {
         // 1순위: 사진·스크린샷 공유 직송 (갤러리·카톡 [공유] ➔ [귀신같이] 2탭)
         if !imageProviders.isEmpty {
             DispatchQueue.main.async {
-                self.statusLabel.text = "🖼️ 사진을 PC(Ctrl+V)로 전송 중…"
+                self.statusLabel.text = "🖼️ 사진을 PC로 전송 중…"
             }
             let group = DispatchGroup()
             var anyOk = false

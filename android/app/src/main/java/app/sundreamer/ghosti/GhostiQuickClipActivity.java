@@ -83,12 +83,24 @@ public class GhostiQuickClipActivity extends Activity {
                 finishSilently();
                 return;
             }
-            Toast.makeText(getApplicationContext(), "💻 사진을 PC(Ctrl+V)로 바로 보냈습니다!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getApplicationContext(), "💻 사진을 PC로 보내는 중입니다…", Toast.LENGTH_SHORT).show();
             final android.content.Context appCtx = getApplicationContext();
+            final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
             new Thread(() -> {
+                int okCount = 0;
                 for (RawSharedImage raw : capturedImages) {
-                    encodeAndDispatchPhoto(appCtx, raw);
+                    if (encodeAndDispatchPhoto(appCtx, raw)) {
+                        okCount++;
+                    }
                 }
+                final int sent = okCount;
+                mainHandler.post(() -> {
+                    if (sent > 0) {
+                        Toast.makeText(appCtx, "✅ 사진을 PC로 바로 보냈습니다!", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(appCtx, "⚠️ 사진 전송에 실패했습니다. 앱 로그인 상태를 확인해 주세요.", Toast.LENGTH_SHORT).show();
+                    }
+                });
             }, "ghosti-quick-photo-send").start();
             finishSilently();
             return;
@@ -115,7 +127,7 @@ public class GhostiQuickClipActivity extends Activity {
             text,
             GhostiSharedClipboardStore.defaultDeviceLabel() + " (PC로 보내기)"
         );
-        Toast.makeText(getApplicationContext(), "💻 PC 클립보드(Ctrl+V)로 바로 보냈습니다!", Toast.LENGTH_SHORT).show();
+        Toast.makeText(getApplicationContext(), "💻 PC로 바로 보냈습니다!", Toast.LENGTH_SHORT).show();
         finishSilently();
     }
 
@@ -200,14 +212,14 @@ public class GhostiQuickClipActivity extends Activity {
         return "phone_share_" + System.currentTimeMillis() + ".jpg";
     }
 
-    private static void encodeAndDispatchPhoto(android.content.Context appCtx, RawSharedImage raw) {
+    private static boolean encodeAndDispatchPhoto(android.content.Context appCtx, RawSharedImage raw) {
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(raw.bytes, 0, raw.bytes.length, bounds);
             int origW = bounds.outWidth;
             int origH = bounds.outHeight;
-            if (origW <= 0 || origH <= 0) return;
+            if (origW <= 0 || origH <= 0) return false;
 
             int rotationDeg = 0;
             try {
@@ -219,19 +231,19 @@ public class GhostiQuickClipActivity extends Activity {
             } catch (Throwable ignored) {
             }
 
-            // 스크린샷·표 글자 선명도를 완벽 유지하면서 0.2초 전송이 가능한 최대 2560px 고선명 인코딩
+            // 스크린샷·표 글자 선명도를 유지하면서 Netlify 6MB 한도를 절대 넘지 않도록 최대 1920px + 2.2MB 가드
             int maxDim = Math.max(origW, origH);
             int sample = 1;
-            while ((maxDim / sample) > 3600) {
+            while ((maxDim / sample) > 3200) {
                 sample *= 2;
             }
             BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
             decodeOpts.inSampleSize = sample;
             Bitmap bmp = BitmapFactory.decodeByteArray(raw.bytes, 0, raw.bytes.length, decodeOpts);
-            if (bmp == null) return;
+            if (bmp == null) return false;
 
             int curMax = Math.max(bmp.getWidth(), bmp.getHeight());
-            float scale = curMax > 2560 ? (2560f / (float) curMax) : 1.0f;
+            float scale = curMax > 1920 ? (1920f / (float) curMax) : 1.0f;
             if (rotationDeg != 0 || scale < 0.999f) {
                 Matrix m = new Matrix();
                 if (scale < 0.999f) m.postScale(scale, scale);
@@ -245,7 +257,7 @@ public class GhostiQuickClipActivity extends Activity {
 
             int outW = bmp.getWidth();
             int outH = bmp.getHeight();
-            boolean preferPng = raw.mimeType != null && raw.mimeType.contains("png") && raw.bytes.length <= (2200 * 1024) && rotationDeg == 0 && scale >= 0.999f;
+            boolean preferPng = raw.mimeType != null && raw.mimeType.contains("png") && raw.bytes.length <= (1800 * 1024) && rotationDeg == 0 && scale >= 0.999f;
             byte[] sendBytes;
             String sendMime;
             String sendName = raw.fileName;
@@ -255,8 +267,13 @@ public class GhostiQuickClipActivity extends Activity {
                 if (!sendName.toLowerCase().endsWith(".png")) sendName = sendName + ".png";
             } else {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                bmp.compress(Bitmap.CompressFormat.JPEG, 90, out);
+                bmp.compress(Bitmap.CompressFormat.JPEG, 84, out);
                 sendBytes = out.toByteArray();
+                if (sendBytes.length > (2200 * 1024)) {
+                    out.reset();
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 70, out);
+                    sendBytes = out.toByteArray();
+                }
                 sendMime = "image/jpeg";
                 if (!sendName.toLowerCase().endsWith(".jpg") && !sendName.toLowerCase().endsWith(".jpeg")) {
                     int dot = sendName.lastIndexOf('.');
@@ -265,8 +282,9 @@ public class GhostiQuickClipActivity extends Activity {
             }
             bmp.recycle();
 
-            GhostiNativeClipboardSync.pushPhotoToPcSync(appCtx, sendBytes, sendName, sendMime, outW, outH);
+            return GhostiNativeClipboardSync.pushPhotoToPcSync(appCtx, sendBytes, sendName, sendMime, outW, outH);
         } catch (Throwable ignored) {
+            return false;
         }
     }
 }
