@@ -52,6 +52,67 @@ import { ExternalDrivePromptBanner } from './ExternalDrivePromptBanner';
 
 const STAGE1_ROLLING_INTERVAL_MS = 180_000;
 
+function extractItemDriveLetter(item: unknown): string {
+  if (!item || typeof item !== 'object') return 'C';
+  const rec = item as Record<string, unknown>;
+  const pathCandidates = [
+    rec.fullPath,
+    rec.filePath,
+    rec.localPath,
+    rec.path,
+    rec.deviceSource,
+    rec.locationKo,
+  ];
+  for (const cand of pathCandidates) {
+    const s = String(cand || '').trim();
+    if (!s) continue;
+    const mPath = s.match(/^([A-Za-z]):[\\/]/);
+    if (mPath) return mPath[1].toUpperCase();
+    const mBadge = s.match(/(?:^|[\s🔌])([A-Za-z]):(?:\s|\\|$)/);
+    if (mBadge) return mBadge[1].toUpperCase();
+    const mKor = s.match(/\b([A-Za-z])\s*드라이브/i);
+    if (mKor) return mKor[1].toUpperCase();
+    if (/구글\s*드라이브|google\s*drive/i.test(s)) return 'G';
+  }
+  return 'C';
+}
+
+function formatDriveFilterOptionLabel(letter: string): string {
+  const up = letter.toUpperCase();
+  if (up === 'ALL') return '전체 드라이브';
+  if (up === 'C') return 'C: 내 PC';
+  if (up === 'G') return 'G: 구글 드라이브';
+  if (up === 'S') return 'S: 업무 공유';
+  return `${up}: 드라이브`;
+}
+
+function parseNaturalDrivePrefixFromQuery(rawQuery: string): {
+  driveLetter: string | null;
+  cleanedQuery: string;
+} {
+  const q = rawQuery.trim();
+  if (!q) return { driveLetter: null, cleanedQuery: '' };
+  const mGoogle = q.match(/^(?:g\s*드라이브|g:|구글\s*드라이브)(?:\s+에서|\s*에서|\s+)(.*)$/i);
+  if (mGoogle) {
+    return { driveLetter: 'G', cleanedQuery: (mGoogle[1] || '').trim() };
+  }
+  if (/^(?:g\s*드라이브|g:|구글\s*드라이브)$/i.test(q)) {
+    return { driveLetter: 'G', cleanedQuery: '' };
+  }
+  const mDrive = q.match(/^([A-Za-z])(?:\s*드라이브|:)(?:\s+에서|\s*에서|\s+)(.*)$/i);
+  if (mDrive) {
+    return {
+      driveLetter: mDrive[1].toUpperCase(),
+      cleanedQuery: (mDrive[2] || '').trim(),
+    };
+  }
+  const mDriveOnly = q.match(/^([A-Za-z])(?:\s*드라이브|:)$/i);
+  if (mDriveOnly) {
+    return { driveLetter: mDriveOnly[1].toUpperCase(), cleanedQuery: '' };
+  }
+  return { driveLetter: null, cleanedQuery: q };
+}
+
 const Stage1IsolatedSearchInputForm: React.FC<{
   initialQuery: string;
   initialized: boolean;
@@ -420,18 +481,61 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
   const [demoQuery, setDemoQuery] = useState<string>('');
   const [demoExecuted, setDemoExecuted] = useState<boolean>(false);
+  const [selectedDriveFilter, setSelectedDriveFilter] = useState<string>('ALL');
 
-  const photos = forceSampleOnly ? DEMO_SEARCH_SAMPLE_PHOTOS_2 : store.photos;
-  const videoSceneItems = forceSampleOnly ? DEMO_SEARCH_SAMPLE_VIDEOS_2 : store.videoSceneItems;
-  const localDocuments = forceSampleOnly ? DEMO_SEARCH_SAMPLE_DOCS_2 : store.localDocuments;
+  const rawPhotos = forceSampleOnly ? DEMO_SEARCH_SAMPLE_PHOTOS_2 : store.photos;
+  const rawVideos = forceSampleOnly ? DEMO_SEARCH_SAMPLE_VIDEOS_2 : store.videoSceneItems;
+  const rawDocs = forceSampleOnly ? DEMO_SEARCH_SAMPLE_DOCS_2 : store.localDocuments;
+
+  const availableDriveLetters = useMemo(() => {
+    const set = new Set<string>(['C']);
+    for (const p of rawPhotos) {
+      if (!p.quarantined) set.add(extractItemDriveLetter(p));
+    }
+    for (const v of rawVideos) {
+      set.add(extractItemDriveLetter(v));
+    }
+    for (const d of rawDocs) {
+      set.add(extractItemDriveLetter(d));
+    }
+    return Array.from(set).sort((a, b) => {
+      if (a === 'C') return -1;
+      if (b === 'C') return 1;
+      return a.localeCompare(b);
+    });
+  }, [rawPhotos, rawVideos, rawDocs]);
+
+  const photos = useMemo(
+    () =>
+      selectedDriveFilter === 'ALL'
+        ? rawPhotos
+        : rawPhotos.filter((p) => extractItemDriveLetter(p) === selectedDriveFilter),
+    [rawPhotos, selectedDriveFilter]
+  );
+  const videoSceneItems = useMemo(
+    () =>
+      selectedDriveFilter === 'ALL'
+        ? rawVideos
+        : rawVideos.filter((v) => extractItemDriveLetter(v) === selectedDriveFilter),
+    [rawVideos, selectedDriveFilter]
+  );
+  const localDocuments = useMemo(
+    () =>
+      selectedDriveFilter === 'ALL'
+        ? rawDocs
+        : rawDocs.filter((d) => extractItemDriveLetter(d) === selectedDriveFilter),
+    [rawDocs, selectedDriveFilter]
+  );
   const initialized = forceSampleOnly ? true : store.initialized;
   const hasExecutedUserSearch = forceSampleOnly ? demoExecuted : store.hasExecutedUserSearch;
 
   const activeQuery = forceSampleOnly ? demoQuery : store.activeQuery;
-  const matchedVaultPhotos = useMemo(
-    () => (forceSampleOnly ? [] : store.matchedVaultPhotos),
-    [forceSampleOnly, store.matchedVaultPhotos]
-  );
+  const matchedVaultPhotos = useMemo(() => {
+    if (forceSampleOnly) return [];
+    return selectedDriveFilter === 'ALL'
+      ? store.matchedVaultPhotos
+      : store.matchedVaultPhotos.filter((p) => extractItemDriveLetter(p) === selectedDriveFilter);
+  }, [forceSampleOnly, store.matchedVaultPhotos, selectedDriveFilter]);
   const parseSampleTokens = React.useCallback((rawQuery: string): string[] => {
     const conversationalStop = new Set([
       '찾아줘',
@@ -528,22 +632,30 @@ export const Stage1MinimalSearchPreview: React.FC<{
   }, [forceSampleOnly, demoQuery, parseSampleTokens, scoreSampleItems]);
 
   const searchResults = useMemo(() => {
-    if (!forceSampleOnly) return store.searchResults;
-    return (sampleNarrowedAll?.photos ?? []).map((photo) => ({
-      photo,
-      score: 0.98,
-      matchPercentage: 98,
-      matchedBy: 'text-direct' as const,
-    }));
-  }, [forceSampleOnly, store.searchResults, sampleNarrowedAll]);
+    const base = !forceSampleOnly
+      ? store.searchResults
+      : (sampleNarrowedAll?.photos ?? []).map((photo) => ({
+          photo,
+          score: 0.98,
+          matchPercentage: 98,
+          matchedBy: 'text-direct' as const,
+        }));
+    return selectedDriveFilter === 'ALL'
+      ? base
+      : base.filter((r) => extractItemDriveLetter(r.photo) === selectedDriveFilter);
+  }, [forceSampleOnly, store.searchResults, sampleNarrowedAll, selectedDriveFilter]);
   const matchedVideoScenes = useMemo(() => {
-    if (!forceSampleOnly) return store.matchedVideoScenes;
-    return sampleNarrowedAll?.videos ?? [];
-  }, [forceSampleOnly, store.matchedVideoScenes, sampleNarrowedAll]);
+    const base = !forceSampleOnly ? store.matchedVideoScenes : sampleNarrowedAll?.videos ?? [];
+    return selectedDriveFilter === 'ALL'
+      ? base
+      : base.filter((v) => extractItemDriveLetter(v) === selectedDriveFilter);
+  }, [forceSampleOnly, store.matchedVideoScenes, sampleNarrowedAll, selectedDriveFilter]);
   const matchedLocalDocs = useMemo(() => {
-    if (!forceSampleOnly) return store.matchedLocalDocs;
-    return sampleNarrowedAll?.docs ?? [];
-  }, [forceSampleOnly, store.matchedLocalDocs, sampleNarrowedAll]);
+    const base = !forceSampleOnly ? store.matchedLocalDocs : sampleNarrowedAll?.docs ?? [];
+    return selectedDriveFilter === 'ALL'
+      ? base
+      : base.filter((d) => extractItemDriveLetter(d) === selectedDriveFilter);
+  }, [forceSampleOnly, store.matchedLocalDocs, sampleNarrowedAll, selectedDriveFilter]);
 
   const [ocrModalPhoto, setOcrModalPhoto] = useState<PhotoItem | null>(null);
   const [clearInputSignal, setClearInputSignal] = useState<number>(0);
@@ -804,52 +916,67 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
   const handleExecuteQuery = React.useCallback(
     async (q: string) => {
+      const { driveLetter, cleanedQuery } = parseNaturalDrivePrefixFromQuery(q);
+      if (driveLetter) {
+        setSelectedDriveFilter(driveLetter);
+      }
+      const effectiveQ = driveLetter ? cleanedQuery : q;
+      if (driveLetter && !effectiveQ) {
+        resetSearchSpaceToAll(searchSpace);
+        scrollToResults();
+        return;
+      }
       if (forceSampleOnly) {
-        setDemoQuery(q);
+        setDemoQuery(effectiveQ);
         setDemoExecuted(true);
       } else {
-        await runTextQuery(q);
+        await runTextQuery(effectiveQ);
       }
       scrollToResults();
     },
-    [forceSampleOnly, runTextQuery, scrollToResults]
+    [forceSampleOnly, runTextQuery, resetSearchSpaceToAll, searchSpace, scrollToResults]
   );
 
-  // 검색 실행 후 현재 탭 결과가 0건이고 다른 탭(문서·사진·동영상)에 결과가 있으면 자동으로 해당 탭으로 1회 즉시 전환
+  // 검색 실행 또는 드라이브 필터 변경 후 현재 탭 결과가 0건이고 다른 탭(문서·사진·동영상)에 결과가 있으면 자동으로 해당 탭으로 1회 즉시 전환
   const lastAutoSwitchedQueryRef = React.useRef<string>('');
   React.useEffect(() => {
     const qNorm = String(activeQuery || '').trim();
-    if (!hasExecutedUserSearch || !qNorm) {
+    const switchKey = `${selectedDriveFilter}::${hasExecutedUserSearch ? qNorm : '__ALL__'}`;
+    if (!hasExecutedUserSearch && selectedDriveFilter === 'ALL') {
       lastAutoSwitchedQueryRef.current = '';
       return;
     }
-    if (lastAutoSwitchedQueryRef.current === qNorm) return;
-    const gCnt = searchResults.length;
-    const vCnt = matchedVideoScenes.length;
-    const dCnt = matchedTotalDocsCount;
+    if (lastAutoSwitchedQueryRef.current === switchKey) return;
+    const gCnt = hasExecutedUserSearch ? searchResults.length : gallerySceneCount;
+    const vCnt = hasExecutedUserSearch ? matchedVideoScenes.length : videoSceneItems.length;
+    const dCnt = hasExecutedUserSearch ? matchedTotalDocsCount : totalIndexedDocs;
     const curCnt =
       searchSpace === 'gallery' ? gCnt : searchSpace === 'video' ? vCnt : dCnt;
     if (curCnt > 0) {
-      lastAutoSwitchedQueryRef.current = qNorm;
+      lastAutoSwitchedQueryRef.current = switchKey;
       return;
     }
     if (dCnt > 0) {
-      lastAutoSwitchedQueryRef.current = qNorm;
+      lastAutoSwitchedQueryRef.current = switchKey;
       setSearchSpace('vault');
     } else if (gCnt > 0) {
-      lastAutoSwitchedQueryRef.current = qNorm;
+      lastAutoSwitchedQueryRef.current = switchKey;
       setSearchSpace('gallery');
     } else if (vCnt > 0) {
-      lastAutoSwitchedQueryRef.current = qNorm;
+      lastAutoSwitchedQueryRef.current = switchKey;
       setSearchSpace('video');
     }
   }, [
     activeQuery,
+    selectedDriveFilter,
     hasExecutedUserSearch,
     searchSpace,
     searchResults.length,
     matchedVideoScenes.length,
     matchedTotalDocsCount,
+    gallerySceneCount,
+    videoSceneItems.length,
+    totalIndexedDocs,
     setSearchSpace,
   ]);
 
@@ -914,6 +1041,26 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
           <div className="flex flex-wrap items-center justify-between gap-2 overflow-x-auto no-scrollbar pb-0.5">
             <div className="flex items-center gap-1.5 shrink-0">
+              {!forceSampleOnly && (
+                <select
+                  aria-label="드라이브 필터"
+                  value={selectedDriveFilter}
+                  onChange={(e) => setSelectedDriveFilter(e.target.value)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors border shrink-0 outline-none cursor-pointer ${
+                    selectedDriveFilter !== 'ALL'
+                      ? 'bg-teal-50 text-teal-800 border-teal-500'
+                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <option value="ALL">전체 드라이브</option>
+                  {availableDriveLetters.map((drv) => (
+                    <option key={drv} value={drv}>
+                      {formatDriveFilterOptionLabel(drv)}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               <button
                 type="button"
                 onClick={() => setSearchSpace('gallery')}
@@ -980,10 +1127,11 @@ export const Stage1MinimalSearchPreview: React.FC<{
               )}
             </div>
 
-            {hasExecutedUserSearch && (
+            {(hasExecutedUserSearch || selectedDriveFilter !== 'ALL') && (
               <button
                 type="button"
                 onClick={() => {
+                  setSelectedDriveFilter('ALL');
                   setClearInputSignal((c) => c + 1);
                   if (forceSampleOnly) {
                     setDemoQuery('');
