@@ -101,7 +101,7 @@ final class GhostiPcClipNotificationProxy: NSObject, UNUserNotificationCenterDel
         let copyAction = UNNotificationAction(
             identifier: AppDelegate.pcClipCopyActionIdentifier,
             title: "📋 복사",
-            options: [.foreground]
+            options: []
         )
         let clipCat = UNNotificationCategory(
             identifier: AppDelegate.pcClipCategoryIdentifier,
