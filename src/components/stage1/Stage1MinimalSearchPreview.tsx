@@ -730,6 +730,44 @@ export const Stage1MinimalSearchPreview: React.FC<{
     [forceSampleOnly, runTextQuery, scrollToResults]
   );
 
+  // 검색 실행 후 현재 탭 결과가 0건이고 다른 탭(문서·사진·동영상)에 결과가 있으면 자동으로 해당 탭으로 1회 즉시 전환
+  const lastAutoSwitchedQueryRef = React.useRef<string>('');
+  React.useEffect(() => {
+    const qNorm = String(activeQuery || '').trim();
+    if (!hasExecutedUserSearch || !qNorm) {
+      lastAutoSwitchedQueryRef.current = '';
+      return;
+    }
+    if (lastAutoSwitchedQueryRef.current === qNorm) return;
+    const gCnt = searchResults.length;
+    const vCnt = matchedVideoScenes.length;
+    const dCnt = matchedTotalDocsCount;
+    const curCnt =
+      searchSpace === 'gallery' ? gCnt : searchSpace === 'video' ? vCnt : dCnt;
+    if (curCnt > 0) {
+      lastAutoSwitchedQueryRef.current = qNorm;
+      return;
+    }
+    if (dCnt > 0) {
+      lastAutoSwitchedQueryRef.current = qNorm;
+      setSearchSpace('vault');
+    } else if (gCnt > 0) {
+      lastAutoSwitchedQueryRef.current = qNorm;
+      setSearchSpace('gallery');
+    } else if (vCnt > 0) {
+      lastAutoSwitchedQueryRef.current = qNorm;
+      setSearchSpace('video');
+    }
+  }, [
+    activeQuery,
+    hasExecutedUserSearch,
+    searchSpace,
+    searchResults.length,
+    matchedVideoScenes.length,
+    matchedTotalDocsCount,
+    setSearchSpace,
+  ]);
+
   const handleToggleMic = React.useCallback(() => {
     unlockMobileAudioOnUserGesture();
     void toggleMicRecording();
@@ -1014,6 +1052,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
                             src={cardThumbUrl}
                             alt={vid.title}
                             loading={vIdx < 8 ? 'eager' : 'lazy'}
+                            fetchPriority={vIdx < 4 ? 'high' : 'auto'}
                             decoding="async"
                             onError={(e) => {
                               const imgEl = e.currentTarget;
@@ -1454,6 +1493,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
                             src={item.photo.thumbUrl}
                             alt={item.photo.name}
                             loading={gIdx < 16 ? 'eager' : 'lazy'}
+                            fetchPriority={gIdx < 8 ? 'high' : 'auto'}
                             decoding="async"
                             onError={(e) => {
                               const imgEl = e.currentTarget;
