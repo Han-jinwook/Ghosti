@@ -1297,8 +1297,16 @@ export function saveSessionCachedPcCleanupSnapshot(
   if (typeof window === 'undefined') return;
   try {
     if (!Array.isArray(photos) || photos.length === 0) return;
+    // 정리 후보(스크린샷·메모·흔들림·중복·휴지통)를 우선 보존하고 최대 6000장까지 저장하여 1500장 절단 오표기 방지
+    const priorityCandidates = photos.filter(
+      (p) => Boolean(p.trashCategory || p.duplicateGroupId || p.quarantined)
+    );
+    const otherPhotos = photos.filter(
+      (p) => !p.trashCategory && !p.duplicateGroupId && !p.quarantined
+    );
+    const orderedPhotos = [...priorityCandidates, ...otherPhotos].slice(0, 6000);
     const payload: CachedPcCleanupSnapshot = {
-      photos: photos.slice(0, 1500).map((p) => ({
+      photos: orderedPhotos.map((p) => ({
         id: p.id,
         name: p.name,
         fullPath: p.fullPath,
