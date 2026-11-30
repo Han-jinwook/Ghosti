@@ -1353,34 +1353,32 @@ export const createSearchSlice: StateCreator<
           }))
         : searchVideoSceneItems(cleanedSearchQuery || query, videoSceneItems);
 
-    // [0.001초 즉시 반영]: 사용자가 [문서] 탭(또는 콜드스타트 상태)에서 엔터를 치면
-    // 768차원 비전/텍스트 ONNX 모델 로딩(2~3초)을 기다리지 않고 0.00문서·어휘 결과를 즉시 렌더링합니다!
+    // [0.001초 즉시 반영]: 어떤 탭(사진·동영상·문서)에서 검색하든 ONNX 시맨틱 추론(1~3초)을 기다리지 않고
+    // 문서·동영상·서류사진 어휘 매칭 개수와 목록을 0.001초 만에 즉시 화면에 선반영합니다!
     const instantHasDirectDocFileHit = instantDocMatches.some((d) => Boolean(d.matchedInFileName));
-    if (searchSpace === 'vault' || !encoderReadyBeforeQuery || (!hasUserSelectedSearchTab && instantHasDirectDocFileHit)) {
-      const immediateSpace: SearchSpaceMode = preserveCurrentSpace
-        ? searchSpace
-        : sharedMode || isExplicitPhotoOnlyQuery
-        ? 'gallery'
-        : isExplicitVideoIntent && instantVideoLexical.length > 0
-        ? 'video'
-        : isExplicitDocIntent && (instantDocMatches.length > 0 || instantVaultPhotos.length > 0)
-        ? 'vault'
-        : hasUserSelectedSearchTab
-        ? searchSpace
-        : isTimeRangeOrAlumniQuery
-        ? 'gallery'
-        : instantHasDirectDocFileHit
-        ? 'vault'
-        : searchSpace;
-      set({
-        searchSpace: immediateSpace,
-        hasExecutedUserSearch: true,
-        activeQuery: query,
-        matchedLocalDocs: instantDocMatches,
-        matchedVaultPhotos: instantVaultPhotos,
-        ...(immediateSpace === 'video' ? { matchedVideoScenes: instantVideoLexical } : {}),
-      });
-    }
+    const immediateSpace: SearchSpaceMode = preserveCurrentSpace
+      ? searchSpace
+      : sharedMode || isExplicitPhotoOnlyQuery
+      ? 'gallery'
+      : isExplicitVideoIntent && instantVideoLexical.length > 0
+      ? 'video'
+      : isExplicitDocIntent && (instantDocMatches.length > 0 || instantVaultPhotos.length > 0)
+      ? 'vault'
+      : hasUserSelectedSearchTab
+      ? searchSpace
+      : isTimeRangeOrAlumniQuery
+      ? 'gallery'
+      : instantHasDirectDocFileHit
+      ? 'vault'
+      : searchSpace;
+    set({
+      searchSpace: immediateSpace,
+      hasExecutedUserSearch: true,
+      activeQuery: query,
+      matchedLocalDocs: instantDocMatches,
+      matchedVaultPhotos: instantVaultPhotos,
+      matchedVideoScenes: instantVideoLexical,
+    });
 
     // [통합 3-Track 고속 병렬 검색] 문서·사진·동영상을 무대기 병렬 평가
     const [docMatches, photoSearchOut] = await Promise.all([      localDocuments.length > 0 || isExplicitPhotoOnlyQuery || sharedMode || isPureBrowseDocIntent
