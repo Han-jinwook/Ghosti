@@ -51,6 +51,8 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
     null
   );
   const [reloadingPhotoClip, setReloadingPhotoClip] = useState(false);
+  const [showClipboardGuide, setShowClipboardGuide] = useState(false);
+  const [showIosGuide, setShowIosGuide] = useState(false);
 
   // [1안 정공법: 백업 중 새로고침(F5) 시 자동 이어받기]
   useEffect(() => {
@@ -453,9 +455,39 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
         </div>
       )}
 
-      <p className="text-[11.5px] text-slate-500 leading-normal break-keep">
-        PC끼리는 평소처럼 <strong>Ctrl+C</strong>만 누르면 자동 연결되며, 스마트폰에서는 앱을 열지 않고 <strong>안드로이드 [드래그 ➔ PC로 보내기] 1탭 · 아이폰 [공유... ➔ 귀신같이] 2탭</strong>(사진은 <strong>[공유 ➔ 귀신같이] 2탭</strong>)으로 PC Ctrl+V에 바로 도착합니다.
-      </p>
+      {/* 3.1. PC 웹 전용: 평소엔 1줄로 깔끔하게 접어두는 폰 ↔ PC 복사·붙여넣기 사용법 */}
+      {!isMobileDevice && (
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => setShowClipboardGuide((v) => !v)}
+            className="w-fit inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[12px] font-semibold text-slate-700 cursor-pointer transition-colors"
+          >
+            <span>📋 폰 ↔ PC 복사·붙여넣기 사용법 보기</span>
+            <span className="text-[11px] text-slate-500">{showClipboardGuide ? '▴' : '▾'}</span>
+          </button>
+          {showClipboardGuide && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl bg-slate-50/90 border border-slate-200 text-[11.5px] text-slate-700 leading-relaxed break-keep">
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
+                <div className="font-bold text-slate-900 mb-1">💻 PC ↔ PC (별도 조작 없음)</div>
+                <p>한 PC에서 평소대로 <strong>Ctrl+C</strong>만 누르면, 연결된 다른 PC에서 바로 <strong>Ctrl+V</strong>로 붙여넣기 됩니다.</p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
+                <div className="font-bold text-slate-900 mb-1">🤖 안드로이드 (상단바 1탭)</div>
+                <p>폰 앱에서 <strong>[PC 복사] · [PC로 보내기]</strong>를 상단바에 1번 추가해 두면, 카톡 중 화면 위를 내려 1탭으로 앱 열림 없이 바로 주고받습니다.</p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
+                <div className="font-bold text-slate-900 mb-1">🍎 아이폰 (제어센터 · 뒷면 2번 탭)</div>
+                <p><strong>제어센터(+ 제어 추가 ➔ 단축어 실행)</strong> 또는 <strong>설정 › 손쉬운 사용 › 터치 › 뒷면 탭</strong>에 귀신같이 「PC 복사 가져오기」·「PC로 보내기」를 1번만 연결해 두세요.</p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
+                <div className="font-bold text-slate-900 mb-1">🖼️ 폰 사진·글자 ➔ PC 바로 보내기</div>
+                <p>갤러리·카톡에서 사진은 <strong>[공유 ➔ 귀신같이]</strong> 2탭, 안드로이드 글자는 드래그 후 <strong>[PC로 보내기]</strong> 1탭으로 PC Ctrl+V에 즉시 도착합니다.</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 3.2. 모바일 전용: 앱 안 열고 PC 최신 Ctrl+C 복사본 1탭 당겨오기 OS 단축키 등록 */}
       {isLoggedIn && isMobileDevice && (() => {
@@ -464,73 +496,97 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
         const isAndroid = /Android/i.test(ua);
         if (!isAndroid && !isIos) return null;
         return (
-          <div className="px-3 py-2.5 rounded-lg bg-teal-50/70 border border-teal-200/80 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-col min-w-0 flex-1">
-              <span className="text-[12px] font-semibold text-teal-900">
-                {isAndroid
-                  ? '⚡ 상단바에서 앱 안 열고 PC ⇄ 폰 1탭 복사'
-                  : '🍎 제어센터 · 뒷면 2번 탭으로 앱 안 열고 PC ⇄ 폰 복사'}
-              </span>
-              <span className="text-[11px] text-teal-800/90 leading-snug break-keep mt-0.5">
-                {isAndroid
-                  ? '화면 위를 내려 [PC 복사](PC➔폰) · [PC로 보내기](폰➔PC) 버튼 1탭으로 앱을 열지 않고 바로 주고받으세요.'
-                  : '제어센터(+ 제어 추가 ➔ 단축어 실행) 또는 [설정 ➔ 손쉬운 사용 ➔ 터치 ➔ 뒷면 탭]에서 귀신같이 「PC 복사 가져오기」·「PC로 보내기」를 선택하세요.'}
-              </span>
-            </div>
-            {isAndroid && (
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                {(
-                  [
-                    { mode: 'pull' as const, label: '[PC 복사] 추가' },
-                    { mode: 'send' as const, label: '[PC로 보내기] 추가' },
-                  ]
-                ).map((btn) => (
-                  <button
-                    key={btn.mode}
-                    type="button"
-                    onClick={async () => {
-                      const tileName = btn.mode === 'send' ? 'PC로 보내기' : 'PC 복사';
-                      try {
-                        const cap = (window as unknown as {
-                          Capacitor?: {
-                            Plugins?: {
-                              GhostiMobileCare?: {
-                                requestAddPcClipTile?: (opts?: { mode?: 'pull' | 'send' }) => Promise<{
-                                  ok?: boolean;
-                                  alreadyAdded?: boolean;
-                                  manualRequired?: boolean;
-                                }>;
+          <div className="px-3 py-2.5 rounded-lg bg-teal-50/70 border border-teal-200/80 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col min-w-0 flex-1">
+                <span className="text-[12px] font-semibold text-teal-900">
+                  {isAndroid
+                    ? '⚡ 상단바에서 앱 안 열고 PC ⇄ 폰 1탭 복사'
+                    : '🍎 제어센터 · 뒷면 2번 탭으로 앱 안 열고 PC ⇄ 폰 복사'}
+                </span>
+                <span className="text-[11px] text-teal-800/90 leading-snug break-keep mt-0.5">
+                  {isAndroid
+                    ? '화면 위를 내려 [PC 복사](PC➔폰) · [PC로 보내기](폰➔PC) 버튼 1탭으로 앱을 열지 않고 바로 주고받으세요.'
+                    : '제어센터(+ 제어 추가 ➔ 단축어 실행) 또는 뒷면 2번 탭에 1번만 연결해 두면 앱을 열지 않고 바로 주고받습니다.'}
+                </span>
+              </div>
+              {isIos && (
+                <button
+                  type="button"
+                  onClick={() => setShowIosGuide((v) => !v)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-teal-50 border border-teal-300 text-teal-800 text-[11px] font-semibold shrink-0 cursor-pointer"
+                >
+                  {showIosGuide ? '설정법 접기 ▴' : '10초 설정법 보기 ▾'}
+                </button>
+              )}
+              {isAndroid && (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {(
+                    [
+                      { mode: 'pull' as const, label: '[PC 복사] 추가' },
+                      { mode: 'send' as const, label: '[PC로 보내기] 추가' },
+                    ]
+                  ).map((btn) => (
+                    <button
+                      key={btn.mode}
+                      type="button"
+                      onClick={async () => {
+                        const tileName = btn.mode === 'send' ? 'PC로 보내기' : 'PC 복사';
+                        try {
+                          const cap = (window as unknown as {
+                            Capacitor?: {
+                              Plugins?: {
+                                GhostiMobileCare?: {
+                                  requestAddPcClipTile?: (opts?: { mode?: 'pull' | 'send' }) => Promise<{
+                                    ok?: boolean;
+                                    alreadyAdded?: boolean;
+                                    manualRequired?: boolean;
+                                  }>;
+                                };
                               };
                             };
-                          };
-                        }).Capacitor;
-                        const res = await cap?.Plugins?.GhostiMobileCare?.requestAddPcClipTile?.({
-                          mode: btn.mode,
-                        });
-                        if (res?.alreadyAdded) {
-                          useSaySeeStore.setState({
-                            lastQuarantineToast: `이미 상단 빠른 설정에 [${tileName}] 버튼이 추가되어 있습니다.`,
+                          }).Capacitor;
+                          const res = await cap?.Plugins?.GhostiMobileCare?.requestAddPcClipTile?.({
+                            mode: btn.mode,
                           });
-                        } else if (res?.manualRequired) {
+                          if (res?.alreadyAdded) {
+                            useSaySeeStore.setState({
+                              lastQuarantineToast: `이미 상단 빠른 설정에 [${tileName}] 버튼이 추가되어 있습니다.`,
+                            });
+                          } else if (res?.manualRequired) {
+                            useSaySeeStore.setState({
+                              lastQuarantineToast: `화면 위를 두 번 내려 [편집(연필)]에서 [${tileName}] 버튼을 추가해 주세요.`,
+                            });
+                          } else if (res?.ok) {
+                            useSaySeeStore.setState({
+                              lastQuarantineToast: `상단바에 [${tileName}] 버튼이 추가되었습니다! 이제 앱을 열지 않고 1탭으로 사용하세요.`,
+                            });
+                          }
+                        } catch {
                           useSaySeeStore.setState({
-                            lastQuarantineToast: `화면 위를 두 번 내려 [편집(연필)]에서 [${tileName}] 버튼을 추가해 주세요.`,
-                          });
-                        } else if (res?.ok) {
-                          useSaySeeStore.setState({
-                            lastQuarantineToast: `상단바에 [${tileName}] 버튼이 추가되었습니다! 이제 앱을 열지 않고 1탭으로 사용하세요.`,
+                            lastQuarantineToast: `화면 위를 내려 빠른 설정 편집에서 [${tileName}] 버튼을 추가해 주세요.`,
                           });
                         }
-                      } catch {
-                        useSaySeeStore.setState({
-                          lastQuarantineToast: `화면 위를 내려 빠른 설정 편집에서 [${tileName}] 버튼을 추가해 주세요.`,
-                        });
-                      }
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
-                  >
-                    {btn.label}
-                  </button>
-                ))}
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {isIos && showIosGuide && (
+              <div className="p-2.5 rounded-lg bg-white border border-teal-200/80 text-[11px] text-slate-700 leading-relaxed flex flex-col gap-1.5 break-keep">
+                <div>
+                  <strong className="text-slate-900">방법 1. 제어센터 버튼 (추천)</strong>
+                  <p>① 화면 오른쪽 위를 내려 제어센터 열기 ➔ 왼쪽 위 <strong>(+)</strong> ➔ 하단 <strong>[제어 항목 추가]</strong></p>
+                  <p>② <strong>「단축어」</strong> 항목의 <strong>[단축어 실행]</strong> 추가 ➔ <strong>[선택]</strong> 눌러 귀신같이 <strong>「PC 복사 가져오기」</strong> 지정</p>
+                </div>
+                <div className="pt-1 border-t border-slate-100">
+                  <strong className="text-slate-900">방법 2. 아이폰 뒷면 2번 톡톡</strong>
+                  <p><strong>아이폰 설정 ➔ 손쉬운 사용 ➔ 터치 ➔ 뒷면 탭 ➔ 이중 탭</strong>에서 귀신같이 <strong>「PC 복사 가져오기」</strong>(또는 「PC로 보내기」) 선택</p>
+                </div>
               </div>
             )}
           </div>

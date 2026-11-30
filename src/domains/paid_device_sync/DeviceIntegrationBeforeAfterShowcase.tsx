@@ -38,12 +38,12 @@ export const DeviceIntegrationBeforeAfterShowcase: React.FC<
     },
     {
       stepBadge: '사례 3',
-      persona: 'PC ➔ 스마트폰 전송',
-      title: '평소 Ctrl+C 알림 폭탄 0건 ➔ 필요할 때만 [폰으로 보내기] 1탭 복사',
+      persona: 'PC ⇄ 스마트폰 1탭 복사',
+      title: 'PC에선 평소 Ctrl+C만 ➔ 폰 상단바·제어센터 1탭으로 앱 안 열고 바로 복사',
       beforeText:
         'PC에서 찾은 주소·링크·문구를 휴대폰으로 보내려다 보니 카톡 ‘나에게 보내기’ 대화창이 온갖 메모와 캡처로 뒤죽박죽 도배됩니다.',
       afterText:
-        '평소 PC Ctrl+C는 7일 보관함에만 조용히 기록되고, 폰으로 보낼 때만 이 화면의 [📱 폰으로 보내기] 1클릭 ➔ 휴대폰 상단 알림의 [📋 복사] 1탭으로 앱을 열지 않고 카톡·문자에 바로 붙여넣습니다.',
+        'PC 웹 화면을 열 필요 없이 평소처럼 Ctrl+C만 해두세요. 카톡·메모 중에 안드로이드는 상단바 [PC 복사] 1탭, 아이폰은 제어센터·뒷면 2번 탭으로 앱을 열지 않고 바로 붙여넣습니다.',
     },
     isStoreAppMode
       ? {
@@ -67,7 +67,7 @@ export const DeviceIntegrationBeforeAfterShowcase: React.FC<
   ];
 
   const subHint = isStoreAppMode
-    ? '폰➔PC 무화면 2탭 직송 · 회사 PC 문서 1초 소환 · PC➔폰 알림 1탭 복사'
+    ? '폰 ⇄ PC 앱 안 열고 1탭 복사 · 회사 PC 문서 1초 소환 · 사진 원본 PC 자동 보관'
     : "카톡 '나에게 보내기' 없이 폰·집컴·회사컴이 하나로 이어지는 실전 변화";
 
   return (
