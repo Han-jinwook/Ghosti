@@ -151,7 +151,14 @@ export const PhotoShareInfographicBriefing: React.FC<{
 
         {/* 하단 고정 높이 시각 다이어그램 스테이지 (선택된 STEP 탭과 2px 테두리 일체형) */}
         <div className="min-h-[270px] rounded-xl lg:rounded-t-none lg:rounded-b-2xl bg-slate-50 border-2 border-teal-600 p-4 sm:p-6 flex flex-col justify-center relative z-10 mt-2 lg:mt-0">
-        {activeStep === 0 && (
+          {/* 하단 체험 권장 안내 띠지 */}
+          <div className="mb-4 px-3.5 py-2 rounded-lg bg-teal-100/70 border border-teal-300 flex items-center justify-between gap-2 text-[12px] text-teal-950">
+            <span className="font-semibold break-keep">
+              💡 아직 감이 잘 안 오신다면, <strong>우선 몇 장의 일상 사진만 골라 가볍게 공유해 보세요!</strong> 직접 한 번 해보시면 얼마나 가볍고 편리한지 바로 감이 옵니다.
+            </span>
+          </div>
+
+          {activeStep === 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-11 gap-3.5 items-center">
             {/* 입력 기기 */}
             <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-4 text-center space-y-1.5 shadow-2xs">
@@ -618,9 +625,14 @@ export const SampleSharedRoomExperienceCard: React.FC<{
             />
 
             <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] font-semibold text-slate-700 break-keep">
-                작동 방식을 확인하셨다면, 내 기기에 자동 분류된 사진으로 우리 {roomTypeKo} 사진방을 바로 만들어 보세요.
-              </span>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[13px] font-bold text-slate-800 break-keep">
+                  💡 처음엔 일부 사진 몇 장만으로 가볍게 공유해서 테스트해 보세요.
+                </span>
+                <span className="text-[12px] text-slate-500 break-keep">
+                  직접 해보시면 폰 용량 걱정 없이 얼마나 쉽게 앨범이 완성되는지 바로 감이 옵니다.
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
