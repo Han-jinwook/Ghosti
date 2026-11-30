@@ -1262,13 +1262,16 @@ function openOpticalAuditDb(): Promise<IDBDatabase | null> {
   return opticalAuditDbPromise;
 }
 
-const OPTICAL_CLUSTER_SESSION_CACHE_KEY = 'ghosti_pc_optical_cluster_snapshot_v2';
+const OPTICAL_CLUSTER_SESSION_CACHE_KEY = 'ghosti_pc_optical_cluster_snapshot_v3';
 
 export interface CachedPcCleanupSnapshot {
   photos: PhotoItem[];
   duplicateGroups: DuplicateGroup[];
+  totalLocalPhotoCount?: number;
   savedAt: number;
 }
+
+let lastRestoredSnapshotTotalCount = 0;
 
 export function loadSessionCachedPcCleanupSnapshot(): CachedPcCleanupSnapshot | null {
   if (typeof window === 'undefined') return null;
@@ -1284,6 +1287,9 @@ export function loadSessionCachedPcCleanupSnapshot(): CachedPcCleanupSnapshot | 
     ) {
       return null;
     }
+    if (typeof parsed.totalLocalPhotoCount === 'number' && parsed.totalLocalPhotoCount > 0) {
+      lastRestoredSnapshotTotalCount = parsed.totalLocalPhotoCount;
+    }
     return parsed;
   } catch {
     return null;
@@ -1297,15 +1303,21 @@ export function saveSessionCachedPcCleanupSnapshot(
   if (typeof window === 'undefined') return;
   try {
     if (!Array.isArray(photos) || photos.length === 0) return;
-    // 정리 후보(스크린샷·메모·흔들림·중복·휴지통)를 우선 보존하고 최대 6000장까지 저장하여 1500장 절단 오표기 방지
+    const realTotalCount = photos.filter(
+      (p) => p && !p.quarantined && !isRemoteOrSharedPhotoItem(p) && !isShowroomSamplePhotoName(p.name)
+    ).length;
+    lastRestoredSnapshotTotalCount = realTotalCount;
+    // 전체 사진 장수(totalLocalPhotoCount)는 무제한 원본 숫자로 100% 보존하고,
+    // sessionStorage 배열에는 정리 후보를 우선 보존해 5MB 용량 한도 초과 없이 즉시 복원 보장
     const priorityCandidates = photos.filter(
       (p) => Boolean(p.trashCategory || p.duplicateGroupId || p.quarantined)
     );
     const otherPhotos = photos.filter(
       (p) => !p.trashCategory && !p.duplicateGroupId && !p.quarantined
     );
-    const orderedPhotos = [...priorityCandidates, ...otherPhotos].slice(0, 6000);
+    const orderedPhotos = [...priorityCandidates, ...otherPhotos].slice(0, 3500);
     const payload: CachedPcCleanupSnapshot = {
+      totalLocalPhotoCount: realTotalCount,
       photos: orderedPhotos.map((p) => ({
         id: p.id,
         name: p.name,
@@ -2377,13 +2389,18 @@ export function computeLocalPhotoCleanupSummary(
       })
   );
 
+  const resolvedTotalLocalPhotoCount =
+    activeLocalPhotos.length >= 3400 && lastRestoredSnapshotTotalCount > activeLocalPhotos.length
+      ? lastRestoredSnapshotTotalCount
+      : activeLocalPhotos.length;
+
   return {
     displayPhotos,
     activeLocalPhotos,
     quarantinedPhotos,
     activeTrash,
     activeDuplicateGroups,
-    totalLocalPhotoCount: activeLocalPhotos.length,
+    totalLocalPhotoCount: resolvedTotalLocalPhotoCount,
     quarantinedCount: quarantinedPhotos.length,
     totalCandidateCount: activeTrash.length,
     totalCandidateBytes,

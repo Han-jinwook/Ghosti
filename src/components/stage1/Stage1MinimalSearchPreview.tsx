@@ -692,15 +692,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
   const activePhotos = useMemo(() => photos.filter((p) => !p.quarantined), [photos]);
   const gallerySceneCount = useMemo(
-    () =>
-      activePhotos.filter(
-        (p) =>
-          !p.isVaultDocument &&
-          p.trashCategory !== 'blurry' &&
-          p.trashCategory !== 'screenshot' &&
-          p.trashCategory !== 'memo' &&
-          p.trashCategory !== 'duplicate'
-      ).length,
+    () => activePhotos.length,
     [activePhotos]
   );
   const vaultPhotoCount = useMemo(

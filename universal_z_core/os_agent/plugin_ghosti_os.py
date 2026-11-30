@@ -2235,22 +2235,8 @@ def _list_local_photos_unlocked(
         is_virt_d = _is_virtual_cloud_drive_path(d)
         d_key = os.path.normcase(str(d))
         if is_virt_d:
-            # 가상 드라이브(G: 구글드라이브) 폴더는 요청 스레드에서 os.scandir 0회 — 백그라운드 SSOT 목록 캐시만 사용
-            # (클라우드 전용 사진은 파일명·폴더명으로 선색인하고 원본은 열람 시에만 받습니다)
-            v_listing = _get_virtual_dir_listing(d)
-            if not v_listing:
-                continue
-            v_label = _detect_folder_label(d)
-            for nm, abs_str, st in v_listing:
-                dot = nm.rfind(".")
-                if dot < 0 or nm[dot:].lower() not in _IMAGE_EXTS:
-                    continue
-                if st.st_size < 4096:
-                    continue
-                np_low = abs_str.lower()
-                if np_low not in seen_paths:
-                    seen_paths.add(np_low)
-                    raw_photo_candidates.append((d, v_label, abs_str, st, Path(abs_str), nm))
+            # 가상 클라우드 드라이브(G: 구글드라이브 공유 문서함 바로가기 등)의 수천 장 온라인 에셋 이미지가
+            # 내 PC 로컬 사진 개수 및 귀신비서 정리 후보로 합산·오염되는 것을 원천 차단합니다 (문서 검색 /__docs/list에서는 정상 포함).
             continue
         elif idx_dir >= 24:
             # 보조·심층 로컬 폴더(900~4,500개)는 디렉터리 mtime_ns 불변 시 캐시 재사용 (1.9초 재스캔 ➔ 15ms 즉시 응답)

@@ -280,21 +280,7 @@ export function resolveLoungePhotoCorpus(args: {
 export function filterVisibleGalleryPhotos(items: PhotoItem[]): PhotoItem[] {
   return items.filter((p) => {
     if (p.quarantined) return false;
-    const pid = String(p.id || '');
-    if (
-      pid.startsWith('shared_sb_') ||
-      pid.startsWith('shared_added_') ||
-      pid.startsWith('shared_host_')
-    ) {
-      return true;
-    }
-    return (
-      !p.isVaultDocument &&
-      p.trashCategory !== 'blurry' &&
-      p.trashCategory !== 'screenshot' &&
-      p.trashCategory !== 'memo' &&
-      p.trashCategory !== 'duplicate'
-    );
+    return true;
   });
 }
 
