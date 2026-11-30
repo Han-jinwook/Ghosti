@@ -369,7 +369,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
   // 1순위: ghosti_lounge_members 서버 정식 참여 회원 (사진을 안 올린 합류 회원도 100% 표시)
   // 2순위: 로컬/오프라인 폴백 시 currentRoomCorpus 업로더 보조 병합 (이메일·신원 토큰 기준 1인 단일 집계)
   const derivedParticipants = (() => {
-    const byIdentityKey = new Map<string, { rawName: string; email?: string }>();
+    const byIdentityKey = new Map<string, { rawName: string; realName?: string; email?: string }>();
     const normalizeLabel = (raw?: string | null) =>
       String(raw || '')
         .replace(/^[👑📸👤\s]+/, '')
@@ -382,9 +382,11 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
       if (masterEmailLower && email && email === masterEmailLower) continue;
       const isMe = Boolean(email && myEmailLower && email === myEmailLower);
       const label = normalizeLabel(isMe ? myDisplayName : sm.nickname) || sm.nickname;
+      const cleanReal = String(sm.realName || '').trim().slice(0, 20);
       if (!label) continue;
       byIdentityKey.set(email ? `email:${email}` : `name:${label.toLowerCase()}`, {
         rawName: label,
+        realName: cleanReal || undefined,
         email: email || undefined,
       });
     }
@@ -438,6 +440,22 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
   const hasDuplicateNickname = (rawName: string) =>
     (participantNameCounts.get(rawName.trim().toLowerCase()) || 0) > 1;
 
+  const isCurrentUserRoomHost =
+    isLoggedInUser &&
+    (!activeJoinedRoomMeta || Boolean(masterEmailLower && masterEmailLower === myEmailLower));
+  const formatMemberNameWithHostRealName = (rawName: string, realName?: string) => {
+    const cleanNick = rawName.trim();
+    const cleanReal = String(realName || '').trim();
+    if (
+      isCurrentUserRoomHost &&
+      cleanReal &&
+      cleanReal.toLowerCase() !== cleanNick.toLowerCase()
+    ) {
+      return `${cleanNick} (${cleanReal})`;
+    }
+    return cleanNick;
+  };
+
   const visibleFamilyMembers = isLoggedInUser || activeJoinedRoomMeta
     ? [
         {
@@ -450,8 +468,9 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
         },
         ...derivedParticipants.map((m, idx) => ({
           id: `fam_member_${idx}_${m.email || m.rawName}`,
-          name: m.rawName,
+          name: formatMemberNameWithHostRealName(m.rawName, m.realName),
           rawName: m.rawName,
+          realName: m.realName,
           email: m.email,
           room: activeFamilyRoom || '우리집',
           role: 'MEMBER' as const,
@@ -471,8 +490,9 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
         },
         ...derivedParticipants.map((m, idx) => ({
           id: `club_member_${idx}_${m.email || m.rawName}`,
-          name: m.rawName,
+          name: formatMemberNameWithHostRealName(m.rawName, m.realName),
           rawName: m.rawName,
+          realName: m.realName,
           email: m.email,
           badge: '참여회원',
           role: 'MEMBER' as const,

@@ -26,6 +26,8 @@ import {
 import {
   flushPendingRoomTunnelOriginals,
   registerLocalPhotoPreviewDataUrl,
+  resolveMyRegisteredRealName,
+  saveMyRegisteredRealName,
 } from '../../services/sharedPhotoRoomSupabase';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { parseWorkInviteInput } from '../../services/workRoomSyncService';
@@ -60,8 +62,29 @@ export const FreePhotoShareOverlays: React.FC = () => {
   const isMobileEnv = layout === 'mobile' || Boolean(isStoreAppMode) || isNativeApp;
   const isMobileWebBrowser = isMobileEnv && !isNativeApp;
 
+  const [guestRealNameDraft, setGuestRealNameDraft] = useState('');
+  const [guestRealNameAutoFilled, setGuestRealNameAutoFilled] = useState(false);
   const [guestNicknameDraft, setGuestNicknameDraft] = useState('');
   const [guestEmailDraft, setGuestEmailDraft] = useState('');
+
+  useEffect(() => {
+    if (!guestJoinWallReason) return;
+    const knownReal = resolveMyRegisteredRealName();
+    if (knownReal) {
+      setGuestRealNameDraft((prev) => prev.trim() || knownReal);
+      setGuestRealNameAutoFilled(true);
+    } else {
+      setGuestRealNameAutoFilled(false);
+    }
+    try {
+      const appNick = String(localStorage.getItem('userNickname') || '').trim();
+      if (appNick) {
+        setGuestNicknameDraft((prev) => prev.trim() || appNick);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [guestJoinWallReason]);
   const [selectedSharedUploadIds, setSelectedSharedUploadIds] = useState<string[]>([]);
   const [recentPickedNames, setRecentPickedNames] = useState<string[]>([]);
   const [uploadModalFilterMode, setUploadModalFilterMode] = useState<'all' | 'passport_recommended'>('all');
@@ -805,23 +828,54 @@ export const FreePhotoShareOverlays: React.FC = () => {
                   </p>
                 </div>
 
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] text-zinc-300 font-bold">
-                    이 방에서 표시할 내 이름 또는 별명 (선택)
-                  </span>
-                  <input
-                    type="text"
-                    value={guestNicknameDraft}
-                    onChange={(e) => setGuestNicknameDraft(e.target.value)}
-                    placeholder="예: 큰삼촌, 은지엄마, 박총무"
-                    className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-white text-[13px] font-bold outline-none focus:border-amber-400"
-                  />
-                </label>
+                <div className="flex flex-col gap-2.5">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11.5px] text-zinc-200 font-bold flex items-center justify-between gap-2">
+                      <span>실명 (필수 · 방장 신분 확인용)</span>
+                      {guestRealNameAutoFilled && (
+                        <span className="text-[10.5px] text-emerald-300 font-semibold">
+                          ✓ 내 얼굴 인식키 실명 자동 입력
+                        </span>
+                      )}
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      value={guestRealNameDraft}
+                      onChange={(e) => setGuestRealNameDraft(e.target.value)}
+                      placeholder="예: 한진욱 (방장 멤버 목록에 확인용으로 표시)"
+                      className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/20 text-white text-[13px] font-bold outline-none focus:border-amber-400"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11.5px] text-zinc-300 font-bold">
+                      이 방에서 쓸 이름 (방 닉네임 · 기본값: 앱 닉네임)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={guestNicknameDraft}
+                      onChange={(e) => setGuestNicknameDraft(e.target.value)}
+                      placeholder="예: 큰삼촌, 은지엄마, 박총무 (수정 가능)"
+                      className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-white text-[13px] font-bold outline-none focus:border-amber-400"
+                    />
+                  </label>
+                </div>
 
                 <div className="flex flex-col gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => void handleInstallAppAndAutoJoinRoom()}
+                    onClick={() => {
+                      const cleanReal = guestRealNameDraft.trim();
+                      if (!cleanReal) {
+                        useSaySeeStore.setState({
+                          lastQuarantineToast: '방장 신분 확인을 위해 실명을 먼저 입력해 주세요.',
+                        });
+                        return;
+                      }
+                      saveMyRegisteredRealName(cleanReal);
+                      void handleInstallAppAndAutoJoinRoom();
+                    }}
                     className="w-full py-3 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-label-md text-[13px] font-semibold cursor-pointer shadow-md break-keep"
                   >
                     {isIosMobileBrowserOrApp()
@@ -830,7 +884,11 @@ export const FreePhotoShareOverlays: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={handleOpenInstalledNativeAppDirect}
+                    onClick={() => {
+                      const cleanReal = guestRealNameDraft.trim();
+                      if (cleanReal) saveMyRegisteredRealName(cleanReal);
+                      handleOpenInstalledNativeAppDirect();
+                    }}
                     className="w-full py-2.5 px-3.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/50 text-teal-200 font-label-sm text-[12.5px] font-extrabold cursor-pointer break-keep"
                   >
                     이미 모바일 앱이 깔려 있어요 앱으로 이 방 즉시 열기
@@ -858,23 +916,54 @@ export const FreePhotoShareOverlays: React.FC = () => {
                   </p>
                 </div>
 
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11.5px] text-zinc-300 font-bold">
-                    이 방에서 쓰실 이름 또는 별명 (선택)
-                  </span>
-                  <input
-                    type="text"
-                    value={guestNicknameDraft}
-                    onChange={(e) => setGuestNicknameDraft(e.target.value)}
-                    placeholder="예: 큰삼촌, 박총무"
-                    className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-white text-[13px] font-bold outline-none focus:border-amber-400"
-                  />
-                </label>
+                <div className="flex flex-col gap-2.5">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11.5px] text-zinc-200 font-bold flex items-center justify-between gap-2">
+                      <span>실명 (필수 · 방장 신분 확인용)</span>
+                      {guestRealNameAutoFilled && (
+                        <span className="text-[10.5px] text-emerald-300 font-semibold">
+                          ✓ 내 얼굴 인식키 실명 자동 입력
+                        </span>
+                      )}
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      value={guestRealNameDraft}
+                      onChange={(e) => setGuestRealNameDraft(e.target.value)}
+                      placeholder="예: 한진욱 (방장 멤버 목록에 확인용으로 표시)"
+                      className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/20 text-white text-[13px] font-bold outline-none focus:border-amber-400"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11.5px] text-zinc-300 font-bold">
+                      이 방에서 쓸 이름 (방 닉네임 · 기본값: 앱 닉네임)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={guestNicknameDraft}
+                      onChange={(e) => setGuestNicknameDraft(e.target.value)}
+                      placeholder="예: 큰삼촌, 박총무 (수정 가능)"
+                      className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-white text-[13px] font-bold outline-none focus:border-amber-400"
+                    />
+                  </label>
+                </div>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => completeGuestOneSecJoin(guestNicknameDraft, guestEmailDraft)}
+                    onClick={() => {
+                      const cleanReal = guestRealNameDraft.trim();
+                      if (!cleanReal) {
+                        useSaySeeStore.setState({
+                          lastQuarantineToast: '방장 신분 확인을 위해 실명을 먼저 입력해 주세요.',
+                        });
+                        return;
+                      }
+                      saveMyRegisteredRealName(cleanReal);
+                      completeGuestOneSecJoin(guestNicknameDraft.trim() || cleanReal, guestEmailDraft);
+                    }}
                     className="flex-1 py-3 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-label-md text-[13px] font-semibold cursor-pointer shadow-md break-keep"
                   >
                     이메일 인증 후 공유방 합류하기

@@ -998,9 +998,73 @@ async function purgeExpiredSeedPhotosAfterLocalArchive(
   }
 }
 
+const MY_REAL_NAME_STORAGE_KEY = 'ghosti_my_real_name_v1';
+
+/**
+ * 1귀신 얼굴 인식키('나' isSelf=true) 또는 기 저장된 내 실명을 0ms로 조회합니다.
+ */
+export function resolveMyRegisteredRealName(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const rawPassports = window.localStorage.getItem('ghosti_cloud_passport_vectors_v1');
+      if (rawPassports) {
+        const parsed = JSON.parse(rawPassports) as Array<{ realName?: string; isSelf?: boolean }>;
+        if (Array.isArray(parsed)) {
+          const selfRow = parsed.find((r) => Boolean(r?.isSelf) && String(r?.realName || '').trim());
+          if (selfRow?.realName) {
+            return String(selfRow.realName).trim().slice(0, 20);
+          }
+        }
+      }
+      const saved = String(window.localStorage.getItem(MY_REAL_NAME_STORAGE_KEY) || '').trim();
+      if (saved) return saved.slice(0, 20);
+    }
+  } catch {
+    /* ignore storage error */
+  }
+  return '';
+}
+
+export function saveMyRegisteredRealName(realName: string): void {
+  const clean = String(realName || '').trim().slice(0, 20);
+  if (!clean) return;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(MY_REAL_NAME_STORAGE_KEY, clean);
+    }
+  } catch {
+    /* ignore storage error */
+  }
+}
+
+export async function savePhotoRoomMemberProfile(
+  roomId: string,
+  profile: { realName?: string; roomNickname?: string }
+): Promise<boolean> {
+  const cleanRoomId = (roomId || '').trim();
+  const cleanRealName = String(profile.realName || '').trim().slice(0, 20);
+  const cleanRoomNickname = String(profile.roomNickname || '').trim().slice(0, 24);
+  if (cleanRealName) {
+    saveMyRegisteredRealName(cleanRealName);
+  }
+  if (!cleanRoomId || (!cleanRealName && !cleanRoomNickname)) return false;
+  if (!hasAuthenticatedHubAccountSession()) return false;
+  try {
+    const res = await callGhostiServerBridge<{ ok?: boolean }>('photo_update_member_profile', {
+      roomId: cleanRoomId,
+      realName: cleanRealName || undefined,
+      roomNickname: cleanRoomNickname || undefined,
+    });
+    return Boolean(res?.ok);
+  } catch {
+    return false;
+  }
+}
+
 export async function acceptRoomInviteAsLoggedInMember(
   inviteToken: string,
-  nickname: string
+  nickname: string,
+  realName?: string
 ): Promise<{ ok: boolean; roomId?: string }> {
   const cleanToken = (inviteToken || '').trim();
   if (!cleanToken || !hasAuthenticatedHubAccountSession()) {
@@ -1008,9 +1072,14 @@ export async function acceptRoomInviteAsLoggedInMember(
   }
   const authed = await ensureGhostiAuthedSupabaseClient();
   if (!authed) return { ok: false };
+  const cleanNick = (nickname || '').trim() || '새 멤버';
+  const cleanRealName = String(realName || resolveMyRegisteredRealName() || '').trim().slice(0, 20);
+  if (cleanRealName) {
+    saveMyRegisteredRealName(cleanRealName);
+  }
   const { data, error } = await authed.rpc('ghosti_accept_room_invite', {
     p_token: cleanToken,
-    p_nickname: (nickname || '').trim() || '새 멤버',
+    p_nickname: cleanNick,
   });
   if (error || !data) {
     return { ok: false };
@@ -1020,6 +1089,12 @@ export async function acceptRoomInviteAsLoggedInMember(
     const email = resolveCurrentAuthedEmail();
     if (email) {
       recordLocallyLeftRoomId(email, memberRow.room_id, false);
+    }
+    if (cleanRealName || cleanNick !== '새 멤버') {
+      void savePhotoRoomMemberProfile(memberRow.room_id, {
+        realName: cleanRealName || undefined,
+        roomNickname: cleanNick !== '새 멤버' ? cleanNick : undefined,
+      });
     }
     clearCachedSharedRoomTokens();
   }
@@ -1807,6 +1882,7 @@ export interface SharedPhotoRoomMemberInfo {
   memberEmail: string;
   role: 'master' | 'admin' | 'member';
   nickname: string;
+  realName?: string;
   joinedAt: string;
 }
 
@@ -1994,6 +2070,7 @@ export async function fetchSharedPhotoRoomMembers(
             memberEmail?: string;
             role?: string;
             nickname?: string;
+            realName?: string;
             joinedAt?: string;
           }>;
         }>('photo_list_room_members', {
@@ -2010,10 +2087,12 @@ export async function fetchSharedPhotoRoomMembers(
               const role: 'master' | 'admin' | 'member' =
                 roleRaw === 'master' ? 'master' : roleRaw === 'admin' ? 'admin' : 'member';
               const fallbackNick = email.includes('@') ? email.split('@')[0] : email;
+              const cleanRealName = String(m?.realName || '').trim().slice(0, 20);
               return {
                 memberEmail: email,
                 role,
                 nickname: String(m?.nickname || '').trim() || fallbackNick || '멤버',
+                ...(cleanRealName ? { realName: cleanRealName } : {}),
                 joinedAt: String(m?.joinedAt || ''),
               };
             })

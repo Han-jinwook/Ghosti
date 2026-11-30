@@ -4501,12 +4501,20 @@ export async function handleAuthedWorkAndDeviceAction({
     }
 
     const inRooms = roomIdList.map((id) => `"${id.replace(/"/g, '')}"`).join(',');
-    const memRes = await fetch(
+    let memRes = await fetch(
       `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=in.(${encodeURIComponent(
         inRooms
-      )})&select=room_id,member_email,role,room_persona_nickname,joined_at&order=joined_at.asc,member_email.asc&limit=300`,
+      )})&select=room_id,member_email,role,room_persona_nickname,real_name,joined_at&order=joined_at.asc,member_email.asc&limit=300`,
       { headers: srvHeaders(serviceKey) }
     );
+    if (!memRes.ok) {
+      memRes = await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=in.(${encodeURIComponent(
+          inRooms
+        )})&select=room_id,member_email,role,room_persona_nickname,joined_at&order=joined_at.asc,member_email.asc&limit=300`,
+        { headers: srvHeaders(serviceKey) }
+      );
+    }
     if (!memRes.ok) {
       return { status: 502, body: { ok: false, reason: 'MEMBER_LOOKUP_FAILED' } };
     }
@@ -4531,14 +4539,23 @@ export async function handleAuthedWorkAndDeviceAction({
       )
     );
     const userNickByEmail = new Map();
+    const passportRealNameByEmail = new Map();
     if (uniqueEmails.length > 0) {
       const inEmails = uniqueEmails.map((em) => `"${em.replace(/"/g, '')}"`).join(',');
-      const usersRes = await fetch(
-        `${supabaseUrl}/rest/v1/users?email=in.(${encodeURIComponent(
-          inEmails
-        )})&select=email,nickname&limit=300`,
-        { headers: srvHeaders(serviceKey) }
-      ).catch(() => null);
+      const [usersRes, passportsRes] = await Promise.all([
+        fetch(
+          `${supabaseUrl}/rest/v1/users?email=in.(${encodeURIComponent(
+            inEmails
+          )})&select=email,nickname&limit=300`,
+          { headers: srvHeaders(serviceKey) }
+        ).catch(() => null),
+        fetch(
+          `${supabaseUrl}/rest/v1/ghost_passports?owner_email=in.(${encodeURIComponent(
+            inEmails
+          )})&is_self=eq.true&select=owner_email,real_name&limit=300`,
+          { headers: srvHeaders(serviceKey) }
+        ).catch(() => null),
+      ]);
       const userRows =
         usersRes && usersRes.ok ? await usersRes.json().catch(() => []) : [];
       if (Array.isArray(userRows)) {
@@ -4546,6 +4563,15 @@ export async function handleAuthedWorkAndDeviceAction({
           const em = String(u?.email || '').trim().toLowerCase();
           const nk = String(u?.nickname || '').trim();
           if (em && nk) userNickByEmail.set(em, nk);
+        }
+      }
+      const passportRows =
+        passportsRes && passportsRes.ok ? await passportsRes.json().catch(() => []) : [];
+      if (Array.isArray(passportRows)) {
+        for (const p of passportRows) {
+          const em = String(p?.owner_email || '').trim().toLowerCase();
+          const rn = String(p?.real_name || '').trim().slice(0, 20);
+          if (em && rn) passportRealNameByEmail.set(em, rn);
         }
       }
     }
@@ -4601,20 +4627,25 @@ export async function handleAuthedWorkAndDeviceAction({
         !isContaminatedByOtherUser;
 
       const resolvedNick =
-        (isStrongUserNick ? userNick : '') ||
         (isUsablePersonaNick ? personaNick : '') ||
+        (isStrongUserNick ? userNick : '') ||
         (userNick && !genericMemberLabels.has(userNick) ? userNick : '') ||
         (!isContaminatedByOtherUser && personaNick && !genericMemberLabels.has(personaNick)
           ? personaNick
           : '') ||
         emailPrefix ||
         '멤버';
+      const resolvedRealName =
+        String(row?.real_name || '').trim().slice(0, 20) ||
+        passportRealNameByEmail.get(memEmail) ||
+        '';
       const prev = byEmail.get(memEmail);
       if (!prev || role === 'master') {
         byEmail.set(memEmail, {
           memberEmail: memEmail,
           role,
           nickname: resolvedNick,
+          realName: resolvedRealName || undefined,
           joinedAt: String(row?.joined_at || ''),
         });
       }
@@ -4626,6 +4657,57 @@ export async function handleAuthedWorkAndDeviceAction({
         ok: true,
         roomId: requestedRoomId || roomIdList[0] || '',
         members: Array.from(byEmail.values()),
+      },
+    };
+  }
+
+  if (action === 'photo_update_member_profile') {
+    const targetRoomId = String(body.roomId || '').trim();
+    const cleanRealName = String(body.realName || '').trim().slice(0, 20);
+    const cleanRoomNickname = String(body.roomNickname || body.nickname || '').trim().slice(0, 24);
+    if (!targetRoomId || (!cleanRealName && !cleanRoomNickname)) {
+      return { status: 400, body: { ok: false, reason: 'MISSING_PROFILE_FIELDS' } };
+    }
+    const patchPayload = {};
+    if (cleanRealName) patchPayload.real_name = cleanRealName;
+    if (cleanRoomNickname) patchPayload.room_persona_nickname = cleanRoomNickname;
+
+    let patchRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(
+        targetRoomId
+      )}&member_email=ilike.${encodeURIComponent(email)}`,
+      {
+        method: 'PATCH',
+        headers: srvHeaders(serviceKey, {
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        }),
+        body: JSON.stringify(patchPayload),
+      }
+    );
+    if (!patchRes.ok && patchPayload.real_name && patchPayload.room_persona_nickname) {
+      // real_name 컬럼 마이그레이션 전 환경에서도 방 닉네임은 정상 반영
+      patchRes = await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(
+          targetRoomId
+        )}&member_email=ilike.${encodeURIComponent(email)}`,
+        {
+          method: 'PATCH',
+          headers: srvHeaders(serviceKey, {
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal',
+          }),
+          body: JSON.stringify({ room_persona_nickname: cleanRoomNickname }),
+        }
+      );
+    }
+    return {
+      status: 200,
+      body: {
+        ok: patchRes.ok,
+        roomId: targetRoomId,
+        realName: cleanRealName || undefined,
+        nickname: cleanRoomNickname || undefined,
       },
     };
   }
