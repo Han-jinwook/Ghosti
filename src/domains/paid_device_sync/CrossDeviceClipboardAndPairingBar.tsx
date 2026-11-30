@@ -444,6 +444,73 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
         PC끼리는 평소처럼 <strong>Ctrl+C</strong>만 누르면 자동 연결되며, 스마트폰에서는 앱을 열지 않고 <strong>안드로이드 [드래그 ➔ PC로 보내기] 1탭 · 아이폰 [공유... ➔ 귀신같이] 2탭</strong>(사진은 <strong>[공유 ➔ 귀신같이] 2탭</strong>)으로 PC Ctrl+V에 바로 도착합니다.
       </p>
 
+      {/* 3.2. 모바일 전용: 앱 안 열고 PC 최신 Ctrl+C 복사본 1탭 당겨오기 OS 단축키 등록 */}
+      {isLoggedIn && isMobileDevice && (() => {
+        const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+        const isIos = /iPhone|iPad|iPod/i.test(ua);
+        const isAndroid = /Android/i.test(ua);
+        if (!isAndroid && !isIos) return null;
+        return (
+          <div className="px-3 py-2.5 rounded-lg bg-teal-50/70 border border-teal-200/80 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col min-w-0 flex-1">
+              <span className="text-[12px] font-semibold text-teal-900">
+                {isAndroid
+                  ? '⚡ 상단바에서 앱 안 열고 [PC 복사] 1탭 가져오기'
+                  : '🍎 제어센터 · 뒷면 2번 탭으로 앱 안 열고 [PC 복사] 가져오기'}
+              </span>
+              <span className="text-[11px] text-teal-800/90 leading-snug break-keep mt-0.5">
+                {isAndroid
+                  ? 'PC에서 평소대로 Ctrl+C만 해두세요. 카톡·메모 중에 화면 위를 내려 [PC 복사] 1탭하면 0.3초 만에 복사됩니다.'
+                  : 'PC에서 평소대로 Ctrl+C 후, [단축어] 또는 [설정 ➔ 손쉬운 사용 ➔ 터치 ➔ 뒷면 탭]에서 「PC 복사 가져오기」를 연결하면 앱을 열지 않고 바로 복사됩니다.'}
+              </span>
+            </div>
+            {isAndroid && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const cap = (window as unknown as {
+                      Capacitor?: {
+                        Plugins?: {
+                          GhostiMobileCare?: {
+                            requestAddPcClipTile?: () => Promise<{
+                              ok?: boolean;
+                              alreadyAdded?: boolean;
+                              manualRequired?: boolean;
+                            }>;
+                          };
+                        };
+                      };
+                    }).Capacitor;
+                    const res = await cap?.Plugins?.GhostiMobileCare?.requestAddPcClipTile?.();
+                    if (res?.alreadyAdded) {
+                      useSaySeeStore.setState({
+                        lastQuarantineToast: '이미 상단 빠른 설정에 [PC 복사] 버튼이 추가되어 있습니다.',
+                      });
+                    } else if (res?.manualRequired) {
+                      useSaySeeStore.setState({
+                        lastQuarantineToast: '화면 위를 두 번 내려 [편집(연필)]에서 [PC 복사] 버튼을 추가해 주세요.',
+                      });
+                    } else if (res?.ok) {
+                      useSaySeeStore.setState({
+                        lastQuarantineToast: '상단바에 [PC 복사] 버튼이 추가되었습니다! 이제 앱을 열지 않고 1탭으로 가져오세요.',
+                      });
+                    }
+                  } catch {
+                    useSaySeeStore.setState({
+                      lastQuarantineToast: '화면 위를 내려 빠른 설정 편집에서 [PC 복사] 버튼을 추가해 주세요.',
+                    });
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11.5px] font-semibold shrink-0 cursor-pointer"
+              >
+                상단바에 1초 추가
+              </button>
+            )}
+          </div>
+        );
+      })()}
+
       {/* 3.5. 스마트폰 [공유 ➔ 귀신같이] 최근 직송 도착 사진 (4. 내 기기 통합 화면 즉시 표시) */}
       {isLoggedIn && !isMobileDevice && recentDirectPhoto && (
         <div className="px-3 py-2.5 rounded-lg bg-teal-50/60 border border-teal-200/90 flex flex-wrap items-center justify-between gap-3">

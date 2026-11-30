@@ -4147,4 +4147,41 @@ public class GhostiMobileCarePlugin extends Plugin {
             }
         });
     }
+
+    /**
+     * [Ghosti 3귀신] Android 13+(API 33+) 공식 StatusBarManager.requestAddTileService로
+     * 상단 빠른 설정에 [PC 복사] 타일을 원탭 [추가] 팝업으로 바로 등록합니다.
+     */
+    @PluginMethod
+    public void requestAddPcClipTile(PluginCall call) {
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        if (ctx == null) {
+            ret.put("ok", false);
+            ret.put("status", "NO_CONTEXT");
+            call.resolve(ret);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                android.app.StatusBarManager sbm = ctx.getSystemService(android.app.StatusBarManager.class);
+                if (sbm != null) {
+                    android.content.ComponentName cn = new android.content.ComponentName(ctx, GhostiPcClipboardTileService.class);
+                    android.graphics.drawable.Icon icon = android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_stat_ghosti_clip);
+                    sbm.requestAddTileService(cn, "PC 복사", icon, ctx.getMainExecutor(), resultCode -> {
+                        ret.put("ok", resultCode == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED
+                            || resultCode == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED);
+                        ret.put("alreadyAdded", resultCode == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED);
+                        ret.put("resultCode", resultCode);
+                        call.resolve(ret);
+                    });
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        ret.put("ok", true);
+        ret.put("manualRequired", true);
+        call.resolve(ret);
+    }
 }

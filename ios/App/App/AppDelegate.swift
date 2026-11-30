@@ -1,6 +1,9 @@
 import UIKit
 import UserNotifications
 import Capacitor
+#if canImport(AppIntents)
+import AppIntents
+#endif
 
 /// Capacitor 공식 NotificationRouter.localNotificationHandler와 직접 결합하여
 /// 앱이 전면(Foreground)이나 백그라운드 어느 상태에 있든 GHOSTI_PC_CLIP 로컬 알림 배너·사운드·[📋 복사] 액션을 100% 보장
@@ -246,7 +249,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             let content = UNMutableNotificationContent()
             let cleanSender = senderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "내 PC" : senderName
             content.title = "📋 \(cleanSender)에서 보낸 클립보드"
-            content.subtitle = "길게 누르거나 아래로 당겨 [📋 복사] (앱 안 열림)"
+            content.subtitle = "아래로 당겨 [📋 복사]"
             let preview = trimmed.replacingOccurrences(of: "\n", with: " ")
             content.body = preview.count > 96 ? String(preview.prefix(96)) + "…" : preview
             content.sound = .default
@@ -320,3 +323,54 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return config
     }
 }
+
+#if canImport(AppIntents)
+/// [Ghosti 3귀신] Apple 공식 AppIntent (단축어 · 제어센터 · 뒷면 2번 탭 · 동작 버튼 지원)
+/// - PC에서 평소대로 Ctrl+C만 해두고, 아이폰에서는 앱을 열지 않고 제어센터/뒷면 2번 탭 1번으로
+///   PC 최신 복사본을 E2EE 복호화해 클립보드에 즉시 담아줍니다.
+@available(iOS 16.0, *)
+struct PullPcClipboardIntent: AppIntent {
+    static var title: LocalizedStringResource = "PC 복사 가져오기"
+    static var description = IntentDescription("연결된 내 PC에서 방금 복사(Ctrl+C)한 최신 글자를 가져와 아이폰 클립보드에 복사합니다.")
+    static var openAppWhenRun: Bool = false
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let latestText: String? = await withCheckedContinuation { continuation in
+            GhostKeySharedClipboardStore.fetchLatestPcClipText { plain in
+                continuation.resume(returning: plain)
+            }
+        }
+        guard let clean = latestText?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty else {
+            return .result(
+                value: "",
+                dialog: IntentDialog("가져올 PC 복사 기록이 없습니다. PC에서 Ctrl+C 후 다시 시도해 주세요.")
+            )
+        }
+        await MainActor.run {
+            UIPasteboard.general.string = clean
+        }
+        let preview = clean.replacingOccurrences(of: "\n", with: " ")
+        let shortPreview = preview.count > 36 ? String(preview.prefix(36)) + "…" : preview
+        return .result(
+            value: clean,
+            dialog: IntentDialog("복사 완료: \(shortPreview)")
+        )
+    }
+}
+
+@available(iOS 16.0, *)
+struct GhostiAppShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: PullPcClipboardIntent(),
+            phrases: [
+                "\(.applicationName) PC 복사 가져오기",
+                "\(.applicationName) 피씨 복사 가져오기",
+                "PC 복사 가져오기 \(.applicationName)"
+            ],
+            shortTitle: "PC 복사 가져오기",
+            systemImageName: "doc.on.clipboard"
+        )
+    }
+}
+#endif

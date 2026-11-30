@@ -755,4 +755,53 @@ final class GhostKeySharedClipboardStore {
             }
         }
     }
+
+    /// [Ghosti 3귀신] iOS 제어센터·단축어·뒷면 2번 탭(AppIntent) 전용:
+    /// PC에서 평소대로 Ctrl+C 한 최신 클립보드 1건을 0.3초 만에 E2EE 복호화해 반환합니다.
+    static func fetchLatestPcClipText(completion: @escaping (_ plainText: String?) -> Void) {
+        ioQueue.async {
+            guard var ctx = loadAuthContext(),
+                  !ctx.email.isEmpty,
+                  !ctx.hubToken.isEmpty else {
+                completion(nil)
+                return
+            }
+            let body: [String: Any] = [
+                "action": "device_pull_e2ee_clips"
+            ]
+            postBridgeJson(endpoint: ctx.bridgeUrl, hubToken: ctx.hubToken, body: body, timeout: 7.5) { resp in
+                guard let resp = resp, (resp["ok"] as? Bool) == true else {
+                    completion(nil)
+                    return
+                }
+                let srvUid = (resp["canonicalUserId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !srvUid.isEmpty && srvUid != ctx.canonicalUserId {
+                    ctx.canonicalUserId = srvUid
+                    if let encCtx = try? JSONEncoder().encode(ctx) {
+                        writeSharedData(encCtx, forAccount: keyAuthContext)
+                    }
+                }
+                let effectiveUid = !srvUid.isEmpty ? srvUid : ctx.canonicalUserId
+                guard !effectiveUid.isEmpty,
+                      let items = resp["items"] as? [[String: Any]],
+                      !items.isEmpty,
+                      let key = deriveSymmetricKey(email: ctx.email, uid: effectiveUid) else {
+                    completion(nil)
+                    return
+                }
+                for item in items {
+                    let cB64 = (item["cipherB64"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let ivB64 = (item["ivB64"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !cB64.isEmpty, !ivB64.isEmpty,
+                          let plain = decryptE2ee(cipherB64: cB64, ivB64: ivB64, key: key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !plain.isEmpty else {
+                        continue
+                    }
+                    completion(plain)
+                    return
+                }
+                completion(nil)
+            }
+        }
+    }
 }

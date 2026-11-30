@@ -342,7 +342,7 @@ export async function dispatchPcClipPushToTokens({
           aps: {
             alert: {
               title: `📋 ${cleanSender}에서 보낸 클립보드`,
-              subtitle: '길게 누르거나 아래로 당겨 [📋 복사] (앱 안 열림)',
+              subtitle: '아래로 당겨 [📋 복사]',
               body: alertBody,
             },
             sound: 'default',

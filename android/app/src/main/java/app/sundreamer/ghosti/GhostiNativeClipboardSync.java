@@ -637,6 +637,57 @@ public final class GhostiNativeClipboardSync {
         });
     }
 
+    /**
+     * [Ghosti 3귀신] Android 상단 빠른 설정 타일([PC 복사]) 1탭 전용:
+     * PC에서 평소대로 Ctrl+C 한 최신 클립보드 1건을 0.3초 만에 E2EE 복호화해 반환합니다.
+     */
+    public static String fetchLatestPcClipTextSync(Context ctx) {
+        if (ctx == null) return null;
+        try {
+            Context appCtx = ctx.getApplicationContext();
+            SharedPreferences prefs = appCtx.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE);
+            String email = prefs.getString("email", "");
+            String uid = prefs.getString("canonicalUserId", "");
+            String hubToken = prefs.getString("hubToken", "");
+            String endpoint = prefs.getString("bridgeUrl", DEFAULT_BRIDGE_URL);
+            if (email.isEmpty() || hubToken.isEmpty()) return null;
+
+            JSONObject req = new JSONObject();
+            req.put("action", "device_pull_e2ee_clips");
+            JSONObject resp = postBridgeJson(endpoint, hubToken, req, 7500);
+            if (resp == null || !resp.optBoolean("ok", false)) return null;
+
+            String srvUid = resp.optString("canonicalUserId", "").trim();
+            if (!srvUid.isEmpty() && !srvUid.equals(uid)) {
+                prefs.edit().putString("canonicalUserId", srvUid).apply();
+            }
+            String effectiveUid = !srvUid.isEmpty() ? srvUid : uid;
+            if (effectiveUid.isEmpty()) return null;
+
+            SecretKey primaryKey = deriveKey(email, effectiveUid);
+            SecretKey fallbackKey = (!uid.isEmpty() && !uid.equals(effectiveUid)) ? deriveKey(email, uid) : null;
+            JSONArray items = resp.optJSONArray("items");
+            if (items == null || items.length() == 0) return null;
+
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject env = items.optJSONObject(i);
+                if (env == null) continue;
+                String cipherB64 = env.optString("cipherB64", "").trim();
+                String ivB64 = env.optString("ivB64", "").trim();
+                if (cipherB64.isEmpty() || ivB64.isEmpty()) continue;
+                String plain = primaryKey != null ? tryDecrypt(primaryKey, cipherB64, ivB64) : null;
+                if (plain == null && fallbackKey != null) {
+                    plain = tryDecrypt(fallbackKey, cipherB64, ivB64);
+                }
+                if (plain != null && !plain.trim().isEmpty()) {
+                    return plain.trim();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     private static String tryDecrypt(SecretKey key, String cipherB64, String ivB64) {
         try {
             byte[] iv = Base64.decode(ivB64, Base64.DEFAULT);
