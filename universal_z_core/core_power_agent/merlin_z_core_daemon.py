@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.37"
+CORE_VERSION = "2.14.39"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1971,32 +1971,48 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             zombie_name = f"{current_exe.name}.zombie_{ts_tag}.tmp"
             zombie_int_name = f"_internal.zombie_{ts_tag}"
             cur_internal = current_exe.parent / "_internal"
-            internal_swap_block = ""
+            fallback_live_dir = current_exe.parent.parent / f"MerlinFamily_live_{ts_tag}"
+            fallback_live_exe = fallback_live_dir / current_exe.name
             if is_onedir_update:
-                internal_swap_block = (
+                loop_body = (
                     f'  if exist "{cur_internal}" ren "{cur_internal}" "{zombie_int_name}" > NUL 2>&1\r\n'
-                    f'  if exist "{extracted_internal}" (move /y "{extracted_internal}" "{cur_internal}" > NUL 2>&1 || robocopy "{extracted_internal}" "{cur_internal}" /E /MOVE /NFL /NDL /NJH /NJS /NC /NS > NUL 2>&1)\r\n'
+                    f'  if not exist "{cur_internal}" move /y "{extracted_internal}" "{cur_internal}" > NUL 2>&1\r\n'
+                    f'  if not exist "{extracted_internal}" (\r\n'
+                    f'    if exist "{current_exe}" ren "{current_exe}" "{zombie_name}" > NUL 2>&1\r\n'
+                    f'    move /y "{extracted_exe}" "{current_exe}" > NUL 2>&1 && goto :LAUNCH\r\n'
+                    f'  )\r\n'
+                )
+            else:
+                loop_body = (
+                    f'  if exist "{current_exe}" ren "{current_exe}" "{zombie_name}" > NUL 2>&1\r\n'
+                    f'  move /y "{extracted_exe}" "{current_exe}" > NUL 2>&1 && goto :LAUNCH\r\n'
                 )
             bat_content = (
                 "@echo off\r\n"
                 "setlocal\r\n"
                 'set "_MEIPASS2="\r\n'
                 'set "_MEIPASS="\r\n'
+                f'set "LAUNCH_EXE={current_exe}"\r\n'
                 "timeout /t 1 /nobreak > NUL\r\n"
                 "taskkill /F /T /IM Merlin_Z_Core_Setup.exe > NUL 2>&1\r\n"
+                "timeout /t 1 /nobreak > NUL\r\n"
                 f'del /f /q "{current_exe.parent}\\*.zombie_*.tmp" > NUL 2>&1\r\n'
                 "for /L %%i in (1,1,10) do (\r\n"
-                f'  if exist "{current_exe}" ren "{current_exe}" "{zombie_name}" > NUL 2>&1\r\n'
-                + internal_swap_block
-                + f'  move /y "{extracted_exe}" "{current_exe}" > NUL 2>&1 && goto :LAUNCH\r\n'
-                "  taskkill /F /T /IM Merlin_Z_Core_Setup.exe > NUL 2>&1\r\n"
+                + loop_body
+                + "  taskkill /F /T /IM Merlin_Z_Core_Setup.exe > NUL 2>&1\r\n"
                 "  timeout /t 1 /nobreak > NUL\r\n"
+                ")\r\n"
+                f'if exist "{extracted_exe}" (\r\n'
+                f'  mkdir "{fallback_live_dir}" > NUL 2>&1\r\n'
+                f'  if exist "{extracted_internal}" move /y "{extracted_internal}" "{fallback_live_dir}\\_internal" > NUL 2>&1\r\n'
+                f'  move /y "{extracted_exe}" "{fallback_live_exe}" > NUL 2>&1\r\n'
+                f'  if exist "{fallback_live_exe}" set "LAUNCH_EXE={fallback_live_exe}"\r\n'
                 ")\r\n"
                 ":LAUNCH\r\n"
                 f'del /f /q "{current_exe.parent}\\*.zombie_*.tmp" > NUL 2>&1\r\n'
                 f'rmdir /s /q "{current_exe.parent}\\{zombie_int_name}" > NUL 2>&1\r\n'
                 f'rmdir /s /q "{extract_root}" > NUL 2>&1\r\n'
-                'start "" "' + str(current_exe) + '" --replace\r\n'
+                'start "" "%LAUNCH_EXE%" --replace\r\n'
                 'del "%~f0"\r\n'
             )
             bat_path.write_text(bat_content, encoding="mbcs", errors="replace")
