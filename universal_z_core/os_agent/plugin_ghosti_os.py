@@ -1682,11 +1682,12 @@ def _start_bg_full_drive_scan_once() -> None:
 
                 rr_idx = 0
                 per_drive_discovered = 0
-                # 가상 드라이브(G: DriveFS) 폴더 목록은 메타데이터 캐시에서 반환되어 파일 다운로드가 0이므로,
-                # 백그라운드 스레드에서 공유 바로가기 하위 폴더(4호기 실측 1,557개)까지 끝까지 수집합니다.
-                per_drive_cap = 6000
-                drv_time_cap = 90.0 if is_virtual else 12.0
-                max_walk_depth = 12
+                # 가상 드라이브(G: DriveFS) 폴더 목록은 메타데이터 캐시에서 반환되어 파일 다운로드가 0이지만,
+                # GoogleDriveFS가 아직 미동기화 상태일 때 90초 동안 커널 IRP를 붙잡고 있으면 프로세스 종료 시 커널 락이 걸리므로
+                # 가상 드라이브 초기 스캔 상한을 12초로 제한하여 커널 I/O 행(Hang)을 원천 차단합니다.
+                per_drive_cap = 2000 if is_virtual else 6000
+                drv_time_cap = 12.0
+                max_walk_depth = 8 if is_virtual else 12
                 t_drv_start = time.time()
                 while (
                     sub_queues

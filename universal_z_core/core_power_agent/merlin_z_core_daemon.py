@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.50"
+CORE_VERSION = "2.14.52"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -433,6 +433,32 @@ def is_trusted_origin(origin: str | None) -> bool:
 
 
 _TRAY_HWND: int = 0
+_ACTIVE_HTTP_SERVER: ThreadingHTTPServer | None = None
+
+
+def _release_active_http_server_socket() -> None:
+    global _ACTIVE_HTTP_SERVER
+    srv = _ACTIVE_HTTP_SERVER
+    _ACTIVE_HTTP_SERVER = None
+    if srv is None:
+        return
+    try:
+        sock = getattr(srv, "socket", None)
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except Exception:
+                pass
+            try:
+                sock.close()
+            except Exception:
+                pass
+    except Exception:
+        pass
+    try:
+        srv.server_close()
+    except Exception:
+        pass
 
 
 def remove_win32_tray_icon() -> None:
@@ -1027,12 +1053,9 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "message": "Merlin_Z_Core shutting down", "version": CORE_VERSION})
             def _graceful_exit_get() -> None:
                 time.sleep(0.12)
+                _release_active_http_server_socket()
                 try:
                     plugin_ghosti_superpowers.shutdown_superpower_daemon_for_update()
-                except Exception:
-                    pass
-                try:
-                    self.server.server_close()
                 except Exception:
                     pass
                 os._exit(0)
@@ -1413,12 +1436,9 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "message": "Merlin_Z_Core shutting down", "version": CORE_VERSION})
             def _graceful_exit_get() -> None:
                 time.sleep(0.12)
+                _release_active_http_server_socket()
                 try:
                     plugin_ghosti_superpowers.shutdown_superpower_daemon_for_update()
-                except Exception:
-                    pass
-                try:
-                    self.server.server_close()
                 except Exception:
                     pass
                 os._exit(0)
@@ -2062,6 +2082,8 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 plugin_ghosti_superpowers.shutdown_superpower_daemon_for_update()
             except Exception:
                 pass
+            _release_active_http_server_socket()
+            remove_win32_tray_icon()
             subprocess.Popen(
                 [str(launch_exe), "--replace"],
                 cwd=str(launch_exe.parent),
@@ -2069,8 +2091,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 creationflags=0x08000000 if sys.platform == "win32" else 0,
                 close_fds=True,
             )
-            remove_win32_tray_icon()
-            time.sleep(0.2)
+            time.sleep(0.15)
             os._exit(0)
         except Exception:
             _SELF_UPDATE_IN_PROGRESS = False
@@ -2729,7 +2750,9 @@ def main() -> None:
         pass
 
     # 1) 포트 5199 HTTP 서버를 가장 먼저 즉시 바인딩하여 웹앱의 '실행했어요 (즉시 확인)' 헬스체크가 0.1초 만에 성공하게 보장
+    global _ACTIVE_HTTP_SERVER
     srv = ReusableThreadingHTTPServer(("127.0.0.1", args.port), MerlinUnifiedHTTPHandler)
+    _ACTIVE_HTTP_SERVER = srv
 
     # 2) 트레이 아이콘 및 부가 데몬(Ctrl+0 초능력, 바탕화면 타임머신)은 백그라운드 스레드에서 비동기로 기동 (HTTP 바인딩 블로킹 원천 차단)
     start_win32_tray_icon(args.port, replaced_pids=replaced_pids)
