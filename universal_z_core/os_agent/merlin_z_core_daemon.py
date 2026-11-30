@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.46"
+CORE_VERSION = "2.14.49"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -590,6 +590,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         "/api/work/delete-file",
         "/__work/restore-deleted",
         "/api/work/restore-deleted",
+        "/__work/peer-locks",
+        "/api/work/peer-locks",
     }
 
     _TUNNEL_ALLOWED_PHOTO_PATHS = {
@@ -1689,6 +1691,10 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(plugin_paid_work_sdrive.manage_backup_server_nodes(body))
             return
 
+        if path in ("/__work/peer-locks", "/api/work/peer-locks"):
+            self._send_json(plugin_paid_work_sdrive.sync_peer_work_locks(body))
+            return
+
         # [5. 내 기기 통합 네이티브 클립보드 주입 · 0.2초 직통 E2EE 컨텍스트 & 원본 미러링 저장 API]
         if path in ("/__sync/clipboard", "/api/sync/clipboard"):
             self._send_json(plugin_paid_sync_ghostwin.set_os_clipboard_text(body))
@@ -2000,63 +2006,73 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
 
-            # Chrome/VSCode 정공법 Rename-Aside: 실행 중/좀비 잠금 파일·_internal 폴더도 옆으로 이름 변경 후 즉시 배치 + 인터랙티브 재기동
-            bat_path = update_dir / "updater.bat"
+            # [Zero-Batch Direct Signed-Exe Handoff]:
+            # 서명 없는 임시 배치파일(updater.bat / cmd.exe / taskkill)은 Windows Defender 오탐(0 Byte 비움)을 유발하므로 완전 폐지하고,
+            # 파이썬 내부에서 직접 Rename-Aside(또는 교대 라이브 폴더 배치) 후 MS 공인 서명된 새 Merlin_Z_Core_Setup.exe --replace 를 직결 실행합니다.
+            try:
+                old_bat = update_dir / "updater.bat"
+                if old_bat.exists():
+                    old_bat.unlink(missing_ok=True)
+            except Exception:
+                pass
+
             ts_tag = int(time.time())
-            zombie_name = f"{current_exe.name}.zombie_{ts_tag}.tmp"
-            zombie_int_name = f"_internal.zombie_{ts_tag}"
-            cur_internal = current_exe.parent / "_internal"
-            fallback_live_dir = current_exe.parent.parent / f"MerlinFamily_live_{ts_tag}"
-            fallback_live_exe = fallback_live_dir / current_exe.name
-            if is_onedir_update:
-                loop_body = (
-                    f'  if exist "{cur_internal}" ren "{cur_internal}" "{zombie_int_name}" > NUL 2>&1\r\n'
-                    f'  if not exist "{cur_internal}" move /y "{extracted_internal}" "{cur_internal}" > NUL 2>&1\r\n'
-                    f'  if not exist "{extracted_internal}" (\r\n'
-                    f'    if exist "{current_exe}" ren "{current_exe}" "{zombie_name}" > NUL 2>&1\r\n'
-                    f'    move /y "{extracted_exe}" "{current_exe}" > NUL 2>&1 && goto :LAUNCH\r\n'
-                    f'  )\r\n'
-                )
-            else:
-                loop_body = (
-                    f'  if exist "{current_exe}" ren "{current_exe}" "{zombie_name}" > NUL 2>&1\r\n'
-                    f'  move /y "{extracted_exe}" "{current_exe}" > NUL 2>&1 && goto :LAUNCH\r\n'
-                )
-            bat_content = (
-                "@echo off\r\n"
-                "setlocal\r\n"
-                'set "_MEIPASS2="\r\n'
-                'set "_MEIPASS="\r\n'
-                f'set "LAUNCH_EXE={current_exe}"\r\n'
-                "timeout /t 1 /nobreak > NUL\r\n"
-                "taskkill /F /T /IM Merlin_Z_Core_Setup.exe > NUL 2>&1\r\n"
-                "timeout /t 1 /nobreak > NUL\r\n"
-                f'del /f /q "{current_exe.parent}\\*.zombie_*.tmp" > NUL 2>&1\r\n'
-                "for /L %%i in (1,1,10) do (\r\n"
-                + loop_body
-                + "  taskkill /F /T /IM Merlin_Z_Core_Setup.exe > NUL 2>&1\r\n"
-                "  timeout /t 1 /nobreak > NUL\r\n"
-                ")\r\n"
-                f'if exist "{extracted_exe}" (\r\n'
-                f'  mkdir "{fallback_live_dir}" > NUL 2>&1\r\n'
-                f'  if exist "{extracted_internal}" move /y "{extracted_internal}" "{fallback_live_dir}\\_internal" > NUL 2>&1\r\n'
-                f'  move /y "{extracted_exe}" "{fallback_live_exe}" > NUL 2>&1\r\n'
-                f'  if exist "{fallback_live_exe}" set "LAUNCH_EXE={fallback_live_exe}"\r\n'
-                ")\r\n"
-                ":LAUNCH\r\n"
-                f'del /f /q "{current_exe.parent}\\*.zombie_*.tmp" > NUL 2>&1\r\n'
-                f'rmdir /s /q "{current_exe.parent}\\{zombie_int_name}" > NUL 2>&1\r\n'
-                f'rmdir /s /q "{extract_root}" > NUL 2>&1\r\n'
-                'start "" "%LAUNCH_EXE%" --replace\r\n'
-                'del "%~f0"\r\n'
-            )
-            bat_path.write_text(bat_content, encoding="mbcs", errors="replace")
+            cur_dir = current_exe.parent
+            cur_internal = cur_dir / "_internal"
+            launch_exe: Path | None = None
+
+            # 1순위: 현재 폴더에서 Rename-Aside 즉시 교체 시도
+            try:
+                if is_onedir_update and cur_internal.exists():
+                    zombie_int = cur_dir / f"_internal.zombie_{ts_tag}"
+                    os.replace(cur_internal, zombie_int)
+                if current_exe.exists():
+                    zombie_exe = cur_dir / f"{current_exe.name}.zombie_{ts_tag}.tmp"
+                    os.replace(current_exe, zombie_exe)
+                if is_onedir_update and extracted_internal.is_dir():
+                    os.replace(extracted_internal, cur_internal)
+                os.replace(extracted_exe, current_exe)
+                launch_exe = current_exe
+            except OSError:
+                launch_exe = None
+
+            # 2순위: 실행 중인 프로세스가 _internal 폴더 핸들을 잡고 있어 폴더 rename이 거부된 경우,
+            # 교대 정식 폴더(MerlinFamily <-> MerlinFamily_live)에 서명된 새 바이너리를 배치해 즉시 기동하고
+            # 기동 직후 _self_purge_legacy_conflicts()가 이전 폴더를 자동 철거합니다.
+            if launch_exe is None or not launch_exe.exists():
+                programs_root = cur_dir.parent
+                alt_dir_name = "MerlinFamily" if cur_dir.name.lower() != "merlinfamily" else "MerlinFamily_live"
+                alt_dir = programs_root / alt_dir_name
+                try:
+                    if alt_dir.exists():
+                        _shutil_u.rmtree(alt_dir, ignore_errors=True)
+                    alt_dir.mkdir(parents=True, exist_ok=True)
+                    if is_onedir_update and extracted_internal.is_dir():
+                        try:
+                            os.replace(extracted_internal, alt_dir / "_internal")
+                        except OSError:
+                            _shutil_u.copytree(extracted_internal, alt_dir / "_internal", dirs_exist_ok=True)
+                    alt_exe = alt_dir / current_exe.name
+                    try:
+                        os.replace(extracted_exe, alt_exe)
+                    except OSError:
+                        _shutil_u.copy2(extracted_exe, alt_exe)
+                    if alt_exe.exists():
+                        launch_exe = alt_exe
+                except Exception:
+                    launch_exe = None
+
+            if not launch_exe or not launch_exe.exists():
+                _SELF_UPDATE_IN_PROGRESS = False
+                return
+
             try:
                 plugin_ghosti_superpowers.shutdown_superpower_daemon_for_update()
             except Exception:
                 pass
             subprocess.Popen(
-                ["cmd.exe", "/c", str(bat_path)],
+                [str(launch_exe), "--replace"],
+                cwd=str(launch_exe.parent),
                 env=clean_child_env,
                 creationflags=0x08000000 if sys.platform == "win32" else 0,
                 close_fds=True,
@@ -2123,7 +2139,7 @@ def start_periodic_remote_version_watcher() -> None:
         return
 
     def _poll_loop() -> None:
-        poll_interval_sec = 45.0 if _is_internal_dev_or_qa_machine() else 3600.0
+        poll_interval_sec = 300.0 if _is_internal_dev_or_qa_machine() else 3600.0
         time.sleep(15.0)
         gh_zip_url = "https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip"
         version_check_urls = (
