@@ -10,7 +10,7 @@
 0. **`5. 업무 공유 (S:)` · `3. 사진 공유` · `4. 내 기기 통합` 본문 바탕색(`#D8E1EC`) 및 화이트 카드 입체 대비 정돈 (`40bc3748`)**
    - `2귀신`(`귀신검색`) UI 톤앤매너에 맞춰 `PaidWorkSharePane.tsx`, `WorkLoungeB2BHub.tsx`, `WorkLoungeBeforeAfterShowcase.tsx`, `WorkLoungeBillingGateBanner.tsx`, `WorkLoungeDocListAndSidePeek.tsx`, `WorkLoungeHostAdminPanels.tsx`, `PaidDeviceSyncPane.tsx`, `GhostSearchPane.tsx` 전반에 본문 배경색(`bg-[#D8E1EC]`)과 순백 카드(`rounded-2xl bg-white border-slate-300 shadow-sm`), 상단 페이지 정체성 타이틀·슬로건을 일관되게 반영.
 1. **업무 공유 누락 7건 멀린님 최종 확정안 정공법 완결 및 엣지 무결성 검증 (`v2.13.50`)**
-   - **① 🛡️ 백업 PC(예비 서버 1·2호) 정공법 완결**: 로컬/외장/NAS 및 팀원 PC(1·2호) P2P 단방향 자동 백업 미러링(`mirror-from-tunnel`) + 파일당 최근 5개 버전 타임머신(`_versions/` 보관 및 목록·1클릭 복원 UI) + `<10GB` 사전 경고 및 2호 경로 자동 우회 + Split-Brain 방지를 위한 **`[⚡ 이 백업 PC를 대장 PC로 즉시 승격]` 1클릭 수동 승격**(`promote-master` 로컬 `S:` 마운트·아웃바운드 터널 기동 + 서버 `work_promote_backup_to_master` 전파) 완비.
+   - **① 🛡️ 백업 PC(예비 서버 1·2호) 정공법 완결**: 로컬/외장/NAS 및 팀원 PC(1·2호) P2P 단방향 자동 백업 미러링(`mirror-from-tunnel`) + 파일당 최근 5개 버전 타임머신(`_versions/` 보관 및 목록·1클릭 복원 UI) + `<10GB` 사전 경고 및 2호 경로 자동 우회 + Split-Brain 방지를 위한 **`[⚡ 이 백업 PC를 방장 PC로 즉시 승격]` 1클릭 수동 승격**(`promote-master` 로컬 `S:` 마운트·아웃바운드 터널 기동 + 서버 `work_promote_backup_to_master` 전파) 완비.
    - **② `[↩️ 1초 실행 취소(Undo)]` 용량 무관 100% 실물 파일 복원**: `/__work/restore-deleted` + 서버 `work_restore_deleted_file` 연동으로 512KB 초과 대용량 문서 및 원격 삭제 파일까지 OS 휴지통·임시 금고에서 100% 실물 복원 및 재삭제 방지 완비.
    - **③ `S:` 점유 폴백(`Y:`~`P:`) 및 실제 업무 폴더 `🏷️ 귀신 라벨러` 무료 예외 보장**: `proFeatureGate.ts` 활성 `driveLetter`(콜론 정규화)·`driveTargetPath` 통합 판별 및 `라벨러 무료` vs `사진·표 OCR Pro 게이트` 엄격 분리.
    - **④ `5. 업무 공유` 우측 미리보기(Side Peek)에 `[🏷️ 귀신 라벨링]`(팀원 무료) · `[📝 사진·표 OCR]`(Pro 게이트) 버튼 직결**.
@@ -25,7 +25,7 @@
 7. **소호·무료체험(5인) 정원 초과 시 미검증 초대 선해금 차단 (`cac4792`, 카드 `422f9ffd-2c1d-8127-a6bf-da89de78afac` `'재테스트 대기'`)**
 
 ## 2. 4귀신 QA 테스트 커버리지 100% 미션 구성 완비 (기존 4건 + 금일 신규 7종 검증 3건 출제 완료)
-- `🟣 [4귀신] 🛡️ [업무 공유 S: 백업 5버전 타임머신 & 1클릭 대장 승격]` (`425f9ffd-2c1d-8115-94f3-f59c44507f7b`)
+- `🟣 [4귀신] 🛡️ [업무 공유 S: 백업 5버전 타임머신 & 1클릭 방장 승격]` (`425f9ffd-2c1d-8115-94f3-f59c44507f7b`)
 - `🟣 [4귀신] ↩️ [업무 공유 S: 대용량 문서 1초 실행 취소 & 우측 미리보기 라벨링·OCR]` (`425f9ffd-2c1d-81ed-a0f6-e5f8f5c302b5`)
 - `🟣 [4귀신] 🔍 [업무 공유 S: 최근 검색어 5개 슬림바 · 14일 초대 안내 · 👑 방장 표기]` (`425f9ffd-2c1d-8113-bcb1-c6423fbb2c20`)
 - `🟣 [4귀신] 💼 [업무 공유 S: 동시 편집 및 잠금 충돌 검증]` (`425f9ffd-8153`)
@@ -35,4 +35,4 @@
 
 ## 3. 다음 체크인 Todo
 - [ ] 노션 QA `'재테스트 대기'` 3건(정원 차단, 방 나가기 잔상 소거, LTE 터널/모바일 다운로드) 달나라님 최종 피드백 확인.
-- [ ] 신규 구현된 7종 스펙(백업 PC 1클릭 대장 승격, 100% 실물 파일 Undo, Side Peek OCR/라벨링 버튼) 동작 확인.
+- [ ] 신규 구현된 7종 스펙(백업 PC 1클릭 방장 승격, 100% 실물 파일 Undo, Side Peek OCR/라벨링 버튼) 동작 확인.

@@ -350,7 +350,7 @@ export default async (req) => {
 
   const reqAction = typeof body?.action === 'string' ? body.action.trim() : '';
 
-  // 비로그인 초대 링크 클릭 시 방 제목·방장 안내만 반환 (원본·본문·이메일은 절대 비노출, 로그인 수락 후 대장 PC 터널 직결)
+  // 비로그인 초대 링크 클릭 시 방 제목·방장 안내만 반환 (원본·본문·이메일은 절대 비노출, 로그인 수락 후 방장 PC 터널 직결)
   if (reqAction === 'work_get_preview') {
     const out = await handlePublicWorkPreviewAction({
       supabaseUrl,
@@ -360,7 +360,7 @@ export default async (req) => {
     return json(out.status, out.body);
   }
 
-  // 대장 PC 데몬(Merlin_Z_Core) 상시 터널 주소 자동 갱신 (기등록 256-bit hostAccessKey 상수 시간 검증)
+  // 방장 PC 데몬(Merlin_Z_Core) 상시 터널 주소 자동 갱신 (기등록 256-bit hostAccessKey 상수 시간 검증)
   if (reqAction === 'work_refresh_tunnel_by_key') {
     const out = await handleDaemonWorkTunnelRefreshAction({
       supabaseUrl,

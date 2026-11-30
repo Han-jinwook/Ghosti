@@ -893,7 +893,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
 
       // [기획서 확정 30일 만료 깔끔 분리 원칙]:
       // 만료 상태(!unlimitedBindingUnlocked)가 확정되면 귀신검색창 내 타 기기 원격 노출(shadow-remote-*)만 즉시 OFF!
-      // 이미 대장 PC 로컬 폴더(Pictures\Ghosti_Phone_Backup)에 복사된 원본 파일들은 100% 그대로 보존됩니다.
+      // 이미 방장 PC 로컬 폴더(Pictures\Ghosti_Phone_Backup)에 복사된 원본 파일들은 100% 그대로 보존됩니다.
       let nextPhotos = state.photos;
       let nextDocs = state.localDocuments;
       let nextSearchResults = state.searchResults;

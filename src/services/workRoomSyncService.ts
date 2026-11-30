@@ -538,7 +538,18 @@ function formatMtimeKo(isoOrText?: string): string {
 
 function isLocalDevServerAvailable(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  // Capacitor 모바일 앱(Android https://localhost, iOS capacitor://localhost)은 로컬 Vite 개발 서버가 아님
+  if (window.location.protocol === 'capacitor:' || window.location.protocol === 'ionic:') {
+    return false;
+  }
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform()) {
+    return false;
+  }
+  const isLocalHost =
+    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  // 로컬 Vite 개발 서버는 항상 명시적 포트(예: 5173)를 사용하며, 모바일 WebView(https://localhost)는 포트가 비어 있음
+  return isLocalHost && Boolean(window.location.port);
 }
 
 function resolveWorkApiUrl(path: string): string | null {
@@ -1581,7 +1592,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   }
   const localUrl = resolveWorkApiUrl('/__work/upload');
   // 로컬 PC 엔진(localUrl)이 없는 스마트폰·외부망 브라우저에서는 방장 본인 계정(opts.isHost === true)이든 초대 팀원이든
-  // 반드시 대장 PC의 상시 아웃바운드 HTTPS 직통 터널을 통해 S:\ 폴더로 업로드해야 합니다!
+  // 반드시 방장 PC의 상시 아웃바운드 HTTPS 직통 터널을 통해 S:\ 폴더로 업로드해야 합니다!
   const shouldUseTunnel = !localUrl || !opts.isHost;
 
   if (
@@ -1605,7 +1616,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       ? activeHostTunnelSession
       : null;
 
-  // 메모리에 대장 PC 터널 주소가 없다면 서버에서 최신 터널 주소를 즉시 1회 확보
+  // 메모리에 방장 PC 터널 주소가 없다면 서버에서 최신 터널 주소를 즉시 1회 확보
   if (shouldUseTunnel && !tunnel && opts.roomId && hasAuthenticatedHubAccountSession()) {
     try {
       const freshState = await callGhostiServerBridge<{ hostTunnel?: WorkHostTunnelEndpointDto }>(
@@ -1666,7 +1677,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     }
   }
 
-  // 2) 초대 팀원 또는 모바일(방장·팀원 외부망 LTE 포함)인 경우 대장 PC 직통 HTTPS 터널로 전송해 방장 S:\에 즉시 반영
+  // 2) 초대 팀원 또는 모바일(방장·팀원 외부망 LTE 포함)인 경우 방장 PC 직통 HTTPS 터널로 전송해 방장 S:\에 즉시 반영
   //    (고해상도 스마트폰 사진 LTE 전송 여유 35초 타임아웃 + 터널 회전·재기동 시 서버 최신 주소 재조회 후 자동 재시도)
   if (shouldUseTunnel && tunnel) {
     const pushToTunnel = async (ep: NonNullable<typeof tunnel>) => {
@@ -1728,7 +1739,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
 }
 
 /**
- * [Zero-Cloud 직통 터널 조회] 외부 팀원(집·현장·LTE·모바일)이 대장 PC의 상시 아웃바운드 HTTPS 터널에서
+ * [Zero-Cloud 직통 터널 조회] 외부 팀원(집·현장·LTE·모바일)이 방장 PC의 상시 아웃바운드 HTTPS 터널에서
  * S:\ 파일 목록과 본문·표 미리보기를 대기시간 0초로 직접 가져옵니다 (서버 파일 저장 0 Byte).
  */
 export async function fetchWorkFilesFromHostTunnel(
@@ -1930,7 +1941,7 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
       base64Data: d.inlineSyncBase64,
     }));
 
-  // 인라인 Base64가 없는 파일(.gsheet 가상 스텁 포함)은 대장 PC의 상시 HTTPS 직통 터널(/__work/file-sync-payload)에서 직접 가져와 동기화 (서버 저장 0 Byte)
+  // 인라인 Base64가 없는 파일(.gsheet 가상 스텁 포함)은 방장 PC의 상시 HTTPS 직통 터널(/__work/file-sync-payload)에서 직접 가져와 동기화 (서버 저장 0 Byte)
   const tunnel = activeHostTunnelSession;
   if (tunnel?.tunnelUrl) {
     const needFetchDocs = remoteDocs.filter(
@@ -2212,7 +2223,7 @@ export async function downloadWorkFileOriginalWithMeta(
     }
   }
 
-  // 2순위: 대장 PC 상시 아웃바운드 HTTPS 직통 터널에서 직접 스트리밍 다운로드 (서버 저장 0 Byte)
+  // 2순위: 방장 PC 상시 아웃바운드 HTTPS 직통 터널에서 직접 스트리밍 다운로드 (서버 저장 0 Byte)
   if ((!activeHostTunnelSession || !activeHostTunnelSession.tunnelUrl) && opts?.roomId) {
     const cachedEp = readCachedHostTunnelEndpointSync(opts.roomId);
     if (cachedEp?.tunnelUrl) {
@@ -2356,7 +2367,7 @@ export async function deleteWorkFileShared(opts: {
       /* ignore */
     }
   } else if (activeHostTunnelSession?.tunnelUrl) {
-    // 외부 팀원이 삭제 권한으로 삭제 시 대장 PC 직통 터널을 통해 대장 PC의 OS [휴지통]으로 안전 이동
+    // 외부 팀원이 삭제 권한으로 삭제 시 방장 PC 직통 터널을 통해 방장 PC의 OS [휴지통]으로 안전 이동
     try {
       await fetch(`${activeHostTunnelSession.tunnelUrl}/__work/delete-file`, {
         method: 'POST',
@@ -2621,7 +2632,7 @@ export async function restoreDeletedWorkFileShared(opts: {
     }
   }
 
-  // 2) 원격 팀원(또는 대장 PC 터널 경유 삭제 건)인 경우 대장 PC 직통 터널을 통해 대장 PC에서 실물 원복
+  // 2) 원격 팀원(또는 방장 PC 터널 경유 삭제 건)인 경우 방장 PC 직통 터널을 통해 방장 PC에서 실물 원복
   if (activeHostTunnelSession?.tunnelUrl) {
     try {
       const res = await fetch(`${activeHostTunnelSession.tunnelUrl}/__work/restore-deleted`, {
@@ -2916,7 +2927,7 @@ export async function upsertWorkFilesToSupabase(opts: {
   deletedTombstones?: WorkDeletedTombstoneMap;
   uploadedLargeBlob?: boolean;
 }> {
-  // [Zero-Cloud 원칙]: 서버에는 파일·본문을 업로드하지 않으며, 대장 PC(방장 전용)의 상시 HTTPS 직통 터널과 Tombstone 상태만 동기화합니다.
+  // [Zero-Cloud 원칙]: 서버에는 파일·본문을 업로드하지 않으며, 방장 PC(방장 전용)의 상시 HTTPS 직통 터널과 Tombstone 상태만 동기화합니다.
   if (!opts.roomId || !hasAuthenticatedHubAccountSession()) {
     return { ok: false };
   }
@@ -2968,7 +2979,7 @@ export function connectWorkRoomRealtimeChannel(opts: {
 
   const stripHeavyPayload = (docs: WorkLoungeDocDto[]) => {
     // Supabase Realtime WebSocket 프레임 한도(~250KB) 초과로 전체 브로드캐스트가 드롭되는 현상 원천 차단:
-    // 본문 요약·썸네일을 경량화하고 inlineSyncBase64 총합을 140KB 이내로 제한 (원본·전체 미리보기는 대장 PC HTTPS 직통 터널에서 무손실 수신)
+    // 본문 요약·썸네일을 경량화하고 inlineSyncBase64 총합을 140KB 이내로 제한 (원본·전체 미리보기는 방장 PC HTTPS 직통 터널에서 무손실 수신)
     let inlineBudgetRemaining = 140_000;
     return docs.slice(0, 120).map((d) => {
       let safeInline: string | undefined;

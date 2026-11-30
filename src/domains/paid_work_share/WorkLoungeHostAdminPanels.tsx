@@ -255,7 +255,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                       onClick={() => {
                         const nextName = masterWorkPcName.includes('사내 대장')
                           ? '사무실 메인 업무 서버 (S:)'
-                          : '사내 대장 PC (S: 드라이브)';
+                          : '사내 방장 PC (S: 드라이브)';
                         void handleSaveBackupServerConfig(nextName, backupServers);
                       }}
                       className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-medium cursor-pointer transition-colors"
@@ -330,7 +330,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
               {!isMobileOrStore && (isCurrentPcDesignatedBackup || myRoomRole === 'host') && onPromoteBackupPcToMaster && (
                 <div className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11.5px] text-amber-900 font-medium break-keep">
-                    대장 PC 전원 OFF·점검 시, 미러링된 백업본을 손실 없이 즉시 사내 대장 PC(S:)로 전환합니다 (1클릭 수동 승격).
+                    방장 PC 전원 OFF·점검 시, 미러링된 백업본을 손실 없이 즉시 사내 방장 PC(S:)로 전환합니다 (1클릭 수동 승격).
                   </span>
                   <button
                     type="button"
@@ -339,10 +339,10 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                       const myNode = backupServers.find(
                         (b) => (b.memberEmail || '').trim().toLowerCase() === cleanCurrentEmail
                       );
-                      const nextLabel = myNode?.label || '승격된 백업 대장 PC (S:)';
+                      const nextLabel = myNode?.label || '승격된 백업 방장 PC (S:)';
                       if (
                         !window.confirm(
-                          `이 백업 PC를 사내 대장 PC(S:)로 즉시 수동 승격하시겠습니까?\n(현재 백업된 문서를 S: 정본으로 마운트하고 전 팀원 직통 터널을 이 PC로 연결합니다)`
+                          `이 백업 PC를 사내 방장 PC(S:)로 즉시 수동 승격하시겠습니까?\n(현재 백업된 문서를 S: 정본으로 마운트하고 전 팀원 직통 터널을 이 PC로 연결합니다)`
                         )
                       ) {
                         return;
@@ -358,8 +358,8 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                     className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11.5px] font-bold shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
                   >
                     {promotingMasterNow
-                      ? '⚡ 대장 승격 중...'
-                      : '⚡ 이 백업 PC를 대장 PC로 즉시 승격'}
+                      ? '⚡ 방장 승격 중...'
+                      : '⚡ 이 백업 PC를 방장 PC로 즉시 승격'}
                   </button>
                 </div>
               )}

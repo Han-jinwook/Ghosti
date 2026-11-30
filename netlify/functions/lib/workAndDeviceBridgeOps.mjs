@@ -1,7 +1,7 @@
 /**
  * [Ghosti Server Bridge Ops]
  * - 5. 💼 업무 공유 (S: 드라이브): 방 생성·초대 수락(ghosti_lounge_members 정식 편입)·24시간 무설치 프리뷰·
- *   아웃바운드 HTTPS 직통 터널 중매·1클릭 백업 PC 대장 승격·삭제 취소(Undo) 및 Tombstone 전파
+ *   아웃바운드 HTTPS 직통 터널 중매·1클릭 백업 PC 방장 승격·삭제 취소(Undo) 및 Tombstone 전파
  * - 4. 📱 내 기기 통합 (PC+폰+PC+): ghosti_devices 정식 SQL 등록/조회·6자리/QR 페어링(ghosti_pairing_codes)·
  *   2번째 기기 연결 30일 무료체험(D-30) 및 요금제 영속화·AES-256-GCM E2EE 클립보드 지연 우체통·13KB 섀도우/원본 미러링
  */
@@ -339,7 +339,7 @@ function mergeWorkTombstones(a, b) {
 /**
  * [Zero-Cloud 원칙 — 서버 파일·본문 저장 0 Byte]:
  * 서버에는 업무 문서 원본(Base64/바이너리)이나 본문 텍스트를 단 1 Byte도 저장하지 않으며,
- * 오직 ① 대장 PC(24시간 회사 업무 서버)의 상시 아웃바운드 HTTPS 터널 주소·접근 키,
+ * 오직 ① 방장 PC(24시간 회사 업무 서버)의 상시 아웃바운드 HTTPS 터널 주소·접근 키,
  * ② 예비 서버(1·2호) 설정, ③ 경량 삭제 Tombstone(경로+시각)만 보관합니다.
  */
 async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
@@ -353,7 +353,7 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
         hostTunnelUrl: '',
         hostAccessKey: '',
         hostUpdatedAt: null,
-        masterServerName: '사내 대장 PC (S:)',
+        masterServerName: '사내 방장 PC (S:)',
         promotedMasterEmail: '',
         backupServers: [],
         deletedTombstones: {},
@@ -376,7 +376,7 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
       hostTunnelUrl: String(p2pState?.hostTunnelUrl || '').trim(),
       hostAccessKey: String(p2pState?.hostAccessKey || '').trim(),
       hostUpdatedAt: p2pState?.hostUpdatedAt || null,
-      masterServerName: String(p2pState?.masterServerName || '사내 대장 PC (S:)').slice(0, 48),
+      masterServerName: String(p2pState?.masterServerName || '사내 방장 PC (S:)').slice(0, 48),
       promotedMasterEmail: String(p2pState?.promotedMasterEmail || '').trim().toLowerCase(),
       backupServers: Array.isArray(p2pState?.backupServers) ? p2pState.backupServers.slice(0, 2) : [],
       deletedTombstones: mergedTombstones,
@@ -392,7 +392,7 @@ async function writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, nextState)
     hostTunnelUrl: String(nextState?.hostTunnelUrl || '').trim(),
     hostAccessKey: String(nextState?.hostAccessKey || '').trim(),
     hostUpdatedAt: nextState?.hostUpdatedAt || null,
-    masterServerName: String(nextState?.masterServerName || '사내 대장 PC (S:)').slice(0, 48),
+    masterServerName: String(nextState?.masterServerName || '사내 방장 PC (S:)').slice(0, 48),
     promotedMasterEmail: String(nextState?.promotedMasterEmail || '').trim().toLowerCase(),
     backupServers: Array.isArray(nextState?.backupServers) ? nextState.backupServers.slice(0, 2) : [],
     deletedTombstones: cleanTombs,
@@ -764,7 +764,7 @@ async function assertWorkOwnerUnlocked(supabaseUrl, serviceKey, masterEmail) {
 /**
  * 비로그인(초대 토큰 보유자) 공개 조회 핸들러:
  * 업무 문서 원본·본문·이메일·경로는 단 1 Byte도 노출하지 않고,
- * 방 제목과 방장 닉네임만 안내하여 로그인(초대 수락) 후 대장 PC 직통 터널로 연결하도록 유도합니다.
+ * 방 제목과 방장 닉네임만 안내하여 로그인(초대 수락) 후 방장 PC 직통 터널로 연결하도록 유도합니다.
  */
 export async function handlePublicWorkPreviewAction({
   supabaseUrl,
@@ -793,7 +793,7 @@ export async function handlePublicWorkPreviewAction({
 }
 
 /**
- * 대장 PC 데몬(Merlin_Z_Core) 상시 터널 자동 갱신 핸들러 (Zero-Cloud · 서버 파일 저장 0 Byte):
+ * 방장 PC 데몬(Merlin_Z_Core) 상시 터널 자동 갱신 핸들러 (Zero-Cloud · 서버 파일 저장 0 Byte):
  * - PC 재부팅이나 Z-코어 자동 업데이트 시 브라우저가 닫혀 있어도 기등록된 방 전용 256-bit 비밀 키(hostAccessKey)가
  *   상수 시간 비교(timingSafeEqual)로 정확히 일치하는 방장 PC에 한해 새 trycloudflare 터널 주소만 갱신합니다.
  */
@@ -897,7 +897,7 @@ export async function handleAuthedWorkAndDeviceAction({
 
   // 방장이 과거 테스트 등으로 복수의 work 방 행을 가진 경우 PC(work_ensure_room)와 모바일(work_list_my_rooms)이
   // 100% 동일한 단일 정본 업무방을 선택하도록 보장하는 SSOT 정렬기:
-  // 1순위: 대장 PC 직통 터널(hostTunnelUrl) 활성 방 -> 2순위: 최근 터널 갱신(hostUpdatedAt) -> 3순위: 등록 팀원 수 -> 4순위: 생성일 오름차순
+  // 1순위: 방장 PC 직통 터널(hostTunnelUrl) 활성 방 -> 2순위: 최근 터널 갱신(hostUpdatedAt) -> 3순위: 등록 팀원 수 -> 4순위: 생성일 오름차순
   function pickCanonicalHostedWorkRoom(candidateRooms, p2pMap, memCountMap, ownerEmail) {
     if (!Array.isArray(candidateRooms) || candidateRooms.length === 0) return null;
     if (candidateRooms.length === 1) return candidateRooms[0];
@@ -928,7 +928,7 @@ export async function handleAuthedWorkAndDeviceAction({
   }
 
   // ===================================================================
-  // A. 6. 💼 업무 공유 (S: 드라이브 · Zero-Cloud 대장 PC 직통 터널) 액션군
+  // A. 6. 💼 업무 공유 (S: 드라이브 · Zero-Cloud 방장 PC 직통 터널) 액션군
   // ===================================================================
   if (action === 'work_ensure_room') {
     const gate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, email);
@@ -1528,7 +1528,7 @@ export async function handleAuthedWorkAndDeviceAction({
         body: {
           ok: false,
           reason: 'NOT_DESIGNATED_BACKUP_SERVER',
-          message: '예비 서버(1·2호)로 지정된 PC 또는 방장 계정만 대장 PC로 수동 승격할 수 있습니다.',
+          message: '예비 서버(1·2호)로 지정된 PC 또는 방장 계정만 방장 PC로 수동 승격할 수 있습니다.',
         },
       };
     }
@@ -1542,13 +1542,13 @@ export async function handleAuthedWorkAndDeviceAction({
     state.hostUpdatedAt = new Date().toISOString();
     state.promotedMasterEmail = ctx.isMaster ? '' : email;
     state.masterServerName = String(
-      body.masterServerName || `${actorNick || email.split('@')[0]} 대장 승격 PC (S:)`
+      body.masterServerName || `${actorNick || email.split('@')[0]} 방장 승격 PC (S:)`
     )
       .trim()
       .slice(0, 48);
     state.backupServers = (state.backupServers || []).map((b) =>
       String(b?.memberEmail || '').trim().toLowerCase() === email
-        ? { ...b, status: '⚡ 대장 PC로 수동 승격 가동 중', updatedAt: state.hostUpdatedAt }
+        ? { ...b, status: '⚡ 방장 PC로 수동 승격 가동 중', updatedAt: state.hostUpdatedAt }
         : b
     );
     const okWrite = await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
@@ -1669,7 +1669,7 @@ export async function handleAuthedWorkAndDeviceAction({
           promotedMasterEmail: state.promotedMasterEmail || undefined,
           backupServers: state.backupServers,
         },
-        files: [], // Zero-Cloud: 서버에는 파일·본문을 0 Byte 보관하며 대장 PC 터널에서 직접 조회
+        files: [], // Zero-Cloud: 서버에는 파일·본문을 0 Byte 보관하며 방장 PC 터널에서 직접 조회
         deletedTombstones: tombstones,
         entitlement: ownerGate.entitlement,
       },
@@ -1789,7 +1789,7 @@ export async function handleAuthedWorkAndDeviceAction({
   if (action === 'work_upsert_files') {
     // [Zero-Cloud 원칙 강제]: 구버전 클라이언트가 work_upsert_files를 호출하더라도
     // 서버에는 파일 원본(inlineSyncBase64)이나 본문(fullTextPreview)을 절대 저장하지 않으며,
-    // 권한 검증 후 현재 Tombstone과 대장 PC 터널 정보만 반환합니다.
+    // 권한 검증 후 현재 Tombstone과 방장 PC 터널 정보만 반환합니다.
     const roomId = String(body.roomId || '').trim();
     const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email);
     if (!ctx) {

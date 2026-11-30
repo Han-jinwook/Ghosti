@@ -265,7 +265,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const [selectedDocId, setSelectedDocId] = useState<string>('');
   const [isSidePeekOpen, setIsSidePeekOpen] = useState<boolean>(false);
   const [showBackupManager, setShowBackupManager] = useState<boolean>(() => desktopTab === 'sync');
-  const [masterWorkPcName, setMasterWorkPcName] = useState<string>('사내 대장 PC (S: 드라이브)');
+  const [masterWorkPcName, setMasterWorkPcName] = useState<string>('사내 방장 PC (S: 드라이브)');
   const [backupServers, setBackupServers] = useState<WorkBackupServerNodeDto[]>([]);
   const [localBackupDir, setLocalBackupDir] = useState<string>('');
   const [lastBackupSyncedAt, setLastBackupSyncedAt] = useState<string>('');
@@ -950,7 +950,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
             setBackupServers(hostedRoom.hostTunnel.backupServers);
           }
           // 서버관리자(방장) 본인 계정으로 모바일 앱이나 외부 브라우저(!zCoreBridge.isConnected)에서 접속할 때도
-          // 사내 대장 PC의 상시 아웃바운드 HTTPS 직통 터널에서 S:\ 공용 문서를 즉시 불러와 PC와 100% 일치시킴!
+          // 사내 방장 PC의 상시 아웃바운드 HTTPS 직통 터널에서 S:\ 공용 문서를 즉시 불러와 PC와 100% 일치시킴!
           if (hostedRoom.hostTunnel?.tunnelUrl && !zCoreBridge.isConnected) {
             void fetchWorkFilesFromHostTunnel(
               hostedRoom.hostTunnel.tunnelUrl,
@@ -1355,7 +1355,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return;
     }
 
-    // 외부 팀원/모바일: 대장 PC 상시 아웃바운드 HTTPS 직통 터널에서 잠금 상태 직접 조회
+    // 외부 팀원/모바일: 방장 PC 상시 아웃바운드 HTTPS 직통 터널에서 잠금 상태 직접 조회
     const tunnel = getActiveHostTunnelSession();
     if (tunnel?.tunnelUrl && isWorkUnlocked) {
       const tLocks = await fetchWorkLocksFromHostTunnel(tunnel.tunnelUrl, tunnel.accessKey);
@@ -1524,7 +1524,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     pollLocalLocksFast,
   ]);
 
-  // 대장 PC(방장 전용)에서 업무 공유가 해금되어 있으면 상시 아웃바운드 HTTPS 직통 터널을 자동 가동·등록 (초대 팀원 PC는 등록 금지!)
+  // 방장 PC(방장 전용)에서 업무 공유가 해금되어 있으면 상시 아웃바운드 HTTPS 직통 터널을 자동 가동·등록 (초대 팀원 PC는 등록 금지!)
   useEffect(() => {
     if (
       isJoinedInvitedMember ||
@@ -1833,7 +1833,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const hasJoinedInvitedRoom = Boolean(joinedInvitedRoom);
   const joinedInvitedRoomTitle = joinedInvitedRoom?.roomTitle || '';
 
-  // 계정별 로컬 캐시 복원 + 서버 DB 팀원 목록 즉시 반영(터널 대기 0ms) + 대장 PC 직통 터널 비동기 파일 동기화
+  // 계정별 로컬 캐시 복원 + 서버 DB 팀원 목록 즉시 반영(터널 대기 0ms) + 방장 PC 직통 터널 비동기 파일 동기화
   useEffect(() => {
     const resolvedScope = resolveCurrentWorkAccountEmail(merlinAuth?.email || undefined);
     const effectiveEmail = resolvedScope !== 'anonymous' ? resolvedScope : undefined;
@@ -1847,7 +1847,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       if (syncCached.length > 0) {
         setRemoteDocs((prev) => (prev.length > 0 ? prev : syncCached));
       }
-      // 직전 세션에 저장된 대장 PC 터널 주소가 있으면 Supabase Edge Function 응답(1.5초)을 기다리지 않고 0ms 병렬로 즉시 최신 파일 목록 선조회!
+      // 직전 세션에 저장된 방장 PC 터널 주소가 있으면 Supabase Edge Function 응답(1.5초)을 기다리지 않고 0ms 병렬로 즉시 최신 파일 목록 선조회!
       const cachedEp = readCachedHostTunnelEndpointSync(activeWorkRoomId, effectiveEmail);
       if (
         cachedEp?.tunnelUrl &&
@@ -2000,7 +2000,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
           (!isZCoreConnected || authed.role !== 'host') &&
           remoteDocsRef.current.length === 0
         ) {
-          // 대장 PC가 방금 터널 기동 중(starting, 3~5초 소요)일 때 주기까지 기다리지 않고 3.5초 뒤 즉시 1회 재확인
+          // 방장 PC가 방금 터널 기동 중(starting, 3~5초 소요)일 때 주기까지 기다리지 않고 3.5초 뒤 즉시 1회 재확인
           window.setTimeout(() => {
             if (!cancelled && remoteDocsRef.current.length === 0) {
               void loadRemoteState();
@@ -2346,7 +2346,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     syncRealWorkFiles,
   ]);
 
-  // 예비 서버(1·2호)로 지정된 타 사내 PC에서 대장 PC 직통 터널로부터 단방향 자동 백업 미러링 + 5버전 타임머신 보관 + <10GB 용량 보고
+  // 예비 서버(1·2호)로 지정된 타 사내 PC에서 방장 PC 직통 터널로부터 단방향 자동 백업 미러링 + 5버전 타임머신 보관 + <10GB 용량 보고
   useEffect(() => {
     const myEmailLow = (merlinAuth?.email || '').trim().toLowerCase();
     const myBackupSlot = myEmailLow
@@ -2412,7 +2412,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     localBackupDir,
   ]);
 
-  // 로컬 S:\ 파일 + 대장 PC 터널 파일 통합 및 삭제 Tombstone · 실시간 잠금 상태 병합
+  // 로컬 S:\ 파일 + 방장 PC 터널 파일 통합 및 삭제 Tombstone · 실시간 잠금 상태 병합
   const docs = useMemo<WorkLoungeDocDto[]>(() => {
     if (!isWorkUnlocked && !hasOwnExpiredHostVault) {
       return [];
@@ -2622,7 +2622,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
           email: m.email,
           name: isMe ? `${disambiguatedNick} (나)` : disambiguatedNick,
           dept: isHost
-            ? '대장 PC (S: 서버 관리자)'
+            ? '방장 PC (S: 서버 관리자)'
             : isOnline
             ? 'S:\\ 실시간 직결 중'
             : '등록된 팀원',
@@ -2630,7 +2630,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
           sDriveConnected: isHost ? isZCoreConnected : isOnline,
           statusText: isHost
             ? isZCoreConnected
-              ? 'S:\\ 대장 PC 직통 터널 가동 중 (방장 1인 결제)'
+              ? 'S:\\ 방장 PC 직통 터널 가동 중 (방장 1인 결제)'
               : 'PC 엔진 연결 시 S:\\ 드라이브가 자동 마운트됩니다'
             : m.role === 'viewer'
             ? 'S:\\ 읽기·다운로드 전용 (초대 팀원 추가 비용 없음)'
@@ -2648,13 +2648,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
       id: merlinAuth?.email || 'm-self',
       email: merlinAuth?.email || '',
       name: hostDisplayName,
-      dept: '대장 PC (S: 서버 관리자)',
+      dept: '방장 PC (S: 서버 관리자)',
       role: 'host' as const,
       sDriveConnected: isJoinedInvitedMember ? true : isZCoreConnected,
       statusText:
         !isJoinedInvitedMember && !isZCoreConnected
           ? 'PC 엔진 연결 시 S:\\ 드라이브가 자동 마운트됩니다'
-          : 'S:\\ 대장 PC 직통 연결됨 (방장 1인 결제 · 전체 관리)',
+          : 'S:\\ 방장 PC 직통 연결됨 (방장 1인 결제 · 전체 관리)',
     };
     return [baseHost];
   }, [
@@ -2953,13 +2953,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
       '';
     const hasTunnelOrRoom =
       Boolean(getActiveHostTunnelSession()?.tunnelUrl) || Boolean(effectiveRoomIdForUpload);
-    if (
-      !isZCoreConnected &&
-      !hasTunnelOrRoom &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1'
-    ) {
-      showToast('업무 파일을 S:\\ 드라이브에 넣으려면 내 컴퓨터 연결(PC 엔진) 또는 대장 PC 직통 연결이 필요합니다!');
+    const isDesktopLocalDev =
+      !isMobileOrStore &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+      Boolean(window.location.port);
+    if (!isZCoreConnected && !hasTunnelOrRoom && !isDesktopLocalDev) {
+      showToast('업무 파일을 S:\\ 드라이브에 넣으려면 내 컴퓨터 연결(PC 엔진) 또는 방장 PC 직통 연결이 필요합니다!');
       if (!isMobileOrStore) openZCoreConnectModal();
       return;
     }
@@ -2968,7 +2967,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       showToast(
         `⏳ '${fileList[0].name}'${
           fileList.length > 1 ? ` 외 ${fileList.length - 1}건` : ''
-        } 파일을 대장 PC S:\\ 공유 폴더로 전송 중입니다...`
+        } 파일을 방장 PC S:\\ 공유 폴더로 전송 중입니다...`
       );
     }
     let okCount = 0;
@@ -2995,7 +2994,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         if (uploadedRelPaths.length > 0) {
           mergeAndPersistTombstones({}, uploadedRelPaths);
         }
-        showToast(`✅ 업무 파일 ${okCount}건이 대장 PC S:\\ 폴더 및 팀원 공유 목록에 즉시 반영되었습니다!`);
+        showToast(`✅ 업무 파일 ${okCount}건이 방장 PC S:\\ 폴더 및 팀원 공유 목록에 즉시 반영되었습니다!`);
         if (isZCoreConnected) {
           await syncRealWorkFiles(true);
         } else if (getActiveHostTunnelSession()?.tunnelUrl) {
@@ -3017,7 +3016,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         showToast(
           lastError === 'EXCEEDS_50MB_LIMIT'
             ? '한 번에 50MB 이하 파일만 추가할 수 있습니다.'
-            : '대장 PC 직통 연결을 확인 중입니다. 대장 PC가 켜져 있는지 확인 후 다시 시도해 주세요.'
+            : '방장 PC 직통 연결을 확인 중입니다. 방장 PC가 켜져 있는지 확인 후 다시 시도해 주세요.'
         );
       }
     } finally {
@@ -3031,7 +3030,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     setLastDeletedUndoItem(null);
     mergeAndPersistTombstones({}, [doc.relPath]);
 
-    // Z-코어·대장 PC 직통 터널·서버 Tombstone을 동시에 복원해 512KB 초과 대용량 및 원격 파일까지 100% 실물 원복 보장
+    // Z-코어·방장 PC 직통 터널·서버 Tombstone을 동시에 복원해 512KB 초과 대용량 및 원격 파일까지 100% 실물 원복 보장
     const restoreRes = await restoreDeletedWorkFileShared({
       roomId: activeWorkRoomId,
       relPath: doc.relPath,
@@ -3087,11 +3086,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
   const handlePromoteBackupPcToMaster = async (preferredLabel?: string) => {
     if (!isZCoreConnected) {
-      showToast('대장 PC 승격은 PC 엔진이 연결된 컴퓨터에서 실행할 수 있습니다.');
+      showToast('방장 PC 승격은 PC 엔진이 연결된 컴퓨터에서 실행할 수 있습니다.');
       openZCoreConnectModal();
       return;
     }
-    const nextLabel = preferredLabel || '승격된 사내 대장 PC (S:)';
+    const nextLabel = preferredLabel || '승격된 사내 방장 PC (S:)';
     const localPromoted = await manageWorkBackupServersNative({
       subAction: 'promote-master',
       newMasterServerName: nextLabel,
@@ -3134,7 +3133,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
     lastWorkFilesSigRef.current = '';
     await syncRealWorkFiles(true);
-    showToast(`⚡ '${localPromoted.masterServerName || nextLabel}'가 사내 대장 PC(S:)로 1클릭 수동 승격되어 팀원 직통 연결을 이어받았습니다!`);
+    showToast(`⚡ '${localPromoted.masterServerName || nextLabel}'가 사내 방장 PC(S:)로 1클릭 수동 승격되어 팀원 직통 연결을 이어받았습니다!`);
   };
 
   const handleSaveBackupServerConfig = async (
@@ -3565,7 +3564,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
               <span className="text-[11.5px] text-emerald-300 font-bold">
                 {isZCoreConnected
                   ? `✓ 내 컴퓨터 연결됨 · 윈도우 탐색기 S:\\ 실시간 동기화 가동 중${(localDocs.length || lastSyncedToLocalCount) > 0 ? ` (${localDocs.length || lastSyncedToLocalCount}건 동기화됨)` : ''}`
-                  : '대장 PC 직통 연결 — 웹 미리보기 & 실시간 열람 잠금 확인 가능'}
+                  : '방장 PC 직통 연결 — 웹 미리보기 & 실시간 열람 잠금 확인 가능'}
               </span>
             </div>
             <p className="text-[12px] text-zinc-300 break-keep">
@@ -3653,8 +3652,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
               {isZCoreConnected
                 ? `${sDriveMounted ? 'S:\\ 마운트 완료' : 'S:\\ 미연결(원본 보존)'} · 팀원 ${teamMembers.length}/${roomSeatLimit}명 · ${docs.length}건`
                 : docs.length > 0 || Boolean(getActiveHostTunnelSession()?.tunnelUrl) || isJoinedInvitedMember
-                ? `대장 PC 직통 연결됨 · 팀원 ${teamMembers.length}/${roomSeatLimit}명 · ${docs.length}건`
-                : '사내 대장 PC 직통 연결 확인 중 · 0건'}
+                ? `방장 PC 직통 연결됨 · 팀원 ${teamMembers.length}/${roomSeatLimit}명 · ${docs.length}건`
+                : '사내 방장 PC 직통 연결 확인 중 · 0건'}
             </span>
             {myRoomRole !== 'host' && isWorkUnlocked && (
               <span
@@ -3784,7 +3783,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                     ? 'bg-indigo-400 text-zinc-950 border-indigo-300'
                     : 'bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-400/45 text-indigo-200'
                 }`}
-                title="퇴근·취침 시 모니터 전원만 끄고 대장 PC 본체와 S: 드라이브 직통 터널은 24시간 깨어 있게 유지합니다"
+                title="퇴근·취침 시 모니터 전원만 끄고 방장 PC 본체와 S: 드라이브 직통 터널은 24시간 깨어 있게 유지합니다"
               >
                 <span>
                   {nightPowerSaveEnabled

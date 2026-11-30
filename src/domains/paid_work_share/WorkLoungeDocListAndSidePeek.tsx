@@ -132,7 +132,7 @@ export const WorkLoungeDocListAndSidePeek: React.FC<WorkLoungeDocListAndSidePeek
       } else {
         setDownloadProgress(null);
         setDocActionNotice(
-          `원본 파일을 받으려면 대장 PC(업무 서버) 직통 연결 또는 로컬 PC 엔진 연결이 필요합니다.`
+          `원본 파일을 받으려면 방장 PC(업무 서버) 직통 연결 또는 로컬 PC 엔진 연결이 필요합니다.`
         );
       }
     } finally {

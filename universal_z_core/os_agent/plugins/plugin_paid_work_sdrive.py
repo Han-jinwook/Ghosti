@@ -3417,7 +3417,7 @@ def _restore_from_windows_recycle_bin(target: Path) -> bool:
 
 
 def restore_deleted_work_file(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """[↩️ 1초 실행 취소(Undo)] 대장 PC 로컬 및 직통 터널을 통해 삭제된 파일을 OS 휴지통·임시 금고에서 용량 무관 100% 실물 파일로 복원하고 Tombstone을 즉시 해제합니다."""
+    """[↩️ 1초 실행 취소(Undo)] 방장 PC 로컬 및 직통 터널을 통해 삭제된 파일을 OS 휴지통·임시 금고에서 용량 무관 100% 실물 파일로 복원하고 Tombstone을 즉시 해제합니다."""
     payload = data or {}
     rel_p = str(payload.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
     if not rel_p:
@@ -3526,7 +3526,7 @@ def resolve_work_download_file(params: Dict[str, Any] | None = None) -> Tuple[Op
 
 # ─────────────────────────────────────────────────────────────────────────────
 # [상시 아웃바운드 HTTPS 직통 터널 (특허 제2호 Stage 2 — 방화벽·LTE 0초 통과 & 서버 파일 저장 0 Byte)]
-# 24시간 켜두는 회사 대장 PC의 PC 엔진이 안에서 밖으로(Outbound 443) 암호화 터널을 미리 열어두어
+# 24시간 켜두는 회사 방장 PC의 PC 엔진이 안에서 밖으로(Outbound 443) 암호화 터널을 미리 열어두어
 # 외부 팀원이 대기시간 0초로 S:\에 직결되며, 모든 외부 요청은 방 전용 256-bit 접근 키(X-Ghosti-Work-Key)로 검증합니다.
 # ─────────────────────────────────────────────────────────────────────────────
 _TUNNEL_LOCK = threading.RLock()
@@ -3694,7 +3694,7 @@ _SERVER_BRIDGE_ENDPOINTS = (
 
 
 def _notify_server_bridge_tunnel_url(tunnel_url: str) -> bool:
-    """대장 PC의 Z-코어가 새 아웃바운드 터널 주소(*.trycloudflare.com / *.lhr.life)를 확보한 즉시,
+    """방장 PC의 Z-코어가 새 아웃바운드 터널 주소(*.trycloudflare.com / *.lhr.life)를 확보한 즉시,
     브라우저 창이 닫혀 있거나 다른 탭에 있어도 서버 중매 상태(p2p_state_v2.json)에 즉시 자동 갱신합니다."""
     clean_url = str(tunnel_url or "").strip().rstrip("/")
     if not clean_url or not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
@@ -3801,7 +3801,7 @@ def _ensure_tunnel_watchdog_started() -> None:
 
 
 def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """대장 PC에서 상시 아웃바운드 HTTPS 직통 터널을 기동합니다.
+    """방장 PC에서 상시 아웃바운드 HTTPS 직통 터널을 기동합니다.
     - 1순위: Cloudflare QuickTunnel (cloudflared.exe -> *.trycloudflare.com)
     - 2순위(자동 무중단 폴백): 사내 공유 공인 IP 다중 기동 등으로 trycloudflare HTTP 429 레이트리밋 발생 시,
       추가 설치·계정 0건인 Windows 내장 OpenSSH 역방향 TLS 터널(nokey@localhost.run -> *.lhr.life)로 1초 내 즉시 자동 전환합니다."""
@@ -4009,7 +4009,7 @@ def set_night_power_save_mode(data: Dict[str, Any] | None = None) -> Dict[str, A
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# [🛡️ 백업 PC (예비 서버 1·2호)] — 단방향 자동 백업 미러링 + 최근 5버전 타임머신 + <10GB 용량 부족 우회 + 1클릭 수동 대장 승격
+# [🛡️ 백업 PC (예비 서버 1·2호)] — 단방향 자동 백업 미러링 + 최근 5버전 타임머신 + <10GB 용량 부족 우회 + 1클릭 수동 방장 승격
 # ─────────────────────────────────────────────────────────────────────────────
 WORK_BACKUP_LOW_DISK_BYTES = 10 * 1024 * 1024 * 1024  # 10GB 미만 시 사전 경고 및 2호 경로 자동 우회
 MAX_BACKUP_VERSIONS_PER_FILE = 5
@@ -4176,7 +4176,7 @@ def manage_backup_server_nodes(data: Dict[str, Any] | None = None) -> Dict[str, 
     payload = data or {}
     act = str(payload.get("subAction") or payload.get("action") or "get").strip().lower()
     cfg = _load_sdrive_config()
-    default_master = str(cfg.get("masterServerName") or os.environ.get("COMPUTERNAME") or "사내 대장 PC (S:)")
+    default_master = str(cfg.get("masterServerName") or os.environ.get("COMPUTERNAME") or "사내 방장 PC (S:)")
     cur_nodes: List[Dict[str, Any]] = list(cfg.get("backupServers") or [])
     local_backup_dir_str = str(cfg.get("localBackupServerDir") or "").strip()
     secondary_backup_dir_str = str(cfg.get("secondaryBackupServerDir") or "").strip()
@@ -4308,12 +4308,12 @@ def manage_backup_server_nodes(data: Dict[str, Any] | None = None) -> Dict[str, 
         }
 
     if act in ("promote-master", "promote-to-master"):
-        # [⚡ 이 백업 PC를 대장 PC로 즉시 승격]: 미러링 백업 폴더를 S: 정본으로 마운트 + 아웃바운드 직통 터널 즉시 기동 (무인 Auto-Failover 배제)
+        # [⚡ 이 백업 PC를 방장 PC로 즉시 승격]: 미러링 백업 폴더를 S: 정본으로 마운트 + 아웃바운드 직통 터널 즉시 기동 (무인 Auto-Failover 배제)
         new_master_name = str(
             payload.get("newMasterServerName")
             or payload.get("masterServerName")
             or os.environ.get("COMPUTERNAME")
-            or "승격된 대장 PC (S:)"
+            or "승격된 방장 PC (S:)"
         ).strip()[:48]
         cand_dirs = [
             str(payload.get("backupDir") or "").strip(),
@@ -4365,7 +4365,7 @@ def manage_backup_server_nodes(data: Dict[str, Any] | None = None) -> Dict[str, 
             "driveLetter": mount_res.get("driveLetter") or WORK_DRIVE_PREFERRED,
             "tunnel": tunnel_info,
             "backupServers": list(cfg.get("backupServers") or []),
-            "message": f"'{new_master_name}' 컴퓨터가 사내 대장 PC(S:)로 1클릭 수동 승격되었습니다.",
+            "message": f"'{new_master_name}' 컴퓨터가 사내 방장 PC(S:)로 1클릭 수동 승격되었습니다.",
         }
 
     def _resolve_target_with_disk_guard(default_subdir: str) -> Tuple[Optional[Path], bool, str, int, float]:
