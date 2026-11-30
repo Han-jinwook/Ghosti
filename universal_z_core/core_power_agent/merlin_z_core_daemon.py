@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.36"
+CORE_VERSION = "2.14.37"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -860,6 +860,35 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
     _MAX_JSON_BODY_BYTES = 72 * 1024 * 1024  # 50MB 파일 Base64(~67MB) + 여유
 
     def _read_body(self) -> Dict[str, Any]:
+        transfer_enc = (self.headers.get("Transfer-Encoding") or "").lower()
+        if "chunked" in transfer_enc:
+            chunks: list[bytes] = []
+            total = 0
+            try:
+                while True:
+                    size_line = self.rfile.readline(64)
+                    if not size_line:
+                        break
+                    size_str = size_line.split(b";", 1)[0].strip()
+                    if not size_str:
+                        continue
+                    chunk_size = int(size_str, 16)
+                    if chunk_size == 0:
+                        self.rfile.readline(64)
+                        break
+                    if total + chunk_size > self._MAX_JSON_BODY_BYTES:
+                        return {}
+                    data = self.rfile.read(chunk_size)
+                    if not data:
+                        break
+                    chunks.append(data)
+                    total += len(data)
+                    self.rfile.read(2)  # trailing CRLF
+                raw = b"".join(chunks).decode("utf-8", errors="replace")
+                return json.loads(raw) if raw.strip() else {}
+            except Exception:
+                return {}
+
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length <= 0 or length > self._MAX_JSON_BODY_BYTES:
             return {}

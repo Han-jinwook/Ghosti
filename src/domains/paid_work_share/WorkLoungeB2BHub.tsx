@@ -3083,7 +3083,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
         showToast(
           lastError === 'EXCEEDS_50MB_LIMIT'
             ? '한 번에 50MB 이하 파일만 추가할 수 있습니다.'
-            : '방장 PC 직통 연결을 확인 중입니다. 방장 PC가 켜져 있는지 확인 후 다시 시도해 주세요.'
+            : `방장 PC 직통 연결을 확인 중입니다. 방장 PC가 켜져 있는지 확인 후 다시 시도해 주세요.${
+                lastError && lastError !== 'UPLOAD_FAILED' ? ` (${lastError})` : ''
+              }`
         );
       }
     } finally {

@@ -1677,6 +1677,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   // 2) 초대 팀원 또는 모바일(방장·팀원 외부망 LTE 포함)인 경우 방장 PC 직통 HTTPS 터널로 전송해 방장 S:\에 즉시 반영
   //    (고해상도 스마트폰 사진 LTE 전송 여유 35초 타임아웃 + 터널 회전·재기동 시 서버 최신 주소 재조회 후 자동 재시도)
   if (shouldUseTunnel && tunnel) {
+    let lastTunnelErr = '';
     const pushToTunnel = async (ep: NonNullable<typeof tunnel>) => {
       const tRes = await fetchWithTimeout(
         `${ep.tunnelUrl}/__work/upload`,
@@ -1688,16 +1689,23 @@ export async function uploadWorkFileToNativeSDrive(opts: {
           },
           body: bodyPayload,
         },
-        35000
+        60000
       );
-      if (!tRes.ok) return null;
+      if (!tRes.ok) {
+        lastTunnelErr = `HTTP_${tRes.status}`;
+        return null;
+      }
       const tj = (await tRes.json()) as {
         ok: boolean;
         relPath?: string;
         sDrivePath?: string;
         error?: string;
       };
-      return tj?.ok ? tj : null;
+      if (!tj?.ok) {
+        lastTunnelErr = tj?.error || 'TUNNEL_UPLOAD_REJECTED';
+        return null;
+      }
+      return tj;
     };
 
     try {
@@ -1705,7 +1713,8 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       if (pushed) {
         return localResult?.ok ? localResult : pushed;
       }
-    } catch {
+    } catch (err) {
+      lastTunnelErr = err instanceof Error ? err.name || err.message : String(err);
       /* retry once with refreshed tunnel URL below */
     }
 
@@ -1720,7 +1729,10 @@ export async function uploadWorkFileToNativeSDrive(opts: {
           setActiveHostTunnelSession(opts.roomId, refreshed.hostTunnel);
           const nextSession = getActiveHostTunnelSession();
           if (nextSession) {
-            const retried = await pushToTunnel(nextSession).catch(() => null);
+            const retried = await pushToTunnel(nextSession).catch((err) => {
+              lastTunnelErr = err instanceof Error ? err.name || err.message : String(err);
+              return null;
+            });
             if (retried) {
               return localResult?.ok ? localResult : retried;
             }
@@ -1729,6 +1741,9 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       } catch {
         /* fallback to localResult */
       }
+    }
+    if (!localResult && lastTunnelErr) {
+      return { ok: false, error: lastTunnelErr };
     }
   }
 
