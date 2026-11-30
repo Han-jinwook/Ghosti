@@ -679,16 +679,18 @@ export const SampleSharedRoomExperienceCard: React.FC<{
               : `${dedicatedRoomLabel} 작동 안내 ▾`}
           </button>
 
-          <button
-            type="button"
-            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-            className="ghosti-signature-orange-cta ml-auto px-5 py-2.5 rounded-xl text-[13.5px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
-          >
-            <span>{primaryCtaLabel}</span>
-            <span className="ghosti-cta-arrow" aria-hidden="true">
-              →
-            </span>
-          </button>
+          {!showOnboardingPreview && (
+            <button
+              type="button"
+              onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+              className="ghosti-signature-orange-cta ml-auto px-5 py-2.5 rounded-xl text-[13.5px] font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all"
+            >
+              <span>{primaryCtaLabel}</span>
+              <span className="ghosti-cta-arrow" aria-hidden="true">
+                →
+              </span>
+            </button>
+          )}
         </div>
 
         {showOnboardingPreview && (
