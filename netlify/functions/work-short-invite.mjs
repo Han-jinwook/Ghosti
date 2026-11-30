@@ -1,11 +1,31 @@
 // 자체 단축 업무방 초대 링크 리다이렉터 (/w/:code -> /?lounge=work&tab=dashboard&workRoom=...&inviteToken=...)
+function extractShortCode(event) {
+  const candidates = [];
+  const rawUrl = String(event.rawUrl || '');
+  const mRaw = rawUrl.match(/\/w\/([a-zA-Z0-9_-]{8,64})/);
+  if (mRaw && mRaw[1]) candidates.push(mRaw[1]);
+
+  const path = String(event.path || '');
+  const mPath = path.match(/(?:\/w\/|\/work-short-invite\/)([a-zA-Z0-9_-]{8,64})/);
+  if (mPath && mPath[1]) candidates.push(mPath[1]);
+
+  const q = String(event.queryStringParameters?.c || '').trim();
+  if (q && q !== ':splat' && q !== 'splat') candidates.push(q);
+
+  for (const cand of candidates) {
+    const clean = cand.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (clean.length >= 8 && clean.toLowerCase() !== 'splat') {
+      return clean;
+    }
+  }
+  return '';
+}
+
 export const handler = async (event) => {
-  const code = String(event.queryStringParameters?.c || '')
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, '');
+  const code = extractShortCode(event);
 
   const fallbackHome = 'https://ghosti.sundreamer.app/';
-  if (!code || code.length < 8) {
+  if (!code) {
     return { statusCode: 302, headers: { Location: fallbackHome }, body: '' };
   }
 
@@ -28,26 +48,12 @@ export const handler = async (event) => {
   };
 
   try {
-    // Supabase PostgREST like/ilike prefix 매칭 (토큰 접두사 8~10자리 지원)
-    // token 컬럼에 index가 걸려 있으므로 ilike 대신 eq 또는 like 사용 시 URL 인코딩 처리
-    const cleanPattern = `${encodeURIComponent(code)}*`;
     const invRes = await fetch(
-      `${supabaseUrl}/rest/v1/ghosti_room_invites?token=like.${cleanPattern}&revoked_at=is.null&select=token,room_id,expires_at&order=created_at.desc&limit=1`,
+      `${supabaseUrl}/rest/v1/ghosti_room_invites?token=like.${encodeURIComponent(code)}*&revoked_at=is.null&select=token,room_id,expires_at&order=created_at.desc&limit=1`,
       { headers }
     );
     const invRows = invRes.ok ? await invRes.json().catch(() => []) : [];
-    let inv = Array.isArray(invRows) ? invRows[0] : null;
-
-    // 만약 like 매칭이 실패한 경우 eq(정확 일치) 폴백 시도
-    if (!inv?.token || !inv?.room_id) {
-      const invEqRes = await fetch(
-        `${supabaseUrl}/rest/v1/ghosti_room_invites?token=eq.${encodeURIComponent(code)}&revoked_at=is.null&select=token,room_id,expires_at&limit=1`,
-        { headers }
-      );
-      const invEqRows = invEqRes.ok ? await invEqRes.json().catch(() => []) : [];
-      inv = Array.isArray(invEqRows) ? invEqRows[0] : null;
-    }
-
+    const inv = Array.isArray(invRows) ? invRows[0] : null;
     if (!inv?.token || !inv?.room_id) {
       return { statusCode: 302, headers: { Location: fallbackHome }, body: '' };
     }

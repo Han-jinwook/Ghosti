@@ -3837,18 +3837,6 @@ export const WorkLoungeB2BHub: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setShowMemberPermissions(true);
-                setDisplayNameDraft(workDisplayName || actorNickname);
-                setEditingDisplayName(true);
-              }}
-              title="업무 공유방에 표시될 내 이름과 직책을 설정합니다 (예: 김민수 팀장)"
-              className="px-2.5 py-1 rounded-xl bg-teal-700/40 hover:bg-teal-700/60 border border-teal-400/60 text-teal-200 font-label-sm text-[11.5px] font-bold cursor-pointer flex items-center gap-1 shadow-xs"
-            >
-              <span>✏️ 내 이름·직책: {actorNickname}</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setShowBackupManager((v) => !v)}
               className="px-3 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1"
             >

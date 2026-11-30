@@ -271,15 +271,10 @@ export const WorkLoungeDocListAndSidePeek: React.FC<WorkLoungeDocListAndSidePeek
                         <span className="text-[11px] sm:text-[11.5px] text-slate-500 whitespace-nowrap">
                           {doc.sizeLabel} · {doc.updatedAt}
                         </span>
-                        {doc.lockedBy ? (
+                        {doc.lockedBy && (
                           <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] sm:text-[11px] font-medium whitespace-nowrap shrink-0 ml-auto sm:ml-0">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                            {doc.lockedBy}님 열람 중
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[10.5px] sm:text-[11px] font-medium whitespace-nowrap shrink-0 ml-auto sm:ml-0">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                            편집 가능
+                            {doc.lockedBy}님 사용 중
                           </span>
                         )}
                       </div>
@@ -327,33 +322,35 @@ export const WorkLoungeDocListAndSidePeek: React.FC<WorkLoungeDocListAndSidePeek
             </h3>
           </div>
 
-          {selectedDoc.lockedBy ? (
-            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex flex-col gap-2">
+          {selectedDoc.lockedBy && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 flex flex-col gap-2.5 shadow-xs">
               <div className="flex flex-col gap-0.5">
-                <span className="text-[12.5px] text-amber-900 font-semibold">
-                  현재 {selectedDoc.lockedBy}님이 사용 중입니다 (읽기 모드)
+                <span className="text-[12.5px] text-amber-950 font-bold">
+                  ⚠️ 이미 {selectedDoc.lockedBy}님이 사용 중인 파일입니다
                 </span>
-                <span className="text-[11.5px] text-amber-800/80">
-                  덮어쓰기 충돌을 방지하기 위해 읽기 모드로 열립니다.
+                <span className="text-[11.5px] text-amber-900/85 break-keep">
+                  동시 수정 충돌을 막기 위해 창을 닫거나, 이 파일을 다른 이름으로 새로 만들어 작업해 주세요.
                 </span>
               </div>
-              <button
-                type="button"
-                disabled={downloadingDocId === selectedDoc.id}
-                onClick={() => void handleDownloadSelectedDoc(selectedDoc)}
-                className="w-full py-1.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-65 text-white text-[12px] font-medium cursor-pointer text-center transition-colors"
-              >
-                {downloadingDocId === selectedDoc.id
-                  ? `⏳ 다운로드 중... ${downloadProgress?.percent ?? 0}%`
-                  : '읽기 모드로 열기'}
-              </button>
-            </div>
-          ) : (
-            <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-              <span className="text-[12px] text-slate-700 font-medium">
-                현재 편집 중인 팀원이 없어 바로 열람 및 수정이 가능합니다
-              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSidePeekOpen(false)}
+                  className="py-1.5 px-3 rounded-lg bg-white hover:bg-slate-100 border border-amber-300 text-slate-700 text-[12px] font-semibold cursor-pointer text-center transition-colors"
+                >
+                  창 닫기
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingDocId === selectedDoc.id}
+                  onClick={() => void handleDownloadSelectedDoc(selectedDoc)}
+                  className="py-1.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-65 text-white text-[12px] font-bold cursor-pointer text-center transition-colors"
+                >
+                  {downloadingDocId === selectedDoc.id
+                    ? `⏳ 준비 중... ${downloadProgress?.percent ?? 0}%`
+                    : '다른 이름으로 새로 만들기'}
+                </button>
+              </div>
             </div>
           )}
 

@@ -625,18 +625,18 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                             취소
                           </button>
                         </div>
-                        <span className="text-[10px] text-teal-700">
-                          팀원들에게 공유되는 내 표시 이름과 직책입니다.
+                        <span className="text-[10px] text-teal-700 break-keep">
+                          팀원들에게 공유되는 내 표시 이름입니다.
                         </span>
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center justify-between gap-2">
                         <div className="flex flex-col min-w-0">
-                          <span className="text-[10.5px] text-teal-800 font-semibold truncate">
+                          <span className="text-[10.5px] text-teal-800 font-semibold break-keep">
                             내 표시 이름: {actorNickname || workDisplayName || '기본 닉네임'}
                           </span>
-                          <span className="text-[9.5px] text-teal-600 truncate">
-                            이름+직책으로 변경하면 팀원 구분이 쉬워집니다
+                          <span className="text-[10px] text-teal-600 leading-snug break-keep">
+                            이름과 직책을 적어두면 팀원 구분이 쉬워집니다
                           </span>
                         </div>
                         <button
@@ -647,7 +647,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                           }}
                           className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer shrink-0 shadow-xs flex items-center gap-1"
                         >
-                          <span>✏️ 이름+직책 변경</span>
+                          <span>✏️ 이름 변경</span>
                         </button>
                       </div>
                     )}

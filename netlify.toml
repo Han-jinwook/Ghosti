@@ -14,7 +14,7 @@
 
 [[redirects]]
   from = "/w/*"
-  to = "/.netlify/functions/work-short-invite?c=:splat"
+  to = "/.netlify/functions/work-short-invite/:splat"
   status = 200
 
 [[redirects]]
