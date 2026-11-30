@@ -3038,6 +3038,15 @@ function handleGhostiInfoDeskIfMatched(
   sourceTab: 'trash' | 'repair',
   speak: (t: string) => void
 ): MonsterChatMessage | null {
+  // 견적서·계약서·영수증 등 내 문서/서류 금액·조항 질문("견적서 총액 얼마야?", "계약서 보증금 얼마야?")이
+  // '얼마야' 키워드 때문에 귀신같이 요금제 안내로 오분기되는 것을 원천 차단
+  const isPersonalDocumentQaQuery =
+    !/귀신같이\s*(요금|가격|구독|얼마)|요금제|구독료|내\s*기기\s*통합|마스터권|얼리버드/i.test(clean) &&
+    /(견적서|계약서|영수증|명세서|세금계산서|청구서|인보이스|발주서|품의서|보증금|월세|관리비|공급가액|부가세|총액|합계\s*금액|세액|단가|위약금|특약|서류|문서)/i.test(
+      clean
+    );
+  if (isPersonalDocumentQaQuery) return null;
+
   const isConcretePcCareOrSearchCommand =
     !/요금|가격|구독|특판|마스터권|얼리버드|무슨\s*앱|어떤\s*기능|업데이트\s*내역|온보딩\s*[123]?\s*탭|편의 기능\s*(체험방|설명|알려)/i.test(
       clean
