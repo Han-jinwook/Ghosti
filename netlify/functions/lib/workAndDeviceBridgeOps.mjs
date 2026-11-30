@@ -3,7 +3,7 @@
  * - 5. 💼 업무 공유 (S: 드라이브): 방 생성·초대 수락(ghosti_lounge_members 정식 편입)·24시간 무설치 프리뷰·
  *   아웃바운드 HTTPS 직통 터널 중매·1클릭 백업 PC 방장 승격·삭제 취소(Undo) 및 Tombstone 전파
  * - 4. 📱 내 기기 통합 (PC+폰+PC+): ghosti_devices 정식 SQL 등록/조회·6자리/QR 페어링(ghosti_pairing_codes)·
- *   2번째 기기 연결 30일 무료체험(D-30) 및 요금제 영속화·AES-256-GCM E2EE 클립보드 지연 우체통·13KB 섀도우/원본 미러링
+ *   2번째 기기 연결 30일 무료체험(D-30) 및 요금제 영속화·AES-256-GCM E2EE 클립보드 지연 우체통·Z-코어 직통 터널 주소 중매(서버 파일·썸네일 저장 0 Byte)
  */
 import crypto from 'node:crypto';
 
@@ -3652,107 +3652,77 @@ export async function handleAuthedWorkAndDeviceAction({
     };
   }
 
-  if (action === 'device_sync_shadow_catalog') {
+  // [Zero-Cloud 원칙 강제 — 내 기기 통합 원본·썸네일 서버 저장 0 Byte]:
+  // 원본 사진과 경량 검색 썸네일 카탈로그는 모두 내 PC Z-코어 직통 터널(/__sync/catalog-exchange, /__sync/push-original)로만 직접 오갑니다.
+  // 서버는 오직 내 PC의 아웃바운드 터널 주소+256-bit 접근 키 중매(device_register_sync_tunnel / device_get_sync_tunnel)만 수행합니다.
+  if (action === 'device_register_sync_tunnel') {
     const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
     if (!gate.ok) return gate.response;
-    const incoming = Array.isArray(body.items) ? body.items.slice(0, 250) : [];
-    const returnItems = body.returnItems !== false;
-    const stripThumbs = Boolean(body.stripThumbs);
-    const callerDeviceId = String(body.callerDeviceId || '').trim();
-    const callerKind = String(body.callerKind || '').trim();
-    const knownRemoteSet = Array.isArray(body.knownRemoteIds)
-      ? new Set(body.knownRemoteIds.slice(0, 5000).map((x) => String(x || '')))
-      : null;
-
-    const catalog = await readStorageJson(
+    const tunnelUrl = String(body.tunnelUrl || '').trim().replace(/\/+$/, '');
+    const deviceTunnelKey = String(body.deviceTunnelKey || '').trim();
+    const hostDeviceId = String(body.deviceId || '').trim().slice(0, 80);
+    const hostDeviceName = String(body.deviceName || actorNick || '내 PC').trim().slice(0, 48);
+    if (!tunnelUrl || !/^https:\/\/[a-z0-9.-]+\.(trycloudflare\.com|lhr\.life|lhr\.domains)$/i.test(tunnelUrl)) {
+      return { status: 400, body: { ok: false, reason: 'INVALID_TUNNEL_URL' } };
+    }
+    if (!deviceTunnelKey || deviceTunnelKey.length < 16) {
+      return { status: 400, body: { ok: false, reason: 'INVALID_TUNNEL_KEY' } };
+    }
+    const updatedAt = new Date().toISOString();
+    const saved = await writeStorageJson(
       supabaseUrl,
       serviceKey,
       DEVICE_BUCKET,
-      `${emailHash}/shadow_catalog_v1.json`,
-      { byId: {} }
-    );
-    const byId = catalog.byId || {};
-    for (const raw of incoming) {
-      if (!raw || !raw.id) continue;
-      const cleanId = String(raw.id).slice(0, 120);
-      byId[cleanId] = {
-        id: cleanId,
-        kind: raw.kind === 'doc' ? 'doc' : 'photo',
-        title: String(raw.title || '').slice(0, 180),
-        thumbWebp:
-          raw.thumbWebp && String(raw.thumbWebp).length <= 36000 ? String(raw.thumbWebp) : undefined,
-        keywords: Array.isArray(raw.keywords) ? raw.keywords.slice(0, 16).map(String) : [],
-        ocrSnippet: String(raw.ocrSnippet || '').slice(0, 800),
-        shotDate: String(raw.shotDate || '').slice(0, 40),
-        sourceDeviceId: String(raw.sourceDeviceId || ''),
-        sourceDeviceName: String(raw.sourceDeviceName || '내 기기').slice(0, 48),
-        byteSize: Number(raw.byteSize || 0),
-        sha256: String(raw.sha256 || '').slice(0, 80),
-        hasMirrorBlob: Boolean(raw.hasMirrorBlob || byId[cleanId]?.hasMirrorBlob),
-        syncedAt: new Date().toISOString(),
-      };
-    }
-    const allItems = Object.values(byId).sort(
-      (a, b) => (Date.parse(b.syncedAt || '') || 0) - (Date.parse(a.syncedAt || '') || 0)
-    );
-    if (incoming.length > 0) {
-      const nextById = {};
-      for (const it of allItems) nextById[it.id] = it;
-
-      await writeStorageJson(
-        supabaseUrl,
-        serviceKey,
-        DEVICE_BUCKET,
-        `${emailHash}/shadow_catalog_v1.json`,
-        { updatedAt: new Date().toISOString(), byId: nextById }
-      );
-    }
-
-    const totalCatalogCount = allItems.length;
-    const hasCallerDeviceItems = callerDeviceId
-      ? allItems.some((it) => it && it.sourceDeviceId === callerDeviceId)
-      : false;
-
-    if (!returnItems) {
-      return {
-        status: 200,
-        body: {
-          ok: true,
-          items: [],
-          totalCatalogCount,
-          hasCallerDeviceItems,
-          entitlement: gate.entitlement,
-        },
-      };
-    }
-
-    let responseItems = allItems;
-    if (stripThumbs) {
-      responseItems = allItems.map((it) => ({ ...it, thumbWebp: undefined, ocrSnippet: '' }));
-    } else if (callerDeviceId && knownRemoteSet) {
-      responseItems = [];
-      for (const it of allItems) {
-        if (!it || it.sourceDeviceId === callerDeviceId) continue;
-        if (!knownRemoteSet.has(it.id)) {
-          responseItems.push(it);
-        } else if (callerKind === 'pc_master' && it.hasMirrorBlob && it.sha256) {
-          responseItems.push({
-            ...it,
-            thumbWebp: undefined,
-            ocrSnippet: '',
-            keywords: [],
-          });
-        }
+      `${emailHash}/p2p_sync_tunnel_v1.json`,
+      {
+        tunnelUrl,
+        deviceTunnelKey,
+        hostDeviceId,
+        hostDeviceName,
+        updatedAt,
       }
-    }
+    );
+    return {
+      status: saved ? 200 : 502,
+      body: { ok: Boolean(saved), tunnelUrl, updatedAt, entitlement: gate.entitlement },
+    };
+  }
 
+  if (action === 'device_get_sync_tunnel') {
+    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
+    if (!gate.ok) return gate.response;
+    const rec = await readStorageJson(
+      supabaseUrl,
+      serviceKey,
+      DEVICE_BUCKET,
+      `${emailHash}/p2p_sync_tunnel_v1.json`,
+      null
+    );
     return {
       status: 200,
       body: {
         ok: true,
-        items: responseItems,
-        totalCatalogCount,
-        hasCallerDeviceItems,
+        tunnelUrl: String(rec?.tunnelUrl || ''),
+        deviceTunnelKey: String(rec?.deviceTunnelKey || ''),
+        hostDeviceId: String(rec?.hostDeviceId || ''),
+        hostDeviceName: String(rec?.hostDeviceName || '내 PC'),
+        updatedAt: rec?.updatedAt || null,
+        entitlement: gate.entitlement,
+      },
+    };
+  }
+
+  if (action === 'device_sync_shadow_catalog') {
+    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
+    if (!gate.ok) return gate.response;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        zeroCloudDirectP2p: true,
+        items: [],
+        totalCatalogCount: 0,
+        hasCallerDeviceItems: true,
         entitlement: gate.entitlement,
       },
     };
@@ -3797,141 +3767,19 @@ export async function handleAuthedWorkAndDeviceAction({
     return { status: 200, body: { ok: true, ...current } };
   }
 
-  if (action === 'device_sign_mirror_uploads_batch') {
+  // [구버전 모바일 앱 호환 스텁 — 서버 mirror_blobs 원본 업로드·다운로드 전면 폐기 (0 Byte)]
+  if (
+    action === 'device_sign_mirror_uploads_batch' ||
+    action === 'device_sign_mirror_downloads_batch' ||
+    action === 'device_sign_mirror_upload' ||
+    action === 'device_sign_mirror_download'
+  ) {
     const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
     if (!gate.ok) return gate.response;
-    const rawList = Array.isArray(body.sha256List) ? body.sha256List : [];
-    const skipExisting = Boolean(body.skipExisting);
-    const cleanList = Array.from(
-      new Set(
-        rawList
-          .map((s) => String(s || '').replace(/[^a-fA-F0-9_.-]/g, '').slice(0, 80))
-          .filter(Boolean)
-      )
-    ).slice(0, 60);
-    if (cleanList.length === 0) {
-      return { status: 200, body: { ok: true, urls: {}, alreadyUploaded: [] } };
-    }
-    await ensureVaultBuckets(supabaseUrl, serviceKey, false);
-
-    // 서버 mirror_blobs에 이미 보관된 파일은 서명 발급·재전송 없이 즉시 alreadyUploaded로 반환
-    const existingNames = new Set();
-    try {
-      for (let off = 0; off < 3000; off += 1000) {
-        const listRes = await fetch(`${supabaseUrl}/storage/v1/object/list/${DEVICE_BUCKET}`, {
-          method: 'POST',
-          headers: srvHeaders(serviceKey, { 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            prefix: `${emailHash}/mirror_blobs/`,
-            limit: 1000,
-            offset: off,
-          }),
-        });
-        if (!listRes.ok) break;
-        const rows = await listRes.json().catch(() => []);
-        if (!Array.isArray(rows) || rows.length === 0) break;
-        for (const r of rows) {
-          if (r?.name) existingNames.add(String(r.name));
-        }
-        if (rows.length < 1000) break;
-      }
-    } catch {
-      /* fallback to signing all */
-    }
-
-    const alreadyUploaded = cleanList.filter((cur) => existingNames.has(cur));
-    const toSign = skipExisting
-      ? cleanList.filter((cur) => !existingNames.has(cur))
-      : cleanList;
-
-    const urls = {};
-    const CONCURRENCY = 12;
-    let idx = 0;
-    if (toSign.length > 0) {
-      await Promise.all(
-        Array.from({ length: Math.min(CONCURRENCY, toSign.length) }, async () => {
-          while (idx < toSign.length) {
-            const cur = toSign[idx++];
-            const signed = await createSignedUploadUrl(
-              supabaseUrl,
-              serviceKey,
-              DEVICE_BUCKET,
-              `${emailHash}/mirror_blobs/${cur}`
-            );
-            if (signed?.ok && signed.signedUploadUrl) {
-              urls[cur] = signed.signedUploadUrl;
-            }
-          }
-        })
-      );
-    }
-    return { status: 200, body: { ok: true, urls, alreadyUploaded } };
-  }
-
-  if (action === 'device_sign_mirror_downloads_batch') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
-    if (!gate.ok) return gate.response;
-    const rawList = Array.isArray(body.sha256List) ? body.sha256List : [];
-    const cleanList = Array.from(
-      new Set(
-        rawList
-          .map((s) => String(s || '').replace(/[^a-fA-F0-9_.-]/g, '').slice(0, 80))
-          .filter(Boolean)
-      )
-    ).slice(0, 60);
-    if (cleanList.length === 0) {
-      return { status: 200, body: { ok: true, urls: {} } };
-    }
-    const urls = {};
-    const CONCURRENCY = 12;
-    let idx = 0;
-    await Promise.all(
-      Array.from({ length: Math.min(CONCURRENCY, cleanList.length) }, async () => {
-        while (idx < cleanList.length) {
-          const cur = cleanList[idx++];
-          const signed = await createSignedDownloadUrl(
-            supabaseUrl,
-            serviceKey,
-            DEVICE_BUCKET,
-            `${emailHash}/mirror_blobs/${cur}`,
-            600
-          );
-          if (signed?.ok && signed.signedDownloadUrl) {
-            urls[cur] = signed.signedDownloadUrl;
-          }
-        }
-      })
-    );
-    return { status: 200, body: { ok: true, urls } };
-  }
-
-  if (action === 'device_sign_mirror_upload') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
-    if (!gate.ok) return gate.response;
-    const sha256 = String(body.sha256 || '').replace(/[^a-fA-F0-9_.-]/g, '').slice(0, 80);
-    if (!sha256) return { status: 400, body: { ok: false, reason: 'MISSING_SHA256' } };
-    const signed = await createSignedUploadUrl(
-      supabaseUrl,
-      serviceKey,
-      DEVICE_BUCKET,
-      `${emailHash}/mirror_blobs/${sha256}`
-    );
-    return { status: signed.ok ? 200 : 500, body: signed };
-  }
-
-  if (action === 'device_sign_mirror_download') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
-    if (!gate.ok) return gate.response;
-    const sha256 = String(body.sha256 || '').replace(/[^a-fA-F0-9_.-]/g, '').slice(0, 80);
-    if (!sha256) return { status: 400, body: { ok: false, reason: 'MISSING_SHA256' } };
-    const signed = await createSignedDownloadUrl(
-      supabaseUrl,
-      serviceKey,
-      DEVICE_BUCKET,
-      `${emailHash}/mirror_blobs/${sha256}`,
-      600
-    );
-    return { status: signed.ok ? 200 : 404, body: signed };
+    return {
+      status: 200,
+      body: { ok: true, zeroCloudDirectP2p: true, urls: {}, alreadyUploaded: [] },
+    };
   }
 
   // ===================================================================

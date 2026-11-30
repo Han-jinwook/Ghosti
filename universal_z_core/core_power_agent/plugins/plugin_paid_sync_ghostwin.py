@@ -998,6 +998,252 @@ def check_ghostwin_daemon_alive(timeout_sec: float = 0.8) -> Dict[str, Any]:
     return {"ok": True, "alive": False, "port": GHOSTWIN_LOCAL_PORT}
 
 
+_DEVICE_SYNC_CATALOG_LOCK = threading.Lock()
+
+
+def _device_sync_state_dir() -> Path:
+    local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    d = Path(local_app) / "Merlin_Z_Core"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def get_or_create_device_sync_tunnel_key() -> str:
+    """내 기기 통합 P2P 직통 터널 전용 256-bit 비밀 접근 키를 생성·영속화합니다."""
+    import secrets
+
+    kp = _device_sync_state_dir() / "device_sync_tunnel_key_v1.json"
+    try:
+        if kp.exists():
+            obj = json.loads(kp.read_text(encoding="utf-8", errors="ignore"))
+            existing = str(obj.get("deviceTunnelKey") or "").strip()
+            if len(existing) >= 32:
+                return existing
+    except Exception:
+        pass
+    fresh = secrets.token_urlsafe(32)
+    try:
+        kp.write_text(json.dumps({"deviceTunnelKey": fresh}, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return fresh
+
+
+def verify_device_sync_tunnel_key(provided_key: str) -> bool:
+    import hmac
+
+    clean = str(provided_key or "").strip()
+    if len(clean) < 16:
+        return False
+    expected = get_or_create_device_sync_tunnel_key()
+    return hmac.compare_digest(clean, expected)
+
+
+def _load_backed_up_shas(backup_dir: Path) -> List[str]:
+    idx_file = backup_dir / ".ghosti_backed_up_shas.json"
+    shas: set[str] = set()
+    try:
+        if idx_file.exists():
+            arr = json.loads(idx_file.read_text(encoding="utf-8", errors="ignore"))
+            if isinstance(arr, list):
+                for s in arr:
+                    cs = str(s or "").strip()
+                    if cs:
+                        shas.add(cs)
+    except Exception:
+        pass
+    try:
+        if backup_dir.exists():
+            for child in backup_dir.iterdir():
+                if child.is_file() and not child.name.startswith("."):
+                    shas.add(child.name)
+    except Exception:
+        pass
+    return sorted(shas)[:8000]
+
+
+def _record_backed_up_sha(backup_dir: Path, sha_key: str, file_name: str) -> None:
+    idx_file = backup_dir / ".ghosti_backed_up_shas.json"
+    cur = set(_load_backed_up_shas(backup_dir))
+    if sha_key:
+        cur.add(sha_key)
+    if file_name:
+        cur.add(file_name)
+    try:
+        idx_file.write_text(json.dumps(sorted(cur)[-8000:], ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def ensure_device_sync_outbound_tunnel(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """[Zero-Cloud 내 기기 통합] 계정 전용 백업 폴더를 즉시 확보하고 아웃바운드 HTTPS 직통 터널을 개통합니다."""
+    payload = data or {}
+    req_email = str(payload.get("accountEmail") or payload.get("email") or "").strip()
+    if req_email:
+        blocked = check_pc_account_owner_allowed(req_email)
+        if blocked is not None:
+            return blocked
+
+    backup_dir = resolve_phone_backup_dir(req_email)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    dev_key = get_or_create_device_sync_tunnel_key()
+    backed_shas = _load_backed_up_shas(backup_dir)
+
+    tunnel_url = ""
+    provider = "local_only"
+    try:
+        from plugins import plugin_paid_work_sdrive as _work_plugin  # type: ignore
+
+        st = _work_plugin.get_outbound_work_tunnel_status()
+        tunnel_url = str(st.get("tunnelUrl") or "").strip()
+        if not tunnel_url:
+            ensured = _work_plugin.ensure_outbound_work_tunnel({"force": False})
+            tunnel_url = str(ensured.get("tunnelUrl") or "").strip()
+            st = ensured
+        provider = str(st.get("provider") or "dual_tunnel")
+    except Exception:
+        tunnel_url = ""
+
+    return {
+        "ok": True,
+        "tunnelUrl": tunnel_url,
+        "deviceTunnelKey": dev_key,
+        "provider": provider,
+        "running": bool(tunnel_url),
+        "backupDir": str(backup_dir),
+        "backedUpShas": backed_shas,
+    }
+
+
+def exchange_device_sync_catalog_p2p(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """[Zero-Cloud 내 기기 통합] 클라우드 스토리지 없이 내 PC 로컬 디스크에서 기기 간 경량 썸네일·문서 카탈로그를 직접 교환합니다."""
+    payload = data or {}
+    req_email = str(payload.get("accountEmail") or payload.get("email") or "").strip()
+    safe_acct = sanitize_account_backup_folder(req_email) or "default"
+    backup_dir = resolve_phone_backup_dir(req_email)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+
+    incoming = payload.get("items")
+    incoming_list = incoming[:300] if isinstance(incoming, list) else []
+    return_items = payload.get("returnItems") is not False
+    caller_dev_id = str(payload.get("callerDeviceId") or "").strip()
+    known_remote = payload.get("knownRemoteIds")
+    known_set = {str(x) for x in known_remote[:6000]} if isinstance(known_remote, list) else set()
+
+    cat_path = _device_sync_state_dir() / f"device_sync_p2p_catalog_{safe_acct}.json"
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    with _DEVICE_SYNC_CATALOG_LOCK:
+        existing_items: List[Dict[str, Any]] = []
+        try:
+            if cat_path.exists():
+                loaded = json.loads(cat_path.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(loaded, dict) and isinstance(loaded.get("items"), list):
+                    existing_items = loaded["items"]
+        except Exception:
+            existing_items = []
+
+        by_id: Dict[str, Dict[str, Any]] = {}
+        for it in existing_items:
+            if isinstance(it, dict) and it.get("id"):
+                by_id[str(it["id"])] = it
+
+        for raw in incoming_list:
+            if not isinstance(raw, dict):
+                continue
+            item_id = str(raw.get("id") or "").strip()
+            if not item_id:
+                continue
+            prev = by_id.get(item_id) or {}
+            thumb = str(raw.get("thumbWebp") or prev.get("thumbWebp") or "")
+            if len(thumb) > 45_000:
+                thumb = thumb[:45_000]
+            by_id[item_id] = {
+                "id": item_id,
+                "kind": "doc" if raw.get("kind") == "doc" else "photo",
+                "title": str(raw.get("title") or prev.get("title") or "항목")[:180],
+                "thumbWebp": thumb,
+                "keywords": [str(k)[:48] for k in (raw.get("keywords") or [])[:18]] if isinstance(raw.get("keywords"), list) else [],
+                "ocrSnippet": str(raw.get("ocrSnippet") or prev.get("ocrSnippet") or "")[:32_000],
+                "shotDate": str(raw.get("shotDate") or prev.get("shotDate") or "")[:32],
+                "sourceDeviceId": str(raw.get("sourceDeviceId") or caller_dev_id or prev.get("sourceDeviceId") or ""),
+                "sourceDeviceName": str(raw.get("sourceDeviceName") or prev.get("sourceDeviceName") or "연결 기기")[:64],
+                "byteSize": int(raw.get("byteSize") or prev.get("byteSize") or 0),
+                "sha256": str(raw.get("sha256") or prev.get("sha256") or "")[:80],
+                "hasMirrorBlob": bool(raw.get("hasMirrorBlob") or prev.get("hasMirrorBlob")),
+                "syncedAt": now_iso,
+            }
+
+        merged_all = sorted(by_id.values(), key=lambda x: str(x.get("syncedAt") or ""), reverse=True)[:2500]
+        if incoming_list:
+            try:
+                cat_path.write_text(
+                    json.dumps({"updatedAt": now_iso, "items": merged_all}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            except Exception:
+                pass
+
+    has_caller_items = any(it.get("sourceDeviceId") == caller_dev_id for it in merged_all) if caller_dev_id else False
+    out_items: List[Dict[str, Any]] = []
+    if return_items:
+        for it in merged_all:
+            if caller_dev_id and it.get("sourceDeviceId") == caller_dev_id:
+                continue
+            if str(it.get("id") or "") in known_set:
+                continue
+            out_items.append(it)
+
+    return {
+        "ok": True,
+        "items": out_items,
+        "totalCatalogCount": len(merged_all),
+        "hasCallerDeviceItems": has_caller_items,
+        "backupDir": str(backup_dir),
+        "backedUpShas": _load_backed_up_shas(backup_dir),
+    }
+
+
+def receive_device_sync_original_p2p(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """[Zero-Cloud 내 기기 통합] 스마트폰에서 직송된 원본 사진을 클라우드 경유 없이 Pictures\\Ghosti_Phone_Backup\\<계정폴더>에 직접 저장합니다."""
+    payload = data or {}
+    req_email = str(payload.get("accountEmail") or payload.get("email") or "").strip()
+    raw_name = os.path.basename(str(payload.get("fileName") or "").strip())
+    sha_key = re.sub(r"[^a-zA-Z0-9._-]", "", str(payload.get("sha256") or "").strip())[:80]
+    if not raw_name:
+        raw_name = sha_key if sha_key else f"phone_orig_{int(time.time() * 1000)}.jpg"
+    if Path(raw_name).suffix.lower() in _BLOCKED_EXEC_EXTS:
+        return {"ok": False, "error": "BLOCKED_EXECUTABLE_EXTENSION"}
+
+    b64_raw = str(payload.get("base64Data") or payload.get("imageBase64") or "").strip()
+    if not b64_raw:
+        return {"ok": False, "error": "NO_PAYLOAD"}
+
+    backup_dir = resolve_phone_backup_dir(req_email)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    target = backup_dir / raw_name
+
+    try:
+        if "," in b64_raw and b64_raw.startswith("data:"):
+            b64_raw = b64_raw.split(",", 1)[1]
+        file_bytes = base64.b64decode(b64_raw)
+        if len(file_bytes) < 16 or len(file_bytes) > 45 * 1024 * 1024:
+            return {"ok": False, "error": "INVALID_FILE_SIZE"}
+        tmp_p = target.with_name(f".{target.name}.ghosti_p2p_tmp")
+        tmp_p.write_bytes(file_bytes)
+        os.replace(tmp_p, target)
+        _record_backed_up_sha(backup_dir, sha_key, raw_name)
+        return {
+            "ok": True,
+            "savedPath": str(target),
+            "backupDir": str(backup_dir),
+            "size": len(file_bytes),
+            "sha256": sha_key,
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 def handle_action(act: str, data: Dict[str, Any]) -> Dict[str, Any] | None:
     """plugin_ghosti_os 라우터에서 위임받아 내 기기 통합 및 귀신창 액션을 처리합니다."""
     if act not in SYNC_GHOSTWIN_ACTIONS and not act.startswith(("paid-sync-", "ghostwin-")):

@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.39"
+CORE_VERSION = "2.14.40"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -546,7 +546,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header(
             "Access-Control-Allow-Headers",
-            "Content-Type, Authorization, X-Merlin-App, X-Ghosti-Work-Key, X-Ghosti-Photo-Key, Range",
+            "Content-Type, Authorization, X-Merlin-App, X-Ghosti-Work-Key, X-Ghosti-Photo-Key, X-Ghosti-Device-Key, Range",
         )
         if expose_range:
             self.send_header(
@@ -599,10 +599,27 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         "/api/ghosti/club/upload-original",
     }
 
+    _TUNNEL_ALLOWED_DEVICE_SYNC_PATHS = {
+        "/__sync/catalog-exchange",
+        "/api/sync/catalog-exchange",
+        "/__sync/push-original",
+        "/api/sync/push-original",
+    }
+
     def _reject_if_unauthorized_tunnel(self, path: str, params_or_body: Dict[str, Any] | None = None) -> bool:
-        """외부 터널 경유 요청일 때: ① 업무 공유·사진 원본 직통 엔드포인트 외 100% 차단,
-        ② 전용 256-bit 비밀 접근 키(X-Ghosti-Work-Key / X-Ghosti-Photo-Key) 불일치 시 403 차단."""
+        """외부 터널 경유 요청일 때: ① 업무 공유·사진 공유·내 기기 통합 직통 엔드포인트 외 100% 차단,
+        ② 전용 256-bit 비밀 접근 키(X-Ghosti-Work-Key / X-Ghosti-Photo-Key / X-Ghosti-Device-Key) 불일치 시 403 차단."""
         if not self._is_external_tunnel_request():
+            return False
+        if path in self._TUNNEL_ALLOWED_DEVICE_SYNC_PATHS:
+            provided_dev = (
+                self.headers.get("X-Ghosti-Device-Key")
+                or (params_or_body or {}).get("deviceKey")
+                or ""
+            )
+            if not plugin_paid_sync_ghostwin.verify_device_sync_tunnel_key(str(provided_dev)):
+                self._send_json({"ok": False, "error": "DEVICE_SYNC_TUNNEL_KEY_INVALID"}, status=403)
+                return True
             return False
         if path in self._TUNNEL_ALLOWED_PHOTO_PATHS:
             provided_photo = (
@@ -1687,6 +1704,20 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(plugin_paid_sync_ghostwin.save_mirrored_device_file(body))
             return
 
+        if path in ("/__sync/tunnel", "/api/sync/tunnel"):
+            if self._reject_untrusted():
+                return
+            self._send_json(plugin_paid_sync_ghostwin.ensure_device_sync_outbound_tunnel(body))
+            return
+
+        if path in ("/__sync/catalog-exchange", "/api/sync/catalog-exchange"):
+            self._send_json(plugin_paid_sync_ghostwin.exchange_device_sync_catalog_p2p(body))
+            return
+
+        if path in ("/__sync/push-original", "/api/sync/push-original"):
+            self._send_json(plugin_paid_sync_ghostwin.receive_device_sync_original_p2p(body))
+            return
+
         if path in ("/__sync/send-to-phone", "/api/sync/send-to-phone"):
             if self._reject_untrusted():
                 return
@@ -2303,6 +2334,34 @@ def _self_purge_legacy_conflicts() -> None:
         upd_tmp_dir = Path(tempfile.gettempdir()) / "merlin_zcore_silent_update"
         if upd_tmp_dir.is_dir():
             _sh_clean.rmtree(upd_tmp_dir, ignore_errors=True)
+
+        # 2-A) %LOCALAPPDATA%\Programs 내 버려진 헌 집(MerlinFamily.old_*, MerlinFamily_v2, MerlinFamily_live_* 등) 자동 철거
+        programs_parent = canonical_dir.parent
+        active_exe_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else canonical_dir
+        active_dir_norm = os.path.normcase(str(active_exe_dir))
+        if programs_parent.is_dir():
+            for sib in programs_parent.iterdir():
+                if not sib.is_dir():
+                    continue
+                sname_low = sib.name.lower()
+                if not sname_low.startswith("merlinfamily"):
+                    continue
+                sib_norm = os.path.normcase(str(sib.resolve()))
+                if sib_norm == active_dir_norm:
+                    continue
+                # 현재 실행 중인 폴더가 아닌 모든 이전/백업 MerlinFamily* 폴더는 구버전 exe를 먼저 무력화 후 폴더 전체 철거
+                try:
+                    for old_exe in sib.glob("*.exe"):
+                        try:
+                            old_exe.unlink(missing_ok=True)
+                        except OSError:
+                            try:
+                                old_exe.rename(sib / f"{old_exe.name}.zombie_{int(time.time())}.tmp")
+                            except Exception:
+                                pass
+                    _sh_clean.rmtree(sib, ignore_errors=True)
+                except Exception:
+                    pass
 
         # 2-B) %LOCALAPPDATA%\Merlin 데이터 폴더 현역 스키마 외 구버전 폐기 파일/임시 찌꺼기 자동 청소 (영구 누적 원천 차단)
         merlin_data_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "Merlin"

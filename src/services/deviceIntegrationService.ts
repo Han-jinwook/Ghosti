@@ -1768,6 +1768,7 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
   entitlement?: GhostiDeviceEntitlementView | null;
   revokedDeviceId?: string;
   mirrorBackupReadyCount?: number;
+  p2pSyncTunnelReady?: boolean;
   photoCleanupLedger?: PhotoCleanupLedgerV1;
 }): void {
   const ident = getThisDeviceIdentity();
@@ -2748,167 +2749,79 @@ async function runWithConcurrency<T>(
  * PC 마스터(Z-코어 실행 중)가 모바일에서 업로드된 미수신 원본 백업 파일들을
  * 내 PC [사진/Ghosti_Phone_Backup] 폴더로 병렬(4x) 자동 저장합니다.
  */
-let mirrorPullInFlight: Promise<{ pulledCount: number; backupDirPath: string | null }> | null = null;
-export async function pullPendingMirrorOriginalsToPcBackupFolder(
-  preloadedCatalog?: GhostiShadowCatalogItem[]
-): Promise<{ pulledCount: number; backupDirPath: string | null }> {
-  const ident = getThisDeviceIdentity();
+/**
+ * [Zero-Cloud 내 기기 통합] PC 마스터(Z-코어 실행 중)가 계정 전용 백업 폴더(Pictures\Ghosti_Phone_Backup\<계정폴더>)를
+ * 즉시 실물 확보하고 아웃바운드 HTTPS 직통 터널을 중매 등록합니다. (클라우드 mirror_blobs 저장·다운로드 0 Byte)
+ */
+export async function ensureAndRegisterLocalPcSyncTunnel(ownerEmailArg?: string): Promise<{
+  ok: boolean;
+  tunnelUrl: string;
+  deviceTunnelKey: string;
+  backupDirPath: string | null;
+  backedUpShas: string[];
+}> {
+  const ident = getThisDeviceIdentity(ownerEmailArg);
   if (
     ident.deviceKind !== 'pc_master' ||
     !zCoreBridge.isConnected ||
     !hasAuthenticatedHubAccountSession() ||
     isLocalPcBlockedByOtherAccount()
   ) {
-    return { pulledCount: 0, backupDirPath: null };
+    return { ok: false, tunnelUrl: '', deviceTunnelKey: '', backupDirPath: null, backedUpShas: [] };
   }
   const ownerEmail = (
-    typeof window !== 'undefined'
+    ownerEmailArg ||
+    (typeof window !== 'undefined'
       ? localStorage.getItem('ghosti_hub_user_email') || localStorage.getItem('userEmail') || ''
-      : ''
+      : '')
   )
     .trim()
     .toLowerCase();
-  if (mirrorPullInFlight) return mirrorPullInFlight;
 
-  const task = (async () => {
-    let catalog = preloadedCatalog;
-    if (!catalog) {
-      const res = await callGhostiServerBridge<{ items?: GhostiShadowCatalogItem[] }>(
-        'device_sync_shadow_catalog',
-        { items: [], stripThumbs: true }
-      );
-      catalog = res.ok && Array.isArray(res.items) ? res.items : [];
-    }
-    const candidates = catalog.filter(
-      (item) =>
-        Boolean(item) &&
-        item.sourceDeviceId !== ident.deviceId &&
-        item.hasMirrorBlob &&
-        Boolean(item.sha256) &&
-        !pulledMirrorHashes.has(item.sha256!)
-    );
-    let pulledCount = 0;
-    let backupDirPath: string | null = null;
-    // 60장 단위 배치 서명 URL 일괄 발급으로 Netlify 왕복 50배 축소 + 6x 병렬 PC 저장
-    const signedDlMap = new Map<string, string>();
-    const dlBatchSize = 60;
-    for (let i = 0; i < candidates.length; i += dlBatchSize) {
-      const batchShas = candidates.slice(i, i + dlBatchSize).map((c) => c.sha256!);
-      const batchRes = await callGhostiServerBridge<{ urls?: Record<string, string> }>(
-        'device_sign_mirror_downloads_batch',
-        { sha256List: batchShas }
-      );
-      if (batchRes.ok && batchRes.urls) {
-        for (const [k, v] of Object.entries(batchRes.urls)) {
-          if (v) signedDlMap.set(k, v);
-        }
-      }
-    }
-    await runWithConcurrency(candidates, 6, async (item) => {
-      const sha = item.sha256!;
-      let signedDownloadUrl = signedDlMap.get(sha);
-      if (!signedDownloadUrl) {
-        const dlSign = await callGhostiServerBridge<{ signedDownloadUrl?: string }>(
-          'device_sign_mirror_download',
-          { sha256: sha }
-        );
-        if (dlSign.ok && dlSign.signedDownloadUrl) {
-          signedDownloadUrl = dlSign.signedDownloadUrl;
-        }
-      }
-      if (!signedDownloadUrl) return;
-      try {
-        const pullRes = await fetch(getZCoreUrl('/__sync/mirror-pull'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fileName: item.title || sha,
-            signedDownloadUrl,
-            sha256: sha,
-            accountEmail: ownerEmail,
-          }),
-        });
-        const pj = (await pullRes.json().catch(() => ({}))) as {
-          ok?: boolean;
-          alreadyExists?: boolean;
-          savedPath?: string;
-          backupDir?: string;
-          fileSize?: number;
-          decodedOk?: boolean;
-          sha256Verified?: boolean;
-        };
-        const effectiveFileSize = Number(pj.fileSize ?? item.byteSize ?? 0);
-        const isDiskOriginalVerified =
-          Boolean(pj.ok) &&
-          effectiveFileSize > 10_240 &&
-          pj.decodedOk !== false &&
-          pj.sha256Verified !== false;
-
-        if (pj.ok) {
-          pulledMirrorHashes.add(sha);
-          if (!pj.alreadyExists) pulledCount += 1;
-          if (pj.backupDir) {
-            backupDirPath = pj.backupDir;
-          } else if (pj.savedPath) {
-            const lastSep = Math.max(pj.savedPath.lastIndexOf('\\'), pj.savedPath.lastIndexOf('/'));
-            if (lastSep > 0) backupDirPath = pj.savedPath.slice(0, lastSep);
-          }
-
-          // [레드팀 패치 3·6 강제 적용]:
-          // 1) PC 디스크에 저장된 파일이 filesize > 10KB + 이미지 디코딩 성공 + SHA-256 일치 검증을 통과했을 때만
-          //    verifiedOnPcDisk: true, isOriginalFile: true로 ACK 표기 (13KB 썸네일 착각 원천 차단)
-          // 2) 저장 직후 preWhitelistSyncedPcPhoto(photo, sha256)를 즉시 호출해 PC 1. 귀신비서가 방금 받은 원본을
-          //    미정리 사진으로 다시 스캔하는 무한 핑퐁 루프를 0%로 차단
-          if (isDiskOriginalVerified) {
-            const syncedPcPhoto: PhotoItem = {
-              id: item.id,
-              name: item.title || sha,
-              fullPath: pj.savedPath || undefined,
-              size: effectiveFileSize,
-              date: item.shotDate || new Date().toISOString().slice(0, 10),
-              mtimeMs: Date.parse(item.syncedAt || '') || Date.now(),
-              locationKo: item.sourceDeviceName || '내 스마트폰 백업',
-              tags: item.keywords || [],
-              captionKo: item.ocrSnippet || '',
-              keywordsKo: item.keywords || [],
-              thumbUrl: item.thumbWebp || '',
-              fullUrl: item.thumbWebp || '',
-              bookmarked: false,
-              quarantined: false,
-            };
-            preWhitelistSyncedPcPhoto(syncedPcPhoto, sha);
-
-            const remLedger = loadRemotePhotoCleanupLedger();
-            if (remLedger && remLedger.entries) {
-              let remUpdated = false;
-              for (const remEntry of Object.values(remLedger.entries)) {
-                if (
-                  remEntry.sha256 === sha ||
-                  remEntry.photoId === item.id ||
-                  (remEntry.name && remEntry.name === item.title)
-                ) {
-                  remEntry.verifiedOnPcDisk = true;
-                  remEntry.isOriginalFile = true;
-                  remUpdated = true;
-                }
-              }
-              if (remUpdated) {
-                saveRemotePhotoCleanupLedger(remLedger);
-              }
-            }
-          }
-        }
-      } catch {
-        /* ignore single file pull failure */
-      }
+  try {
+    const res = await fetch(getZCoreUrl('/__sync/tunnel'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountEmail: ownerEmail }),
     });
-    return { pulledCount, backupDirPath };
-  })().finally(() => {
-    mirrorPullInFlight = null;
-  });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      tunnelUrl?: string;
+      deviceTunnelKey?: string;
+      backupDir?: string;
+      backedUpShas?: string[];
+    };
+    const tunnelUrl = String(data.tunnelUrl || '').trim().replace(/\/+$/, '');
+    const deviceTunnelKey = String(data.deviceTunnelKey || '').trim();
+    const backupDirPath = data.backupDir ? String(data.backupDir) : null;
+    const backedUpShas = Array.isArray(data.backedUpShas) ? data.backedUpShas.map(String) : [];
 
-  mirrorPullInFlight = task;
-  return task;
+    if (tunnelUrl && deviceTunnelKey) {
+      await callGhostiServerBridge('device_register_sync_tunnel', {
+        tunnelUrl,
+        deviceTunnelKey,
+        deviceId: ident.deviceId,
+        deviceName: ident.displayName,
+      }).catch(() => null);
+    }
+    return {
+      ok: Boolean(data.ok),
+      tunnelUrl,
+      deviceTunnelKey,
+      backupDirPath,
+      backedUpShas,
+    };
+  } catch {
+    return { ok: false, tunnelUrl: '', deviceTunnelKey: '', backupDirPath: null, backedUpShas: [] };
+  }
+}
+
+export async function pullPendingMirrorOriginalsToPcBackupFolder(): Promise<{
+  pulledCount: number;
+  backupDirPath: string | null;
+}> {
+  const res = await ensureAndRegisterLocalPcSyncTunnel();
+  return { pulledCount: 0, backupDirPath: res.backupDirPath };
 }
 
 function resolveCloudDriveHint(rawPathOrSource: string): {
@@ -3025,24 +2938,23 @@ export async function executeRealDeviceSyncNow(opts: {
     photoCleanupLedger: localCleanupLedger,
   });
 
+  // [단일 단조 증가(Monotonic 0% -> 100%) 진행률 고정 — 단계 전환 시 100%->3% 역행 영구 차단]
+  let monotonicPct = 5;
+  const emitMonotonic = (pct: number, phase: string) => {
+    monotonicPct = Math.max(monotonicPct, Math.min(99, Math.round(pct)));
+    opts.onProgress?.({
+      phase,
+      current: monotonicPct,
+      total: 100,
+    });
+  };
+  emitMonotonic(8, '연결 기기 직통 터널 확인 중');
+
   const remoteCleanupLedgerBeforeSync = loadRemotePhotoCleanupLedger();
   const quietIdleReady = await isQuietIdleTransferCondition({
     requireWifi: true,
     requireCharging: false,
   });
-  const effectivePostSyncMode =
-    localCleanupLedger.mobilePostSyncMode !== 'undecided'
-      ? localCleanupLedger.mobilePostSyncMode
-      : remoteCleanupLedgerBeforeSync?.mobilePostSyncMode || 'undecided';
-
-  let mirroredUploadCount = 0;
-
-  // 1) 원본 이전 대상 산출:
-  // - 양쪽 원본 보관(mirror) 모드이거나
-  // - 모바일에서 PC로 '조용할 때(Wi-Fi·유휴)' 새 원본/고화질 원본을 이전해야 하거나
-  // - PC에서 모바일이 'mirror_originals_when_idle(조용할 때 원본으로 통일)'을 선택한 경우
-  // PC 지문 대조 결과(computePcSideFingerprintMergePlan)에 따라 꼭 필요한 새/고화질 원본만 증분 업로드하고 이미 있는 항목(alreadyOnPcMaster)은 0바이트 스킵!
-  const mirrorUploadedIds = new Set<string>();
   let precomputedMergePlan: PcSideFingerprintMergePlan | undefined;
   if (remoteCleanupLedgerBeforeSync) {
     const localEntriesList = Object.values(localCleanupLedger.entries);
@@ -3053,286 +2965,103 @@ export async function executeRealDeviceSyncNow(opts: {
         : computePcSideFingerprintMergePlan(remoteEntriesList, localEntriesList);
   }
 
-  const shouldRunIdleOriginalUpload =
-    opts.strategy === 'mirror' ||
-    (quietIdleReady &&
-      ((ledgerOrigin === 'mobile' && Boolean(remoteCleanupLedgerBeforeSync)) ||
-        (ledgerOrigin === 'pc' && effectivePostSyncMode === 'mirror_originals_when_idle')));
+  // [Zero-Cloud 원칙 강제 — 클라우드(mirror_blobs / 서버 카탈로그) 저장 0 Byte]:
+  // 모든 경량 썸네일·문서 카탈로그 교환 및 스마트폰 원본 백업은 오직 내 PC Z-코어 직통 엔드포인트로만 직접 오갑니다.
+  const normOwnerEmail = (opts.email || '').trim().toLowerCase();
+  let p2pBaseUrl = '';
+  let p2pHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+  let backupDirPath: string | null = null;
+  const pcBackedUpShaSet = new Set<string>();
 
-  if (shouldRunIdleOriginalUpload) {
-    const allowedUploadPhotoIds = new Set<string>();
-    if (precomputedMergePlan && opts.strategy !== 'mirror') {
-      if (ledgerOrigin === 'mobile') {
-        for (const item of precomputedMergePlan.mobileToPcNew) {
-          allowedUploadPhotoIds.add(item.photoId);
-        }
-        for (const up of precomputedMergePlan.mobileToPcUpgrade) {
-          allowedUploadPhotoIds.add(up.mobile.photoId);
-        }
-      } else if (ledgerOrigin === 'pc' && effectivePostSyncMode === 'mirror_originals_when_idle') {
-        for (const item of precomputedMergePlan.pcToMobileMirror) {
-          allowedUploadPhotoIds.add(item.photoId);
-        }
-      }
-    } else {
-      for (const p of activeLocalPhotos) {
-        allowedUploadPhotoIds.add(p.id);
-      }
-    }
-
-    const pendingOriginals: Array<{ photo: PhotoItem; shaKey: string }> = [];
-    for (const p of activeLocalPhotos) {
-      if (!allowedUploadPhotoIds.has(p.id)) continue;
-      const shaKey = photoShaMap.get(p.id)!;
-      if (uploadedMirrorHashes.has(shaKey)) {
-        mirrorUploadedIds.add(p.id);
-      } else {
-        pendingOriginals.push({ photo: p, shaKey });
-      }
-    }
-
-    if (pendingOriginals.length > 0) {
-      opts.onProgress?.({
-        phase: '원본 안전 백업 확인 중',
-        current: 0,
-        total: pendingOriginals.length,
-      });
-    }
-
-    const dataUrlToBlobFast = (dataUrl: string): Blob | null => {
-      try {
-        const commaIdx = dataUrl.indexOf(',');
-        if (commaIdx < 0) return null;
-        const header = dataUrl.slice(0, commaIdx);
-        const mimeMatch = header.match(/data:([^;]+)/);
-        const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-        const b64 = dataUrl.slice(commaIdx + 1);
-        const bin = atob(b64);
-        const len = bin.length;
-        const bytes = new Uint8Array(len);
-        for (let k = 0; k < len; k += 1) bytes[k] = bin.charCodeAt(k);
-        return new Blob([bytes], { type: mime });
-      } catch {
-        return null;
-      }
-    };
-
-    const fetchWithTimeout = async (url: string, init?: RequestInit, timeoutMs = 12_000): Promise<Response> => {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const tid = ctrl ? window.setTimeout(() => ctrl.abort(), timeoutMs) : null;
-      try {
-        return await fetch(url, { ...(init || {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
-      } finally {
-        if (tid !== null) window.clearTimeout(tid);
-      }
-    };
-
-    let trialAbortError: { reason?: string; message?: string } | null = null;
-    // [기백업 서버 대조 + 60장 배치 서명 일괄 발급]: 이미 서버 mirror_blobs에 있는 파일은 서명·재전송 없이 0.05초 즉시 스킵!
-    const signedUploadMap = new Map<string, string>();
-    const serverAlreadyUploadedSet = new Set<string>();
-    const SIGN_BATCH_SIZE = 60;
-    for (let sIdx = 0; sIdx < pendingOriginals.length; sIdx += SIGN_BATCH_SIZE) {
-      const batchShas = pendingOriginals.slice(sIdx, sIdx + SIGN_BATCH_SIZE).map((x) => x.shaKey);
-      const batchSign = await callGhostiServerBridge<{
-        urls?: Record<string, string>;
-        alreadyUploaded?: string[];
-        reason?: string;
-        message?: string;
-      }>('device_sign_mirror_uploads_batch', { sha256List: batchShas, skipExisting: true });
-      if (
-        !batchSign.ok &&
-        (batchSign.reason === 'TRIAL_EXPIRED' || batchSign.reason === 'TRIAL_OPT_IN_REQUIRED')
-      ) {
-        trialAbortError = { reason: batchSign.reason, message: batchSign.message };
-        break;
-      }
-      if (batchSign.ok) {
-        if (Array.isArray(batchSign.alreadyUploaded)) {
-          for (const existSha of batchSign.alreadyUploaded) {
-            if (existSha) {
-              serverAlreadyUploadedSet.add(existSha);
-              uploadedMirrorHashes.add(existSha);
-            }
-          }
-        }
-        if (batchSign.urls) {
-          for (const [k, v] of Object.entries(batchSign.urls)) {
-            if (v) signedUploadMap.set(k, v);
-          }
-        }
-      }
-      const checkedSoFar = Math.min(pendingOriginals.length, sIdx + batchShas.length);
-      opts.onProgress?.({
-        phase: `원본 백업 대상 확인 중 (${checkedSoFar}/${pendingOriginals.length})`,
-        current: Math.max(1, Math.min(checkedSoFar, pendingOriginals.length)),
-        total: pendingOriginals.length,
-      });
-    }
-
-    const pendingToActuallyUpload: Array<{ photo: PhotoItem; shaKey: string }> = [];
-    for (const entry of pendingOriginals) {
-      if (serverAlreadyUploadedSet.has(entry.shaKey)) {
-        mirrorUploadedIds.add(entry.photo.id);
-      } else {
-        pendingToActuallyUpload.push(entry);
-      }
-    }
-
-    if (pendingToActuallyUpload.length > 0 && !trialAbortError) {
-      opts.onProgress?.({
-        phase: '원본 안전 백업 업로드 중',
-        current: 0,
-        total: pendingToActuallyUpload.length,
-      });
-    }
-
-    let uploadDone = 0;
-    if (!trialAbortError && pendingToActuallyUpload.length > 0) {
-      const paceDecision = await evaluateAdaptiveTransferPace({
-        allowCellularOverride: false,
-        ignoreLowBatteryOverride: false,
-      });
-      const activeBatchSize = Math.max(1, Math.min(paceDecision.batchSize || 6, 10));
-      const activeDelayMs = paceDecision.delayMs || 80;
-
-      await runWithConcurrency(pendingToActuallyUpload, activeBatchSize, async ({ photo: p, shaKey }, idx) => {
-        if (trialAbortError) return;
-        // 유저 터치/입력 발생 시 즉시 양보 대기
-        await waitForUserTypingAndModalQuiet(activeDelayMs);
-        const candidates = Array.from(
-          new Set(
-            [p.fullUrl, p.thumbUrl].filter((u): u is string => Boolean(u && u.trim()))
-          )
-        );
-        if (candidates.length === 0) {
-          uploadDone += 1;
-          opts.onProgress?.({
-            phase: '원본 안전 백업 업로드 중',
-            current: uploadDone,
-            total: pendingToActuallyUpload.length,
-          });
-          return;
-        }
-        let blob: Blob | null = null;
-        for (const src of candidates) {
-          if (src.startsWith('data:')) {
-            const fastB = dataUrlToBlobFast(src);
-            if (fastB && fastB.size > 0 && fastB.size <= 25 * 1024 * 1024) {
-              blob = fastB;
-              break;
-            }
-          }
-          try {
-            const blobRes = await fetchWithTimeout(src, undefined, 8_000);
-            if (!blobRes.ok) continue;
-            const b = await blobRes.blob();
-            if (b.size > 0 && b.size <= 25 * 1024 * 1024) {
-              blob = b;
-              break;
-            }
-          } catch {
-            /* try next candidate */
-          }
-        }
-        if (!blob) {
-          try {
-            const compactFallback = await tryMakeCompactThumbDataUrl(p.thumbUrl || p.fullUrl);
-            if (compactFallback) {
-              blob = dataUrlToBlobFast(compactFallback);
-            }
-          } catch {
-            /* ignore */
-          }
-        }
-        if (!blob) {
-          uploadDone += 1;
-          opts.onProgress?.({
-            phase: '원본 안전 백업 업로드 중',
-            current: uploadDone,
-            total: pendingToActuallyUpload.length,
-          });
-          return;
-        }
-        try {
-          let signedUrl = signedUploadMap.get(shaKey);
-          if (!signedUrl) {
-            const signUp = await callGhostiServerBridge<{
-              signedUploadUrl?: string;
-              reason?: string;
-              message?: string;
-            }>('device_sign_mirror_upload', { sha256: shaKey });
-            if (
-              !signUp.ok &&
-              (signUp.reason === 'TRIAL_EXPIRED' || signUp.reason === 'TRIAL_OPT_IN_REQUIRED')
-            ) {
-              trialAbortError = { reason: signUp.reason, message: signUp.message };
-              return;
-            }
-            if (signUp.ok && signUp.signedUploadUrl) {
-              signedUrl = signUp.signedUploadUrl;
-            }
-          }
-          if (signedUrl) {
-            const putRes = await fetchWithTimeout(
-              signedUrl,
-              {
-                method: 'PUT',
-                headers: {
-                  'Content-Type': blob.type || 'image/jpeg',
-                  'x-upsert': 'true',
-                },
-                body: blob,
-              },
-              15_000
-            );
-            let alreadyOnServer = putRes.status === 409;
-            if (!putRes.ok && !alreadyOnServer && putRes.status === 400) {
-              const errBody = await putRes.text().catch(() => '');
-              if (/duplicate|already exists/i.test(errBody)) {
-                alreadyOnServer = true;
-              }
-            }
-            if (putRes.ok || alreadyOnServer) {
-              uploadedMirrorHashes.add(shaKey);
-              mirrorUploadedIds.add(p.id);
-              if (putRes.ok) mirroredUploadCount += 1;
-            }
-          }
-        } catch {
-          /* continue */
-        } finally {
-          uploadDone += 1;
-          opts.onProgress?.({
-            phase: '원본 안전 백업 업로드 중',
-            current: uploadDone,
-            total: pendingToActuallyUpload.length,
-          });
-        }
-      });
-    }
-    if (mirroredUploadCount > 0 || serverAlreadyUploadedSet.size > 0) {
-      persistUploadedMirrorHashes(opts.email);
-    }
-    if (trialAbortError) {
-      const errObj = trialAbortError as { reason?: string; message?: string };
+  if (ident.deviceKind === 'pc_master') {
+    if (!zCoreBridge.isConnected) {
       return {
         ok: false,
-        reason: errObj.reason,
-        message: errObj.message,
+        reason: 'ZCORE_REQUIRED',
+        message: '내 PC 멀린 Z-코어 엔진이 실행 중이어야 기기 간 직통 동기화 및 백업 폴더 격리가 작동합니다.',
         mergedCatalog: [],
         totalCatalogCount: 0,
         remotePhotosToMerge: [],
         remoteDocsToMerge: [],
-        mirroredUploadCount,
+        mirroredUploadCount: 0,
         mirroredPullCount: 0,
         backupDirPath: null,
         packSizeMB: 0,
       };
     }
+    emitMonotonic(18, '계정 전용 백업 폴더 및 직통 터널 준비 중');
+    const tun = await ensureAndRegisterLocalPcSyncTunnel(normOwnerEmail);
+    backupDirPath = tun.backupDirPath;
+    for (const s of tun.backedUpShas) pcBackedUpShaSet.add(s);
+    p2pBaseUrl = getZCoreUrl('');
+    // 연결된 스마트폰이 켜져 있으면 즉시 내 PC 직통 터널로 새 원본을 쏘도록 실시간 신호 발사
+    if (tun.tunnelUrl) {
+      broadcastDeviceIntegrationStateUpdate({
+        p2pSyncTunnelReady: true,
+      });
+    }
+  } else {
+    const tunInfo = await callGhostiServerBridge<{
+      tunnelUrl?: string;
+      deviceTunnelKey?: string;
+      reason?: string;
+      message?: string;
+    }>('device_get_sync_tunnel', {});
+    if (!tunInfo.ok) {
+      return {
+        ok: false,
+        reason: tunInfo.reason,
+        message: tunInfo.message,
+        mergedCatalog: [],
+        totalCatalogCount: 0,
+        remotePhotosToMerge: [],
+        remoteDocsToMerge: [],
+        mirroredUploadCount: 0,
+        mirroredPullCount: 0,
+        backupDirPath: null,
+        packSizeMB: 0,
+      };
+    }
+    const remoteTunnelUrl = String(tunInfo.tunnelUrl || '').trim().replace(/\/+$/, '');
+    const remoteDeviceKey = String(tunInfo.deviceTunnelKey || '').trim();
+    if (!remoteTunnelUrl || !remoteDeviceKey) {
+      return {
+        ok: false,
+        reason: 'PC_TUNNEL_OFFLINE',
+        message:
+          '연결된 내 PC가 켜져 있지 않습니다. 내 PC에서 귀신같이를 켜두면 외부 클라우드 경유 없이 내 PC 백업 폴더로 바로 저장됩니다.',
+        mergedCatalog: [],
+        totalCatalogCount: 0,
+        remotePhotosToMerge: [],
+        remoteDocsToMerge: [],
+        mirroredUploadCount: 0,
+        mirroredPullCount: 0,
+        backupDirPath: null,
+        packSizeMB: 0,
+      };
+    }
+    p2pBaseUrl = remoteTunnelUrl;
+    p2pHeaders = {
+      'Content-Type': 'application/json',
+      'X-Ghosti-Device-Key': remoteDeviceKey,
+    };
   }
 
-  // 이미 클라이언트에 반영된 타 기기 카탈로그 ID 목록을 서버에 함께 전달해 수십 MB 중복 썸네일 응답을 원천 차단
+  const fetchWithTimeout = async (
+    url: string,
+    init?: RequestInit,
+    timeoutMs = 15_000
+  ): Promise<Response> => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tid = ctrl ? window.setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      return await fetch(url, { ...(init || {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
+    } finally {
+      if (tid !== null) window.clearTimeout(tid);
+    }
+  };
+
+  // 이미 로컬 UI에 반영된 타 기기 카탈로그 ID 목록
   const knownRemoteIds: string[] = [];
   for (const p of opts.photos) {
     if (p.id.startsWith('shadow-remote-')) {
@@ -3347,16 +3076,14 @@ export async function executeRealDeviceSyncNow(opts: {
     }
   }
 
-  // 2) 장당 ~13KB 초경량 섀도우 카탈로그 증분(Delta) 패킹:
-  // 이미 서버 카탈로그에 올라간 항목(동일 shaKey + 동일 mirror 상태)은 재압축·재전송을 생략해 2회차 동기화를 0.5초 내로 단축!
+  // 1) 경량 썸네일(13KB) + 문서 키워드 증분(Delta) 패킹 후 내 PC Z-코어로 직통 교환 (클라우드 저장 0 Byte)
   const syncedCatalogSigs = getSyncedCatalogSigSet(opts.email);
   const deltaPhotos: Array<{ photo: PhotoItem; shaKey: string; sig: string }> = [];
   for (const p of activeLocalPhotos) {
     const shaKey =
       photoShaMap.get(p.id) ||
       `${(await sha256HexBrowser(`${p.id}::${p.name}::${p.size}`)).slice(0, 40)}.jpg`;
-    const hasMirror = mirrorUploadedIds.has(p.id);
-    const sig = `p::${p.id}::${shaKey}::${hasMirror ? 1 : 0}`;
+    const sig = `p::${p.id}::${shaKey}`;
     if (!syncedCatalogSigs.has(sig)) {
       deltaPhotos.push({ photo: p, shaKey, sig });
     }
@@ -3371,76 +3098,74 @@ export async function executeRealDeviceSyncNow(opts: {
     }
   }
 
-  const packDeltaAndSync = async (
+  const exchangeCatalogDirect = async (
     photosToPack: Array<{ photo: PhotoItem; shaKey: string; sig: string }>,
-    docsToPack: Array<{ doc: LocalDocumentFile; shaShort: string; sig: string }>
+    docsToPack: Array<{ doc: LocalDocumentFile; shaShort: string; sig: string }>,
+    pctStart: number,
+    pctEnd: number
   ): Promise<{
     ok: boolean;
     items: GhostiShadowCatalogItem[];
     totalCatalogCount?: number;
     hasCallerDeviceItems?: boolean;
-    reason?: string;
     message?: string;
   }> => {
     const outgoing: Array<{ payload: Record<string, unknown>; sig: string }> = new Array(
       photosToPack.length
     );
     const totalToPack = photosToPack.length + docsToPack.length;
-    if (totalToPack > 0) {
-      opts.onProgress?.({
-        phase: '사진·문서 미리보기 준비 중',
-        current: 0,
-        total: Math.max(1, totalToPack),
+    const packSpan = Math.max(4, Math.round((pctEnd - pctStart) * 0.55));
+    let packedCount = 0;
+
+    if (photosToPack.length > 0) {
+      emitMonotonic(pctStart, '사진·문서 검색 미리보기 준비 중');
+      await runWithConcurrency(photosToPack, 16, async ({ photo: p, shaKey, sig }, i) => {
+        const rawThumb = (p.thumbUrl || p.fullUrl || '').trim();
+        let thumbWebp = packedThumbCache.get(shaKey);
+        if (!thumbWebp) {
+          thumbWebp =
+            rawThumb.startsWith('data:image/') && rawThumb.length <= 28_000
+              ? rawThumb
+              : await tryMakeCompactThumbDataUrl(rawThumb);
+          if (thumbWebp) {
+            if (packedThumbCache.size > 600) packedThumbCache.clear();
+            packedThumbCache.set(shaKey, thumbWebp);
+          }
+        }
+        const photoCloud = resolveCloudDriveHint(
+          `${p.fullPath || ''} ${p.locationKo || ''} ${p.name || ''}`
+        );
+        const photoSourceLabel = photoCloud.badgeSuffix
+          ? `${ident.displayName} · ${photoCloud.badgeSuffix}`
+          : ident.displayName;
+        outgoing[i] = {
+          sig,
+          payload: {
+            id: p.id,
+            kind: 'photo',
+            title: p.name,
+            thumbWebp,
+            keywords: Array.from(
+              new Set([...(p.tags || []), ...photoCloud.extraKeywords])
+            ).slice(0, 14),
+            ocrSnippet: p.captionKo || (p.keywordsKo || []).join(' ') || '',
+            shotDate: p.date || '',
+            sourceDeviceId: ident.deviceId,
+            sourceDeviceName: photoSourceLabel,
+            byteSize: p.size || 512000,
+            sha256: shaKey,
+            hasMirrorBlob: ident.deviceKind !== 'pc_master',
+          },
+        };
+        packedCount += 1;
+        if (packedCount % 8 === 0 || packedCount === photosToPack.length) {
+          emitMonotonic(
+            pctStart + (packedCount / Math.max(1, totalToPack)) * packSpan,
+            '사진·문서 검색 미리보기 준비 중'
+          );
+        }
       });
     }
-    let packedCount = 0;
-    await runWithConcurrency(photosToPack, 12, async ({ photo: p, shaKey, sig }, i) => {
-      const rawThumb = (p.thumbUrl || p.fullUrl || '').trim();
-      let thumbWebp = packedThumbCache.get(shaKey);
-      if (!thumbWebp) {
-        thumbWebp =
-          rawThumb.startsWith('data:image/') && rawThumb.length <= 28_000
-            ? rawThumb
-            : await tryMakeCompactThumbDataUrl(rawThumb);
-        if (thumbWebp) {
-          if (packedThumbCache.size > 600) packedThumbCache.clear();
-          packedThumbCache.set(shaKey, thumbWebp);
-        }
-      }
-      const photoCloud = resolveCloudDriveHint(
-        `${p.fullPath || ''} ${p.locationKo || ''} ${p.name || ''}`
-      );
-      const photoSourceLabel = photoCloud.badgeSuffix
-        ? `${ident.displayName} · ${photoCloud.badgeSuffix}`
-        : ident.displayName;
-      outgoing[i] = {
-        sig,
-        payload: {
-          id: p.id,
-          kind: 'photo',
-          title: p.name,
-          thumbWebp,
-          keywords: Array.from(
-            new Set([...(p.tags || []), ...photoCloud.extraKeywords])
-          ).slice(0, 14),
-          ocrSnippet: p.captionKo || (p.keywordsKo || []).join(' ') || '',
-          shotDate: p.date || '',
-          sourceDeviceId: ident.deviceId,
-          sourceDeviceName: photoSourceLabel,
-          byteSize: p.size || 512000,
-          sha256: shaKey,
-          hasMirrorBlob: mirrorUploadedIds.has(p.id),
-        },
-      };
-      packedCount += 1;
-      if (packedCount % 2 === 0 || packedCount === photosToPack.length) {
-        opts.onProgress?.({
-          phase: '사진·문서 미리보기 준비 중',
-          current: packedCount,
-          total: Math.max(1, totalToPack),
-        });
-      }
-    });
 
     for (const { doc, shaShort, sig } of docsToPack) {
       const docCloud = resolveCloudDriveHint(
@@ -3477,9 +3202,6 @@ export async function executeRealDeviceSyncNow(opts: {
       });
     }
 
-    // [기기 통합 사진 정리 원장(PhotoCleanupLedgerV1) 송신]:
-    // 반대쪽 기기가 오프라인이었다가 나중에 켰을 때도 원장을 100% 수신할 수 있도록
-    // 최신 로컬 정리 원장(최근 400개 엔트리 압축)을 섀도우 카탈로그 메타 엔벨로프로 함께 동기화합니다.
     try {
       const latestLocalLedger = loadLocalPhotoCleanupLedger(ledgerOrigin);
       const sortedLedgerKeys = Object.keys(latestLocalLedger.entries).sort(
@@ -3520,65 +3242,89 @@ export async function executeRealDeviceSyncNow(opts: {
       /* ignore ledger serialization error */
     }
 
-    // 80건 단위 경량 배치 전송(중간 배치는 응답 생략, 최종/2회차는 신규 원격 항목만 경량 수신하여 0.4초 내 완료!)
-    const BATCH_SIZE = 80;
+    const BATCH_SIZE = 120;
     const totalBatches = Math.max(1, Math.ceil(outgoing.length / BATCH_SIZE));
+    const sendStart = pctStart + packSpan;
+    const sendSpan = Math.max(4, pctEnd - sendStart);
     let latestCatalog: GhostiShadowCatalogItem[] = [];
     let latestTotalCount: number | undefined;
     let latestHasCallerItems: boolean | undefined;
+
     for (let b = 0; b < totalBatches; b++) {
       const isFinalBatch = b === totalBatches - 1;
-      opts.onProgress?.({
-        phase: '연결 기기와 목록 맞추는 중',
-        current: b,
-        total: totalBatches,
-      });
+      emitMonotonic(
+        sendStart + (b / totalBatches) * sendSpan,
+        '내 기기 간 직통 목록 동기화 중'
+      );
       const slice = outgoing.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
-      const syncRes = await callGhostiServerBridge<{
-        items?: GhostiShadowCatalogItem[];
-        totalCatalogCount?: number;
-        hasCallerDeviceItems?: boolean;
-        reason?: string;
-        message?: string;
-        entitlement?: GhostiDeviceEntitlementView;
-      }>('device_sync_shadow_catalog', {
-        items: slice.map((x) => x.payload),
-        returnItems: isFinalBatch,
-        callerDeviceId: ident.deviceId,
-        callerKind: ident.deviceKind,
-        knownRemoteIds: isFinalBatch ? knownRemoteIds : undefined,
-      });
-      if (!syncRes.ok) {
-        if (syncRes.entitlement) {
-          saveCachedDeviceIntegrationSnapshot({ entitlement: syncRes.entitlement }, opts.email);
+      try {
+        const resp = await fetchWithTimeout(
+          `${p2pBaseUrl.replace(/\/+$/, '')}/__sync/catalog-exchange`,
+          {
+            method: 'POST',
+            headers: p2pHeaders,
+            body: JSON.stringify({
+              accountEmail: normOwnerEmail,
+              items: slice.map((x) => x.payload),
+              returnItems: isFinalBatch,
+              callerDeviceId: ident.deviceId,
+              knownRemoteIds: isFinalBatch ? knownRemoteIds : undefined,
+            }),
+          },
+          15_000
+        );
+        const data = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          items?: GhostiShadowCatalogItem[];
+          totalCatalogCount?: number;
+          hasCallerDeviceItems?: boolean;
+          backupDir?: string;
+          backedUpShas?: string[];
+          error?: string;
+        };
+        if (!resp.ok || !data.ok) {
+          return {
+            ok: false,
+            items: [],
+            message:
+              ident.deviceKind === 'pc_master'
+                ? '내 PC Z-코어 응답을 확인해 주세요.'
+                : '연결된 내 PC와의 직통 연결이 끊어졌습니다. PC에서 귀신같이가 켜져 있는지 확인해 주세요.',
+          };
         }
+        if (data.backupDir) backupDirPath = String(data.backupDir);
+        if (Array.isArray(data.backedUpShas)) {
+          for (const s of data.backedUpShas) pcBackedUpShaSet.add(String(s));
+        }
+        for (const x of slice) {
+          if (x?.sig) syncedCatalogSigs.add(x.sig);
+        }
+        if (slice.length > 0) {
+          persistSyncedCatalogSigSet(opts.email);
+        }
+        if (typeof data.totalCatalogCount === 'number') {
+          latestTotalCount = data.totalCatalogCount;
+        }
+        if (typeof data.hasCallerDeviceItems === 'boolean') {
+          latestHasCallerItems = data.hasCallerDeviceItems;
+        }
+        if (isFinalBatch && Array.isArray(data.items)) {
+          latestCatalog = data.items;
+        }
+      } catch {
         return {
           ok: false,
           items: [],
-          reason: syncRes.reason,
-          message: syncRes.message,
+          message:
+            ident.deviceKind === 'pc_master'
+              ? '내 PC Z-코어 연결을 확인해 주세요.'
+              : '연결된 내 PC에 닿지 않습니다. PC에서 귀신같이를 실행해 주세요.',
         };
       }
-      for (const x of slice) {
-        if (x?.sig) syncedCatalogSigs.add(x.sig);
-      }
-      if (slice.length > 0) {
-        persistSyncedCatalogSigSet(opts.email);
-      }
-      if (typeof syncRes.totalCatalogCount === 'number') {
-        latestTotalCount = syncRes.totalCatalogCount;
-      }
-      if (typeof syncRes.hasCallerDeviceItems === 'boolean') {
-        latestHasCallerItems = syncRes.hasCallerDeviceItems;
-      }
-      if (isFinalBatch && Array.isArray(syncRes.items)) {
-        latestCatalog = syncRes.items;
-      }
-      opts.onProgress?.({
-        phase: '연결 기기와 목록 맞추는 중',
-        current: b + 1,
-        total: totalBatches,
-      });
+      emitMonotonic(
+        sendStart + ((b + 1) / totalBatches) * sendSpan,
+        '내 기기 간 직통 목록 동기화 중'
+      );
     }
     return {
       ok: true,
@@ -3588,79 +3334,163 @@ export async function executeRealDeviceSyncNow(opts: {
     };
   };
 
-  let syncAttempt = await packDeltaAndSync(deltaPhotos, deltaDocs);
-  const serverHasOwnItems =
+  const catalogEndPct = ident.deviceKind !== 'pc_master' && opts.strategy === 'mirror' ? 50 : 92;
+  let syncAttempt = await exchangeCatalogDirect(deltaPhotos, deltaDocs, 22, catalogEndPct);
+  const pcHasOwnItems =
     typeof syncAttempt.hasCallerDeviceItems === 'boolean'
       ? syncAttempt.hasCallerDeviceItems
       : syncAttempt.items.some((it) => it && it.sourceDeviceId === ident.deviceId);
-  // 서버 카탈로그가 비어 있거나 초기화된 상태인데 로컬 시그니처만 남아 스킵된 경우 1회 전체 자동 복구 전송
   if (
     syncAttempt.ok &&
     deltaPhotos.length === 0 &&
     activeLocalPhotos.length > 0 &&
-    !serverHasOwnItems
+    !pcHasOwnItems
   ) {
     syncedCatalogSigs.clear();
     persistSyncedCatalogSigSet(opts.email);
     const allPhotosToPack = activeLocalPhotos.map((p) => {
       const shaKey = photoShaMap.get(p.id)!;
-      const hasMirror = mirrorUploadedIds.has(p.id);
-      return { photo: p, shaKey, sig: `p::${p.id}::${shaKey}::${hasMirror ? 1 : 0}` };
+      return { photo: p, shaKey, sig: `p::${p.id}::${shaKey}` };
     });
     const allDocsToPack = [];
     for (const doc of activeLocalDocs) {
       const shaShort = (await sha256HexBrowser(`doc::${doc.id}::${doc.fileName}`)).slice(0, 40);
       allDocsToPack.push({ doc, shaShort, sig: `d::${doc.id}::${shaShort}` });
     }
-    syncAttempt = await packDeltaAndSync(allPhotosToPack, allDocsToPack);
+    syncAttempt = await exchangeCatalogDirect(
+      allPhotosToPack,
+      allDocsToPack,
+      monotonicPct,
+      catalogEndPct
+    );
   }
 
-  const mergedCatalog = syncAttempt.items;
-  const syncOk = syncAttempt.ok;
-  const syncErrorReason = syncAttempt.reason;
-  const syncErrorMessage = syncAttempt.message;
-
-  if (!syncOk) {
+  if (!syncAttempt.ok) {
     return {
       ok: false,
-      reason: syncErrorReason,
-      message: syncErrorMessage,
+      reason: 'P2P_SYNC_FAILED',
+      message: syncAttempt.message,
       mergedCatalog: [],
       totalCatalogCount: 0,
       remotePhotosToMerge: [],
       remoteDocsToMerge: [],
-      mirroredUploadCount,
+      mirroredUploadCount: 0,
       mirroredPullCount: 0,
-      backupDirPath: null,
+      backupDirPath,
       packSizeMB: 0,
     };
   }
 
-  // 3) 다른 내 기기에서 올라온 섀도우 사진 + PC 문서를 현재 기기 검색 풀에 양방향 병합
+  // 2) [스마트폰 -> 내 PC 직통 원본 백업]: 클라우드 저장 0 Byte!
+  // PC에 이미 있는 파일(pcBackedUpShaSet)은 0 Byte 즉시 스킵하고, 새 스마트폰 원본만 내 PC Ghosti_Phone_Backup\<계정폴더>로 직송합니다.
+  let mirroredUploadCount = 0;
+  const mirroredPullCount = 0;
+  const shouldPushMobileOriginalsDirect =
+    ident.deviceKind !== 'pc_master' &&
+    (opts.strategy === 'mirror' || (quietIdleReady && Boolean(remoteCleanupLedgerBeforeSync)));
+
+  if (shouldPushMobileOriginalsDirect) {
+    const blobToBase64Fast = (blob: Blob): Promise<string> =>
+      new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = typeof reader.result === 'string' ? reader.result : '';
+          const comma = res.indexOf(',');
+          resolve(comma >= 0 ? res.slice(comma + 1) : res);
+        };
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(blob);
+      });
+
+    const pendingDirectOriginals: Array<{ photo: PhotoItem; shaKey: string }> = [];
+    for (const p of activeLocalPhotos) {
+      const shaKey = photoShaMap.get(p.id)!;
+      const baseName = (p.name || shaKey).trim();
+      if (
+        uploadedMirrorHashes.has(shaKey) ||
+        pcBackedUpShaSet.has(shaKey) ||
+        pcBackedUpShaSet.has(baseName)
+      ) {
+        uploadedMirrorHashes.add(shaKey);
+        continue;
+      }
+      pendingDirectOriginals.push({ photo: p, shaKey });
+    }
+
+    if (pendingDirectOriginals.length > 0) {
+      let directDone = 0;
+      await runWithConcurrency(pendingDirectOriginals, 6, async ({ photo: p, shaKey }) => {
+        const candidates = Array.from(
+          new Set([p.fullUrl, p.thumbUrl].filter((u): u is string => Boolean(u && u.trim())))
+        );
+        let b64Payload = '';
+        for (const src of candidates) {
+          if (src.startsWith('data:')) {
+            const comma = src.indexOf(',');
+            if (comma >= 0 && src.length > comma + 24) {
+              b64Payload = src.slice(comma + 1);
+              break;
+            }
+          }
+          try {
+            const blobRes = await fetchWithTimeout(src, undefined, 10_000);
+            if (!blobRes.ok) continue;
+            const b = await blobRes.blob();
+            if (b.size > 0 && b.size <= 35 * 1024 * 1024) {
+              b64Payload = await blobToBase64Fast(b);
+              if (b64Payload) break;
+            }
+          } catch {
+            /* next candidate */
+          }
+        }
+        if (b64Payload) {
+          try {
+            const safeName = (p.name || shaKey).replace(/[\\/:*?"<>|]/g, '_');
+            const pushRes = await fetchWithTimeout(
+              `${p2pBaseUrl.replace(/\/+$/, '')}/__sync/push-original`,
+              {
+                method: 'POST',
+                headers: p2pHeaders,
+                body: JSON.stringify({
+                  accountEmail: normOwnerEmail,
+                  fileName: safeName,
+                  sha256: shaKey,
+                  base64Data: b64Payload,
+                }),
+              },
+              25_000
+            );
+            const pj = (await pushRes.json().catch(() => ({}))) as { ok?: boolean };
+            if (pushRes.ok && pj.ok) {
+              uploadedMirrorHashes.add(shaKey);
+              mirroredUploadCount += 1;
+            }
+          } catch {
+            /* continue */
+          }
+        }
+        directDone += 1;
+        emitMonotonic(
+          52 + (directDone / pendingDirectOriginals.length) * 46,
+          `내 PC 백업 폴더로 원본 직통 전송 중 (${directDone}/${pendingDirectOriginals.length})`
+        );
+      });
+      if (mirroredUploadCount > 0) {
+        persistUploadedMirrorHashes(opts.email);
+        broadcastDeviceIntegrationStateUpdate({
+          mirrorBackupReadyCount: mirroredUploadCount,
+        });
+      }
+    }
+  }
+
+  emitMonotonic(99, '동기화 마무리 중');
+  const mergedCatalog = syncAttempt.items;
   const existingPhotoIds = new Set(opts.photos.map((p) => p.id));
   const existingDocIds = new Set(opts.localDocuments.map((d) => d.id));
   const remotePhotosToMerge: PhotoItem[] = [];
   const remoteDocsToMerge: LocalDocumentFile[] = [];
-  let mirroredPullCount = 0;
-  let backupDirPath: string | null = null;
-
-  // 모바일에서 원본 백업을 올렸다면 실시간 채널로 PC 마스터에 즉시 수신 신호 발송
-  if (
-    ident.deviceKind !== 'pc_master' &&
-    opts.strategy === 'mirror' &&
-    (mirroredUploadCount > 0 || mirrorUploadedIds.size > 0)
-  ) {
-    broadcastDeviceIntegrationStateUpdate({
-      mirrorBackupReadyCount: mirroredUploadCount || mirrorUploadedIds.size,
-    });
-  }
-
-  // PC 마스터(Z-코어 실행 중)라면 모바일에서 올린 미수신 원본 백업을 병렬(4x)로 즉시 내 PC 백업 폴더에 저장
-  if (ident.deviceKind === 'pc_master' && zCoreBridge.isConnected) {
-    const pullRes = await pullPendingMirrorOriginalsToPcBackupFolder(mergedCatalog);
-    mirroredPullCount = pullRes.pulledCount;
-    backupDirPath = pullRes.backupDirPath;
-  }
 
   for (const item of mergedCatalog) {
     if (!item || item.sourceDeviceId === ident.deviceId) continue;
@@ -4648,6 +4478,9 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       // (실시간 브로드캐스트 또는 활성 연결 -> 해제 전환 시에만 1회 안내)
       void prewarmAccountE2eeKey(normEmail, opts.userId);
       pushNativeClipboardAuthContext();
+      if (ident.deviceKind === 'pc_master' && isCurrentAccountSyncUnlocked(normEmail)) {
+        void ensureAndRegisterLocalPcSyncTunnel(normEmail);
+      }
       if (!wasUnlockedBeforeBootHb && isCurrentAccountSyncUnlocked(normEmail)) {
         void syncRemoteMailboxToUi(shouldInjectOnMailboxPull);
       }
