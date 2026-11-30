@@ -810,10 +810,18 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                   const localPhotoBytes = photos
                     .filter((p) => !p.quarantined && !p.id.startsWith('shadow-remote-'))
                     .reduce((acc, p) => acc + (p.size || 0), 0);
-                  const liveOriginalGB =
-                    syncState.originalSizeGB > 0
-                      ? syncState.originalSizeGB
-                      : Number((localPhotoBytes / (1024 * 1024 * 1024)).toFixed(2));
+                  const liveOriginalBytes =
+                    localPhotoBytes > 0
+                      ? localPhotoBytes
+                      : Math.round((syncState.originalSizeGB || 0) * 1024 * 1024 * 1024);
+                  const formatStorageLabel = (bytes: number): string => {
+                    if (bytes <= 0) return `${photos.filter((p) => !p.quarantined).length}장`;
+                    const gb = bytes / (1024 * 1024 * 1024);
+                    if (gb >= 1) return `${gb.toFixed(2)}GB`;
+                    const mb = Math.max(1, Math.round(bytes / (1024 * 1024)));
+                    return `${mb}MB`;
+                  };
+                  const liveOriginalLabel = formatStorageLabel(liveOriginalBytes);
                   const remoteTotalCount =
                     photos.filter((p) => !p.quarantined && p.id.startsWith('shadow-remote-')).length +
                     localDocuments.filter((d) => d.id.startsWith('shadow-remote-doc-')).length;
@@ -832,7 +840,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                   }
                   return isShadowMode
                     ? `스마트폰 용량 절약 중 (원본 PC 보관 · 모바일 점유 ${livePackMB}MB)`
-                    : `양쪽 원본 보관 중 (이 PC 보유 사진 ${liveOriginalGB > 0 ? `${liveOriginalGB}GB` : `${photos.filter((p) => !p.quarantined).length}장`} · 폰 원본 자동 백업)`;
+                    : `양쪽 원본 보관 중 (이 PC 보유 사진 ${liveOriginalLabel} · 폰 원본 자동 백업)`;
                 })()}
               </span>
               {syncState.syncing && deviceSyncProgress && (

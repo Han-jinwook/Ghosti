@@ -84,6 +84,19 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
     }
   }, [merlinAuth?.email, merlinAuth?.userId]);
 
+  // [PC에서 '지금 일치시키기' 클릭 시 켜져 있는 스마트폰이 자동으로 새 원본 사진을 PC 백업 폴더로 직통 전송]
+  useEffect(() => {
+    if (typeof window === 'undefined' || !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
+    const onPcTunnelReady = () => {
+      const st = useSaySeeStore.getState();
+      if (!st.syncState.syncing && st.merlinAuth?.email) {
+        void st.triggerSyncNow();
+      }
+    };
+    window.addEventListener('ghosti_pc_p2p_tunnel_ready', onPcTunnelReady);
+    return () => window.removeEventListener('ghosti_pc_p2p_tunnel_ready', onPcTunnelReady);
+  }, []);
+
   useEffect(() => zCoreBridge.subscribe((alive) => setZCoreConnected(alive)), []);
 
   const isLoggedIn = Boolean(
