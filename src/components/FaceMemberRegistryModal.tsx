@@ -364,7 +364,10 @@ const _LegacyFaceMemberInlineBarUnused: React.FC<{
 
   if (!isCalloutExpanded) {
     return (
-      <div className="w-full rounded-xl bg-amber-50/80 dark:bg-zinc-900/60 hover:bg-amber-100/80 dark:hover:bg-zinc-900/90 border border-amber-200/80 dark:border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 transition-all shadow-xs">
+      <div
+        data-allow-secretary-jump="true"
+        className="w-full rounded-xl bg-amber-50/80 dark:bg-zinc-900/60 hover:bg-amber-100/80 dark:hover:bg-zinc-900/90 border border-amber-200/80 dark:border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 transition-all shadow-xs"
+      >
         <div
           onClick={() => setIsCalloutExpanded(true)}
           className="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1"
@@ -402,7 +405,10 @@ const _LegacyFaceMemberInlineBarUnused: React.FC<{
   }
 
   return (
-    <div className="w-full rounded-2xl bg-[#18181B] border border-amber-400/35 p-4 md:p-5 shadow-lg transition-all duration-300">
+    <div
+      data-allow-secretary-jump="true"
+      className="w-full rounded-2xl bg-[#18181B] border border-amber-400/35 p-4 md:p-5 shadow-lg transition-all duration-300"
+    >
       {/* 상단 슬림 상태 바: 👑 방장 누락분 뒷정리 & 남은 카드 수 */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3.5 border-b border-white/10">
         <div className="flex items-center gap-2 flex-wrap">
@@ -648,7 +654,10 @@ export const FaceMemberRegistryModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 pt-safe pb-safe overflow-y-auto">
+    <div
+      data-allow-secretary-jump="true"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 pt-safe pb-safe overflow-y-auto"
+    >
       <div className="w-full max-w-5xl rounded-2xl bg-[#18181B] border border-white/15 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] my-auto">
         {/* 모달 상단 헤더 */}
         <div className="px-4 sm:px-6 py-4 border-b border-white/10 flex items-start sm:items-center justify-between gap-3 bg-zinc-950/80">
@@ -1289,6 +1298,7 @@ export const PassportDoorplateStyleModal: React.FC = () => {
 
   return (
     <div
+      data-allow-secretary-jump="true"
       className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 pt-safe pb-safe overflow-y-auto"
       onMouseDown={(e) => {
         backdropMouseDownRef.current = e.target === e.currentTarget;

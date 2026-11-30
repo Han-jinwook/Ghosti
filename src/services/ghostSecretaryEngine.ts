@@ -1300,14 +1300,12 @@ export function resolveGhostSecretaryTurn(
     /몇\s*장|장수|몇\s*명|인원|제한|무제한|규칙|누적|10년|5년|캐릭터|2d|3d|만화|애니|동물|강아지|고양이|반려|실제\s*인물|가능|불가|안\s*떠|왜/i.test(
       text
     );
-  if (!isPassportRuleQuestion && /(얼굴\s*인식키|인식키\s*(보여|확인|열어|어디|안내|설정)|귀신계?\s*여권|여권\s*(보여|확인|열어|어디|안내|설정))/i.test(text)) {
+  if (!isPassportRuleQuestion && /(얼굴\s*인식키|인식키\s*(보여|확인|열어|어디|안내|설정)|(?:등록된\s*)?(?:얼굴|인물)\s*슬롯|귀신계?\s*여권|여권\s*(보여|확인|열어|어디|안내|설정))/i.test(text)) {
     const nickLabel = nickname ? `${nickname}님! ` : '';
     return {
       scenarioId: 'passport_manual_open_guide',
-      text: `${nickLabel}얼굴 인식키는 화면 오른쪽 위 **[내 프로필] ➔ [얼굴 인식키]**에서 확인하실 수 있어요.`,
-      followUps: ctx.isMobileEnv
-        ? ['맨 위 검색창으로 바로 찾아볼래']
-        : ['귀신검색으로 내 파일 찾아볼래'],
+      text: `${nickLabel}**왼쪽 화면에 얼굴 인식키 등록·관리 창**을 바로 열어드렸어요! 새 얼굴이나 가족 얼굴을 등록하시거나, 화면 오른쪽 위 **[내 프로필] ➔ [얼굴 인식키]**에서도 전체 목록을 확인하실 수 있어요.`,
+      followUps: ['얼굴 인식키 확인하기', '가족 얼굴도 등록할래'],
       nextState: { ...st, awaitingNickname: false },
     };
   }

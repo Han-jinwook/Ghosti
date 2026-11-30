@@ -54,6 +54,12 @@ import {
   syncSecretaryNicknameToHubProfile,
 } from './ghostSecretaryEngine';
 import {
+  matchPassportRegCommand,
+  openPassportRegistration,
+  markPassportPrompted,
+  PASSPORT_CHIP_PICK_FILE,
+} from './passportRegistrationFlow';
+import {
   buildCareFourBucketSummaries,
   detectAgentCareIntent,
   executeAgentCareBatchCard,
@@ -4241,10 +4247,30 @@ export async function processUnifiedMonsterChatQuery(params: {
     });
   }
 
-  // 0-0C-PRE) [전용 결정론 핸들러 선행 실행: 스튜디오 접수 · 보안절전/기상/실적 · 앱 설정 제어 · 귀신같이 FAQ 인포데스크]
-  // 추천 칩('은행·관공서 보안절전', '보안프로그램 즉시 깨우기', '편의 기능 두 가지 알려줘', '귀신검색 알려줘' 등)을 눌렀을 때
-  // 범용 스캔 에이전트가 중간에 가로채 동문서답하는 일이 없도록 전용 핸들러를 먼저 실행합니다.
+  // 0-0C-PRE) [전용 결정론 핸들러 선행 실행: 얼굴 인식키 등록 · 스튜디오 접수 · 보안절전/기상/실적 · 앱 설정 제어 · 귀신같이 FAQ 인포데스크]
+  // 추천 칩('은행·관공서 보안절전', '보안프로그램 즉시 깨우기', '편의 기능 두 가지 알려줘', '귀신검색 알려줘', '등록된 얼굴 슬롯 보여줘', '가족 얼굴도 등록할래' 등)을 눌렀을 때
+  // 범용 스캔 에이전트나 귀신검색이 중간에 가로채 동문서답하는 일이 없도록 전용 핸들러를 먼저 실행합니다.
   if (!isSelectingRestoreNumberNow) {
+    const passportModeEarly = matchPassportRegCommand(clean);
+    if (passportModeEarly) {
+      useSaySeeStore.getState().setDesktopTab('trash');
+      openPassportRegistration(passportModeEarly, { forceManualOpen: true });
+      markPassportPrompted();
+      const nick = (loadGhostSecretaryState().nickname || '').trim();
+      const nickPrefix = nick ? `${nick}님, ` : '';
+      const msg =
+        passportModeEarly === 'family'
+          ? `${nickPrefix}왼쪽 화면에 **가족 얼굴 인식키 등록 창**을 바로 열어드렸어요! 자동 묶인 가족 후보에 이름을 적어 등록하시거나, 이름을 입력하고 **[📁 사진 1장 직접 골라 가족 얼굴 인식키 등록]**을 눌러 바로 추가해 주세요.`
+          : `${nickPrefix}왼쪽 화면에 **내 얼굴 인식키 등록·관리 창**을 바로 열어드렸어요! 새 사진 1장을 직접 골라 추가·변경하시거나 가족 얼굴 인식키도 등록하실 수 있어요.`;
+      speak(msg.replace(/\*\*/g, ''));
+      return reply(sourceTab, msg, {
+        followUpSuggestions:
+          passportModeEarly === 'family'
+            ? ['얼굴 인식키 확인하기']
+            : [PASSPORT_CHIP_PICK_FILE, '가족 얼굴도 등록할래'],
+      });
+    }
+
     const studioSupportReplyEarly = await handleStudioSupportProxyIfMatched(clean, sourceTab, speak);
     if (studioSupportReplyEarly) return studioSupportReplyEarly;
 
@@ -5772,7 +5798,7 @@ export async function processUnifiedMonsterChatQuery(params: {
   // 귀신검색창에 인덱싱되어 있는 사진·서류·동영상의 파일명·태그 일부(예: "종이세금계산서", "종이", "세금계산서", "운전면허증", "백은숙")를
   // 입력했을 때도 외부 AI 바톤터치로 빠지지 않고 LLM 대기 없이 0.00[🎯 찾기]로 즉시 토스!
   const isCareOrSystemCommandNotSimpleSearch =
-    /프린터|와이파이|블루투스|소리|스피커|글씨|광고|팝업|고쳐|사라졌|사라진|없어졌|없어진|날아갔|날아간|지운|지웠|지워진|삭제|버린|버렸|증발|어디\s*갔|못\s*찾겠|저장\s*(?:안|못)\s*하|미저장|꺼졌|살릴\s*수|살려|구출|압축|휴지통|정리|치워|복원|복구|되돌|사양|스펙|부팅|재부팅|경과|켜\s*둔|진단|점검|시작\s*프로그램|자동\s*실행|보안|백신|디펜더|바이러스|랜섬웨어|온보딩|문의방|복사\s*기록|실적|보고서|요금|가격|구독|결제|해지|별명|닉네임/i.test(
+    /프린터|와이파이|블루투스|소리|스피커|글씨|광고|팝업|고쳐|사라졌|사라진|없어졌|없어진|날아갔|날아간|지운|지웠|지워진|삭제|버린|버렸|증발|어디\s*갔|못\s*찾겠|저장\s*(?:안|못)\s*하|미저장|꺼졌|살릴\s*수|살려|구출|압축|휴지통|정리|치워|복원|복구|되돌|사양|스펙|부팅|재부팅|경과|켜\s*둔|진단|점검|시작\s*프로그램|자동\s*실행|보안|백신|디펜더|바이러스|랜섬웨어|온보딩|문의방|복사\s*기록|실적|보고서|요금|가격|구독|결제|해지|별명|닉네임|얼굴\s*인식키|인식키|얼굴\s*슬롯|인물\s*슬롯|얼굴\s*등록|가족\s*얼굴|여권\s*등록|귀신\s*여권/i.test(
       clean
     );
   const earlySearchIntent = detectZeroLlmPerspectiveSearchIntent(clean);

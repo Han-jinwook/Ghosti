@@ -153,7 +153,8 @@ export const PassportRegistrationPanel: React.FC = () => {
   );
 
   const allowSelfManualFallback =
-    mode === 'self' && (forceManualOpen || (!selfCluster && pickCandidates.length === 0));
+    (mode === 'self' && (forceManualOpen || (!selfCluster && pickCandidates.length === 0))) ||
+    mode === 'family';
   const hasSessionFeedback = dismissedList.length > 0 || Boolean(inlineNotice) || manualUploading;
   const nothingToShow =
     mode !== null &&
@@ -329,10 +330,38 @@ export const PassportRegistrationPanel: React.FC = () => {
             <button
               type="button"
               disabled={manualUploading}
-              onClick={() => triggerGlobalPassportFileInputClick(manualRealName || savedRealName)}
+              onClick={() => triggerGlobalPassportFileInputClick(manualRealName || savedRealName, 'self')}
               className="h-9 px-3.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"
             >
               {manualUploading ? '얼굴 확인 중...' : '📁 내 기기에서 사진 1장 직접 고르기'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'family' && (
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
+          <p className="text-[12.5px] text-slate-700 leading-relaxed break-keep">
+            {people.length === 0
+              ? '아직 내 기기에서 자동으로 묶인 새 가족 얼굴 후보(3장 이상)가 없어요. 등록할 가족의 이름을 입력하고 얼굴이 나온 사진 1장을 직접 골라 바로 가족 얼굴 인식키로 등록할 수 있어요!'
+              : '아래 자동 묶인 가족 후보에 이름을 적어 등록하거나, 목록에 없는 가족은 아래에서 이름을 입력하고 사진 1장을 직접 골라 추가할 수 있어요.'}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={manualRealName}
+              maxLength={18}
+              onChange={(e) => setManualRealName(e.target.value)}
+              placeholder="가족 실제 이름 입력 (예: 홍길동)"
+              className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white border border-slate-300 focus:border-slate-600 outline-none text-[13px] text-slate-900 placeholder:text-slate-400"
+            />
+            <button
+              type="button"
+              disabled={manualUploading}
+              onClick={() => triggerGlobalPassportFileInputClick(manualRealName || '가족', 'family')}
+              className="h-9 px-3.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {manualUploading ? '얼굴 확인 중...' : '📁 사진 1장 직접 골라 가족 얼굴 인식키 등록'}
             </button>
           </div>
         </div>

@@ -727,12 +727,13 @@ function cosineSim128(a?: number[], b?: number[]): number {
 }
 
 /**
- * 유저가 직접 선택한 사진 1장(File)으로 내 얼굴 인식키을 즉시 생성·변경하고,
+ * 유저가 직접 선택한 사진 1장(File)으로 내 얼굴 인식키(targetMode='self') 또는 가족 얼굴 인식키(targetMode='family')를 즉시 생성·변경하고,
  * 기존에 '3장 미만'이라 자동 후보에서 빠졌던 내 기기 속 1~2장짜리 동일 인물 사진까지 자동으로 찾아 합칩니다.
  */
 export async function registerManualSelfPassportPhotoFile(
   file: File,
-  optionalRealName?: string
+  optionalRealName?: string,
+  targetMode: PassportRegMode = 'self'
 ): Promise<{ ok: boolean; matchedHiddenPhotoCount: number; message: string }> {
   const dispatchStatus = (detail: PassportManualUploadEventDetail) => {
     if (typeof window === 'undefined') return;
@@ -784,7 +785,178 @@ export async function registerManualSelfPassportPhotoFile(
   const safeRealName =
     cleanInputName && !isRelationTagOnly(cleanInputName)
       ? cleanInputName
-      : (book.self?.realName || '').trim();
+      : targetMode === 'self'
+      ? (book.self?.realName || '').trim()
+      : '';
+
+  if (targetMode === 'family') {
+    const familyName = safeRealName || '가족';
+    const existingSelf = findSelfCluster(st);
+    const allClusters = (curStore.faceClusters || []).filter(
+      (c) => !c.excludedAsPasserby && c.clusterId !== existingSelf?.clusterId
+    );
+    const existingFamilyByName = allClusters.find(
+      (c) => (c.registeredName || '').trim().toLowerCase() === familyName.toLowerCase()
+    );
+    const matchedSubClusters = allClusters.filter((c) => {
+      if (existingFamilyByName && c.clusterId === existingFamilyByName.clusterId) return true;
+      return cosineSim128(extracted.embedding128, c.seedVecPreview) >= 0.43;
+    });
+    const matchedLocalByName = (curStore.photos || []).find(
+      (p) => !p.quarantined && p.name.toLowerCase() === extracted.fileName.toLowerCase()
+    );
+    const representativePhotoKey =
+      matchedLocalByName?.name ||
+      `manual_family_${Date.now()}_${extracted.fileName.replace(/[^0-9A-Za-z가-힣._-]/g, '_')}`;
+    const uploadedCut: YearlyFaceBestCut = {
+      year: extracted.year,
+      representativePhoto: representativePhotoKey,
+      representativeDate: extracted.dateStr,
+      frontalScore: extracted.frontalScore,
+      opticalSharpness: extracted.sharpness,
+      avatarUrl: extracted.avatarDataUrl,
+      cropUrl: extracted.avatarDataUrl,
+      boundingBox: extracted.boundingBox,
+      conditionTag: extracted.styleSlot,
+      conditionShortKo: extracted.styleShortKo,
+    };
+    const absorbedPhotoFiles = new Set<string>();
+    if (matchedLocalByName?.name) absorbedPhotoFiles.add(matchedLocalByName.name);
+    const absorbedCuts: YearlyFaceBestCut[] = [uploadedCut];
+    const seenCutReps = new Set<string>([representativePhotoKey]);
+    let hiddenMatchedNewPhotos = 0;
+    const prevFamFiles = new Set(existingFamilyByName?.matchedPhotoFiles || []);
+    for (const mc of matchedSubClusters) {
+      for (const f of mc.matchedPhotoFiles || []) {
+        if (f) {
+          if (!prevFamFiles.has(f)) hiddenMatchedNewPhotos += 1;
+          absorbedPhotoFiles.add(f);
+        }
+      }
+      for (const cCut of clusterCuts(mc)) {
+        const rk = cCut.representativePhoto || `y${cCut.year}`;
+        if (!seenCutReps.has(rk)) {
+          seenCutReps.add(rk);
+          absorbedCuts.push(cCut);
+        }
+      }
+    }
+    absorbedCuts.sort((a, b) => b.year - a.year);
+    const targetClusterId =
+      existingFamilyByName?.clusterId ||
+      matchedSubClusters[0]?.clusterId ||
+      `manual_family_${Date.now().toString(36)}`;
+    const absorbedClusterIds = new Set(matchedSubClusters.map((c) => c.clusterId));
+    absorbedClusterIds.add(targetClusterId);
+    const mergedMatchedFilesList = Array.from(absorbedPhotoFiles);
+    let finalVec = extracted.embedding128;
+    if (
+      existingFamilyByName?.seedVecPreview &&
+      existingFamilyByName.seedVecPreview.length === extracted.embedding128.length
+    ) {
+      const blended = extracted.embedding128.map(
+        (v, i) => v * 0.65 + (existingFamilyByName.seedVecPreview![i] || 0) * 0.35
+      );
+      const norm = Math.sqrt(blended.reduce((acc, v) => acc + v * v, 0)) || 1;
+      finalVec = blended.map((v) => +(v / norm).toFixed(5));
+    }
+    const updatedFamilyCluster: FaceMemberCluster = {
+      ...(existingFamilyByName || matchedSubClusters[0] || {
+        personKey: `person_${targetClusterId}`,
+        relationshipTag: '',
+        suggestedChip: familyName,
+        roleHintKo: '직접 등록한 가족 얼굴',
+        isPasserbyCandidate: false,
+        excludedAsPasserby: false,
+        detectedSampleCount: Math.max(1, mergedMatchedFilesList.length),
+        matchedVideoSegmentCount: 0,
+        matchedVideoSegments: [],
+        seedDates: [extracted.dateStr],
+      }),
+      clusterId: targetClusterId,
+      registeredName: familyName,
+      roomPersonas: {
+        ...(existingFamilyByName?.roomPersonas || {}),
+        우리집: familyName,
+      },
+      appearanceLabelKo:
+        mergedMatchedFilesList.length > 0 ? `${mergedMatchedFilesList.length}장 연결됨` : `${familyName} 얼굴 인식키 등록됨`,
+      excludedAsPasserby: false,
+      representativePhoto: representativePhotoKey,
+      representativeYear: extracted.year,
+      representativeDate: extracted.dateStr,
+      frontalScore: extracted.frontalScore,
+      opticalSharpness: extracted.sharpness,
+      avatarUrl: extracted.avatarDataUrl,
+      cropUrl: extracted.avatarDataUrl,
+      boundingBox: extracted.boundingBox,
+      yearlyBestCuts: absorbedCuts,
+      matchedPhotoCount: Math.max(1, mergedMatchedFilesList.length),
+      matchedPhotoFiles: mergedMatchedFilesList,
+      seedVecPreview: finalVec,
+    };
+    const remainingOtherClusters = (curStore.faceClusters || []).filter(
+      (c) => !absorbedClusterIds.has(c.clusterId)
+    );
+    const nextClusters = [updatedFamilyCluster, ...remainingOtherClusters];
+    useSaySeeStore.setState({ faceClusters: nextClusters });
+    saveCustomFaceRegistration(targetClusterId, {
+      registeredName: familyName,
+      excludedAsPasserby: false,
+    });
+    saveCachedOnDeviceFaceClusters(nextClusters, Math.max(curStore.latestCorpusYear || 2026, extracted.year));
+    if (mergedMatchedFilesList.length > 0) {
+      addTagToPhotos(mergedMatchedFilesList, `#${familyName}`);
+    }
+    const nextConfirmedKeys = new Set(
+      (st.confirmedKeys || []).filter((k) => {
+        const cid = k.split('::')[0];
+        return !absorbedClusterIds.has(cid) || cid === targetClusterId;
+      })
+    );
+    for (const cut of absorbedCuts) {
+      nextConfirmedKeys.add(cutKey(targetClusterId, cut));
+    }
+    saveGhostPassportBook(upsertPassportMember(book, familyName));
+    savePassportRegState({
+      ...st,
+      firstOfferShown: true,
+      confirmedKeys: Array.from(nextConfirmedKeys),
+      dismissedClusterIds: (st.dismissedClusterIds || []).filter((id) => !absorbedClusterIds.has(id)),
+      lastPromptedSeq: st.activitySeq,
+      lastPromptedAt: Date.now(),
+    });
+    const ownerEmail = useSaySeeStore.getState().merlinAuth?.email || '';
+    if (ownerEmail) {
+      void pushGhostPassportsToCloud(
+        ownerEmail,
+        useSaySeeStore.getState().layout === 'mobile' ? 'mobile' : 'pc',
+        buildPassportExtrasFromClusters([
+          {
+            name: familyName,
+            seedVecPreview: finalVec,
+            avatarUrl: extracted.avatarDataUrl,
+            cropUrl: extracted.avatarDataUrl,
+          },
+        ])
+      );
+    }
+    const famDoneMsg =
+      hiddenMatchedNewPhotos > 0
+        ? `선택한 사진으로 '${familyName}'님 가족 얼굴 인식키를 등록했어요! 내 기기에 있던 같은 얼굴 사진 ${hiddenMatchedNewPhotos}장도 자동으로 찾아 함께 연결했습니다.`
+        : `선택한 사진으로 '${familyName}'님 가족 얼굴 인식키 등록을 완료했어요! 이제 귀신검색에서 '${familyName}' 이름으로 바로 찾아보실 수 있습니다.`;
+    dispatchStatus({
+      phase: 'done',
+      ok: true,
+      matchedHiddenPhotoCount: hiddenMatchedNewPhotos,
+      message: famDoneMsg,
+    });
+    return {
+      ok: true,
+      matchedHiddenPhotoCount: hiddenMatchedNewPhotos,
+      message: famDoneMsg,
+    };
+  }
 
   const existingSelf = findSelfCluster(st);
   const allClusters = (curStore.faceClusters || []).filter((c) => !c.excludedAsPasserby);
@@ -993,14 +1165,19 @@ export async function registerManualSelfPassportPhotoFile(
 
 let globalPassportFileInput: HTMLInputElement | null = null;
 let pendingManualRealNameHint = '';
+let pendingManualTargetMode: PassportRegMode = 'self';
 
 /**
- * 어디서든(왼쪽 여권 패널 · 우측 비서 채팅 버튼 · 상단 [내 프로필 ➔ 여권] 모달) 클릭 즉시
- * OS 파일 탐색기 / 스마트폰 사진첩을 열어 본인 사진 1장을 고를 수 있게 하는 공용 파일 선택기.
+ * 어디서든(왼쪽 얼굴 인식키 패널 · 우측 비서 채팅 버튼 · 상단 [내 프로필 ➔ 얼굴 인식키] 모달) 클릭 즉시
+ * OS 파일 탐색기 / 스마트폰 사진첩을 열어 본인 또는 가족 사진 1장을 고를 수 있게 하는 공용 파일 선택기.
  */
-export function triggerGlobalPassportFileInputClick(realNameHint?: string): boolean {
+export function triggerGlobalPassportFileInputClick(
+  realNameHint?: string,
+  targetMode: PassportRegMode = 'self'
+): boolean {
   if (typeof document === 'undefined') return false;
   pendingManualRealNameHint = (realNameHint || '').trim();
+  pendingManualTargetMode = targetMode;
   try {
     if (!globalPassportFileInput) {
       const inp = document.createElement('input');
@@ -1011,10 +1188,12 @@ export function triggerGlobalPassportFileInputClick(realNameHint?: string): bool
       inp.addEventListener('change', () => {
         const picked = inp.files?.[0];
         const nameHint = pendingManualRealNameHint;
+        const modeHint = pendingManualTargetMode;
         pendingManualRealNameHint = '';
+        pendingManualTargetMode = 'self';
         inp.value = '';
         if (picked) {
-          void registerManualSelfPassportPhotoFile(picked, nameHint);
+          void registerManualSelfPassportPhotoFile(picked, nameHint, modeHint);
         }
       });
       document.body.appendChild(inp);
@@ -1073,10 +1252,10 @@ export function consumeForceManualPassportOpen(): boolean {
   }
 }
 
-/** 비서 명령어 인식: "얼굴 인식키 등록", "얼굴 인식키 변경하고 싶어", "내 사진 등록", "가족 얼굴 등록하자" (구버전 "얼굴 인식키 등록" 하위호환 포함) */
+/** 비서 명령어 인식: "얼굴 인식키 등록", "얼굴 슬롯 보여줘", "얼굴 인식키 변경하고 싶어", "내 사진 등록", "가족 얼굴 등록하자" */
 export function matchPassportRegCommand(text: string): PassportRegMode | null {
   const t = (text || '').replace(/\s+/g, ' ').trim();
-  if (!t || t.length > 48) return null;
+  if (!t || t.length > 56) return null;
   if (
     /몇\s*장|장수|몇\s*명|인원|제한|무제한|규칙|가능|불가|되나|되나요|돼\?|할\s*수\s*있|캐릭터|2d|3d|만화|애니|동물|강아지|고양이|반려|실제\s*인물|어떻게\s*(?:등록|돼|되)|이름.*?바꿔|닉네임.*?바꿔|별명.*?바꿔/i.test(
       t
@@ -1085,12 +1264,12 @@ export function matchPassportRegCommand(text: string): PassportRegMode | null {
     return null;
   }
   if (
-    /가족\s*(얼굴\s*인식키|인식키|얼굴|사진|여권)도?\s*(등록|추가|변경|바꾸|교체|만들|하자|할래|해\s*줘)|가족\s*(얼굴\s*인식키|인식키|여권)|가족도\s*등록|^(가족|인물)\s*(추가|등록)/.test(t)
+    /가족\s*(얼굴\s*인식키|인식키|얼굴\s*슬롯|슬롯|얼굴|사진|여권)도?\s*(등록|추가|변경|바꾸|교체|만들|하자|할래|해\s*줘|보여\s*줘|보여|확인|열어)|가족\s*(얼굴\s*인식키|인식키|여권)|가족도\s*등록|^(가족|인물)\s*(추가|등록|슬롯)/.test(t)
   ) {
     return 'family';
   }
   if (
-    /(?:얼굴\s*인식키|인식키|여권)\s*(사진|얼굴)?\s*(등록|추가|수정|변경|바꾸|바꿔|바꿀|교체|다시|새로|만들|하자|할래|해\s*줘|올릴|업로드|선택|고를|고를래|싶어)|(?:내|본인)\s*(얼굴\s*인식키|인식키|얼굴|사진|여권)\s*(등록|추가|변경|바꾸|바꿔|교체|만들|올릴|업로드)|^얼굴\s*(등록|변경|다시)|(?:얼굴\s*인식키|인식키|여권\s*사진)\s*(확인|등록|변경|선택)|시기별\s*(?:다양한\s*)?(?:얼굴\s*인식키|여권)|(?:새로운|다른|새)\s*사진으로\s*(?:얼굴\s*인식키|인식키|여권)/.test(
+    /(?:등록된\s*)?(?:얼굴\s*인식키|인식키|얼굴\s*슬롯|인물\s*슬롯|여권)\s*(?:사진|얼굴|슬롯|목록)?\s*(?:등록|추가|수정|변경|바꾸|바꿔|바꿀|교체|다시|새로|만들|하자|할래|해\s*줘|올릴|업로드|선택|고를|고를래|싶어|보여\s*줘|보여|확인|열어\s*줘|열어)|(?:내|본인)\s*(?:얼굴\s*인식키|인식키|얼굴\s*슬롯|얼굴|사진|여권)\s*(?:등록|추가|변경|바꾸|바꿔|교체|만들|올릴|업로드|보여\s*줘|확인)|^얼굴\s*(?:등록|변경|다시|슬롯)|시기별\s*(?:다양한\s*)?(?:얼굴\s*인식키|여권)|(?:새로운|다른|새)\s*사진으로\s*(?:얼굴\s*인식키|인식키|여권)/.test(
       t
     )
   ) {
@@ -1152,29 +1331,12 @@ export function passportUnavailableReason(mode: PassportRegMode, nickname: strin
         }
       })();
     }
-    // 본인 여권('self')은 후보가 0명(0~2장 PC 또는 미연결)이어도 즉시 왼쪽 패널을 열어 [사진 1장 직접 고르기]를 제공한다!
-    if (mode === 'self') {
-      return null;
-    }
-    if (!engineConnected && (store.photos || []).length === 0) {
-      return `${nick}내 컴퓨터를 먼저 연결해 주시면 사진 속 가족 얼굴을 찾아서 바로 보여드릴게요!`;
-    }
-    if (isOnDeviceFaceScanRunning()) {
-      queueUserPassportWait(mode, nickname);
-      return `${nick}아직 사진 속 얼굴을 찾는 중이에요. 다 찾으면 바로 알려드릴게요!`;
-    }
-    const st = loadPassportRegState();
-    if (!findSelfCluster(st)) {
-      return null; // 내 얼굴 직접 1장 등록 화면으로 자연스럽게 연결
-    }
-    return `${nick}3장 이상 등장한 새로운 가족 얼굴 후보를 아직 찾지 못했어요. 새 사진이 들어오면 자동으로 찾아둘게요!`;
+    // 본인('self') 및 가족('family') 얼굴 인식키 모두 자동 후보가 0명이어도 왼쪽 패널을 열어 [사진 1장 직접 고르기]를 항상 허용한다!
+    return null;
   }
   if (mode === 'family') {
-    const st = loadPassportRegState();
-    if (!findSelfCluster(st)) return null; // 본인부터 고르는 화면으로 자연스럽게 연결
-    if (familyCandidates(st).length === 0) {
-      return `${nick}지금은 새로 등록할 가족 얼굴이 없어요. 새 사진이 들어오면 다시 찾아볼게요!`;
-    }
+    // 자동 가족 후보가 0명이어도 차단하지 않고 왼쪽 화면을 열어 가족 사진 1장 직접 골라 등록하거나 기존 후보를 볼 수 있게 허용!
+    return null;
   }
   return null;
 }

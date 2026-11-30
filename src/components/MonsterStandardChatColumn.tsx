@@ -445,8 +445,9 @@ function resolvePassportCommandReply(
 
   useSaySeeStore.getState().setDesktopTab('trash');
   const { selfCluster: self, cuts: confirmedSelfCuts, regState: regSt } = getConfirmedSelfPassportView();
-  // 가족을 원해도 '나'를 아직 고르지 않았다면 내 얼굴부터 자연스럽게
-  const openMode: PassportRegMode = mode === 'family' && !self ? 'self' : mode;
+  // 가족을 원해도 '나'를 아직 고르지 않았고 자동 3장 이상 후보가 있을 때는 내 얼굴부터 자연스럽게 고르게 하되,
+  // 사용자가 명시적으로 가족 등록을 눌렀거나 내 얼굴이 이미 등록되어 있으면 가족 모드를 강제 오픈!
+  const openMode: PassportRegMode = mode === 'family' && !self && confirmedSelfCuts.length === 0 ? 'self' : mode;
   const pending = summarizePassportPending(regSt);
   const qualifiedCandidates = rankFaceClusters(useSaySeeStore.getState().faceClusters || []);
 
@@ -463,11 +464,8 @@ function resolvePassportCommandReply(
       id: `secretary_passport_change_open_${Date.now()}`,
       text: isExplicitChangeOrUploadAsk
         ? `${nickPrefix}새 사진으로 얼굴 인식키를 추가·변경하실 수 있도록 **왼쪽 얼굴 인식키 화면**과 **사진 선택 창**을 열어 드렸습니다! 아래 버튼을 누르시면 언제든 내 폴더(갤러리)에서 사진 1장을 직접 고르실 수 있어요.`
-        : `${nickPrefix}왼쪽에 내 얼굴 인식키 화면을 띄워 드렸습니다. 새 사진 1장을 직접 골라 추가·변경하거나, 우측 상단 **[내 프로필 ➔ 얼굴 인식키]**에서 기존 사진을 정리하실 수 있어요.`,
-      followUpSuggestions:
-        pending.familyPersonCount > 0
-          ? [PASSPORT_CHIP_PICK_FILE, PASSPORT_CHIP_OPEN_FAMILY]
-          : [PASSPORT_CHIP_PICK_FILE],
+        : `${nickPrefix}왼쪽에 내 얼굴 인식키 화면을 띄워 드렸습니다. 새 사진 1장을 직접 골라 추가·변경하거나, **[가족 얼굴도 등록할래]**를 눌러 가족 얼굴 인식키를 등록하실 수 있어요.`,
+      followUpSuggestions: [PASSPORT_CHIP_PICK_FILE, PASSPORT_CHIP_OPEN_FAMILY],
     };
   }
 
@@ -479,23 +477,25 @@ function resolvePassportCommandReply(
       ...base,
       id: `secretary_passport_manual_first_${Date.now()}`,
       text: `${nickPrefix}현재 기기에서 3장 이상 자동으로 묶인 얼굴 후보가 없어, **내 얼굴 사진 1장을 직접 골라 등록**하실 수 있도록 왼쪽 화면을 열어 드렸습니다. 아래 버튼을 눌러 사진 1장을 선택해 주세요!`,
-      followUpSuggestions: [PASSPORT_CHIP_PICK_FILE],
+      followUpSuggestions: [PASSPORT_CHIP_PICK_FILE, PASSPORT_CHIP_OPEN_FAMILY],
     };
   }
 
-  openPassportRegistration(openMode, { forceManualOpen: openMode === 'self' });
+  openPassportRegistration(openMode, { forceManualOpen: true });
   markPassportPrompted();
   const guide =
     openMode === 'self' && !self
       ? mode === 'family'
         ? `가족 등록 전에 ${nickname ? `${nickname}님` : '내'} 얼굴부터 왼쪽 화면에서 선택해 주세요. (원하는 사진이 없으면 아래 버튼으로 사진 1장을 직접 고를 수 있어요.)`
         : `왼쪽 화면에 띄워 드렸습니다. ${nickname ? `${nickname}님` : '내'} 얼굴을 선택하거나, 아래 버튼으로 내 사진 1장을 직접 골라 등록해 주세요.`
+      : openMode === 'family'
+      ? `왼쪽 화면에 가족 얼굴 인식키 등록 창을 띄워 드렸습니다. 자동 묶인 가족 얼굴에 이름을 적어 등록하거나, 이름을 입력하고 **[📁 사진 1장 직접 골라 가족 얼굴 인식키 등록]**을 눌러 바로 추가해 주세요!`
       : `왼쪽 화면에 띄워 드렸습니다. 아닌 사진만 제외하고 [등록]을 눌러주세요.`;
   return {
     ...base,
     id: `secretary_passport_open_${Date.now()}`,
     text: guide,
-    followUpSuggestions: openMode === 'self' ? [PASSPORT_CHIP_PICK_FILE] : undefined,
+    followUpSuggestions: openMode === 'self' ? [PASSPORT_CHIP_PICK_FILE, PASSPORT_CHIP_OPEN_FAMILY] : [PASSPORT_CHIP_OPEN_SELF],
   };
 }
 
@@ -1611,14 +1611,18 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       }
     }
 
-    if (sourceTab === 'trash' && !shouldBypassSecretaryPlaybook) {
-      // [D-35] 얼굴 인식키 등록 명령("얼굴 인식키 등록", "가족 얼굴 등록하자" 등)·카드 선택지에는 퀘스트 순서와 무관하게 즉시 반응
+    if (sourceTab === 'trash') {
+      // [D-35] 얼굴 인식키 등록·슬롯 확인 명령("얼굴 인식키 등록", "등록된 얼굴 슬롯 보여줘", "가족 얼굴 등록하자" 등)·카드 선택지는
+      // shouldBypassSecretaryPlaybook 여부와 무관하게 최우선 가로채어 귀신검색으로 튕기지 않고 왼쪽 얼굴 인식키 등록 화면을 즉시 오픈!
       const passportReply = resolvePassportCommandReply(raw, sourceTab, lastAssistantBubble?.text || '');
       if (passportReply) {
         setSharedMonsterMessages((prev) => [...prev, passportReply]);
         setSharedMonsterBusy(false);
         return;
       }
+    }
+
+    if (sourceTab === 'trash' && !shouldBypassSecretaryPlaybook) {
       const secretaryState = loadGhostSecretaryState();
       const turn = resolveGhostSecretaryTurn(raw, secretaryState, {
         passportClusterCount: (useSaySeeStore.getState().faceClusters || []).filter((c) => !c.excludedAsPasserby).length,
@@ -1729,6 +1733,10 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               showMobileToPcBridgeButton: true,
             });
           }
+        }
+        if (turn.scenarioId === 'passport_manual_open_guide') {
+          useSaySeeStore.getState().setDesktopTab('trash');
+          openPassportRegistration('self', { forceManualOpen: true });
         }
         if (turn.scenarioId === 'mobile_scan_choice_now') {
           try {
