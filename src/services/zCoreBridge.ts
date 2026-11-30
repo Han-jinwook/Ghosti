@@ -73,16 +73,29 @@ export function hasActiveGhostiLoginSession(): boolean {
 }
 
 /** 연결된 Z-코어가 최신 배포 버전보다 낮은지 판정 (버전 정보가 없으면 구버전으로 간주) */
-export function isZCoreOutdated(version: string | null | undefined): boolean {
-  if (!version) return true;
-  const a = version.split('.').map((n) => parseInt(n, 10) || 0);
-  const b = LATEST_Z_CORE_VERSION.split('.').map((n) => parseInt(n, 10) || 0);
+let runtimeLatestZCoreVersion = LATEST_Z_CORE_VERSION;
+let lastRemoteVersionFetchAt = 0;
+
+function compareSemverIsLower(currentVer: string, targetVer: string): boolean {
+  const a = currentVer.split('.').map((n) => parseInt(n, 10) || 0);
+  const b = targetVer.split('.').map((n) => parseInt(n, 10) || 0);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const x = a[i] ?? 0;
     const y = b[i] ?? 0;
     if (x !== y) return x < y;
   }
   return false;
+}
+
+export function getEffectiveLatestZCoreVersion(): string {
+  return compareSemverIsLower(runtimeLatestZCoreVersion, LATEST_Z_CORE_VERSION)
+    ? LATEST_Z_CORE_VERSION
+    : runtimeLatestZCoreVersion;
+}
+
+export function isZCoreOutdated(version: string | null | undefined): boolean {
+  if (!version) return true;
+  return compareSemverIsLower(version, getEffectiveLatestZCoreVersion());
 }
 
 export interface ZCoreHealthResponse {
@@ -162,6 +175,37 @@ class ZCoreBridgeManager {
   }
 
   /**
+   * [웹 새로고침(F5) 없는 60초 최신 버전 실시간 동기화]
+   * - 웹 화면을 띄워놓고 일하는 중에는 F5 새로고침을 하지 않아도 60초마다
+   *   `/z_core_version.json`을 가볍게 조회하여 새 Z-코어 릴리즈가 올라오면 즉시 감지·업데이트를 트리거합니다.
+   */
+  private async refreshRemoteLatestVersionIfNeeded(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const now = Date.now();
+    if (now - lastRemoteVersionFetchAt < 60 * 1000) return;
+    lastRemoteVersionFetchAt = now;
+    const urls = [
+      `/z_core_version.json?ts=${now}`,
+      `https://raw.githubusercontent.com/Han-jinwook/Ghosti/main/public/z_core_version.json?ts=${now}`,
+    ];
+    for (const u of urls) {
+      try {
+        const res = await fetch(u, { method: 'GET', cache: 'no-store' });
+        if (!res.ok) continue;
+        const info = await res.json();
+        const candVer = typeof info?.version === 'string' ? info.version.trim() : '';
+        if (candVer && compareSemverIsLower(getEffectiveLatestZCoreVersion(), candVer)) {
+          runtimeLatestZCoreVersion = candVer;
+          // 새 버전이 발견되었을 때 이전 쿨다운에 묶이지 않도록 즉시 해제하여 곧바로 업데이트 시작
+          this.selfUpdateCooldownUntil = 0;
+        }
+      } catch {
+        /* ignore network error */
+      }
+    }
+  }
+
+  /**
    * [3초 무소음 자동 업데이트 (Silent Self-Update)]
    * - 최초 1회 설치 이후 버전업이 감지되면 유저에게 다운로드/압축해제 창을 띄우지 않고,
    *   백그라운드에서 로컬 데몬(`/__merlin/self-update`)에 자가 교체(`updater.bat` 스왑)를 지시합니다.
@@ -185,7 +229,7 @@ class ZCoreBridgeManager {
         mode: 'cors',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          targetVersion: LATEST_Z_CORE_VERSION,
+          targetVersion: getEffectiveLatestZCoreVersion(),
           downloadUrl: originUrl,
         }),
       });
@@ -210,6 +254,8 @@ class ZCoreBridgeManager {
       }
       return false;
     }
+
+    void this.refreshRemoteLatestVersionIfNeeded();
 
     const markConnected = (data: Partial<ZCoreHealthResponse>) => {
       this.consecutiveFailures = 0;
