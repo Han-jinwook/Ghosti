@@ -67,6 +67,7 @@ import {
   saveCachedWorkTombstones,
   savePendingKickedWorkRoomNotice,
   savePendingWorkSeatLimitNotice,
+  setActiveHostTunnelSession,
   setWorkNightPowerSaveNative,
   sortWorkRoomServerMembers,
   syncCachedMyWorkRoomMetaFromServer,
@@ -879,6 +880,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
             setBackupServers(invitedRoom.hostTunnel.backupServers);
           }
           if (invitedRoom.hostTunnel?.tunnelUrl) {
+            setActiveHostTunnelSession(invitedRoom.roomId, invitedRoom.hostTunnel);
             void fetchWorkFilesFromHostTunnel(
               invitedRoom.hostTunnel.tunnelUrl,
               invitedRoom.hostTunnel.accessKey
@@ -951,6 +953,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
           }
           // 서버관리자(방장) 본인 계정으로 모바일 앱이나 외부 브라우저(!zCoreBridge.isConnected)에서 접속할 때도
           // 사내 방장 PC의 상시 아웃바운드 HTTPS 직통 터널에서 S:\ 공용 문서를 즉시 불러와 PC와 100% 일치시킴!
+          if (hostedRoom.hostTunnel?.tunnelUrl) {
+            setActiveHostTunnelSession(hostedRoom.roomId, hostedRoom.hostTunnel);
+          }
           if (hostedRoom.hostTunnel?.tunnelUrl && !zCoreBridge.isConnected) {
             void fetchWorkFilesFromHostTunnel(
               hostedRoom.hostTunnel.tunnelUrl,
@@ -3003,8 +3008,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
     await applyFolderSwitchResult(res);
   };
 
-  const handleUploadFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+  const handleUploadFiles = async (fileList: FileList | File[] | null) => {
+    const files = fileList ? (Array.isArray(fileList) ? fileList : Array.from(fileList)) : [];
+    if (files.length === 0) return;
     if (!isWorkUnlocked) {
       showToast('30일 무료체험 시작 또는 이용권 구독 후 업무 파일을 추가할 수 있습니다.');
       activatePricingPlan('work_soho_9900');
@@ -3016,7 +3022,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
     const effectiveRoomIdForUpload =
       activeWorkRoomId ||
-      readCachedMyWorkRoomMeta(merlinAuth?.email || undefined)?.roomId ||
+      (isJoinedInvitedMember
+        ? readCachedJoinedWorkRoomMeta(merlinAuth?.email || undefined)?.roomId
+        : readCachedMyWorkRoomMeta(merlinAuth?.email || undefined)?.roomId) ||
+      readCachedJoinedWorkRoomMeta(merlinAuth?.email || undefined)?.roomId ||
+      inviteMeta.roomId ||
       '';
     const hasTunnelOrRoom =
       Boolean(getActiveHostTunnelSession()?.tunnelUrl) || Boolean(effectiveRoomIdForUpload);
@@ -3030,10 +3040,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return;
     }
     setUploadingFiles(true);
-    if (!isZCoreConnected && fileList.length > 0) {
+    if (!isZCoreConnected && files.length > 0) {
       showToast(
-        `⏳ '${fileList[0].name}'${
-          fileList.length > 1 ? ` 외 ${fileList.length - 1}건` : ''
+        `⏳ '${files[0].name}'${
+          files.length > 1 ? ` 외 ${files.length - 1}건` : ''
         } 파일을 방장 PC S:\\ 공유 폴더로 전송 중입니다...`
       );
     }
@@ -3042,7 +3052,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     const uploadedRelPaths: string[] = [];
     const amHost = !isJoinedInvitedMember && myRoomRole === 'host';
     try {
-      for (const file of Array.from(fileList)) {
+      for (const file of files) {
         const uploaded = await uploadWorkFileToNativeSDrive({
           file,
           folderId: selectedFolderId,
@@ -3083,9 +3093,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         showToast(
           lastError === 'EXCEEDS_50MB_LIMIT'
             ? '한 번에 50MB 이하 파일만 추가할 수 있습니다.'
-            : `방장 PC 직통 연결을 확인 중입니다. 방장 PC가 켜져 있는지 확인 후 다시 시도해 주세요.${
-                lastError && lastError !== 'UPLOAD_FAILED' ? ` (${lastError})` : ''
-              }`
+            : '방장 PC 직통 연결을 확인 중입니다. 방장 PC가 켜져 있는지 확인 후 다시 시도해 주세요.'
         );
       }
     } finally {
@@ -3286,8 +3294,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
         multiple
         className="hidden"
         onChange={(e) => {
-          void handleUploadFiles(e.target.files);
-          e.target.value = '';
+          const inputEl = e.currentTarget;
+          const pickedFiles = inputEl.files ? Array.from(inputEl.files) : [];
+          void handleUploadFiles(pickedFiles).finally(() => {
+            inputEl.value = '';
+          });
         }}
       />
 

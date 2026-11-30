@@ -323,15 +323,17 @@ export function clearCachedHostTunnelEndpoint(roomId: string, accountEmail?: str
   }
 }
 
-let activeHostTunnelSession: {
+export interface HostTunnelSession {
   roomId: string;
   tunnelUrl: string;
   accessKey: string;
   masterServerName?: string;
   backupServers?: WorkBackupServerNodeDto[];
-} | null = null;
+}
 
-export function getActiveHostTunnelSession(): typeof activeHostTunnelSession {
+let activeHostTunnelSession: HostTunnelSession | null = null;
+
+export function getActiveHostTunnelSession(): HostTunnelSession | null {
   return activeHostTunnelSession;
 }
 
@@ -406,6 +408,143 @@ export function setActiveHostTunnelSession(
     } catch {
       /* ignore */
     }
+  }
+}
+
+/**
+ * [방 번호 필수 원칙 · 1 PC = 1 업무공유방]
+ * 여러 업무방(방장 1 + 초대받은 방 N) 목록을 받을 때 '마지막 방'이 현재 방 터널을 덮어쓰지 않도록,
+ * 현재 방과 다른 방의 터널 주소는 방 번호별 캐시에만 기록합니다.
+ */
+export function rememberHostTunnelForRoom(
+  roomId: string,
+  tunnel?: Partial<WorkHostTunnelEndpointDto> | null
+): void {
+  const cleanRoom = (roomId || '').trim();
+  const cleanUrl = (tunnel?.tunnelUrl || '').trim().replace(/\/+$/, '');
+  if (!cleanRoom || !cleanUrl) return;
+  if (!activeHostTunnelSession || activeHostTunnelSession.roomId === cleanRoom) {
+    setActiveHostTunnelSession(cleanRoom, tunnel);
+    return;
+  }
+  if (typeof window === 'undefined') return;
+  try {
+    const scopeEmail = resolveCurrentWorkAccountEmail();
+    if (scopeEmail && scopeEmail !== 'anonymous') {
+      localStorage.setItem(
+        `${HOST_TUNNEL_ENDPOINT_CACHE_PREFIX}${scopeEmail}::${cleanRoom}`,
+        JSON.stringify({
+          tunnelUrl: cleanUrl,
+          accessKey: (tunnel?.accessKey || '').trim(),
+          masterServerName: tunnel?.masterServerName,
+          backupServers: tunnel?.backupServers,
+        })
+      );
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * [SSOT] 방 번호로만 방장 PC 직통 터널을 찾습니다. 다른 방의 터널로 절대 대체하지 않습니다.
+ * 1) 현재 세션(같은 방) → 2) 방 번호별 캐시 → 3) 서버 최신 상태(work_get_room_state)
+ * forceRefresh=true 이면 1·2를 건너뛰고 서버에서 최신 주소를 다시 받습니다(터널 재기동·주소 회전 대응).
+ */
+export async function resolveHostTunnelForRoom(
+  roomId: string | undefined,
+  opts?: { forceRefresh?: boolean }
+): Promise<{ session: HostTunnelSession | null; source: string; reason?: string }> {
+  const cleanRoom = (roomId || '').trim();
+  if (!cleanRoom) {
+    return { session: null, source: 'none', reason: 'ROOM_ID_MISSING' };
+  }
+  if (!opts?.forceRefresh) {
+    const cur = getActiveHostTunnelSession();
+    if (cur?.roomId === cleanRoom && cur.tunnelUrl) {
+      return { session: cur, source: 'active' };
+    }
+    const cachedEp = readCachedHostTunnelEndpointSync(cleanRoom);
+    if (cachedEp?.tunnelUrl) {
+      setActiveHostTunnelSession(cleanRoom, cachedEp);
+      const afterCache = getActiveHostTunnelSession();
+      if (afterCache?.roomId === cleanRoom) {
+        return { session: afterCache, source: 'cache' };
+      }
+    }
+  }
+  if (!hasAuthenticatedHubAccountSession()) {
+    return { session: null, source: 'none', reason: 'NOT_AUTHENTICATED' };
+  }
+  try {
+    const fresh = await callGhostiServerBridge<{ hostTunnel?: WorkHostTunnelEndpointDto; reason?: string }>(
+      'work_get_room_state',
+      { roomId: cleanRoom }
+    );
+    if (fresh.ok && fresh.hostTunnel?.tunnelUrl) {
+      setActiveHostTunnelSession(cleanRoom, fresh.hostTunnel);
+      const afterServer = getActiveHostTunnelSession();
+      if (afterServer?.roomId === cleanRoom) {
+        return { session: afterServer, source: 'server' };
+      }
+    }
+    return {
+      session: null,
+      source: 'server',
+      reason: fresh.ok ? 'HOST_TUNNEL_NOT_REGISTERED' : fresh.reason || 'ROOM_STATE_FAILED',
+    };
+  } catch (err) {
+    return {
+      session: null,
+      source: 'server',
+      reason: `ROOM_STATE_ERROR:${err instanceof Error ? err.message : String(err)}`.slice(0, 120),
+    };
+  }
+}
+
+/** 방장 PC Z-코어가 '자기 방 번호'와 대조할 수 있도록 모든 터널 요청 URL에 방 번호를 붙입니다(CORS 프리플라이트 영향 0). */
+export function withWorkRoomQuery(url: string, roomId?: string | null): string {
+  const cleanRoom = (roomId || '').trim();
+  if (!cleanRoom) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}workRoom=${encodeURIComponent(cleanRoom)}`;
+}
+
+/** [디버그 원인 확인용] 업로드 등 터널 작업 실패 시 정확한 실패 지점을 서버에 기록합니다(화면 표시 X). */
+export function reportWorkClientDiag(diag: Record<string, unknown>): void {
+  try {
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const cap = (typeof window !== 'undefined'
+      ? (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string } }).Capacitor
+      : undefined);
+    const platform =
+      typeof cap?.getPlatform === 'function'
+        ? cap.getPlatform()
+        : /Android/i.test(ua)
+        ? 'android-web'
+        : /iPhone|iPad|iPod/i.test(ua)
+        ? 'ios-web'
+        : 'desktop-web';
+    const payload = JSON.stringify({
+      roomId: String(diag.roomId || ''),
+      diag: {
+        ...diag,
+        platform,
+        native: typeof cap?.isNativePlatform === 'function' ? cap.isNativePlatform() : false,
+        authed: hasAuthenticatedHubAccountSession(),
+        online: typeof navigator !== 'undefined' ? navigator.onLine : null,
+        connection:
+          typeof navigator !== 'undefined'
+            ? (navigator as unknown as { connection?: { effectiveType?: string } }).connection?.effectiveType || ''
+            : '',
+      },
+    });
+    void fetch('https://ghosti.sundreamer.app/api/work-client-diag', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+    }).catch(() => null);
+  } catch {
+    /* ignore */
   }
 }
 
@@ -973,7 +1112,7 @@ export async function fetchMyJoinedWorkRooms(): Promise<{
   }
   const normalizedRooms = res.rooms.map((r) => {
     if (r.roomId && r.hostTunnel?.tunnelUrl) {
-      setActiveHostTunnelSession(r.roomId, r.hostTunnel);
+      rememberHostTunnelForRoom(r.roomId, r.hostTunnel);
     }
     return {
       ...r,
@@ -1587,58 +1726,61 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   if (opts.file.size > 50 * 1024 * 1024) {
     return { ok: false, error: 'EXCEEDS_50MB_LIMIT' };
   }
+  const roomId = (opts.roomId || '').trim();
   const localUrl = resolveWorkApiUrl('/__work/upload');
-  // 로컬 PC 엔진(localUrl)이 없는 스마트폰·외부망 브라우저에서는 방장 본인 계정(opts.isHost === true)이든 초대 팀원이든
-  // 반드시 방장 PC의 상시 아웃바운드 HTTPS 직통 터널을 통해 S:\ 폴더로 업로드해야 합니다!
+  // 로컬 PC 엔진(localUrl)이 없는 스마트폰·외부망 브라우저에서는 방장 본인 계정이든 초대 팀원이든
+  // 반드시 '이 방 번호'에 등록된 방장 PC 직통 터널로만 S:\ 폴더에 업로드합니다 (다른 방 터널 대체 금지).
   const shouldUseTunnel = !localUrl || !opts.isHost;
 
-  if (
-    shouldUseTunnel &&
-    (!activeHostTunnelSession ||
-      (opts.roomId && activeHostTunnelSession.roomId !== opts.roomId) ||
-      !activeHostTunnelSession.tunnelUrl) &&
-    opts.roomId
-  ) {
-    const cachedEp = readCachedHostTunnelEndpointSync(opts.roomId);
-    if (cachedEp?.tunnelUrl) {
-      setActiveHostTunnelSession(opts.roomId, cachedEp);
-    }
-  }
+  const diagBase = {
+    op: 'upload',
+    roomId,
+    isHost: Boolean(opts.isHost),
+    hasLocalEngine: Boolean(localUrl),
+    fileSize: opts.file.size,
+    fileExt: (opts.file.name.split('.').pop() || '').toLowerCase().slice(0, 8),
+    activeSessionRoomId: activeHostTunnelSession?.roomId || '',
+  };
 
-  let tunnel =
-    shouldUseTunnel &&
-    activeHostTunnelSession &&
-    (!opts.roomId || activeHostTunnelSession.roomId === opts.roomId) &&
-    activeHostTunnelSession.tunnelUrl
-      ? activeHostTunnelSession
-      : null;
-
-  // 메모리에 방장 PC 터널 주소가 없다면 서버에서 최신 터널 주소를 즉시 1회 확보
-  if (shouldUseTunnel && !tunnel && opts.roomId && hasAuthenticatedHubAccountSession()) {
+  // 모바일 WebView(iOS WKFileUploadPanel · Android content://)에서 네트워크 await 도중 임시 파일 권한이 소멸되지 않도록
+  // 함수 진입 첫 틱에 즉시 FileReader 읽기를 시작해 터널 조회와 병렬로 완료합니다.
+  let fileReadErrName = '';
+  const base64Promise = new Promise<string>((resolve) => {
     try {
-      const freshState = await callGhostiServerBridge<{ hostTunnel?: WorkHostTunnelEndpointDto }>(
-        'work_get_room_state',
-        { roomId: opts.roomId }
-      );
-      if (freshState.ok && freshState.hostTunnel?.tunnelUrl) {
-        setActiveHostTunnelSession(opts.roomId, freshState.hostTunnel);
-        tunnel = getActiveHostTunnelSession();
-      }
-    } catch {
-      /* ignore */
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => {
+        fileReadErrName = reader.error?.name || 'FileReaderError';
+        resolve('');
+      };
+      reader.readAsDataURL(opts.file);
+    } catch (err) {
+      fileReadErrName = err instanceof Error ? err.name : 'FileReaderThrow';
+      resolve('');
     }
+  });
+
+  let tunnel: HostTunnelSession | null = null;
+  let tunnelSource = '';
+  let tunnelReason = '';
+  if (shouldUseTunnel) {
+    const resolved = await resolveHostTunnelForRoom(roomId);
+    tunnel = resolved.session;
+    tunnelSource = resolved.source;
+    tunnelReason = resolved.reason || '';
   }
 
   if (!localUrl && !tunnel) {
-    return { ok: false, error: 'PC_ENGINE_OR_TUNNEL_NOT_CONNECTED' };
+    reportWorkClientDiag({ ...diagBase, stage: 'resolve_tunnel', reason: tunnelReason || 'TUNNEL_NOT_FOUND' });
+    return { ok: false, error: tunnelReason || 'PC_ENGINE_OR_TUNNEL_NOT_CONNECTED' };
   }
-  const base64Data = await new Promise<string>((resolve) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => resolve('');
-    reader.readAsDataURL(opts.file);
-  });
+  const base64Data = await base64Promise;
   if (!base64Data) {
+    reportWorkClientDiag({
+      ...diagBase,
+      stage: 'read_file',
+      reason: fileReadErrName ? `READ_FILE_FAILED:${fileReadErrName}` : 'READ_FILE_FAILED',
+    });
     return { ok: false, error: 'READ_FILE_FAILED' };
   }
 
@@ -1647,6 +1789,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     folderId: opts.folderId && opts.folderId !== 'all' ? opts.folderId : '',
     base64Data,
     author: opts.author || '',
+    ...(roomId ? { workRoom: roomId } : {}),
   });
 
   // 1) 내 PC 엔진 연결 시 로컬 S:\에 즉시 기록 (20초 타임아웃으로 무한 대기 원천 차단)
@@ -1674,79 +1817,96 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     }
   }
 
-  // 2) 초대 팀원 또는 모바일(방장·팀원 외부망 LTE 포함)인 경우 방장 PC 직통 HTTPS 터널로 전송해 방장 S:\에 즉시 반영
-  //    (고해상도 스마트폰 사진 LTE 전송 여유 35초 타임아웃 + 터널 회전·재기동 시 서버 최신 주소 재조회 후 자동 재시도)
+  // 2) 이 방 번호의 방장 PC 직통 HTTPS 터널로 전송 (실패 시 서버에서 이 방의 최신 주소를 다시 받아 1회 재시도)
   if (shouldUseTunnel && tunnel) {
-    let lastTunnelErr = '';
-    const pushToTunnel = async (ep: NonNullable<typeof tunnel>) => {
-      const tRes = await fetchWithTimeout(
-        `${ep.tunnelUrl}/__work/upload`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {}),
+    const attempts: Array<Record<string, unknown>> = [];
+    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string) => {
+      const t0 = Date.now();
+      let tunnelHost = '';
+      try {
+        tunnelHost = new URL(ep.tunnelUrl).host;
+      } catch {
+        tunnelHost = ep.tunnelUrl.slice(0, 60);
+      }
+      try {
+        const tRes = await fetchWithTimeout(
+          withWorkRoomQuery(`${ep.tunnelUrl}/__work/upload`, ep.roomId),
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {}),
+            },
+            body: bodyPayload,
           },
-          body: bodyPayload,
-        },
-        60000
-      );
-      if (!tRes.ok) {
-        lastTunnelErr = `HTTP_${tRes.status}`;
+          60000
+        );
+        const text = await tRes.text().catch(() => '');
+        let tj: { ok?: boolean; relPath?: string; sDrivePath?: string; error?: string } = {};
+        try {
+          tj = JSON.parse(text);
+        } catch {
+          /* non-json */
+        }
+        if (tRes.ok && tj?.ok) {
+          return tj as { ok: boolean; relPath?: string; sDrivePath?: string; error?: string };
+        }
+        attempts.push({
+          attempt: attemptTag,
+          tunnelHost,
+          sessionRoomId: ep.roomId,
+          httpStatus: tRes.status,
+          serverError: tj?.error || '',
+          bodyHead: tj?.error ? '' : text.slice(0, 120),
+          ms: Date.now() - t0,
+        });
+        return null;
+      } catch (err) {
+        attempts.push({
+          attempt: attemptTag,
+          tunnelHost,
+          sessionRoomId: ep.roomId,
+          httpStatus: 0,
+          networkError: err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 160) : String(err).slice(0, 160),
+          ms: Date.now() - t0,
+        });
         return null;
       }
-      const tj = (await tRes.json()) as {
-        ok: boolean;
-        relPath?: string;
-        sDrivePath?: string;
-        error?: string;
-      };
-      if (!tj?.ok) {
-        lastTunnelErr = tj?.error || 'TUNNEL_UPLOAD_REJECTED';
-        return null;
-      }
-      return tj;
     };
 
-    try {
-      const pushed = await pushToTunnel(tunnel);
-      if (pushed) {
-        return localResult?.ok ? localResult : pushed;
-      }
-    } catch (err) {
-      lastTunnelErr = err instanceof Error ? err.name || err.message : String(err);
-      /* retry once with refreshed tunnel URL below */
+    const pushed = await pushToTunnel(tunnel, `first:${tunnelSource}`);
+    if (pushed) {
+      return localResult?.ok ? localResult : pushed;
     }
 
-    if (opts.roomId && hasAuthenticatedHubAccountSession()) {
-      try {
-        const refreshed = await callGhostiServerBridge<{ hostTunnel?: WorkHostTunnelEndpointDto }>(
-          'work_get_room_state',
-          { roomId: opts.roomId }
-        );
-        const nextUrl = (refreshed.hostTunnel?.tunnelUrl || '').trim().replace(/\/+$/, '');
-        if (refreshed.ok && nextUrl) {
-          setActiveHostTunnelSession(opts.roomId, refreshed.hostTunnel);
-          const nextSession = getActiveHostTunnelSession();
-          if (nextSession) {
-            const retried = await pushToTunnel(nextSession).catch((err) => {
-              lastTunnelErr = err instanceof Error ? err.name || err.message : String(err);
-              return null;
-            });
-            if (retried) {
-              return localResult?.ok ? localResult : retried;
-            }
-          }
-        }
-      } catch {
-        /* fallback to localResult */
+    const refreshed = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
+    if (refreshed.session) {
+      const retried = await pushToTunnel(refreshed.session, 'retry:server');
+      if (retried) {
+        return localResult?.ok ? localResult : retried;
       }
+    } else {
+      attempts.push({ attempt: 'retry:resolve', reason: refreshed.reason || 'TUNNEL_NOT_FOUND' });
     }
-    if (!localResult && lastTunnelErr) {
-      return { ok: false, error: lastTunnelErr };
+
+    const last = attempts[attempts.length - 1] || {};
+    const lastErr =
+      String(last.serverError || '') ||
+      (last.httpStatus ? `HTTP_${last.httpStatus}` : '') ||
+      String(last.networkError || last.reason || 'TUNNEL_UPLOAD_FAILED');
+    reportWorkClientDiag({ ...diagBase, stage: 'tunnel_upload', attempts, finalError: lastErr });
+    if (!localResult?.ok) {
+      return { ok: false, error: lastErr };
     }
   }
 
+  if (!localResult?.ok) {
+    reportWorkClientDiag({
+      ...diagBase,
+      stage: 'local_upload',
+      finalError: localResult?.error || 'UPLOAD_FAILED',
+    });
+  }
   return localResult || { ok: false, error: 'UPLOAD_FAILED' };
 }
 
@@ -2235,67 +2395,40 @@ export async function downloadWorkFileOriginalWithMeta(
     }
   }
 
-  // 2순위: 방장 PC 상시 아웃바운드 HTTPS 직통 터널에서 직접 스트리밍 다운로드 (서버 저장 0 Byte)
-  if ((!activeHostTunnelSession || !activeHostTunnelSession.tunnelUrl) && opts?.roomId) {
-    const cachedEp = readCachedHostTunnelEndpointSync(opts.roomId);
-    if (cachedEp?.tunnelUrl) {
-      setActiveHostTunnelSession(opts.roomId, cachedEp);
-    } else if (hasAuthenticatedHubAccountSession()) {
-      try {
-        const fresh = await callGhostiServerBridge<{ hostTunnel?: WorkHostTunnelEndpointDto }>(
-          'work_get_room_state',
-          { roomId: opts.roomId }
-        );
-        if (fresh.ok && fresh.hostTunnel?.tunnelUrl) {
-          setActiveHostTunnelSession(opts.roomId, fresh.hostTunnel);
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-
-  const tryTunnelDownload = async (
-    ep: NonNullable<typeof activeHostTunnelSession>
-  ): Promise<WorkFileDownloadResult | null> => {
-    const directUrl = `${ep.tunnelUrl}/__work/download?relPath=${encodeURIComponent(doc.relPath)}${
-      ep.accessKey ? `&workKey=${encodeURIComponent(ep.accessKey)}` : ''
-    }`;
-    const res = await fetch(
+  // 2순위: '이 방 번호'에 등록된 방장 PC 직통 터널에서 직접 스트리밍 다운로드 (서버 저장 0 Byte · 다른 방 터널 대체 금지)
+  const tryTunnelDownload = async (ep: HostTunnelSession): Promise<WorkFileDownloadResult | null> => {
+    const baseUrl = withWorkRoomQuery(
       `${ep.tunnelUrl}/__work/download?relPath=${encodeURIComponent(doc.relPath)}`,
-      {
-        method: 'GET',
-        headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
-      }
+      ep.roomId
     );
+    const directUrl = `${baseUrl}${ep.accessKey ? `&workKey=${encodeURIComponent(ep.accessKey)}` : ''}`;
+    const res = await fetch(baseUrl, {
+      method: 'GET',
+      headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
+    });
     if (!res.ok) return null;
     const blob = await readResponseBlobWithProgress(res, doc.byteSize, opts?.onProgress);
     return deliverDownloadedWorkBlobToDevice(blob, doc, directUrl);
   };
 
-  if (activeHostTunnelSession?.tunnelUrl) {
+  const dlRoomId = (opts?.roomId || '').trim();
+  const firstEp = dlRoomId
+    ? (await resolveHostTunnelForRoom(dlRoomId)).session
+    : activeHostTunnelSession?.tunnelUrl
+    ? activeHostTunnelSession
+    : null;
+  if (firstEp) {
     try {
-      const firstTry = await tryTunnelDownload(activeHostTunnelSession);
+      const firstTry = await tryTunnelDownload(firstEp);
       if (firstTry?.ok) return firstTry;
     } catch {
       /* refresh tunnel below */
     }
-    if (opts?.roomId && hasAuthenticatedHubAccountSession()) {
-      try {
-        const fresh = await callGhostiServerBridge<{ hostTunnel?: WorkHostTunnelEndpointDto }>(
-          'work_get_room_state',
-          { roomId: opts.roomId }
-        );
-        if (fresh.ok && fresh.hostTunnel?.tunnelUrl) {
-          setActiveHostTunnelSession(opts.roomId, fresh.hostTunnel);
-          const nextEp = getActiveHostTunnelSession();
-          if (nextEp) {
-            const secondTry = await tryTunnelDownload(nextEp).catch(() => null);
-            if (secondTry?.ok) return secondTry;
-          }
-        }
-      } catch {
-        /* fallback below */
+    if (dlRoomId) {
+      const refreshed = await resolveHostTunnelForRoom(dlRoomId, { forceRefresh: true });
+      if (refreshed.session) {
+        const secondTry = await tryTunnelDownload(refreshed.session).catch(() => null);
+        if (secondTry?.ok) return secondTry;
       }
     }
   }
