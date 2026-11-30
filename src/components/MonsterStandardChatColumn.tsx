@@ -120,7 +120,8 @@ const SECRETARY_FIRST_CARE_QUERY = '요즘 컴퓨터가 좀 느린데 내 사양
 const completedSecretaryAnimIds = new Set<string>();
 
 function renderFormattedSecretaryLine(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g);
+  const safeLine = typeof text === 'string' ? text : String(text ?? '');
+  const parts = safeLine.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
@@ -144,7 +145,8 @@ function renderFormattedSecretaryLine(text: string): React.ReactNode {
 }
 
 function splitSecretarySentences(raw: string): string[] {
-  const lines = raw.split('\n');
+  const safeRaw = typeof raw === 'string' ? raw : String(raw ?? '');
+  const lines = safeRaw.split('\n');
   const out: string[] = [];
   for (const line of lines) {
     const trimmed = line.trim();
@@ -176,7 +178,8 @@ const AnimatedSecretaryText: React.FC<{
   onProgressScroll?: () => void;
   onComplete?: () => void;
 }> = ({ messageId, text, onProgressScroll, onComplete }) => {
-  const sentences = React.useMemo(() => splitSecretarySentences(text), [text]);
+  const safeText = typeof text === 'string' ? text : String(text ?? '');
+  const sentences = React.useMemo(() => splitSecretarySentences(safeText), [safeText]);
   const alreadyDone =
     completedSecretaryAnimIds.has(messageId) ||
     (typeof window !== 'undefined' &&
@@ -186,6 +189,7 @@ const AnimatedSecretaryText: React.FC<{
     alreadyDone ? sentences.length : 1
   );
   const [done, setDone] = useState<boolean>(alreadyDone);
+  const didNotifyCompleteRef = useRef<boolean>(alreadyDone);
 
   // 부모 리렌더(타이핑·플레이스홀더 롤링 등)로 콜백 참조가 바뀌어도 타이머가 절대 취소되지 않도록 ref로 보관
   const onProgressScrollRef = useRef(onProgressScroll);
@@ -201,17 +205,21 @@ const AnimatedSecretaryText: React.FC<{
       setVisibleCount(sentences.length);
       setDone(true);
     }
-  });
+  }, [done, messageId, sentences.length]);
 
   useEffect(() => {
     if (done) {
       completedSecretaryAnimIds.add(messageId);
-      onCompleteRef.current?.();
+      if (!didNotifyCompleteRef.current) {
+        didNotifyCompleteRef.current = true;
+        onCompleteRef.current?.();
+      }
       return;
     }
     if (visibleCount >= sentences.length) {
       const finishTimer = window.setTimeout(() => {
         completedSecretaryAnimIds.add(messageId);
+        didNotifyCompleteRef.current = true;
         setDone(true);
         onProgressScrollRef.current?.();
         onCompleteRef.current?.();
@@ -232,6 +240,7 @@ const AnimatedSecretaryText: React.FC<{
   const handleSkip = () => {
     if (done) return;
     completedSecretaryAnimIds.add(messageId);
+    didNotifyCompleteRef.current = true;
     setVisibleCount(sentences.length);
     setDone(true);
     onProgressScrollRef.current?.();
@@ -241,7 +250,7 @@ const AnimatedSecretaryText: React.FC<{
   if (done) {
     return (
       <div className="space-y-1">
-        {text.split('\n').map((line, idx) =>
+        {safeText.split('\n').map((line, idx) =>
           line.trim() === '' ? (
             <div key={idx} className="h-2" />
           ) : (
