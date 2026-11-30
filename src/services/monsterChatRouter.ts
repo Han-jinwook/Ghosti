@@ -5119,10 +5119,63 @@ export async function processUnifiedMonsterChatQuery(params: {
         }
       );
     } else {
-      if (ttsEnabled) void speakWithHyunsuOrSunhi(factAnswerKo, 'sunhi_doc_reader');
+      const docTitle = matchedDoc?.title || matchedDoc?.fileName || voiceDocCmd.targetDocKeyword || '문서';
+      const rawBody = (matchedDoc?.extractedText || fullText || factAnswerKo || '').trim();
+
+      // [Zero-LLM 로컬 구조화 3줄 요약 폴백]: 본문 원문 통째 덤프 방지 — 금액·일자·핵심 항목 위주 3줄 발췌
+      const buildLocalThreeLineSummary = (title: string, body: string): string => {
+        const lines = body
+          .split(/[\r\n]+|(?<=[.!?。])\s+/)
+          .map((s) => s.replace(/\s+/g, ' ').trim())
+          .filter((s) => s.length >= 6 && !/^[-_=*#|]{3,}$/.test(s));
+        const uniqueLines: string[] = [];
+        for (const l of lines) {
+          if (!uniqueLines.some((u) => u === l || u.includes(l) || l.includes(u))) {
+            uniqueLines.push(l.length > 90 ? `${l.slice(0, 88)}…` : l);
+          }
+        }
+        const priorityMoney = uniqueLines.find((l) => /총액|합계|공급가액|부가세|보증금|월세|단가|금액|원\b|\d{1,3}(?:,\d{3})+/.test(l));
+        const priorityDateOrParty = uniqueLines.find((l) => l !== priorityMoney && /일자|날짜|기간|수신|발신|거래처|주식회사|\(주\)|계약|견적|20\d{2}/.test(l));
+        const picked: string[] = [];
+        if (priorityDateOrParty) picked.push(priorityDateOrParty);
+        if (priorityMoney) picked.push(priorityMoney);
+        for (const l of uniqueLines) {
+          if (picked.length >= 3) break;
+          if (!picked.includes(l)) picked.push(l);
+        }
+        if (picked.length === 0) {
+          return `1️⃣ 문서명: ${title}\n2️⃣ 본문에서 요약할 텍스트가 충분하지 않습니다.\n3️⃣ [2. 귀신검색]에서 원본 파일을 직접 열어 확인해 주세요.`;
+        }
+        const emojis = ['1️⃣', '2️⃣', '3️⃣'];
+        return picked.slice(0, 3).map((line, i) => `${emojis[i]} ${line}`).join('\n');
+      };
+
+      let summaryText = '';
+      if (rawBody.length >= 20) {
+        const llmPrompt =
+          `너는 한국어 문서 핵심 요약 비서다. 아래 문서('${docTitle}') 본문을 파악해 핵심 내용만 정확히 3줄로 요약하라.\n` +
+          `규칙:\n` +
+          `- 원문을 그대로 복사하지 말고, 핵심 사실(① 문서 대상/일자, ② 핵심 금액/조건, ③ 주요 품목/특약) 위주로 자연스럽게 요약\n` +
+          `- 반드시 '1️⃣ ...', '2️⃣ ...', '3️⃣ ...' 형식의 3줄만 출력 (불필요한 인사말·서론 금지)\n\n` +
+          `[문서 본문]\n${rawBody.slice(0, 2400)}`;
+        try {
+          const llmRes = await callMonsterLlmGateway(llmPrompt, 6500);
+          if (llmRes.ok && llmRes.text && llmRes.text.trim().length >= 15) {
+            summaryText = llmRes.text.trim();
+          }
+        } catch {
+          /* fallback below */
+        }
+      }
+      if (!summaryText) {
+        summaryText = buildLocalThreeLineSummary(docTitle, rawBody);
+      }
+
+      const spokenSummary = `${docTitle} 핵심 3줄 요약입니다. ${summaryText.replace(/[1️⃣2️⃣3️⃣•*#]/g, ' ').replace(/\s+/g, ' ').trim()}`;
+      if (ttsEnabled) void speakWithHyunsuOrSunhi(spokenSummary, 'sunhi_doc_reader');
       return reply(
         sourceTab,
-        ` **[양방향 자동 토스  스마트 서류함 요약 낭독]**\n ${factAnswerKo}`,
+        `📋 **[${docTitle} — 핵심 3줄 요약]**\n${summaryText}`,
         {
           cardKind: 'SEARCH_ROUTING',
           searchKeyword: matchedDoc?.title || voiceDocCmd.targetDocKeyword,
