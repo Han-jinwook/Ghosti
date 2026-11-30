@@ -358,7 +358,9 @@ export function searchLocalDocumentFiles(
     .map((doc) => {
       const fileNameStemRaw = String(doc.fileName || '').replace(/\.[^.]+$/, '');
       const titleAndNameRaw = `${doc.title || ''} ${fileNameStemRaw} ${doc.fileName || ''} ${doc.categoryBadge || ''}`;
-      const kwTextRaw = (doc.keywords || []).join(' ');
+      // 실제 로컬 PC/구글드라이브 문서는 부모 폴더명이 섞인 keywords 대신 파일명·제목·실제 본문(extractedText)으로만 정밀 매칭!
+      const isRealLocalDoc = Boolean(doc.path || String(doc.id || '').startsWith('local_doc_'));
+      const kwTextRaw = isRealLocalDoc ? '' : (doc.keywords || []).join(' ');
       const bodyTextRaw = doc.extractedText || '';
       const corpusRaw = `${titleAndNameRaw} ${kwTextRaw} ${bodyTextRaw}`;
       const fileNameStems = extractKoStems(fileNameStemRaw);

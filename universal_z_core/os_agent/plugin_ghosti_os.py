@@ -4211,7 +4211,7 @@ def _list_local_docs_unlocked() -> Dict[str, Any]:
             norm_ext, badge = ext_badge_map.get(ext_low, ("DOC", "📄 로컬 문서 파일"))
             kw_tokens = [
                 w
-                for w in re.split(r"[\s_\-.,()\[\]]+", f"{stem} {stem_expanded} {d.name} {extracted[:360]}")
+                for w in re.split(r"[\s_\-.,()\[\]]+", f"{stem} {stem_expanded} {extracted[:360]}")
                 if len(w) >= 2
             ][:26]
             doc_hash = hashlib.sha1(resolved_low.encode("utf-8", errors="ignore")).hexdigest()[:8]
