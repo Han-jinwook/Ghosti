@@ -268,16 +268,16 @@
 
 ---
 
-### 🚨 [멀린님 절대 지침: Z-코어 수정 시 원격 SSH 직결 배포 완전 폐지 — 오직 GitHub Releases 단일 자동 업데이트 파이프라인 (사내 45초 / 일반 유저 1시간) (2026-11-28 개정)]
+### 🚨 [멀린님 절대 지침: Z-코어 수정 시 원격 SSH 직결 배포 완전 폐지 — 오직 GitHub Releases 단일 자동 업데이트 파이프라인 (웹 활성 1분 / 사내 백그라운드 5분 / 일반 유저 1시간) (2026-11-30 개정)]
 
 1. **원격 SSH 직결 배포(Track A) 영구 폐지 & GitHub Releases 단일 파이프라인 통일**:
 
    - `universal_z_core/` 내 데몬·플러그인·OS 제어 로직을 수정해 배포할 때, 에이전트가 `1~5호컴` 원격 PC에 SSH/SCP로 파일을 직접 찔러넣거나 강제 재기동하는 행위를 **영구 금지**합니다.
    - 반드시 `python d:\Ghosti\universal_z_core\deploy_z_core_cluster.py`를 실행하여 **MS 공인 코드서명(`sundream-public-cert`) 빌드 + GitHub Releases(`z-core-latest/Merlin_Z_Core.zip`) 업로드 + `public/z_core_version.json` & `zCoreBridge.ts` 동기화** 단일 파이프라인으로만 릴리즈합니다.
 
-2. **상주 엔진 자율 감지 주기 (사내 개발·QA PC `45초` / 일반 유저 PC `1시간`)**:
+2. **상주 엔진 자율 감지 주기 (웹 활성 탭 무새로고침 `60초(1분)` / 사내 개발·QA PC 백그라운드 `5분(300초)` / 일반 유저 PC `1시간`)**:
 
-   - 엔진이 설치된 모든 PC는 웹 화면(`https://ghosti.sundreamer.app`)이 열려 있으면 즉시(15~35초 내) 자동 업데이트되며, 브라우저를 열지 않은 백그라운드 상주 상태에서도 자체 버전 감지기(`start_periodic_remote_version_watcher`)가 **사내 1~6호컴은 `45초` 주기**, **일반 외부 고객 PC는 `1시간(3600초)` 주기**로 스스로 감지해 100% 자연스럽게 3초 무소음 자동 업데이트(`/__merlin/self-update`)를 완결합니다.
+   - 엔진이 설치된 모든 PC는 웹 화면(`https://ghosti.sundreamer.app`) 접속·새로고침 시 즉시(15~25초 내), 그리고 **웹을 새로고침(`F5`)하지 않고 띄워만 둔 상태에서도 웹 브릿지(`zCoreBridge.ts` `refreshRemoteLatestVersionIfNeeded`)가 `60초(1분)` 주기로 `/z_core_version.json`을 실시간 감지하여 즉시 자동 업데이트**를 트리거합니다. 브라우저를 닫아둔 백그라운드 상주 상태에서는 자체 버전 감지기(`start_periodic_remote_version_watcher`)가 Windows Defender 오탐 방지를 위해 **사내 1~6호컴은 `5분(300초)` 주기**, **일반 외부 고객 PC는 `1시간(3600초)` 주기**로 스스로 감지해 서명된 `.exe --replace` 직결 핸드오프(`updater.bat` 영구 폐지)로 무소음 자동 업데이트(`/__merlin/self-update`)를 완결합니다.
 
 ---
 
@@ -406,7 +406,7 @@
 ### 📱 [전사·노션 QA 3단 공식 호칭 엄격 분리 · GitHub Releases 단일 자동 업데이트 의무 · 모바일 OS별 영구 규칙 · iOS TestFlight 무제한 무료 Public 전용 러너 (2026-11-28 최신화)]
 
 1. **🏷️ 전사·노션 QA 3단 공식 호칭 엄격 분리 (모바일을 ‘엔진’이라 부르는 것 영구 금지)**:
-   - **① `PC 엔진` (`Z코어`)**: `Merlin_Z_Core.exe` (`127.0.0.1:5199`, 현행 `v2.13.89`, Microsoft Artifact Signing `sundream-public-cert` `https://krc.codesigning.azure.net/` 공인 코드서명 적용) — PC 로컬 기능(PP-OCRv5, PDFium/HWP 해독, `Ctrl+0` 귀신검색창/귀신Key, `G:`/`S:` 드라이브, PC 보안절전·청소·휴지통 구출) 수정 시 버전업하며, **`1·2·3·4귀신` 전원 버전업 때마다 테스터에게 직접 다운받으라고 안내하거나 원격 PC에 SSH로 파일을 직결 덮어쓰는 것을 영구 금지하고, 반드시 `python universal_z_core/deploy_z_core_cluster.py`로 MS 공인 서명 빌드 + GitHub Releases(`z-core-latest/Merlin_Z_Core.zip`) 업로드 + `z_core_version.json` 동기화 단일 파이프라인만 수행합니다. 엔진이 설치된 모든 PC는 외부 SSH 개입 없이 웹앱 접속 시 즉시(15~35초 내) 또는 백그라운드 상주 감지기(`start_periodic_remote_version_watcher`: 사내 1~6호컴 `45초` 주기 / 일반 유저 PC `1시간` 주기)를 통해 스스로 백그라운드 무소음 자동 업데이트(`/__merlin/self-update`)를 완결**합니다.
+   - **① `PC 엔진` (`Z코어`)**: `Merlin_Z_Core.exe` (`127.0.0.1:5199`, 현행 `v2.14.57`, Microsoft Artifact Signing `sundream-public-cert` `https://krc.codesigning.azure.net/` 공인 코드서명 적용) — PC 로컬 기능(PP-OCRv5, PDFium/HWP 해독, `Ctrl+0` 귀신검색창/귀신Key, `G:`/`S:` 드라이브, PC 보안절전·청소·휴지통 구출) 수정 시 버전업하며, **`1·2·3·4귀신` 전원 버전업 때마다 테스터에게 직접 다운받으라고 안내하거나 원격 PC에 SSH로 파일을 직결 덮어쓰는 것을 영구 금지하고, 반드시 `python universal_z_core/deploy_z_core_cluster.py`로 MS 공인 서명 빌드 + GitHub Releases(`z-core-latest/Merlin_Z_Core.zip`) 업로드 + `z_core_version.json` 동기화 단일 파이프라인만 수행합니다. 엔진이 설치된 모든 PC는 외부 SSH 개입 없이 웹앱 접속 시 즉시(15~25초 내), 웹 화면을 새로고침 없이 켜둔 상태에서는 `60초(1분)` 주기 실시간 버전 감지(`refreshRemoteLatestVersionIfNeeded`), 또는 백그라운드 상주 감지기(`start_periodic_remote_version_watcher`: 사내 1~6호컴 `5분(300초)` 주기 / 일반 유저 PC `1시간` 주기)를 통해 스스로 백그라운드 무소음 자동 업데이트(`/__merlin/self-update`)를 완결**합니다.
    - **② `웹 화면` (`웹 UI`)**: `https://ghosti.sundreamer.app` — 일반 UI 디자인, 문구, 채팅 라우터, 공유방 화면 수정 시 (`git push` 즉시 반영).
    - **③ `모바일 앱` (`안드로이드 앱` / `아이폰 앱`)**: 안드로이드 앱(`.aab`, Google Play) 및 아이폰 앱(`.ipa`, Apple TestFlight · Apple ID `6836307976` · `app.sundreamer.ghosti`) — 양대 스토어 1:1 동일 버전 라임 통일 (현행 `1.0.54 (54)`~`1.0.55 (55)`~, 사소한 UI/로직 수정은 모아서 배치 출시). 노션 카드에 GitHub `.apk` 수동 다운로드 링크 기재 영구 금지.
 2. **📱 안드로이드 앱 vs 🍎 아이폰 앱 영구 확정 스펙 (임시 심사 분기 없음 · QA = 정식 출시 100% 동일 고정, `ghosti-guide.html#sec-menus` 박제)**:
@@ -456,10 +456,10 @@
 
 ---
 
-### 🚀 [Z-코어 원격 SSH 직결 배포 완전 폐지 · GitHub Releases 단일 자동 업데이트(사내 `45초` / 일반 유저 `1시간`) · Wave 1 `귀신Key` 하드락 철칙 (2026-11-28 멀린님 확정)]
+### 🚀 [Z-코어 원격 SSH 직결 배포 완전 폐지 · GitHub Releases 단일 자동 업데이트(웹 활성 `1분` / 사내 백그라운드 `5분` / 일반 유저 `1시간`) · Wave 1 `귀신Key` 하드락 철칙 (2026-11-30 최신화)]
 
 - **🚨 원격 SSH 직결 배포 완전 폐지 & 전 기기 버전 100% 동일 유지 절대 철칙**: 어느 귀신이든 Z-코어(`CORE_VERSION`)를 수정·버전업할 때 로컬 코드만 커밋하고 끝내거나 2·3·4호컴 등에 SSH/SCP로 파일을 직접 찔러넣는 행위를 영구 금지합니다. 반드시 `python universal_z_core/deploy_z_core_cluster.py`를 실행해 **MS 공인 서명 빌드 + GitHub Releases(`z-core-latest/Merlin_Z_Core.zip`) 업로드 + `z_core_version.json` 동기화까지 한 세트로 완결**하여 사내 1~6호컴과 일반 유저 PC 모두가 단 하나의 릴리즈만 바라보게 합니다.
-- **① 엔진이 설치된 모든 PC의 단일 자율 자동 업데이트 (사내 `45초` / 일반 유저 `1시간`)**: Z-코어 엔진이 깔려 있는 모든 PC는 외부 SSH 개입 없이 ① 웹 화면이 열려 있으면 즉시(15~35초 내), ② 브라우저를 열지 않은 백그라운드 상주 상태에서는 자체 버전 감지기(`start_periodic_remote_version_watcher`: **사내 1~6호컴 `45초` 주기 / 일반 외부 유저 PC `1시간(3600초)` 주기**, 실패 시에도 루프 무중단 재시도)가 업버전을 감지하는 즉시 스스로 GitHub Releases(`z-core-latest/Merlin_Z_Core.zip`)에서 새 빌드를 받아 3초 무소음 자동 업데이트(`/__merlin/self-update`)를 완결합니다.
+- **① 엔진이 설치된 모든 PC의 단일 자율 자동 업데이트 (웹 활성 `1분` / 사내 백그라운드 `5분` / 일반 유저 `1시간`)**: Z-코어 엔진이 깔려 있는 모든 PC는 외부 SSH 개입 없이 ① 웹 화면 접속·새로고침 시 즉시(15~25초 내), ② 웹 화면을 새로고침(`F5`) 없이 띄워둔 상태에서는 웹 브릿지(`zCoreBridge.ts`)의 **`60초(1분)` 주기 `/z_core_version.json` 실시간 조회**, ③ 브라우저를 닫은 백그라운드 상주 상태에서는 자체 버전 감지기(`start_periodic_remote_version_watcher`: **사내 1~6호컴 `5분(300초)` 주기 / 일반 외부 유저 PC `1시간(3600초)` 주기**, 실패 시에도 루프 무중단 재시도)가 업버전을 감지하는 즉시 스스로 GitHub Releases(`z-core-latest/Merlin_Z_Core.zip`)에서 새 빌드를 받아 서명된 `.exe --replace` 직결 핸드오프(`updater.bat` 영구 폐지)로 무소음 자동 업데이트(`/__merlin/self-update`)를 완결합니다.
 - **② Wave 1 `귀신Key` (구 귀신창) 하드락 & 자가업데이트 무소음 보장**: Wave 1 본체 출격 기간에는 Wave 2로 분리된 `귀신Key`(순차복붙·다림질·한영 자동변환·상용구·단축키 1~5번) 플러그를 하드락(`is_ghostkey_active_mode() -> False`)으로 완전 분리하여 복사(`Ctrl+C`)나 한영 타이핑 시 일절 개입·팝업·효과음이 나지 않게 하며, 자가업데이트·재기동 시에도 귀신소리가 절대 울리지 않도록 무소음 가드를 유지합니다.
 - **③ 구버전 잔재 정리는 하드코딩 목록 없이 ‘일반화된 단일 SSOT 규칙(`_self_purge_legacy_conflicts`)’으로만 수행**: 상용 Z-코어에 특정 구버전 이름 목록을 하드코딩하거나 8초마다 프로세스를 뒤지는 방어 코드를 넣는 것을 영구 금지합니다. 새 버전 Z-코어 기동 시 1회 실행되는 `_self_purge_legacy_conflicts()`에서 **정식 설치 경로(`%LOCALAPPDATA%\Programs\MerlinFamily\Merlin_Z_Core_Setup.exe`) 및 현재 프로세스 트리를 제외한 모든 타 경로/이전 버전 프로세스, 설치·임시 폴더 내 백업·스테이징 찌꺼기(`_bak_dir`, `_staging_dir`, `*.zombie_*`, `*.old.*`, `*.bak.*`), 구형 자동실행 항목을 이름·버전 불문 일반화 규칙 1개로 자동 정리**합니다.
 - **④ `[1귀신]` 매일 체크인 시 1~6호컴 전 클러스터 엔진 버전 일치 & 구버전 충돌 유무 자동 전수점검 의무**: Z-코어 총괄인 `1귀신`은 매일 체크인할 때마다(`python z_core_watcher.py --role 1` 내장 `_audit_cluster_zcore_version_parity()` 자동 실행) **1~6호컴 전 컴퓨터의 실시간 Z-코어 버전(`5199/__merlin/health`)이 최신 릴리즈(`public/z_core_version.json`)와 일치하는지, 그리고 타 경로 구버전 프로세스 충돌이 없는지 전수 확인하여 체크인 첫 보고에 반드시 포함**합니다.

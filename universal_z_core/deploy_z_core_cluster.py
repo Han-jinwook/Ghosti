@@ -345,14 +345,14 @@ def main():
     - 에이전트가 원격 PC(1~5호컴)에 SSH/SCP로 파일을 직접 찔러넣거나 강제 트리거하는 코드를 전면 폐지합니다.
     - 오직 MS 공인 코드서명(`sundream-public-cert`) 빌드 + GitHub Releases(`z-core-latest/Merlin_Z_Core.zip`) 업로드 +
       `public/z_core_version.json` & `zCoreBridge.ts` 동기화 단 1개의 파이프라인만 수행합니다.
-    - 엔진이 설치된 모든 PC는 웹 화면이 열려 있으면 즉시(15~35초 내), 백그라운드 상주 상태에서는
-      자체 버전 감지기(사내 1~6호컴 45초 주기 / 일반 유저 PC 1시간 주기)가 스스로 감지해 100% 자연스럽게 자동 업데이트합니다.
+    - 엔진이 설치된 모든 PC는 웹 화면 접속 시 즉시(15~25초 내), 웹 화면을 새로고침 없이 켜둔 상태에서는 1분 주기,
+      백그라운드 상주 상태에서는 자체 버전 감지기(사내 1~6호컴 5분 주기 / 일반 유저 PC 1시간 주기)가 스스로 감지해 100% 자연스럽게 자동 업데이트합니다.
     """
     with acquire_global_zcore_deploy_lock():
         src_changed = bool(sync_internal_z_core_mirrors())
         core_ver = ensure_release_zip_and_bridge_synced(force_rebuild=src_changed)
         log(f"🌐 [단일 GitHub Releases 자동 업데이트 파이프라인] Z-Core v{core_ver} 릴리즈 업로드 완료!")
-        log("   ↳ 원격 SSH 직결 개입 0% — 1~6호컴(45초 주기/웹 즉시) 및 모든 유저 PC(1시간 주기/웹 즉시)가 스스로 감지해 자동 업데이트합니다.")
+        log("   ↳ 원격 SSH 직결 개입 0% — 웹 활성(1분 주기/새로고침 즉시), 1~6호컴 백그라운드(5분 주기) 및 모든 유저 PC(1시간 주기)가 스스로 감지해 자동 업데이트합니다.")
 
 
 if __name__ == "__main__":

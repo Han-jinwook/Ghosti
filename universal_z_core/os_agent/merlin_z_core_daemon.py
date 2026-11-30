@@ -2146,8 +2146,8 @@ def _is_remote_version_newer(remote_ver: str, local_ver: str) -> bool:
 
 def _is_internal_dev_or_qa_machine() -> bool:
     """사내 개발·QA 테스트용 1~6호컴인지 판별합니다.
-    - 사내 PC: 45초 주기 초고속 버전 감지 (릴리즈 업로드 후 1분 내 전 기기 무소음 자동 업데이트)
-    - 일반 유저 PC: 1시간(3600초) 주기 백그라운드 감지 (웹 접속 시에는 즉시 감지)
+    - 사내 PC: 5분(300초) 주기 버전 감지 (Windows Defender 오탐 0% + 웹 활성 탭 1분 주기 병행)
+    - 일반 유저 PC: 1시간(3600초) 주기 백그라운드 감지 (웹 접속 시 즉시 / 웹 활성 탭 1분 주기 감지)
     """
     try:
         comp = (os.environ.get("COMPUTERNAME") or "").strip().upper()
@@ -2170,7 +2170,7 @@ def _is_internal_dev_or_qa_machine() -> bool:
 def start_periodic_remote_version_watcher() -> None:
     """브라우저를 열지 않은 상태에서도 설치된 상주 Z-코어(.exe)가 스스로 원격 최신 버전을 주기 감지해
     누구의 개입 없이도 GitHub Releases에서 즉시 무소음 자동 업데이트합니다.
-    - 사내 개발·QA PC (1~6호컴): 45초 주기
+    - 사내 개발·QA PC (1~6호컴): 5분(300초) 주기
     - 일반 외부 유저 PC: 1시간(3600초) 주기
     """
     if not getattr(sys, "frozen", False):
