@@ -1243,9 +1243,11 @@ export async function executeTextSearch(
   let hubRefVecs: Float32Array[] = [];
   let nonAnimalAnchorVecs: Float32Array[] = [];
   if (activePhotos.some((p) => p.vec && p.vec.length === DEFAULT_DIM)) {
-    [queryVecs, hubRefVecs, nonAnimalAnchorVecs] = await Promise.all([      encodeMultimodalSearchQueryVecs(qRaw, 4200),
+    const vecTimeoutMs = isTextBoundPhotoQuery || isTrashOrDocQuery ? 320 : 900;
+    [queryVecs, hubRefVecs, nonAnimalAnchorVecs] = await Promise.all([
+      encodeMultimodalSearchQueryVecs(qRaw, vecTimeoutMs),
       ensureHubnessReferenceVecsLoaded(),
-      isAnimalOnlyPhotoQuery ? getContrastiveNonAnimalAnchorVecs(900) : Promise.resolve([]),
+      isAnimalOnlyPhotoQuery ? getContrastiveNonAnimalAnchorVecs(600) : Promise.resolve([]),
     ]);
   }
   const embedMs = +(performance.now() - t0).toFixed(1);

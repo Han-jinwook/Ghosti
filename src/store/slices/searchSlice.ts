@@ -1342,6 +1342,24 @@ export const createSearchSlice: StateCreator<
     }
     const instantVaultPhotos = Array.from(instantVaultMap.values());
 
+    // 사진(searchResults) 개수도 동영상·문서와 똑같이 0.001초 만에 즉시 반영되도록 1차 어휘 매칭 즉시 계산
+    const instantPhotoResults: SearchResultItem[] = [];
+    if (!isPureBrowseVideoIntent && !isPureBrowseDocIntent && rawTokens.length > 0) {
+      for (const p of photosForSearch) {
+        if (p.quarantined) continue;
+        const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
+        const corpus = `${rawBaseName} ${p.name} ${p.tags.join(' ')} ${(p.keywordsKo || []).join(' ')} ${p.captionKo ?? ''} ${p.locationKo ?? ''}`.toLowerCase();
+        if (rawTokens.every((tk) => corpus.includes(tk))) {
+          instantPhotoResults.push({
+            photo: p,
+            score: 0.94,
+            matchPercentage: 96,
+            matchedBy: 'text-direct',
+          });
+        }
+      }
+    }
+
     const instantVideoLexical =
       isExplicitPhotoOnlyQuery || sharedMode
         ? []
@@ -1375,6 +1393,7 @@ export const createSearchSlice: StateCreator<
       searchSpace: immediateSpace,
       hasExecutedUserSearch: true,
       activeQuery: query,
+      searchResults: instantPhotoResults,
       matchedLocalDocs: instantDocMatches,
       matchedVaultPhotos: instantVaultPhotos,
       matchedVideoScenes: instantVideoLexical,
