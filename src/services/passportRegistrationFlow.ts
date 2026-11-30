@@ -307,7 +307,26 @@ export function pendingCutsFor(c: FaceMemberCluster, st: PassportRegState): Year
   return out;
 }
 
-/** 여권에 등록된 시기별 사진 (프로필 표시용 — 클러스터 컷 + 영구 보존된 확정 스냅샷 통합) */
+/** 여권에 등록된 시기별 사진 (프로필 표시용 — 클러스터 컷 + 영구 보존된 확정 스냅샷 통합 · 시기 바구니당 최대 5장 상한 보장) */
+export function enforceTimelineBucketCap(
+  cuts: YearlyFaceBestCut[],
+  spanYears: 10 | 5 = 10,
+  anchorYearHint?: number
+): YearlyFaceBestCut[] {
+  if (cuts.length <= 5) return cuts;
+  const anchorYear = anchorYearHint || cuts[0]?.year || new Date().getFullYear();
+  const countByBucket = new Map<number, number>();
+  const out: YearlyFaceBestCut[] = [];
+  for (const cut of cuts) {
+    const bIdx = Math.max(0, Math.floor((anchorYear - (cut.year || anchorYear)) / spanYears));
+    const cur = countByBucket.get(bIdx) || 0;
+    if (cur >= 5) continue;
+    countByBucket.set(bIdx, cur + 1);
+    out.push(cut);
+  }
+  return out;
+}
+
 export function confirmedCutsFor(c: FaceMemberCluster, st: PassportRegState): YearlyFaceBestCut[] {
   const confirmed = new Set(st.confirmedKeys);
   const rejected = new Set(st.rejectedKeys);
@@ -321,8 +340,10 @@ export function confirmedCutsFor(c: FaceMemberCluster, st: PassportRegState): Ye
     const k = cutKey(c.clusterId, cut);
     return confirmed.has(k) && !rejected.has(k);
   });
+  const spanYears: 10 | 5 = c.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
+  const anchorYear = c.timelineBucket?.anchorCreationYear || c.representativeYear || new Date().getFullYear();
   if (c.clusterId !== st.selfClusterId || !Array.isArray(st.confirmedSelfCuts) || st.confirmedSelfCuts.length === 0) {
-    return fromCluster;
+    return enforceTimelineBucketCap(fromCluster, spanYears, anchorYear);
   }
   const seen = new Set(fromCluster.map((cut) => cut.representativePhoto).filter(Boolean));
   const merged = [...fromCluster];
@@ -332,7 +353,11 @@ export function confirmedCutsFor(c: FaceMemberCluster, st: PassportRegState): Ye
     seen.add(pName);
     merged.push(snap);
   }
-  return merged.sort((a, b) => b.year - a.year);
+  return enforceTimelineBucketCap(
+    merged.sort((a, b) => b.year - a.year),
+    spanYears,
+    anchorYear
+  );
 }
 
 export function findSelfCluster(st = loadPassportRegState()): FaceMemberCluster | null {
@@ -409,7 +434,7 @@ export function getConfirmedSelfPassportView(): {
   let cuts = selfCluster ? confirmedCutsFor(selfCluster, freshSt) : [];
 
   if (cuts.length === 0 && Array.isArray(freshSt.confirmedSelfCuts) && freshSt.confirmedSelfCuts.length > 0) {
-    cuts = [...freshSt.confirmedSelfCuts].sort((a, b) => b.year - a.year);
+    cuts = enforceTimelineBucketCap([...freshSt.confirmedSelfCuts].sort((a, b) => b.year - a.year), 10);
   }
 
   // 구버전(confirmedSelfCuts 도입 직전)에 등록해 confirmedKeys만 남아 있는 경우 자동 복구 및 영구 백필
@@ -798,9 +823,37 @@ export async function registerManualSelfPassportPhotoFile(
     const existingFamilyByName = allClusters.find(
       (c) => (c.registeredName || '').trim().toLowerCase() === familyName.toLowerCase()
     );
+    const existingFamilyCuts = existingFamilyByName ? confirmedCutsFor(existingFamilyByName, st) : [];
+    if (existingFamilyByName && existingFamilyCuts.length > 0 && existingFamilyByName.seedVecPreview?.length) {
+      const simWithExistingFamily = cosineSim128(extracted.embedding128, existingFamilyByName.seedVecPreview);
+      if (simWithExistingFamily < 0.42) {
+        const diffFaceErr = `선택하신 사진의 얼굴이 이미 등록된 '${familyName}'님 얼굴과 다르게 인식되었어요. 같은 가족 사진인지 확인하시거나, 다른 가족이라면 다른 이름을 입력해 등록해 주세요!`;
+        dispatchStatus({ phase: 'error', ok: false, message: diffFaceErr });
+        return { ok: false, matchedHiddenPhotoCount: 0, message: diffFaceErr };
+      }
+    }
+
+    const spanYearsFam = existingFamilyByName?.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
+    const anchorYearFam =
+      existingFamilyByName?.timelineBucket?.anchorCreationYear ||
+      existingFamilyByName?.representativeYear ||
+      extracted.year ||
+      new Date().getFullYear();
+    const bucketIdxOfFam = (yr: number) => Math.max(0, Math.floor((anchorYearFam - (yr || anchorYearFam)) / spanYearsFam));
+    const uploadBucketIdxFam = bucketIdxOfFam(extracted.year);
+    const currentBucketCutsFam = existingFamilyCuts.filter((c) => bucketIdxOfFam(c.year) === uploadBucketIdxFam);
+    if (currentBucketCutsFam.length >= 5) {
+      const limitErrFam = `'${familyName}'님의 해당 시기(${spanYearsFam}년 주기 바구니) 얼굴 인식키 슬롯 5장이 이미 모두 채워져 있어요. 기존 사진 중 1장을 먼저 휴지통 버튼으로 지운 뒤 새 사진을 추가해 주세요!`;
+      dispatchStatus({ phase: 'error', ok: false, message: limitErrFam });
+      return { ok: false, matchedHiddenPhotoCount: 0, message: limitErrFam };
+    }
+
+    // 수동 1장 추가 시 3장 이상 다른 인물 클러스터가 통째로 흡수되지 않도록, 미등록 1~2장 소규모 클러스터 중 고신뢰(>= 0.52) 동일 얼굴만 사진 파일로 연결하고 인식키 슬롯에는 유저가 선택한 사진 1장만 추가!
     const matchedSubClusters = allClusters.filter((c) => {
       if (existingFamilyByName && c.clusterId === existingFamilyByName.clusterId) return true;
-      return cosineSim128(extracted.embedding128, c.seedVecPreview) >= 0.43;
+      if (c.registeredName && c.registeredName.trim()) return false;
+      if ((c.matchedPhotoCount || 0) >= PASSPORT_MIN_FACE_PHOTOS_FOR_ASK && existingFamilyByName) return false;
+      return cosineSim128(extracted.embedding128, c.seedVecPreview) >= 0.52;
     });
     const matchedLocalByName = (curStore.photos || []).find(
       (p) => !p.quarantined && p.name.toLowerCase() === extracted.fileName.toLowerCase()
@@ -820,10 +873,17 @@ export async function registerManualSelfPassportPhotoFile(
       conditionTag: extracted.styleSlot,
       conditionShortKo: extracted.styleShortKo,
     };
-    const absorbedPhotoFiles = new Set<string>();
+    const absorbedPhotoFiles = new Set<string>(existingFamilyByName?.matchedPhotoFiles || []);
     if (matchedLocalByName?.name) absorbedPhotoFiles.add(matchedLocalByName.name);
     const absorbedCuts: YearlyFaceBestCut[] = [uploadedCut];
     const seenCutReps = new Set<string>([representativePhotoKey]);
+    for (const prevCut of existingFamilyCuts) {
+      const rk = prevCut.representativePhoto || `y${prevCut.year}`;
+      if (!seenCutReps.has(rk)) {
+        seenCutReps.add(rk);
+        absorbedCuts.push(prevCut);
+      }
+    }
     let hiddenMatchedNewPhotos = 0;
     const prevFamFiles = new Set(existingFamilyByName?.matchedPhotoFiles || []);
     for (const mc of matchedSubClusters) {
@@ -831,13 +891,6 @@ export async function registerManualSelfPassportPhotoFile(
         if (f) {
           if (!prevFamFiles.has(f)) hiddenMatchedNewPhotos += 1;
           absorbedPhotoFiles.add(f);
-        }
-      }
-      for (const cCut of clusterCuts(mc)) {
-        const rk = cCut.representativePhoto || `y${cCut.year}`;
-        if (!seenCutReps.has(rk)) {
-          seenCutReps.add(rk);
-          absorbedCuts.push(cCut);
         }
       }
     }
@@ -959,12 +1012,45 @@ export async function registerManualSelfPassportPhotoFile(
   }
 
   const existingSelf = findSelfCluster(st);
+  const existingSelfConfirmedCuts = existingSelf ? confirmedCutsFor(existingSelf, st) : st.confirmedSelfCuts || [];
   const allClusters = (curStore.faceClusters || []).filter((c) => !c.excludedAsPasserby);
 
-  // 업로드한 내 얼굴 128D 벡터와 유사도 >= 0.43 인 클러스터(1~2장 소수 등장 포함!) 전수 흡수
+  // 1) 이미 내 얼굴 인식키가 등록되어 있는 상태에서 [+ 내 기기에서 사진 1장 추가·변경]을 눌렀는데,
+  //    전혀 다른 사람의 얼굴(코사인 유사도 < 0.42)을 올렸다면 타인 얼굴 혼입 및 타인 사진 줄줄이 흡수를 원천 차단!
+  if (existingSelf && existingSelfConfirmedCuts.length > 0 && existingSelf.seedVecPreview?.length) {
+    const simWithSelf = cosineSim128(extracted.embedding128, existingSelf.seedVecPreview);
+    if (simWithSelf < 0.42) {
+      const mismatchErr =
+        '선택하신 사진의 얼굴이 현재 등록된 내 얼굴 인식키와 다른 인물로 인식되었어요! 가족이나 다른 분의 사진이라면 [가족 얼굴 인식키 등록]에서 추가해 주시고, 내 얼굴을 완전히 다른 사람으로 새로 바꾸시려면 기존에 등록된 내 얼굴 사진들을 휴지통 버튼으로 먼저 비운 뒤 등록해 주세요.';
+      dispatchStatus({ phase: 'error', ok: false, message: mismatchErr });
+      return { ok: false, matchedHiddenPhotoCount: 0, message: mismatchErr };
+    }
+  }
+
+  // 2) 시기 바구니(성인 10년 / 미성년 5년 주기)당 최대 5장(5대 스타일 슬롯) 상한 엄격 준수:
+  //    해당 시기에 이미 5장이 꽉 차 있으면 수동 추가 시에도 6장째가 무제한으로 쌓이지 않도록 안내!
+  const spanYearsSelf = existingSelf?.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
+  const anchorYearSelf =
+    existingSelf?.timelineBucket?.anchorCreationYear ||
+    existingSelf?.representativeYear ||
+    extracted.year ||
+    new Date().getFullYear();
+  const bucketIdxOfSelf = (yr: number) => Math.max(0, Math.floor((anchorYearSelf - (yr || anchorYearSelf)) / spanYearsSelf));
+  const uploadBucketIdxSelf = bucketIdxOfSelf(extracted.year);
+  const currentBucketCutsSelf = existingSelfConfirmedCuts.filter((c) => bucketIdxOfSelf(c.year) === uploadBucketIdxSelf);
+  if (currentBucketCutsSelf.length >= 5) {
+    const limitErrSelf = `해당 시기(${spanYearsSelf}년 주기 바구니)의 내 얼굴 인식키 슬롯 5장이 이미 모두 등록되어 있어요! (성인 10년 주기당 최대 5장 · 미성년 5년 주기당 최대 5장) 같은 시기의 새 사진으로 바꾸시려면 기존 사진 우측 상단 휴지통(🗑️) 버튼을 눌러 1장을 비운 뒤 추가해 주세요.`;
+    dispatchStatus({ phase: 'error', ok: false, message: limitErrSelf });
+    return { ok: false, matchedHiddenPhotoCount: 0, message: limitErrSelf };
+  }
+
+  // 3) 업로드한 내 얼굴 128D 벡터와 고신뢰(>= 0.52)로 일치하는 미등록 소규모(1~2장) 사진 파일만 연결하되,
+  //    슬롯(absorbedCuts)에는 다른 클러스터의 컷들을 한꺼번에 쏟아붓지 않고 유저가 직접 고른 사진 1장만 정확히 추가!
   const matchedSubClusters = allClusters.filter((c) => {
     if (existingSelf && c.clusterId === existingSelf.clusterId) return true;
-    return cosineSim128(extracted.embedding128, c.seedVecPreview) >= 0.43;
+    if (c.registeredName && c.registeredName.trim()) return false;
+    if (existingSelf && (c.matchedPhotoCount || 0) >= PASSPORT_MIN_FACE_PHOTOS_FOR_ASK) return false;
+    return cosineSim128(extracted.embedding128, c.seedVecPreview) >= 0.52;
   });
 
   const matchedLocalByName = (curStore.photos || []).find(
@@ -986,15 +1072,15 @@ export async function registerManualSelfPassportPhotoFile(
     conditionShortKo: extracted.styleShortKo,
   };
 
-  const absorbedPhotoFiles = new Set<string>();
+  const absorbedPhotoFiles = new Set<string>(existingSelf?.matchedPhotoFiles || []);
   if (matchedLocalByName?.name) {
     absorbedPhotoFiles.add(matchedLocalByName.name);
   }
   const absorbedCuts: YearlyFaceBestCut[] = [uploadedCut];
   const seenCutReps = new Set<string>([representativePhotoKey]);
 
-  // 기존 확정 내 얼굴 인식키 사진 보존
-  for (const prevCut of st.confirmedSelfCuts || []) {
+  // 기존 확정 내 얼굴 인식키 사진만 보존 (선택하지 않은 다른 클러스터의 yearlyBestCuts가 여러 장 한꺼번에 딸려 들어오는 버그 원천 차단!)
+  for (const prevCut of existingSelfConfirmedCuts) {
     const rk = prevCut.representativePhoto || `y${prevCut.year}`;
     if (!seenCutReps.has(rk)) {
       seenCutReps.add(rk);
@@ -1009,13 +1095,6 @@ export async function registerManualSelfPassportPhotoFile(
       if (f) {
         if (!prevSelfFiles.has(f)) hiddenMatchedNewPhotos += 1;
         absorbedPhotoFiles.add(f);
-      }
-    }
-    for (const cCut of clusterCuts(mc)) {
-      const rk = cCut.representativePhoto || `y${cCut.year}`;
-      if (!seenCutReps.has(rk)) {
-        seenCutReps.add(rk);
-        absorbedCuts.push(cCut);
       }
     }
   }
