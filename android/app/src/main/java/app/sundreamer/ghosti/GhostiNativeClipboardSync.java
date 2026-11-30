@@ -664,8 +664,8 @@ public final class GhostiNativeClipboardSync {
             String effectiveUid = !srvUid.isEmpty() ? srvUid : uid;
             if (effectiveUid.isEmpty()) return null;
 
-            SecretKey primaryKey = deriveKey(email, effectiveUid);
-            SecretKey fallbackKey = (!uid.isEmpty() && !uid.equals(effectiveUid)) ? deriveKey(email, uid) : null;
+            SecretKey primaryKey = deriveAesKey(email, effectiveUid);
+            SecretKey fallbackKey = (!uid.isEmpty() && !uid.equals(effectiveUid)) ? deriveAesKey(email, uid) : null;
             JSONArray items = resp.optJSONArray("items");
             if (items == null || items.length() == 0) return null;
 

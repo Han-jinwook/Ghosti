@@ -461,7 +461,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
               <span className="text-[11px] text-teal-800/90 leading-snug break-keep mt-0.5">
                 {isAndroid
                   ? '화면 위를 내려 [PC 복사](PC➔폰) · [PC로 보내기](폰➔PC) 버튼 1탭으로 앱을 열지 않고 바로 주고받으세요.'
-                  : '[단축어] 또는 [설정 ➔ 손쉬운 사용 ➔ 터치 ➔ 뒷면 탭]에서 「PC 복사 가져오기」 · 「PC로 보내기」를 연결해 앱 없이 바로 주고받으세요.'}
+                  : '제어센터(+ 제어 추가 ➔ 단축어 실행) 또는 [설정 ➔ 손쉬운 사용 ➔ 터치 ➔ 뒷면 탭]에서 귀신같이 「PC 복사 가져오기」·「PC로 보내기」를 선택하세요.'}
               </span>
             </div>
             {isAndroid && (
