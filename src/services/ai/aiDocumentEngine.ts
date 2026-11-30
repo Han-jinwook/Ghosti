@@ -338,26 +338,32 @@ export function searchLocalDocumentFiles(
     '이', '그', '저', '내', '우리', '좀', '다', '에서', '중에서', '관련',
   ]);
 
-  const candidateWords = cleaned
+  const rawSplitWords = cleaned
     .split(/\s+/)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 1 && !DOC_STOP_WORDS.has(t));
+    .filter((t) => t.length >= 1);
+
+  const filteredWords = rawSplitWords.filter((t) => !DOC_STOP_WORDS.has(t));
+  // 2어절 이상(예: '근로 파일')에서는 '파일/문서/서류'를 불용어로 제거하되,
+  // '파일' 등 1단어만 단독 검색했을 때는 전체 문서를 쏟아내지 않고 실제 해당 단어가 파일명·본문에 포함된 문서만 찾습니다.
+  const candidateWords = filteredWords.length > 0 ? filteredWords : rawSplitWords;
   const isSingleWordQuery = candidateWords.length === 1;
 
   const rawTokens = Array.from(
     new Set(
       candidateWords
         .map((t) => stripKoSearchParticle(t, isSingleWordQuery))
-        .filter((t) => t.length >= 1 && !DOC_STOP_WORDS.has(t))
+        .filter((t) => t.length >= 1 && (filteredWords.length === 0 || !DOC_STOP_WORDS.has(t)))
     )
   );
 
-  if (rawTokens.length === 0) return sourceDocs;
+  if (rawTokens.length === 0) return [];
 
   const scored = sourceDocs
     .map((doc) => {
       const fileNameStemRaw = String(doc.fileName || '').replace(/\.[^.]+$/, '');
-      const titleAndNameRaw = `${doc.title || ''} ${fileNameStemRaw} ${doc.fileName || ''} ${doc.categoryBadge || ''}`;
+      // 시스템 자동 배지(categoryBadge: '📄 로컬 문서 파일' 등)는 제외하고 실제 제목·파일명으로만 매칭
+      const titleAndNameRaw = `${doc.title || ''} ${fileNameStemRaw} ${doc.fileName || ''}`;
       // 실제 로컬 PC/구글드라이브 문서는 부모 폴더명이 섞인 keywords 대신 파일명·제목·실제 본문(extractedText)으로만 정밀 매칭!
       const isRealLocalDoc = Boolean(doc.path || String(doc.id || '').startsWith('local_doc_'));
       const kwTextRaw = isRealLocalDoc ? '' : (doc.keywords || []).join(' ');

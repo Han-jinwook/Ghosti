@@ -1348,7 +1348,7 @@ export const createSearchSlice: StateCreator<
       for (const p of photosForSearch) {
         if (p.quarantined) continue;
         const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
-        const corpus = `${rawBaseName} ${p.name} ${p.tags.join(' ')} ${(p.keywordsKo || []).join(' ')} ${p.captionKo ?? ''} ${p.locationKo ?? ''}`.toLowerCase();
+        const corpus = `${rawBaseName} ${p.name} ${p.tags.join(' ')} ${(p.keywordsKo || []).join(' ')} ${p.captionKo ?? ''}`.toLowerCase();
         if (rawTokens.every((tk) => corpus.includes(tk))) {
           instantPhotoResults.push({
             photo: p,

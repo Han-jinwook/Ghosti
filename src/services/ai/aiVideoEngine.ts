@@ -1318,18 +1318,20 @@ export function searchVideoSceneItems(
     }
   }
 
-  const candidateWords = q
+  const rawSplitWords = q
     .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
     .split(/\s+/)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 1 && !STOP_WORDS.has(t));
+    .filter((t) => t.length >= 1);
+  const filteredWords = rawSplitWords.filter((t) => !STOP_WORDS.has(t));
+  const candidateWords = filteredWords.length > 0 ? filteredWords : rawSplitWords;
   const isSingleWordQuery = candidateWords.length === 1;
 
   const rawTokens = candidateWords
     .map((t) => (KEEP_VIDEO_NOUNS.has(t) ? t : stripKoSearchParticle(t, isSingleWordQuery)))
-    .filter((t) => t.length >= 1 && !STOP_WORDS.has(t));
+    .filter((t) => t.length >= 1 && (filteredWords.length === 0 || !STOP_WORDS.has(t)));
 
-  if (rawTokens.length === 0) return sourceVideos;
+  if (rawTokens.length === 0) return [];
 
   const scored: {
     vid: VideoSceneItem;
@@ -1341,7 +1343,17 @@ export function searchVideoSceneItems(
     if (vid.isAllBlack) continue;
     const videoFileStemRaw = String(vid.videoFileName || '').replace(/\.[^.]+$/, '');
     const videoFileStems = extractKoStems(videoFileStemRaw);
-    const videoLevelRaw = `${vid.title || ''} ${videoFileStemRaw} ${vid.locationKo || ''} ${vid.sceneDescription || ''} ${vid.keywords.join(' ')}`;
+    const isRealLocalVid = Boolean(
+      (vid as any).filePath ||
+        (vid as any).localPath ||
+        String(vid.id || '').startsWith('local_vid_') ||
+        /로컬\s*동영상\s*파일/.test(String(vid.sceneDescription || ''))
+    );
+    // 실제 로컬 동영상은 시스템 자동 템플릿 문구('... 로컬 동영상 파일 (12MB · 전체 길이 ...)') 및 폴더명(locationKo)을 제외하고
+    // 실제 파일명·제목·화면 OCR 텍스트로만 정밀 매칭!
+    const safeSceneDesc = isRealLocalVid ? '' : vid.sceneDescription || '';
+    const safeKeywords = isRealLocalVid ? '' : vid.keywords.join(' ');
+    const videoLevelRaw = `${vid.title || ''} ${videoFileStemRaw} ${safeSceneDesc} ${safeKeywords}`;
     const videoOcrCorpus = String(vid.ocrFullText || '').toLowerCase();
     const hasVideoOcr = Boolean(vid.hasScreenOcrText || videoOcrCorpus);
     const defaultRepFrame = vid.timelineFrames[0];
@@ -1363,12 +1375,13 @@ export function searchVideoSceneItems(
     };
 
     for (const frame of vid.timelineFrames) {
+      const isOcrFrame = hasVideoOcr || String(frame.frameId || '').startsWith('f_ocr_');
+      if (isRealLocalVid && !isOcrFrame) continue;
       const ontoKws = Array.isArray((frame as any).ontologyKeywords)
         ? ((frame as any).ontologyKeywords as string[]).join(' ')
         : '';
-      const frameCorpusRaw = `${frame.timestampText} ${frame.phaseLabel} ${frame.sceneCaption} ${frame.keywords.join(' ')} ${ontoKws} ${frame.tags.join(' ')}`;
+      const frameCorpusRaw = `${frame.timestampText} ${frame.phaseLabel} ${frame.sceneCaption} ${frame.keywords.join(' ')} ${ontoKws}`;
       const frameStems = extractKoStems(frameCorpusRaw);
-      const isOcrFrame = hasVideoOcr || String(frame.frameId || '').startsWith('f_ocr_');
       let frameHits = 0;
       for (const tk of rawTokens) {
         if (frame.keywords.some((k) => matchKoTokenInStems(tk, extractKoStems(k), k))) {
