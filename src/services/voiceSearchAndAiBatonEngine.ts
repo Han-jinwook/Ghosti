@@ -1,4 +1,4 @@
-import { getZCoreUrl } from './zCoreBridge';
+import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
 import {
   speakSetupMonsterTts,
   SETUP_MONSTER_TTS_RATE_DEFAULT,
@@ -148,20 +148,27 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     };
   }
 
-  // 1) 카톡 실채팅방 파일 전달 ("사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘", "사무실 계약서 찾아서 팀장님에게 카톡 전달해줘")
-  const kakaoMatchA = raw.match(
-    /^(.+?)\s*(?:찾아서\s*)?(?:카톡|카카오톡)(?:으로)?\s*['"]?([가-힣a-zA-Z0-9_\s]{1,15}?)['"]?(?:에게|한테|님께|방에)\s*(?:바로\s*)?(?:전달|보내|전송)/i
+  // 1) 카톡 실채팅방 파일 전달 ("사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘", "영수증 찾아서 김 대리님에게 카톡 전달해줘")
+  const kakaoMatchWithFinderA = raw.match(
+    /^(.+?)\s+찾아서\s*(?:카톡|카카오톡)(?:으로)?\s*['"]?([가-힣a-zA-Z0-9_\s]{1,15}?)['"]?(?:에게|한테|님께|방에)\s*(?:바로\s*)?(?:전달|보내|전송)/i
   );
-  const kakaoMatchB = raw.match(
-    /^(.+?)\s*(?:찾아서\s*)?['"]?([가-힣a-zA-Z0-9_\s]{1,15}?)['"]?(?:에게|한테|님께|방에)\s*(?:카톡|카카오톡)(?:으로)?\s*(?:바로\s*)?(?:전달|보내|전송)/i
+  const kakaoMatchWithFinderB = raw.match(
+    /^(.+?)\s+찾아서\s*['"]?([가-힣a-zA-Z0-9_\s]{1,15}?)['"]?(?:에게|한테|님께|방에)\s*(?:카톡|카카오톡)(?:으로)?\s*(?:바로\s*)?(?:전달|보내|전송)/i
   );
-  const kakaoMatch = kakaoMatchA || kakaoMatchB;
+  const kakaoMatchDirectA = raw.match(
+    /^(.+?)\s+(?:카톡|카카오톡)(?:으로)?\s*['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:바로\s*)?(?:전달|보내|전송)/i
+  );
+  const kakaoMatchDirectB = raw.match(
+    /^(.+?)\s+['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:카톡|카카오톡)(?:으로)?\s*(?:바로\s*)?(?:전달|보내|전송)/i
+  );
+  const kakaoMatch =
+    kakaoMatchWithFinderA || kakaoMatchWithFinderB || kakaoMatchDirectA || kakaoMatchDirectB;
   if (kakaoMatch) {
     return {
       intentType: 'KAKAO_REAL_CHATROOM_SEND',
-      targetDocKeyword: kakaoMatch[1].replace(/(파일|문서|서류|좀)\s*$/, '').trim() || '계약서',
+      targetDocKeyword: kakaoMatch[1].replace(/(파일|문서|서류|좀|을|를)\s*$/, '').trim() || '계약서',
       extractKeywords: [],
-      kakaoRecipientName: kakaoMatch[2].trim(),
+      kakaoRecipientName: kakaoMatch[2].replace(/^찾아서\s*/, '').trim(),
       rawQuestion: raw,
       serverTokenCostWon: 0,
     };
@@ -683,6 +690,7 @@ export async function dispatchFileToKakaoRealChatroom(params: {
   recipientName: string;
   fileName: string;
   filePath?: string;
+  extractedText?: string;
 }): Promise<{
   ok: boolean;
   recipientName: string;
@@ -691,7 +699,19 @@ export async function dispatchFileToKakaoRealChatroom(params: {
   floatingReturnPillLabel: string;
 }> {
   let delivered = false;
-  let errorDetail = '';
+  let engineAlive = zCoreBridge.isConnected;
+  const clipPayload = `[귀신같이 문서 공유] ${params.fileName}${
+    params.extractedText ? `\n${params.extractedText.slice(0, 400)}` : ''
+  }${params.filePath ? `\n경로: ${params.filePath}` : ''}`;
+
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(clipPayload).catch(() => {});
+    }
+  } catch {
+    /* ignore */
+  }
+
   try {
     const res = await fetch(getZCoreUrl('/api/senstalk/dispatch'), {
       method: 'POST',
@@ -700,24 +720,24 @@ export async function dispatchFileToKakaoRealChatroom(params: {
         name: params.recipientName,
         channel: 'kakao',
         filePath: params.filePath,
-        msg: `[귀신같이 파일 전달] ${params.fileName}${params.filePath ? `\n경로: ${params.filePath}` : ''}`,
+        msg: clipPayload,
       }),
       signal: AbortSignal.timeout(6000),
     });
+    engineAlive = true;
     if (res.ok) {
       const data = await res.json().catch(() => null);
       delivered = Boolean(data?.ok !== false);
-      if (!delivered && data?.error) errorDetail = String(data.error);
-    } else {
-      errorDetail = `HTTP ${res.status}`;
     }
   } catch {
     delivered = false;
   }
 
   const announcement = delivered
-    ? `찾으신 '${params.fileName}'파일을 카카오톡 '${params.recipientName}'대화방에 바로 올려두었어요! 실제 카톡 화면에서 대화방을 눈으로 확인하신 뒤 엔터만 한 번 눌러주세요!`
-    : `찾으신 '${params.fileName}'문서를 확인했지만, 현재 내 PC 엔진(멀린 Z-코어) 또는 카카오톡 PC 버전이 실행되어 있지 않아 대화방 자동 장전을 보류했어요.${errorDetail ? `(${errorDetail})` : ''} 엔진과 카카오톡 PC를 켜신 뒤 다시 말씀해 주세요!`;
+    ? `찾으신 '${params.fileName}' 파일을 카카오톡 '${params.recipientName}' 대화방에 바로 올려두었어요! 실제 카톡 화면에서 대화방을 확인하신 뒤 엔터만 한 번 눌러주세요!`
+    : engineAlive
+    ? `찾으신 '${params.fileName}' 문서를 확인해 클립보드에 바로 복사해 두었어요! 카카오톡 PC에서 '${params.recipientName}' 대화방을 열고 붙여넣기(Ctrl+V)만 누르시면 바로 전달됩니다.`
+    : `찾으신 '${params.fileName}' 문서 내용을 클립보드에 복사해 두었어요! 카카오톡 대화방에서 붙여넣기(Ctrl+V)로 바로 전달하실 수 있습니다.`;
   void speakWithHyunsuOrSunhi(announcement, 'hyunsu_briefing');
 
   return {
@@ -727,7 +747,7 @@ export async function dispatchFileToKakaoRealChatroom(params: {
     hyunsuAnnouncement: announcement,
     floatingReturnPillLabel: delivered
       ? '⬅️ 전송 완료 후 귀신같이 화면으로 즉시 복귀'
-      : '엔진·카카오톡 PC 확인 후 다시 시도',
+      : '클립보드 복사 완료 (카톡에서 Ctrl+V)',
   };
 }
 

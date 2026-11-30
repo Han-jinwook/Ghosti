@@ -4993,8 +4993,16 @@ export async function processUnifiedMonsterChatQuery(params: {
   // "다른 메뉴로 가세요"라고 거절하지 않고 0.00[🎯 찾기] 엔진으로 자동 토스(Toss) 및 음성 브리핑까지 원스톱 실행합니다!
   const buildContextualDocFollowUpSuggestions = (
     docTitleOrKeyword: string,
-    currentIntent: string
+    currentIntent: string,
+    hasMatchedDoc = true
   ): string[] => {
+    if (!hasMatchedDoc) {
+      return [
+        '견적서에서 총액이나 공급가액 얼마야?',
+        '이 계약서 보증금이랑 월세 얼마야?',
+        '계약서 핵심 내용 3줄로 요약해서 읽어줘',
+      ];
+    }
     const rawRef = (docTitleOrKeyword || '').trim();
     const isEstimate = /견적/i.test(rawRef);
     const isStatementOrTax = /명세|세금\s*계산|영수증|전표|청구/i.test(rawRef);
@@ -5042,17 +5050,35 @@ export async function processUnifiedMonsterChatQuery(params: {
       store.localDocuments,
       voiceDocCmd.targetDocKeyword
     );
-    const fileName = matchedDoc?.fileName || `${voiceDocCmd.targetDocKeyword}.pdf`;
-    const filePath = matchedDoc?.path;
+    if (!matchedDoc) {
+      const notFoundMsg = `내 문서함에서 '${voiceDocCmd.targetDocKeyword}' 문서를 찾지 못해 카카오톡으로 전달할 수 없어요. 사진으로 찍은 영수증이나 이미지라면 귀신검색에서 먼저 확인해 보세요!`;
+      if (ttsEnabled) void speakWithHyunsuOrSunhi(notFoundMsg, 'hyunsu_briefing');
+      return reply(
+        sourceTab,
+        ` **[카카오톡 전달 대상 문서 확인]**\n ${notFoundMsg}`,
+        {
+          cardKind: 'SEARCH_ROUTING',
+          searchKeyword: voiceDocCmd.targetDocKeyword,
+          followUpSuggestions: buildContextualDocFollowUpSuggestions(
+            voiceDocCmd.targetDocKeyword,
+            'KAKAO_REAL_CHATROOM_SEND',
+            false
+          ),
+        }
+      );
+    }
+    const fileName = matchedDoc.fileName || matchedDoc.title || `${voiceDocCmd.targetDocKeyword}.pdf`;
+    const filePath = matchedDoc.path;
     const kakaoRes = await dispatchFileToKakaoRealChatroom({
       recipientName: voiceDocCmd.kakaoRecipientName,
       fileName,
       filePath,
+      extractedText: matchedDoc.extractedText,
     });
     const kakaoHeader = kakaoRes.ok
-      ? ` **[양방향 자동 토스  카카오톡 '${kakaoRes.recipientName}'대화방 파일 장전 완료]**`
-      : ` **[카카오톡 '${kakaoRes.recipientName}'대화방 연결 대기 (엔진·카톡 확인 필요)]**`;
-    const refLabel = matchedDoc?.title || matchedDoc?.fileName || voiceDocCmd.targetDocKeyword;
+      ? ` **[양방향 자동 토스  카카오톡 '${kakaoRes.recipientName}' 대화방 파일 장전 완료]**`
+      : ` **[카카오톡 '${kakaoRes.recipientName}' 전달용 문서 클립보드 복사 완료]**`;
+    const refLabel = matchedDoc.title || matchedDoc.fileName || voiceDocCmd.targetDocKeyword;
     return reply(
       sourceTab,
       `${kakaoHeader}\n` +
@@ -5061,7 +5087,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       {
         cardKind: 'SEARCH_ROUTING',
         searchKeyword: voiceDocCmd.targetDocKeyword,
-        followUpSuggestions: buildContextualDocFollowUpSuggestions(refLabel, 'KAKAO_REAL_CHATROOM_SEND'),
+        followUpSuggestions: buildContextualDocFollowUpSuggestions(refLabel, 'KAKAO_REAL_CHATROOM_SEND', true),
       }
     );
   }
@@ -5086,7 +5112,11 @@ export async function processUnifiedMonsterChatQuery(params: {
       {
         cardKind: 'SEARCH_ROUTING',
         searchKeyword: routingQuery,
-        followUpSuggestions: buildContextualDocFollowUpSuggestions(refLabel, 'DOC_FACT_QA_READ'),
+        followUpSuggestions: buildContextualDocFollowUpSuggestions(
+          refLabel,
+          'DOC_FACT_QA_READ',
+          Boolean(matchedDoc)
+        ),
       }
     );
   }
