@@ -203,6 +203,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
     showToast,
   } = useSaySeeStore();
   const isMobileOrStore = layout === 'mobile' || Boolean(isStoreAppMode) || isMobileOrStoreRuntime();
+  const isMobileLayout = layout === 'mobile';
+  const isMobileSettingsTab = isMobileLayout && mobileTab === 'settings';
 
   const [isZCoreConnected, setIsZCoreConnected] = useState<boolean>(zCoreBridge.isConnected);
   const [sDriveMounted, setSDriveMounted] = useState<boolean>(() => {
@@ -3413,7 +3415,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
           </div>
         )}
 
-      {!isGuestInvitePending && !isPendingWorkInviteVerification && (
+      {!isGuestInvitePending && !isPendingWorkInviteVerification && !isMobileLayout && (
         <div className="flex flex-wrap items-center justify-between gap-3 cursor-default px-0.5">
           <div className="flex flex-col gap-1">
             <h1 className="text-[22px] sm:text-[25px] font-extrabold tracking-tight text-slate-900">
@@ -3426,7 +3428,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         </div>
       )}
 
-      {!isGuestInvitePending && !isPendingWorkInviteVerification && (
+      {!isGuestInvitePending && !isPendingWorkInviteVerification && !isMobileSettingsTab && (
         <WorkLoungeBeforeAfterShowcase isStoreAppMode={isStoreAppMode} />
       )}
 
@@ -3565,20 +3567,20 @@ export const WorkLoungeB2BHub: React.FC = () => {
       {seatLimitExceededNotice && (
         <div
           data-testid="work-room-seat-limit-banner"
-          className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/90 border border-amber-300 dark:border-amber-400/60 flex flex-wrap items-center justify-between gap-3 shadow-md"
+          className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3 shadow-xs"
         >
           <div className="flex flex-col gap-1">
-            <span className="text-[13.5px] text-amber-950 dark:text-amber-100 font-extrabold break-keep">
+            <span className="text-[13.5px] text-amber-950 font-extrabold break-keep">
               [{seatLimitExceededNotice.roomTitle}] 업무 공유방 정원({seatLimitExceededNotice.seatLimit}명) 초과로 입장이 차단되었습니다.
             </span>
-            <span className="text-[12px] text-amber-800 dark:text-amber-200/90 break-keep">
+            <span className="text-[12px] text-amber-800 break-keep">
               현재 방장({seatLimitExceededNotice.hostNickname})님 포함 최대 {seatLimitExceededNotice.seatLimit}명이 모두 등록되어 있습니다. 방장님이 상위 이용권으로 변경하거나 기존 팀원을 정리한 뒤 다시 초대 링크로 합류해 주세요.
             </span>
           </div>
           <button
             type="button"
             onClick={handleConfirmSeatLimitNotice}
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-black/35 hover:bg-amber-100 dark:hover:bg-black/55 border border-amber-300 dark:border-amber-300/35 text-amber-900 dark:text-amber-100 text-[11.5px] font-bold cursor-pointer shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11.5px] font-bold cursor-pointer shrink-0"
           >
             확인
           </button>
@@ -3587,20 +3589,20 @@ export const WorkLoungeB2BHub: React.FC = () => {
       {kickedFromRoomTitle && (
         <div
           data-testid="work-room-kicked-banner"
-          className="p-4 rounded-2xl bg-rose-950/90 border border-rose-400/60 flex flex-wrap items-center justify-between gap-3 shadow-lg"
+          className="p-4 rounded-2xl bg-rose-50 border border-rose-300 flex flex-wrap items-center justify-between gap-3 shadow-xs"
         >
           <div className="flex flex-col gap-1">
-            <span className="text-[13.5px] text-rose-100 font-extrabold break-keep">
+            <span className="text-[13.5px] text-rose-950 font-extrabold break-keep">
               참여 중이던 [{kickedFromRoomTitle}] 업무 공유방에서 연결이 해제되었습니다.
             </span>
-            <span className="text-[12px] text-rose-200/90 break-keep">
+            <span className="text-[12px] text-rose-800 break-keep">
               이 계정의 공유 문서함 화면이 안전하게 정리되었습니다. 다시 합류하려면 방장님께 새 초대 링크를 요청해 주세요.
             </span>
           </div>
           <button
             type="button"
             onClick={handleConfirmKickedNotice}
-            className="px-3 py-1.5 rounded-xl bg-black/35 hover:bg-black/55 border border-rose-300/35 text-rose-100 text-[11.5px] font-bold cursor-pointer shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-100 border border-rose-300 text-rose-800 text-[11.5px] font-bold cursor-pointer shrink-0"
           >
             확인
           </button>
@@ -3621,22 +3623,22 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
       {/* ↩️ 삭제 직후 1초 실행 취소(Undo) 토스트 배너 (명세 8.3-2-③) */}
       {lastDeletedUndoItem && (
-        <div className="p-3.5 rounded-2xl bg-amber-950/90 border border-amber-400/60 flex flex-wrap items-center justify-between gap-3 shadow-lg">
-          <span className="text-[12.5px] text-amber-100 font-bold">
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <span className="text-[12.5px] text-amber-950 font-bold break-keep">
             &lsquo;{lastDeletedUndoItem.doc.fileName}&rsquo; 파일을 윈도우 [휴지통]으로 옮겼습니다.
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => void handleUndoLastDeletedFile()}
-              className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold cursor-pointer"
+              className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold cursor-pointer"
             >
               ↩️ 1초 실행 취소(Undo)
             </button>
             <button
               type="button"
               onClick={() => setLastDeletedUndoItem(null)}
-              className="px-2 py-1 rounded-lg bg-black/30 text-zinc-300 hover:text-white text-[11px] font-bold cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-200 text-amber-900 text-[11.5px] font-semibold cursor-pointer"
             >
               닫기
             </button>
@@ -3644,247 +3646,454 @@ export const WorkLoungeB2BHub: React.FC = () => {
         </div>
       )}
 
-      {/* 초대받아 참여 중인 업무 공유방 안내 배너 (방장이 내보내거나 나가기 클릭 즉시 소거) */}
-      {isJoinedInvitedMember && Boolean(activeWorkRoomId) && isWorkUnlocked && (
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/85 via-zinc-950 to-emerald-950/75 border border-cyan-400/50 flex flex-wrap items-center justify-between gap-3 shadow-md">
-          <div className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-lg bg-teal-600 text-white font-label-sm text-[11px] font-extrabold">
-                {joinedInvitedRoom?.hostNickname || inviteMeta.hostNickname}님이 초대한 [{joinedInvitedRoom?.roomTitle || inviteMeta.roomTitle}]
+      {/* 초대받아 참여 중인 업무 공유방 안내 배너 (모바일 문서 탭은 1줄 슬림 바, PC는 정돈된 라이트 카드) */}
+      {isJoinedInvitedMember && Boolean(activeWorkRoomId) && isWorkUnlocked && !isMobileSettingsTab && (
+        isMobileLayout ? (
+          <div className="px-3.5 py-2.5 rounded-xl bg-teal-50/90 border border-teal-200 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[10.5px] font-bold shrink-0">
+                초대 참여
               </span>
-              <span className="text-[11.5px] text-emerald-300 font-bold">
-                {isZCoreConnected
-                  ? `✓ 내 컴퓨터 연결됨 · 윈도우 탐색기 S:\\ 실시간 동기화 가동 중${(localDocs.length || lastSyncedToLocalCount) > 0 ? ` (${localDocs.length || lastSyncedToLocalCount}건 동기화됨)` : ''}`
-                  : '방장 PC 직통 연결 — 웹 미리보기 & 실시간 열람 잠금 확인 가능'}
+              <span className="text-[12px] text-slate-800 font-semibold truncate">
+                {joinedInvitedRoom?.hostNickname || inviteMeta.hostNickname}님의 [{joinedInvitedRoom?.roomTitle || inviteMeta.roomTitle}]
               </span>
             </div>
-            <p className="text-[12px] text-zinc-300 break-keep">
-              {isZCoreConnected
-                ? '방장과 팀원이 올린 업무 파일이 내 컴퓨터 [탐색기 S:\\] 폴더로 자동 동기화되며, 바탕화면·탐색기 빈 공간에서 Ctrl+0 단축키로 귀신검색창에서 문서 본문을 바로 검색할 수 있습니다.'
-                : '지금 바로 브라우저에서 공유 문서·표 미리보기와 누가 수정 중인지 확인할 수 있으며, 우측 버튼으로 PC 엔진을 켜는 즉시 내 윈도우 [탐색기 S:\\]로 실제 파일이 동기화됩니다.'}
-            </p>
+            <button
+              type="button"
+              onClick={() => useSaySeeStore.getState().setMobileTab('settings')}
+              className="text-[11.5px] text-teal-800 hover:text-teal-950 font-semibold shrink-0 cursor-pointer"
+            >
+              권한·방 설정 →
+            </button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {!isMobileOrStore && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (isZCoreConnected) {
-                    void handleOpenSDriveExplorer();
-                  } else {
-                    openZCoreConnectModal();
-                  }
-                }}
-                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold cursor-pointer shrink-0 shadow-sm"
-              >
+        ) : (
+          <div className="p-4 rounded-2xl bg-teal-50/75 border border-teal-200 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex flex-col gap-1 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-md bg-teal-600 text-white text-[11px] font-bold">
+                  초대 참여 중
+                </span>
+                <span className="text-[13px] text-slate-900 font-bold break-keep">
+                  {joinedInvitedRoom?.hostNickname || inviteMeta.hostNickname}님이 초대한 [{joinedInvitedRoom?.roomTitle || inviteMeta.roomTitle}]
+                </span>
+                <span className="text-[12px] text-teal-800 font-semibold">
+                  {isZCoreConnected
+                    ? `· 내 컴퓨터 연결됨 (탐색기 S:\\ 동기화 가동 중${(localDocs.length || lastSyncedToLocalCount) > 0 ? ` · ${localDocs.length || lastSyncedToLocalCount}건` : ''})`
+                    : '· 방장 PC 직통 연결됨 (웹 미리보기 & 실시간 열람 잠금 확인)'}
+                </span>
+              </div>
+              <p className="text-[12px] text-slate-600 break-keep">
                 {isZCoreConnected
-                  ? '동기화된 내 탐색기 S:\\ 바로 열기'
-                  : 'PC 엔진 켜고 내 탐색기 S:\\로 동기화'}
-              </button>
-            )}
-            {activeWorkRoomId && hasAuthenticatedHubAccountSession() && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const targetRoomId = activeWorkRoomId;
-                  const rmRes = await removeWorkRoomMemberOnServer({ roomId: targetRoomId });
-                  if (rmRes.members) {
-                    realtimeRef.current?.broadcastMembersUpdated(rmRes.members);
-                  }
-                  performKickedOrRemovedCleanup(targetRoomId, undefined, false);
-                  showToast('초대받은 업무 공유방에서 나왔으며 내 기기의 해당 방 연결과 임시 캐시를 정리했습니다.');
-                }}
-                className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-rose-400/40 text-rose-200 font-label-sm text-[11.5px] font-bold cursor-pointer shrink-0"
-              >
-                이 업무방 나가기
-              </button>
-            )}
+                  ? '방장과 팀원이 올린 업무 파일이 내 컴퓨터 [탐색기 S:\\] 폴더로 자동 동기화되며, 바탕화면·탐색기 빈 공간에서 Ctrl+0 단축키로 문서 본문을 바로 검색할 수 있습니다.'
+                  : '브라우저에서 공유 문서·표 미리보기와 누가 사용 중인지 확인할 수 있으며, 우측 버튼으로 PC 엔진을 켜면 내 윈도우 [탐색기 S:\\]로 파일이 동기화됩니다.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isMobileOrStore && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isZCoreConnected) {
+                      void handleOpenSDriveExplorer();
+                    } else {
+                      openZCoreConnectModal();
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer shrink-0 shadow-xs"
+                >
+                  {isZCoreConnected
+                    ? '동기화된 내 탐색기 S:\\ 바로 열기'
+                    : 'PC 엔진 켜고 내 탐색기 S:\\로 동기화'}
+                </button>
+              )}
+              {activeWorkRoomId && hasAuthenticatedHubAccountSession() && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const targetRoomId = activeWorkRoomId;
+                    const rmRes = await removeWorkRoomMemberOnServer({ roomId: targetRoomId });
+                    if (rmRes.members) {
+                      realtimeRef.current?.broadcastMembersUpdated(rmRes.members);
+                    }
+                    performKickedOrRemovedCleanup(targetRoomId, undefined, false);
+                    showToast('초대받은 업무 공유방에서 나왔으며 내 기기의 해당 방 연결과 임시 캐시를 정리했습니다.');
+                  }}
+                  className="px-3 py-2 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-[12px] font-semibold cursor-pointer shrink-0"
+                >
+                  이 업무방 나가기
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )
       )}
 
       {(isWorkUnlocked || hasOwnExpiredHostVault) && (
+        isMobileSettingsTab ? (
+          /* 모바일 2번 탭 전용: [팀원 권한 · 드라이브 설정] — 문서 목록과 100% 분리된 전용 관리 화면 */
+          <div className="flex flex-col gap-3.5">
+            <div className="p-4 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[16.5px] text-slate-900 font-extrabold tracking-tight">
+                  업무 공유방 연결 및 초대 관리
+                </h2>
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-teal-800">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      docs.length > 0 || Boolean(getActiveHostTunnelSession()?.tunnelUrl) || isJoinedInvitedMember
+                        ? 'bg-emerald-500'
+                        : 'bg-slate-400'
+                    }`}
+                  />
+                  {docs.length > 0 || Boolean(getActiveHostTunnelSession()?.tunnelUrl) || isJoinedInvitedMember
+                    ? '직통 연결됨'
+                    : '연결 확인 중'}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5 text-[12px] text-slate-600 leading-relaxed">
+                <div className="font-semibold text-slate-800 break-keep">
+                  {isJoinedInvitedMember
+                    ? `${joinedInvitedRoom?.hostNickname || inviteMeta.hostNickname}님이 초대한 [${joinedInvitedRoom?.roomTitle || inviteMeta.roomTitle}]`
+                    : masterWorkPcName}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  {workPlan && PLAN_BADGE_LABELS[workPlan] ? (
+                    <span className="text-teal-800 font-semibold">✓ {PLAN_BADGE_LABELS[workPlan]}</span>
+                  ) : isWorkTrialActive && !isWorkPaidActive ? (
+                    <span className="text-teal-800 font-semibold">
+                      30일 무료체험 중 (D-{deviceEntitlement?.workTrialDaysLeft ?? 30})
+                    </span>
+                  ) : null}
+                  <span>
+                    · 팀원 {teamMembers.length}/{roomSeatLimit}명 · 공유 문서 {docs.length}건
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {myRoomRole !== 'host' && isWorkUnlocked ? (
+                    <span
+                      data-testid="work-my-role-live-badge"
+                      className="font-semibold text-slate-800"
+                    >
+                      내 권한: {myRoomRole === 'viewer' ? '읽기·다운로드 전용' : '편집·업로드 허용'}
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-slate-800">내 역할: 방장 (관리자)</span>
+                  )}
+                  <span className="text-slate-500">· 현장·증빙 사진 AI 분석 (얼굴 인식키 제외)</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWorkInviteLink()}
+                  className={`flex-1 min-w-[160px] py-2.5 px-3.5 rounded-lg text-[12.5px] font-bold cursor-pointer text-center transition-colors ${
+                    inviteCopied
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-teal-600 hover:bg-teal-700 text-white shadow-xs'
+                  }`}
+                >
+                  {inviteCopied ? '✓ 업무방 초대 링크 복사됨!' : '팀원 초대 링크 복사'}
+                </button>
+                {isJoinedInvitedMember && activeWorkRoomId && hasAuthenticatedHubAccountSession() && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const targetRoomId = activeWorkRoomId;
+                      const rmRes = await removeWorkRoomMemberOnServer({ roomId: targetRoomId });
+                      if (rmRes.members) {
+                        realtimeRef.current?.broadcastMembersUpdated(rmRes.members);
+                      }
+                      performKickedOrRemovedCleanup(targetRoomId, undefined, false);
+                      showToast('초대받은 업무 공유방에서 나왔으며 내 기기의 해당 방 연결과 임시 캐시를 정리했습니다.');
+                    }}
+                    className="py-2.5 px-3.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-[12px] font-semibold cursor-pointer shrink-0"
+                  >
+                    이 업무방 나가기
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3.5">
+              <WorkLoungeHostAdminPanels
+                showBackupManager={isWorkUnlocked}
+                hostTunnelStatus={hostTunnelStatus}
+                masterWorkPcName={masterWorkPcName}
+                driveTargetPath={driveTargetPath}
+                onPickCustomWorkFolder={handlePickCustomWorkFolder}
+                onMigrateGoogleDriveToLocalFolder={handleMigrateGoogleDriveToLocalFolder}
+                onImportFromGoogleDriveFolder={handleImportFromGoogleDriveFolder}
+                onApplyCustomWorkFolderPath={handleApplyCustomWorkFolderPath}
+                onResetDefaultWorkFolder={handleResetDefaultWorkFolder}
+                backupServers={backupServers}
+                backupVersions={backupVersions}
+                backupLowDiskMsg={backupLowDiskMsg}
+                currentUserEmail={merlinAuth?.email || ''}
+                lastBackupSyncedAt={lastBackupSyncedAt}
+                lastBackupSyncedCount={lastBackupSyncedCount}
+                newBackupServerName={newBackupServerName}
+                setNewBackupServerName={setNewBackupServerName}
+                localBackupDir={localBackupDir}
+                setLocalBackupDir={setLocalBackupDir}
+                isMobileOrStore={isMobileOrStore}
+                syncingBackupNow={syncingBackupNow}
+                handleSaveBackupServerConfig={handleSaveBackupServerConfig}
+                handleRunBackupSyncNow={handleRunBackupSyncNow}
+                onPromoteBackupPcToMaster={handlePromoteBackupPcToMaster}
+                onRestoreBackupVersion={handleRestoreBackupVersion}
+                onRefreshBackupVersions={handleRefreshBackupVersions}
+                showMemberPermissions={isWorkUnlocked}
+                teamMembers={teamMembers}
+                roomSeatLimit={roomSeatLimit}
+                isStoreAppMode={isStoreAppMode}
+                myRoomRole={myRoomRole}
+                activeWorkRoomId={activeWorkRoomId}
+                setServerMembers={setServerMembers}
+                onMarkMemberMutation={markMemberMutation}
+                onPersistMembersCache={(nextMembers) => {
+                  if (activeWorkRoomId && merlinAuth?.email) {
+                    saveCachedServerMembers(activeWorkRoomId, nextMembers, merlinAuth.email);
+                  }
+                }}
+                onBroadcastMembersUpdated={(nextMembers) => {
+                  realtimeRef.current?.broadcastMembersUpdated(nextMembers);
+                }}
+                showToast={showToast}
+                workDisplayName={workDisplayName}
+                actorNickname={actorNickname}
+                editingDisplayName={editingDisplayName}
+                setEditingDisplayName={setEditingDisplayName}
+                displayNameDraft={displayNameDraft}
+                setDisplayNameDraft={setDisplayNameDraft}
+                handleSaveWorkDisplayName={handleSaveWorkDisplayName}
+              />
+            </div>
+          </div>
+        ) : (
         <>
-      {/* 1. 헤더 + 액션바 + 듀얼 모드 스위처 + 검색창 + 폴더 필터 */}
-      <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-headline-sm text-[20px] md:text-[22px] text-slate-900 dark:text-white font-extrabold tracking-tight">
-              사무실 업무 문서·현장사진함 (S:\)
-            </h2>
+      {/* 1. 헤더 + 읽기 전용 평면 상태 바 + 명확한 직사각 액션 버튼 + 검색창 + 폴더 필터 */}
+      <div className="p-3.5 sm:p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3">
+        {/* Zone 1: 제목 + 평면 상태 정보 바 (클릭 버튼과 절대 혼동되지 않는 텍스트 바) */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+          <h2 className="text-[17px] sm:text-[20px] md:text-[21px] text-slate-900 font-extrabold tracking-tight">
+            사무실 업무 문서·현장사진함 (S:\)
+          </h2>
+
+          <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/90 text-[11.5px] sm:text-[12px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-snug">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isZCoreConnected && sDriveMounted
+                    ? 'bg-emerald-500'
+                    : docs.length > 0 || Boolean(getActiveHostTunnelSession()?.tunnelUrl) || isJoinedInvitedMember
+                    ? 'bg-teal-500'
+                    : 'bg-slate-400'
+                }`}
+              />
+              {isZCoreConnected
+                ? sDriveMounted
+                  ? 'S:\\ 마운트 완료'
+                  : 'S:\\ 미연결(원본 보존)'
+                : docs.length > 0 || Boolean(getActiveHostTunnelSession()?.tunnelUrl) || isJoinedInvitedMember
+                ? '방장 PC 직통 연결됨'
+                : '방장 PC 연결 확인 중'}
+            </span>
             {workPlan && PLAN_BADGE_LABELS[workPlan] && (
-              <span className="text-[12px] text-emerald-400 font-bold">
+              <span className="text-teal-800 font-semibold">
                 · ✓ {PLAN_BADGE_LABELS[workPlan]}
               </span>
             )}
             {isWorkTrialActive && !isWorkPaidActive && (
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[11px] text-emerald-300 font-extrabold">
-                30일 무료체험 중 (D-{deviceEntitlement?.workTrialDaysLeft ?? 30} · 정원 {roomSeatLimit}인)
+              <span className="text-teal-800 font-semibold">
+                · 30일 무료체험 (D-{deviceEntitlement?.workTrialDaysLeft ?? 30} · 정원 {roomSeatLimit}인)
               </span>
             )}
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11.5px] font-bold ${
-                isZCoreConnected && sDriveMounted
-                  ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-300'
-                  : docs.length > 0 || Boolean(getActiveHostTunnelSession()?.tunnelUrl)
-                  ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200'
-                  : 'bg-zinc-900 border-white/15 text-zinc-300'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isZCoreConnected && sDriveMounted
-                    ? 'bg-emerald-400'
-                    : docs.length > 0 || Boolean(getActiveHostTunnelSession()?.tunnelUrl)
-                    ? 'bg-cyan-400'
-                    : 'bg-zinc-500'
-                }`}
-              />
-              {isZCoreConnected
-                ? `${sDriveMounted ? 'S:\\ 마운트 완료' : 'S:\\ 미연결(원본 보존)'} · 팀원 ${teamMembers.length}/${roomSeatLimit}명 · ${docs.length}건`
-                : docs.length > 0 || Boolean(getActiveHostTunnelSession()?.tunnelUrl) || isJoinedInvitedMember
-                ? `방장 PC 직통 연결됨 · 팀원 ${teamMembers.length}/${roomSeatLimit}명 · ${docs.length}건`
-                : '사내 방장 PC 직통 연결 확인 중 · 0건'}
+            <span>
+              · 팀원 {teamMembers.length}/{roomSeatLimit}명 · 문서 {docs.length}건
             </span>
             {myRoomRole !== 'host' && isWorkUnlocked && (
               <span
                 data-testid="work-my-role-live-badge"
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
-                  myRoomRole === 'viewer'
-                    ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
-                    : 'bg-teal-500/15 border-teal-400/45 text-teal-200'
-                }`}
+                className="font-semibold text-slate-800"
               >
-                내 권한: {myRoomRole === 'viewer' ? '읽기·다운로드 전용' : '편집·업로드 허용'}
+                · 내 권한: {myRoomRole === 'viewer' ? '읽기·다운로드 전용' : '편집·업로드 허용'}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-400/25 text-[11px] text-cyan-300 font-bold">
-              현장·증빙 사진 AI 분석 · 얼굴 인식키 미발동(검색 제외)
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!isMobileOrStore && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenGhostSearchWindow()}
-                  className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold cursor-pointer flex items-center gap-1.5 shadow-sm transition-all"
-                  title="독립 귀신검색창을 띄워 S: 드라이브 계약서·견적서·한글(HWP) 본문을 열지 않고 바로 검색합니다 (바탕화면·탐색기 빈 공간 Ctrl+0 1회와 동일)"
-                >
-                  <span>귀신검색창으로 S: 문서 1초 검색</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenSDriveExplorer()}
-                  className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-cyan-400/45 text-cyan-200 font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1"
-                >
-                  <span>탐색기 S:\ 열기</span>
-                </button>
-                {isGoogleDriveTargetPath && googleDriveWebOpenUrl && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.open(googleDriveWebOpenUrl, '_blank', 'noopener,noreferrer')
-                    }
-                    title="구글 드라이브 프로그램 정책상 새 구글 시트(.gsheet)·문서(.gdoc)는 윈도우 탐색기 우클릭 대신 구글 드라이브 웹에서 [+ 신규]로 만들면 S:\ 폴더에 자동 반영됩니다"
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1 shadow-xs"
-                  >
-                    <span>구글 드라이브 웹 폴더 열기 ↗</span>
-                  </button>
-                )}
-                {myRoomRole === 'host' && !isJoinedInvitedMember && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void handlePickCustomWorkFolder()}
-                      title="네이버 MYBOX·구글 드라이브(G:\내 드라이브\...) 하위 폴더나 기존 회사 폴더를 선택해 S: 드라이브로 그대로 연결합니다"
-                      className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-teal-400/50 text-teal-200 font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1"
-                    >
-                      <span>업무 폴더 변경 (G: 연결)</span>
-                    </button>
-                    {isGoogleDriveTargetPath ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleMigrateGoogleDriveToLocalFolder()}
-                        title="윈도우 탐색기 복사 시 '잘못된 MS-DOS 함수'로 막히는 구글 시트(.gsheet)·문서(.gdoc)까지 내 PC 로컬 폴더로 통째 복사한 뒤 S: 드라이브를 무중단 전환합니다"
-                        className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1 shadow-xs"
-                      >
-                        <span>로컬 폴더로 통째 복사·전환 (.gsheet 포함)</span>
-                      </button>
-                    ) : !driveTargetPath.includes('업무공유폴더_S') ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleImportFromGoogleDriveFolder()}
-                        title="윈도우 탐색기에서 복사가 안 되던 구글 드라이브의 .gsheet·.gdoc 파일과 문서를 현재 로컬 폴더(S:\)로 한 번에 가져옵니다"
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1 shadow-xs"
-                      >
-                        <span>구글 드라이브 파일·시트 가져오기 (.gsheet 포함)</span>
-                      </button>
-                    ) : null}
-                  </>
-                )}
-              </>
+            {!isMobileLayout && (
+              <span className="text-slate-500">
+                · 현장·증빙 사진 AI 분석 (얼굴 인식키 제외)
+              </span>
             )}
+          </div>
+        </div>
 
-            {/* 모바일(현장 직원 폰 -> S: 1초 축지법) 및 데스크톱 모두 업무 파일 추가 허용 */}
+        {/* Zone 2: 핵심 작업 버튼 (모바일은 2열 핵심 버튼만 깔끔 배치 / PC는 핵심 작업 + 보조 관리 줄 분리) */}
+        {isMobileLayout ? (
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={uploadingFiles}
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-zinc-100 font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1 disabled:opacity-50"
+              className="py-2.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50 transition-colors"
             >
-              <span>{uploadingFiles ? '⏳ 업로드 중...' : '업무 파일 추가'}</span>
+              <span>{uploadingFiles ? '업로드 중...' : '+ 업무 파일 추가'}</span>
             </button>
-
             <button
               type="button"
               onClick={() => void handleCopyWorkInviteLink()}
-              className={`px-3 py-1.5 rounded-xl border font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1 transition-all ${
+              className={`py-2.5 px-3 rounded-lg border text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1 transition-colors ${
                 inviteCopied
-                  ? 'bg-slate-900 text-white border-emerald-300'
-                  : 'bg-zinc-900 hover:bg-zinc-800 border-amber-400/50 text-amber-300'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
               }`}
             >
-              <span>{inviteCopied ? '✓ 업무방 초대 링크 복사됨!' : '팀원 초대 링크 복사'}</span>
+              <span className="truncate">
+                {inviteCopied ? '✓ 초대 링크 복사됨!' : '팀원 초대 링크 복사'}
+              </span>
             </button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {!isMobileOrStore && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenGhostSearchWindow()}
+                    className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-bold cursor-pointer flex items-center gap-1.5 shadow-xs transition-colors"
+                    title="독립 귀신검색창을 띄워 S: 드라이브 계약서·견적서·한글(HWP) 본문을 열지 않고 바로 검색합니다 (바탕화면·탐색기 빈 공간 Ctrl+0 1회와 동일)"
+                  >
+                    <span>귀신검색창으로 S: 문서 1초 검색</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenSDriveExplorer()}
+                    className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[12.5px] font-semibold cursor-pointer flex items-center gap-1 transition-colors"
+                  >
+                    <span>탐색기 S:\ 열기</span>
+                  </button>
+                </>
+              )}
 
-            <button
-              type="button"
-              onClick={() => setShowMemberPermissions((v) => !v)}
-              className="px-3 py-1 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1 shadow-xs"
-            >
-              <span>팀원 관리 &amp; S: 연결 ({teamMembers.length}/{roomSeatLimit}명)</span>
-              <span>{showMemberPermissions ? '▴' : '▾'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowBackupManager((v) => !v)}
-              className="px-3 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1"
-            >
-              <span>백업 PC(예비 서버 {backupServers.length}/2대)</span>
-              <span>{showBackupManager ? '▴' : '▾'}</span>
-            </button>
-            {!isMobileOrStore && (
               <button
                 type="button"
-                onClick={() => void handleToggleNightPowerSave()}
-                className={`px-3 py-1 rounded-xl border font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1 ${
-                  nightPowerSaveEnabled
-                    ? 'bg-indigo-400 text-zinc-950 border-indigo-300'
-                    : 'bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-400/45 text-indigo-200'
-                }`}
-                title="퇴근·취침 시 모니터 전원만 끄고 방장 PC 본체와 S: 드라이브 직통 터널은 24시간 깨어 있게 유지합니다"
+                disabled={uploadingFiles}
+                onClick={() => fileInputRef.current?.click()}
+                className="px-3.5 py-2 rounded-lg bg-white hover:bg-teal-50 border border-teal-600 text-teal-800 text-[12.5px] font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50 transition-colors"
               >
-                <span>
-                  {nightPowerSaveEnabled
-                    ? '야간·퇴근 초절전 가동 중 (해제)'
-                    : '야간·퇴근 초절전 모드'}
-                </span>
+                <span>{uploadingFiles ? '⏳ 업로드 중...' : '+ 업무 파일 추가'}</span>
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={() => void handleCopyWorkInviteLink()}
+                className={`px-3.5 py-2 rounded-lg border text-[12.5px] font-semibold cursor-pointer flex items-center gap-1 transition-colors ${
+                  inviteCopied
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+                }`}
+              >
+                <span>{inviteCopied ? '✓ 업무방 초대 링크 복사됨!' : '팀원 초대 링크 복사'}</span>
+              </button>
+            </div>
+
+            <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11.5px] font-semibold text-slate-400 mr-1 select-none">
+                관리 · 폴더 설정
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowMemberPermissions((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-md border text-[12px] font-semibold cursor-pointer flex items-center gap-1 transition-colors ${
+                  showMemberPermissions
+                    ? 'bg-slate-800 text-white border-slate-800'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                }`}
+              >
+                <span>팀원 관리 &amp; S: 연결 ({teamMembers.length}/{roomSeatLimit}명)</span>
+                <span>{showMemberPermissions ? '▴' : '▾'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBackupManager((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-md border text-[12px] font-semibold cursor-pointer flex items-center gap-1 transition-colors ${
+                  showBackupManager
+                    ? 'bg-slate-800 text-white border-slate-800'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                }`}
+              >
+                <span>백업 PC · 예비 서버 ({backupServers.length}/2대)</span>
+                <span>{showBackupManager ? '▴' : '▾'}</span>
+              </button>
+
+              {!isMobileOrStore && myRoomRole === 'host' && !isJoinedInvitedMember && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handlePickCustomWorkFolder()}
+                    title="네이버 MYBOX·구글 드라이브(G:\내 드라이브\...) 하위 폴더나 기존 회사 폴더를 선택해 S: 드라이브로 그대로 연결합니다"
+                    className="px-2.5 py-1.5 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-[12px] font-medium cursor-pointer flex items-center gap-1 transition-colors"
+                  >
+                    <span>업무 폴더 변경 (G: 연결)</span>
+                  </button>
+                  {isGoogleDriveTargetPath ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleMigrateGoogleDriveToLocalFolder()}
+                      title="윈도우 탐색기 복사 시 '잘못된 MS-DOS 함수'로 막히는 구글 시트(.gsheet)·문서(.gdoc)까지 내 PC 로컬 폴더로 통째 복사한 뒤 S: 드라이브를 무중단 전환합니다"
+                      className="px-2.5 py-1.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[12px] font-semibold cursor-pointer flex items-center gap-1 transition-colors"
+                    >
+                      <span>로컬 폴더로 통째 복사·전환 (.gsheet 포함)</span>
+                    </button>
+                  ) : !driveTargetPath.includes('업무공유폴더_S') ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleImportFromGoogleDriveFolder()}
+                      title="윈도우 탐색기에서 복사가 안 되던 구글 드라이브의 .gsheet·.gdoc 파일과 문서를 현재 로컬 폴더(S:\)로 한 번에 가져옵니다"
+                      className="px-2.5 py-1.5 rounded-md bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[12px] font-semibold cursor-pointer flex items-center gap-1 transition-colors"
+                    >
+                      <span>구글 드라이브 파일·시트 가져오기 (.gsheet 포함)</span>
+                    </button>
+                  ) : null}
+                </>
+              )}
+
+              {!isMobileOrStore && isGoogleDriveTargetPath && googleDriveWebOpenUrl && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.open(googleDriveWebOpenUrl, '_blank', 'noopener,noreferrer')
+                  }
+                  title="구글 드라이브 프로그램 정책상 새 구글 시트(.gsheet)·문서(.gdoc)는 윈도우 탐색기 우클릭 대신 구글 드라이브 웹에서 [+ 신규]로 만들면 S:\ 폴더에 자동 반영됩니다"
+                  className="px-2.5 py-1.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[12px] font-semibold cursor-pointer flex items-center gap-1 transition-colors"
+                >
+                  <span>구글 드라이브 웹 폴더 열기 ↗</span>
+                </button>
+              )}
+
+              {!isMobileOrStore && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleNightPowerSave()}
+                  className={`px-2.5 py-1.5 rounded-md border text-[12px] font-medium cursor-pointer flex items-center gap-1 transition-colors ${
+                    nightPowerSaveEnabled
+                      ? 'bg-indigo-600 text-white border-indigo-600 font-semibold'
+                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                  }`}
+                  title="퇴근·취침 시 모니터 전원만 끄고 방장 PC 본체와 S: 드라이브 직통 터널은 24시간 깨어 있게 유지합니다"
+                >
+                  <span>
+                    {nightPowerSaveEnabled
+                      ? '야간·퇴근 초절전 가동 중 (해제)'
+                      : '야간·퇴근 초절전 모드'}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {!isMobileOrStore && (isZCoreConnected || sDriveMounted) && sDriveMounted && driveTargetPath && (
           <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-600">
@@ -3912,27 +4121,20 @@ export const WorkLoungeB2BHub: React.FC = () => {
           </div>
         )}
 
-        {/* [2웨이브 예정] 호스트(방장) PC 전용: 사무실 연결 PC 삼체(Three-Body) 실시간 관제 패널 — 2웨이브 출시 시 주석 해제 */}
-        {/* {!isMobileOrStore && (
-          <div className="hidden md:block">
-            <HostThreeBodyControlPanel contextMode="work" />
-          </div>
-        )} */}
-
         {/* 🌙 퇴근·취침 시 실행되는 야간 초절전 모드 안내 메시지 */}
         {nightSleepBannerPhase !== 'hidden' && (
           <div
-            className={`p-4 rounded-2xl bg-gradient-to-r from-indigo-950/95 via-zinc-950/95 to-slate-950/95 border border-indigo-400/60 shadow-2xl flex flex-wrap items-center justify-between gap-3 transition-opacity duration-[1800ms] ${
+            className={`p-4 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-3 transition-opacity duration-[1800ms] ${
               nightSleepBannerPhase === 'fading' ? 'opacity-0' : 'opacity-100'
             }`}
           >
             <div className="flex flex-col gap-1">
-              <span className="font-headline-sm text-[15px] text-indigo-200 font-semibold">
+              <span className="text-[14.5px] text-indigo-950 font-bold">
                 야간·퇴근 초절전 모드가 켜졌습니다 — 편히 퇴근하세요!
               </span>
-              <span className="text-[12px] text-zinc-300">
+              <span className="text-[12px] text-indigo-900/90 break-keep">
                 ✓ 본체 절전(수면) 방지 적용 완료 · ✓ S: 드라이브 24시간 직통 연결 유지(월 전기료 약 1,800원) ·{' '}
-                <strong className="text-amber-300">
+                <strong className="text-indigo-950">
                   모니터 전원만 절전으로 꺼지며 마우스를 움직이면 언제든 다시 켜집니다.
                 </strong>
               </span>
@@ -3940,73 +4142,79 @@ export const WorkLoungeB2BHub: React.FC = () => {
           </div>
         )}
 
-        <WorkLoungeHostAdminPanels
-          showBackupManager={showBackupManager && isWorkUnlocked}
-          hostTunnelStatus={hostTunnelStatus}
-          masterWorkPcName={masterWorkPcName}
-          driveTargetPath={driveTargetPath}
-          onPickCustomWorkFolder={handlePickCustomWorkFolder}
-          onMigrateGoogleDriveToLocalFolder={handleMigrateGoogleDriveToLocalFolder}
-          onImportFromGoogleDriveFolder={handleImportFromGoogleDriveFolder}
-          onApplyCustomWorkFolderPath={handleApplyCustomWorkFolderPath}
-          onResetDefaultWorkFolder={handleResetDefaultWorkFolder}
-          backupServers={backupServers}
-          backupVersions={backupVersions}
-          backupLowDiskMsg={backupLowDiskMsg}
-          currentUserEmail={merlinAuth?.email || ''}
-          lastBackupSyncedAt={lastBackupSyncedAt}
-          lastBackupSyncedCount={lastBackupSyncedCount}
-          newBackupServerName={newBackupServerName}
-          setNewBackupServerName={setNewBackupServerName}
-          localBackupDir={localBackupDir}
-          setLocalBackupDir={setLocalBackupDir}
-          isMobileOrStore={isMobileOrStore}
-          syncingBackupNow={syncingBackupNow}
-          handleSaveBackupServerConfig={handleSaveBackupServerConfig}
-          handleRunBackupSyncNow={handleRunBackupSyncNow}
-          onPromoteBackupPcToMaster={handlePromoteBackupPcToMaster}
-          onRestoreBackupVersion={handleRestoreBackupVersion}
-          onRefreshBackupVersions={handleRefreshBackupVersions}
-          showMemberPermissions={showMemberPermissions && isWorkUnlocked}
-          teamMembers={teamMembers}
-          roomSeatLimit={roomSeatLimit}
-          isStoreAppMode={isStoreAppMode}
-          myRoomRole={myRoomRole}
-          activeWorkRoomId={activeWorkRoomId}
-          setServerMembers={setServerMembers}
-          onMarkMemberMutation={markMemberMutation}
-          onPersistMembersCache={(nextMembers) => {
-            if (activeWorkRoomId && merlinAuth?.email) {
-              saveCachedServerMembers(activeWorkRoomId, nextMembers, merlinAuth.email);
-            }
-          }}
-          onBroadcastMembersUpdated={(nextMembers) => {
-            realtimeRef.current?.broadcastMembersUpdated(nextMembers);
-          }}
-          showToast={showToast}
-          workDisplayName={workDisplayName}
-          actorNickname={actorNickname}
-          editingDisplayName={editingDisplayName}
-          setEditingDisplayName={setEditingDisplayName}
-          displayNameDraft={displayNameDraft}
-          setDisplayNameDraft={setDisplayNameDraft}
-          handleSaveWorkDisplayName={handleSaveWorkDisplayName}
-        />
+        {!isMobileLayout && (
+          <WorkLoungeHostAdminPanels
+            showBackupManager={showBackupManager && isWorkUnlocked}
+            hostTunnelStatus={hostTunnelStatus}
+            masterWorkPcName={masterWorkPcName}
+            driveTargetPath={driveTargetPath}
+            onPickCustomWorkFolder={handlePickCustomWorkFolder}
+            onMigrateGoogleDriveToLocalFolder={handleMigrateGoogleDriveToLocalFolder}
+            onImportFromGoogleDriveFolder={handleImportFromGoogleDriveFolder}
+            onApplyCustomWorkFolderPath={handleApplyCustomWorkFolderPath}
+            onResetDefaultWorkFolder={handleResetDefaultWorkFolder}
+            backupServers={backupServers}
+            backupVersions={backupVersions}
+            backupLowDiskMsg={backupLowDiskMsg}
+            currentUserEmail={merlinAuth?.email || ''}
+            lastBackupSyncedAt={lastBackupSyncedAt}
+            lastBackupSyncedCount={lastBackupSyncedCount}
+            newBackupServerName={newBackupServerName}
+            setNewBackupServerName={setNewBackupServerName}
+            localBackupDir={localBackupDir}
+            setLocalBackupDir={setLocalBackupDir}
+            isMobileOrStore={isMobileOrStore}
+            syncingBackupNow={syncingBackupNow}
+            handleSaveBackupServerConfig={handleSaveBackupServerConfig}
+            handleRunBackupSyncNow={handleRunBackupSyncNow}
+            onPromoteBackupPcToMaster={handlePromoteBackupPcToMaster}
+            onRestoreBackupVersion={handleRestoreBackupVersion}
+            onRefreshBackupVersions={handleRefreshBackupVersions}
+            showMemberPermissions={showMemberPermissions && isWorkUnlocked}
+            teamMembers={teamMembers}
+            roomSeatLimit={roomSeatLimit}
+            isStoreAppMode={isStoreAppMode}
+            myRoomRole={myRoomRole}
+            activeWorkRoomId={activeWorkRoomId}
+            setServerMembers={setServerMembers}
+            onMarkMemberMutation={markMemberMutation}
+            onPersistMembersCache={(nextMembers) => {
+              if (activeWorkRoomId && merlinAuth?.email) {
+                saveCachedServerMembers(activeWorkRoomId, nextMembers, merlinAuth.email);
+              }
+            }}
+            onBroadcastMembersUpdated={(nextMembers) => {
+              realtimeRef.current?.broadcastMembersUpdated(nextMembers);
+            }}
+            showToast={showToast}
+            workDisplayName={workDisplayName}
+            actorNickname={actorNickname}
+            editingDisplayName={editingDisplayName}
+            setEditingDisplayName={setEditingDisplayName}
+            displayNameDraft={displayNameDraft}
+            setDisplayNameDraft={setDisplayNameDraft}
+            handleSaveWorkDisplayName={handleSaveWorkDisplayName}
+          />
+        )}
 
-        {/* 듀얼 모드 스위처 (명세 5.8-2: 🔍 본문·표 내용 검색 vs 🗂️ 폴더별 보기 (S:\)) + 검색창 + 폴더 필터 알약 */}
-        <div className="flex flex-col gap-2">
+        {/* Zone 3: 듀얼 모드 세그먼트 스위처 + 라이트 검색창 + 폴더 필터 */}
+        <div className="flex flex-col gap-2.5 pt-0.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center p-1 rounded-xl bg-zinc-900 border border-white/10 gap-1">
+            <div
+              className={`${
+                isMobileLayout ? 'w-full grid grid-cols-2' : 'inline-flex items-center'
+              } p-1 rounded-lg bg-slate-100 border border-slate-200 gap-1`}
+            >
               <button
                 type="button"
                 onClick={() => {
                   setViewMode('semantic');
                   setSelectedFolderId('all');
                 }}
-                className={`px-3 py-1.5 rounded-lg font-label-sm text-[12px] font-extrabold cursor-pointer transition-all ${
+                className={`px-3 py-1.5 rounded-md text-[12px] cursor-pointer transition-colors text-center ${
                   viewMode === 'semantic'
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : 'text-zinc-300 hover:text-white'
+                    ? 'bg-white text-slate-900 border border-slate-200/80 shadow-xs font-bold'
+                    : 'text-slate-600 hover:text-slate-900 font-medium'
                 }`}
               >
                 본문·표 내용 검색 ({docs.length})
@@ -4014,10 +4222,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setViewMode('explorer')}
-                className={`px-3 py-1.5 rounded-lg font-label-sm text-[12px] font-extrabold cursor-pointer transition-all ${
+                className={`px-3 py-1.5 rounded-md text-[12px] cursor-pointer transition-colors text-center ${
                   viewMode === 'explorer'
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : 'text-zinc-300 hover:text-white'
+                    ? 'bg-white text-slate-900 border border-slate-200/80 shadow-xs font-bold'
+                    : 'text-slate-600 hover:text-slate-900 font-medium'
                 }`}
               >
                 폴더별 보기 (S:\)
@@ -4026,8 +4234,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
           </div>
 
           <div className="relative">
-            <div className="flex items-center gap-2 bg-[#18181B] border border-white/15 focus-within:border-primary-container rounded-2xl px-4 py-2.5 shadow-sm transition-colors">
-              <span className="text-zinc-400 text-sm"></span>
+            <div className="flex items-center gap-2 bg-slate-50 focus-within:bg-white border border-slate-300 focus-within:border-teal-600 rounded-xl px-3.5 py-2.5 transition-colors">
+              <span className="material-symbols-outlined text-slate-400 text-[18px] select-none shrink-0">
+                search
+              </span>
               <input
                 type="text"
                 value={searchQuery}
@@ -4057,13 +4267,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
                     ? '계약서 조항, 견적서·엑셀 문서, 시공 사진 검색'
                     : '계약서 조항, 견적서·엑셀 문서, 한글(HWP), 현장 시공 사진 검색... (얼굴 인식키 제외 · 바탕화면/S: 탐색기 빈 곳 Ctrl+0 1회로도 즉시 검색)'
                 }
-                className="w-full bg-transparent text-white placeholder-zinc-500 font-body-sm text-[13.5px] focus:outline-none"
+                className="w-full bg-transparent text-slate-900 placeholder-slate-400 text-[13.5px] focus:outline-none"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="text-zinc-400 hover:text-white text-[11.5px] font-bold shrink-0 cursor-pointer"
+                  className="text-slate-500 hover:text-slate-900 text-[11.5px] font-semibold shrink-0 cursor-pointer"
                 >
                   ✕ 지우기
                 </button>
@@ -4071,8 +4281,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
             </div>
 
             {isSearchFocused && !searchQuery.trim() && recentSearches.length > 0 && (
-              <div className="absolute left-0 right-0 top-full mt-1.5 z-30 px-3 py-2 rounded-xl bg-[#202024] border border-white/15 shadow-xl flex items-center gap-2 overflow-x-auto no-scrollbar">
-                <span className="text-[11px] text-zinc-400 shrink-0 select-none">⏱️</span>
+              <div className="absolute left-0 right-0 top-full mt-1.5 z-30 px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-lg flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <span className="text-[11px] text-slate-400 shrink-0 select-none">최근 검색</span>
                 {recentSearches.map((term) => (
                   <button
                     key={term}
@@ -4084,7 +4294,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                       setIsSearchFocused(false);
                       setIsSidePeekOpen(true);
                     }}
-                    className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-teal-600/30 hover:text-teal-300 text-zinc-200 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-slate-700 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   >
                     {term}
                   </button>
@@ -4110,10 +4320,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
                         setSelectedFolderId(folder.id);
                         setViewMode(folder.id === 'all' ? 'semantic' : 'explorer');
                       }}
-                      className={`px-3 py-1.5 rounded-full font-label-sm text-[11.5px] flex items-center gap-1.5 transition-all shrink-0 cursor-pointer border ${
+                      className={`px-3 py-1.5 rounded-lg text-[11.5px] flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer border ${
                         highlight
-                          ? 'bg-teal-600 text-white border-teal-600 font-extrabold'
-                          : 'bg-white dark:bg-zinc-900/80 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/10 font-bold'
+                          ? 'bg-teal-600 text-white border-teal-600 font-bold'
+                          : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 font-medium'
                       }`}
                     >
                       <span>
@@ -4124,10 +4334,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
                           : `${folder.name}`}
                       </span>
                       <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                        className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
                           highlight
                             ? 'bg-white/20 text-white font-semibold'
-                            : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                            : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {count}
@@ -4139,7 +4349,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
             )}
 
             {dynamicQuickQueries.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500 dark:text-zinc-400">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500">
                 <span>내 문서 키워드:</span>
                 {dynamicQuickQueries.map((q) => (
                   <button
@@ -4154,8 +4364,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
                     }}
                     className={`underline cursor-pointer transition-colors ${
                       searchQuery === q
-                        ? 'text-teal-600 dark:text-cyan-300 font-extrabold'
-                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
+                        ? 'text-teal-700 font-bold'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {q}
@@ -4207,6 +4417,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         setShowProModal={setShowProModal}
       />
         </>
+        )
       )}
         </>
       )}

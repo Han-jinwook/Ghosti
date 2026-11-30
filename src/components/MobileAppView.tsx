@@ -581,19 +581,25 @@ export const MobileAppView: React.FC = () => {
   }, [activeLoungeType, mobileTab, activeFamilyRoom]);
 
   const currentSubmenus = MOBILE_LOUNGE_SUBMENUS[activeLoungeType] || MOBILE_LOUNGE_SUBMENUS.personal;
+  const hasBottomSubNav =
+    !isLandscapeCompact && activeLoungeType !== 'work' && currentSubmenus.length > 0;
   const isCurrentLoungeSubscribed = Boolean(subscribedLounges[activeLoungeType]);
 
   return (
     <div
       style={
         isIosMobileBrowserOrApp() && !isLandscapeCompact
-          ? { paddingBottom: 'calc(var(--ghosti-kb-inset, 0px) + 28px)' }
+          ? {
+              paddingBottom: hasBottomSubNav
+                ? 'calc(var(--ghosti-kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 92px)'
+                : 'calc(var(--ghosti-kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 52px)',
+            }
           : undefined
       }
       className={`${activeLoungeType === 'personal' ? 'bg-white' : 'bg-[#D8E1EC]'} text-slate-900 flex flex-col min-h-screen min-h-dvh mx-auto relative ${
         isLandscapeCompact
           ? 'w-full max-w-5xl pb-6'
-          : `max-w-xl ${currentSubmenus.length > 0 ? 'pb-24' : 'pb-8'}`
+          : `max-w-xl ${hasBottomSubNav ? 'pb-24' : 'pb-12'}`
       }`}
     >
       <header className="sticky top-0 inset-x-0 z-50 pt-safe border-b bg-white border-slate-200">
@@ -978,7 +984,11 @@ export const MobileAppView: React.FC = () => {
       {(activeLoungeType === 'personal' || mobileTab === 'search') && (
         <main
           className={`flex-1 w-full px-safe flex flex-col ${
-            isLandscapeCompact ? 'pt-2 pb-5 gap-2.5' : 'pt-3.5 pb-8 gap-4'
+            isLandscapeCompact
+              ? 'pt-2 pb-5 gap-2.5'
+              : activeLoungeType === 'work'
+              ? 'pt-3 pb-12 gap-3.5'
+              : 'pt-3.5 pb-8 gap-4'
           }`}
         >
           {qrAppBridgeCode && !isCapacitorNativeMobileRuntime() && (
@@ -1925,12 +1935,12 @@ export const MobileAppView: React.FC = () => {
       )}
 
       {activeLoungeType !== 'personal' && mobileTab === 'settings' && (
-        <main className="flex-1 w-full px-safe pt-4 pb-10 flex flex-col gap-3.5">
+        <main className="flex-1 w-full px-safe pt-3.5 pb-12 flex flex-col gap-3.5">
           <LoungeCustomSettingsHeader />
         </main>
       )}
 
-      {!isLandscapeCompact && currentSubmenus.length > 0 && (
+      {hasBottomSubNav && (
         <nav
           style={{ paddingBottom: 'max(0.35rem, env(safe-area-inset-bottom, 0px))' }}
           className="fixed bottom-0 inset-x-0 max-w-xl mx-auto min-h-[54px] bg-white/95 backdrop-blur-md border-t border-slate-200 z-50 px-2 pt-1.5 flex items-center justify-around"
