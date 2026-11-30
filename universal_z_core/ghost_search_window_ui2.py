@@ -319,15 +319,11 @@ def _enqueue_ui2_thumbs_bg(paths_to_load: list[str], on_any_decoded: Any) -> Non
     _UI2_THUMB_BG_EVENT.set()
     if need_start:
         def _thumb_worker_loop() -> None:
-            if sys.platform == "win32":
-                try:
-                    ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(), -1)
-                except Exception:
-                    pass
             while True:
                 _UI2_THUMB_BG_EVENT.wait(timeout=5.0)
                 _UI2_THUMB_BG_EVENT.clear()
-                any_ok = False
+                batch_ok = 0
+                last_notify_t = time.monotonic()
                 while True:
                     with _UI2_CACHE_LOCK:
                         if not _UI2_THUMB_BG_PENDING:
@@ -341,14 +337,26 @@ def _enqueue_ui2_thumbs_bg(paths_to_load: list[str], on_any_decoded: Any) -> Non
                         cur_p = _UI2_THUMB_BG_PENDING.pop(0)
                     try:
                         if _get_or_make_small_thumb_bytes(cur_p):
-                            any_ok = True
+                            batch_ok += 1
                     except Exception:
                         pass
                     finally:
                         with _UI2_CACHE_LOCK:
                             _UI2_THUMB_INFLIGHT.discard(cur_p)
-                    time.sleep(0.002)
-                if any_ok:
+                    # 24장 전부 끝날 때까지 기다리지 않고 4장마다(또는 120ms마다) 점진적으로 UI 즉시 갱신!
+                    now_t = time.monotonic()
+                    if batch_ok >= 4 or (batch_ok > 0 and (now_t - last_notify_t) >= 0.12):
+                        batch_ok = 0
+                        last_notify_t = now_t
+                        with _UI2_CACHE_LOCK:
+                            cbs = list(_UI2_THUMB_BG_NOTIFY_CBS)
+                        for cb in cbs:
+                            try:
+                                cb()
+                            except Exception:
+                                pass
+                    time.sleep(0.001)
+                if batch_ok > 0:
                     with _UI2_CACHE_LOCK:
                         cbs = list(_UI2_THUMB_BG_NOTIFY_CBS)
                         _UI2_THUMB_BG_NOTIFY_CBS.clear()

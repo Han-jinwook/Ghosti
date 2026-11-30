@@ -6218,6 +6218,37 @@ def _toast_worker() -> None:
                         row2_frame.pack(fill="x", anchor="w", pady=(2, 0))
                         _bind_row_buttons(row2_frame, line2_txt, "#E2E8F0")
 
+                        # 이중 안전장치: 미니바에 압축파일(.zip/.7z/.rar/.tar/.gz/.tgz) 경로가 뜰 때도 즉시 [📦 1초 압축 풀기] 버튼 노출
+                        _arch_m_ui1 = re.search(
+                            r'([A-Za-z]:\\[^\n\r"\']+\.(?:zip|7z|rar|tar|gz|tgz))',
+                            line1_txt.strip(),
+                            re.IGNORECASE,
+                        )
+                        _arch_cand_ui1 = _arch_m_ui1.group(1).strip() if _arch_m_ui1 else line1_txt.strip().strip('"').strip("'")
+                        if (
+                            _arch_cand_ui1
+                            and _arch_cand_ui1.lower().endswith((".zip", ".7z", ".rar", ".tar", ".gz", ".tgz"))
+                            and os.path.isfile(_arch_cand_ui1)
+                        ):
+                            _ui1_unzip_btn = tk.Label(
+                                row2_frame,
+                                text="📦 1초 압축 풀기",
+                                fg="#0B1120",
+                                bg="#FBBF24",
+                                padx=7,
+                                pady=1,
+                                font=("Malgun Gothic", 8, "bold"),
+                                cursor="hand2",
+                            )
+                            _ui1_unzip_btn.pack(side="left", padx=(0, 6))
+                            _ui1_unzip_btn.bind(
+                                "<Button-1>",
+                                lambda _e, fp=_arch_cand_ui1: (
+                                    _close_win(),
+                                    _toast_queue.put((f"__UI4_ARCHIVE__|{fp}", 11000)),
+                                ),
+                            )
+
                         extra_panel_box = tk.Frame(container, bg="#0B1120")
                         panel_state = {"mode": None}
 
@@ -10683,6 +10714,22 @@ def main(in_process: bool = False) -> None:
 
     def _show_default_ui1_bar(live_clip_val: str | None) -> None:
         nonlocal seq_mode, pasting_started, copied_after_trigger, seq_queue
+        # 클립보드 텍스트 자체가 실제 압축파일(.zip/.7z/.rar/.tar/.gz/.tgz) 경로라면 일반 미니바 대신 즉시 [창 UI ④] 스마트 압축 해제 창 직행!
+        _clip_arch_raw = str(live_clip_val or "").strip().strip('"').strip("'")
+        _clip_arch_m = re.search(
+            r'([A-Za-z]:\\[^\n\r"\']+\.(?:zip|7z|rar|tar|gz|tgz))',
+            _clip_arch_raw,
+            re.IGNORECASE,
+        )
+        _clip_arch_fp = _clip_arch_m.group(1).strip() if _clip_arch_m else _clip_arch_raw
+        if (
+            _clip_arch_fp
+            and _clip_arch_fp.lower().endswith((".zip", ".7z", ".rar", ".tar", ".gz", ".tgz"))
+            and os.path.isfile(_clip_arch_fp)
+        ):
+            disarm_sub_hotkeys()
+            show_ghost_toast(f"__UI4_ARCHIVE__|{_clip_arch_fp}", duration_ms=11000)
+            return
         win_dur_ms = int(get_superpower_settings().get("window_duration_ms", 6500) or 6500)
         teleport_pkt = _read_fresh_mobile_teleport_packet(60.0)
         if teleport_pkt:
