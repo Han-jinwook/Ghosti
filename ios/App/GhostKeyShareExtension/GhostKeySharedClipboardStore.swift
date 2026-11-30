@@ -690,4 +690,69 @@ final class GhostKeySharedClipboardStore {
             }
         }
     }
+
+    /// [3귀신 근본 처방] 사용자가 APNs 알림 [📋 복사]/배너를 탭했거나 백그라운드 수신 시
+    /// markPushIdSeen 여부에 가로막히지 않고 특정 pushId(또는 최신 1건)의 E2EE 평문을 강제 복호화 반환합니다.
+    static func fetchClipTextForPushId(
+        _ targetPushId: String,
+        completion: @escaping (_ plainText: String?, _ senderName: String) -> Void
+    ) {
+        ioQueue.async {
+            guard var ctx = loadAuthContext(),
+                  !ctx.email.isEmpty,
+                  !ctx.hubToken.isEmpty else {
+                completion(nil, "내 PC")
+                return
+            }
+            let floorMs = Int64(Date().timeIntervalSince1970 * 1000.0 - 30.0 * 60.0 * 1000.0)
+            let body: [String: Any] = [
+                "action": "device_pull_phone_push_inbox",
+                "sinceMs": floorMs,
+                "callerDeviceId": ctx.deviceId
+            ]
+            postBridgeJson(endpoint: ctx.bridgeUrl, hubToken: ctx.hubToken, body: body, timeout: 6.0) { resp in
+                guard let resp = resp, (resp["ok"] as? Bool) == true else {
+                    completion(nil, "내 PC")
+                    return
+                }
+                let srvUid = (resp["canonicalUserId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !srvUid.isEmpty && srvUid != ctx.canonicalUserId {
+                    ctx.canonicalUserId = srvUid
+                    if let encCtx = try? JSONEncoder().encode(ctx) {
+                        writeSharedData(encCtx, forAccount: keyAuthContext)
+                    }
+                }
+                let effectiveUid = !srvUid.isEmpty ? srvUid : ctx.canonicalUserId
+                guard !effectiveUid.isEmpty,
+                      let items = resp["items"] as? [[String: Any]],
+                      !items.isEmpty,
+                      let key = deriveSymmetricKey(email: ctx.email, uid: effectiveUid) else {
+                    completion(nil, "내 PC")
+                    return
+                }
+                let cleanTarget = targetPushId.trimmingCharacters(in: .whitespacesAndNewlines)
+                let ordered: [[String: Any]]
+                if !cleanTarget.isEmpty {
+                    let matched = items.filter { (($0["pushId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == cleanTarget }
+                    let others = items.filter { (($0["pushId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) != cleanTarget }
+                    ordered = matched + others
+                } else {
+                    ordered = items
+                }
+                for item in ordered {
+                    let cB64 = (item["cipherB64"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let ivB64 = (item["ivB64"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !cB64.isEmpty, !ivB64.isEmpty,
+                          let plain = decryptE2ee(cipherB64: cB64, ivB64: ivB64, key: key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !plain.isEmpty else {
+                        continue
+                    }
+                    let sender = (item["senderName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    completion(plain, (sender?.isEmpty == false ? sender! : "내 PC"))
+                    return
+                }
+                completion(nil, "내 PC")
+            }
+        }
+    }
 }

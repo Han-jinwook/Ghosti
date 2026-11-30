@@ -152,7 +152,8 @@ function sendApnsHttp2Once(host, deviceToken, apns, jwt, bodyObj) {
       });
 
       const bodyBuf = Buffer.from(JSON.stringify(bodyObj), 'utf8');
-      const req = client.request({
+      const collapseId = String(bodyObj?.pushId || '').trim().slice(0, 64);
+      const reqHeaders = {
         ':method': 'POST',
         ':path': `/3/device/${encodeURIComponent(deviceToken)}`,
         authorization: `bearer ${jwt}`,
@@ -162,7 +163,11 @@ function sendApnsHttp2Once(host, deviceToken, apns, jwt, bodyObj) {
         'apns-expiration': String(Math.floor(Date.now() / 1000) + 300),
         'content-type': 'application/json',
         'content-length': String(bodyBuf.length),
-      });
+      };
+      if (collapseId) {
+        reqHeaders['apns-collapse-id'] = collapseId;
+      }
+      const req = client.request(reqHeaders);
 
       let status = 0;
       const chunks = [];
