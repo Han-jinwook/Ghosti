@@ -5043,11 +5043,69 @@ export async function processUnifiedMonsterChatQuery(params: {
     return chips.slice(0, 3);
   };
 
+  // [1. 귀신비서 첫 진입 시 로컬 문서 인덱스 지연 로딩 보완 + 바탕화면 사진(종이세금계산서.jpg/png 등) 통합 검색]
+  const loadSearchableLocalDocsAndPhotos = async () => {
+    const st0 = useSaySeeStore.getState();
+    if (zCoreBridge.isConnected && st0.localDocuments.length === 0) {
+      try {
+        await st0.ensureLocalDocsAndVideosLoaded();
+      } catch {
+        /* ignore */
+      }
+    }
+    const st = useSaySeeStore.getState();
+    const docs = [...(st.localDocuments || [])];
+    const existingNames = new Set(
+      docs.map((d) => (d.fileName || d.title || '').trim().toLowerCase()).filter(Boolean)
+    );
+    for (const p of st.photos || []) {
+      if (p.quarantined) continue;
+      const pName = (p.name || '').trim();
+      if (!pName || existingNames.has(pName.toLowerCase())) continue;
+      const baseTitle = pName.replace(/\.[^.]+$/, '');
+      const extMatch = pName.match(/\.([^.]+)$/);
+      docs.push({
+        id: `photo_doc_${p.id}`,
+        title: baseTitle,
+        fileName: pName,
+        path: p.fullPath || pName,
+        ext: extMatch ? extMatch[1].toUpperCase() : 'JPG',
+        categoryBadge: '사진·스캔 문서',
+        deviceSource: 'PC 바탕화면',
+        date: p.date || '',
+        sizeKB: Math.max(1, Math.round((p.size || 102400) / 1024)),
+        extractedText: [baseTitle, p.captionKo || '', ...(p.tags || []), ...(p.keywordsKo || [])]
+          .filter(Boolean)
+          .join(' '),
+        keywords: [...(p.tags || []), ...(p.keywordsKo || []), baseTitle],
+      });
+    }
+    return docs;
+  };
+
+  // 직전 대화 맥락에서 사용자가 방금 찾았던 문서/검색어 추론 ("종이세금계산서" 검색 후 "카톡으로 김대리님한테 보내")
+  const resolveContextLastDocKeyword = (): string => {
+    const history = [...(getSharedMonsterChatState().messages || [])].reverse();
+    for (const m of history) {
+      if (m.searchKeyword && m.searchKeyword.trim()) {
+        return m.searchKeyword.trim();
+      }
+    }
+    const st = useSaySeeStore.getState();
+    if (st.activeQuery && st.activeQuery.trim()) {
+      return st.activeQuery.trim();
+    }
+    return '';
+  };
+
   const voiceDocCmd = parseZeroLlmVoiceDocCommand(clean);
+  if (voiceDocCmd.targetDocKeyword === '__CONTEXT_LAST_DOC__') {
+    voiceDocCmd.targetDocKeyword = resolveContextLastDocKeyword() || '계약서';
+  }
   if (voiceDocCmd.intentType === 'KAKAO_REAL_CHATROOM_SEND') {
-    const store = useSaySeeStore.getState();
+    const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const { matchedDoc } = resolveTargetDocAndBuildFactAnswer(
-      store.localDocuments,
+      allSearchableDocs,
       voiceDocCmd.targetDocKeyword
     );
     if (!matchedDoc) {
@@ -5093,9 +5151,9 @@ export async function processUnifiedMonsterChatQuery(params: {
   }
 
   if (voiceDocCmd.intentType === 'DOC_FACT_QA_READ') {
-    const store = useSaySeeStore.getState();
+    const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const { matchedDoc, factAnswerKo, voiceRole } = resolveTargetDocAndBuildFactAnswer(
-      store.localDocuments,
+      allSearchableDocs,
       voiceDocCmd.targetDocKeyword,
       voiceDocCmd.extractKeywords
     );
@@ -5122,9 +5180,9 @@ export async function processUnifiedMonsterChatQuery(params: {
   }
 
   if (voiceDocCmd.intentType === 'DOC_KEYWORD_SENTENCE_READ' || voiceDocCmd.intentType === 'DOC_SUMMARY_READ') {
-    const store = useSaySeeStore.getState();
+    const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const { matchedDoc, factAnswerKo } = resolveTargetDocAndBuildFactAnswer(
-      store.localDocuments,
+      allSearchableDocs,
       voiceDocCmd.targetDocKeyword,
       voiceDocCmd.extractKeywords,
       voiceDocCmd.intentType

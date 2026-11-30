@@ -148,7 +148,7 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     };
   }
 
-  // 1) 카톡 실채팅방 파일 전달 ("사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘", "영수증 찾아서 김 대리님에게 카톡 전달해줘")
+  // 1) 카톡 실채팅방 파일 전달 ("사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘", "종이세금계산서 카톡 나에게 보내기", "카톡으로 김대리님한테 보내", "카톡으로 파일 보내기")
   const kakaoMatchWithFinderA = raw.match(
     /^(.+?)\s+찾아서\s*(?:카톡|카카오톡)(?:으로)?\s*['"]?([가-힣a-zA-Z0-9_\s]{1,15}?)['"]?(?:에게|한테|님께|방에)\s*(?:바로\s*)?(?:전달|보내|전송)/i
   );
@@ -161,14 +161,54 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
   const kakaoMatchDirectB = raw.match(
     /^(.+?)\s+['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:카톡|카카오톡)(?:으로)?\s*(?:바로\s*)?(?:전달|보내|전송)/i
   );
+  // 직전 대화 문서 생략형: "카톡으로 김대리님한테 보내", "김대리님에게 카톡으로 보내줘", "카톡 나에게 보내기"
+  const kakaoMatchContextOnlyA = raw.match(
+    /^(?:이거|그거|방금\s*찾은\s*(?:파일|문서|서류)|파일|문서|서류)?\s*(?:카톡|카카오톡)(?:으로)?\s*['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:바로\s*)?(?:전달|보내|전송)/i
+  );
+  const kakaoMatchContextOnlyB = raw.match(
+    /^(?:이거|그거|방금\s*찾은\s*(?:파일|문서|서류)|파일|문서|서류)?\s*['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:카톡|카카오톡)(?:으로)?\s*(?:바로\s*)?(?:전달|보내|전송)/i
+  );
+  // 수신자+문서명 모두 생략형: "카톡으로 파일 보내기", "카톡으로 보내줘"
+  const kakaoMatchGeneric = raw.match(
+    /^(?:(.+?)\s+)?(?:카톡|카카오톡)(?:으로)?\s*(?:파일|문서|서류|사진)?\s*(?:바로\s*)?(?:전달|보내|전송)(?:하기|해\s*줘|해|줘)?$/i
+  );
+
   const kakaoMatch =
     kakaoMatchWithFinderA || kakaoMatchWithFinderB || kakaoMatchDirectA || kakaoMatchDirectB;
   if (kakaoMatch) {
+    const cleanTarget = kakaoMatch[1]
+      .replace(/^(?:이거|그거|방금\s*찾은)\s*/, '')
+      .replace(/(?:파일|문서|서류|좀|을|를)\s*$/, '')
+      .trim();
     return {
       intentType: 'KAKAO_REAL_CHATROOM_SEND',
-      targetDocKeyword: kakaoMatch[1].replace(/(파일|문서|서류|좀|을|를)\s*$/, '').trim() || '계약서',
+      targetDocKeyword: cleanTarget || '__CONTEXT_LAST_DOC__',
       extractKeywords: [],
-      kakaoRecipientName: kakaoMatch[2].replace(/^찾아서\s*/, '').trim(),
+      kakaoRecipientName: kakaoMatch[2].replace(/^찾아서\s*/, '').trim() || '나',
+      rawQuestion: raw,
+      serverTokenCostWon: 0,
+    };
+  }
+  const kakaoCtxMatch = kakaoMatchContextOnlyA || kakaoMatchContextOnlyB;
+  if (kakaoCtxMatch) {
+    return {
+      intentType: 'KAKAO_REAL_CHATROOM_SEND',
+      targetDocKeyword: '__CONTEXT_LAST_DOC__',
+      extractKeywords: [],
+      kakaoRecipientName: kakaoCtxMatch[1].replace(/^찾아서\s*/, '').trim() || '나',
+      rawQuestion: raw,
+      serverTokenCostWon: 0,
+    };
+  }
+  if (kakaoMatchGeneric) {
+    const rawTarget = (kakaoMatchGeneric[1] || '')
+      .replace(/(?:파일|문서|서류|좀|을|를)\s*$/, '')
+      .trim();
+    return {
+      intentType: 'KAKAO_REAL_CHATROOM_SEND',
+      targetDocKeyword: rawTarget || '__CONTEXT_LAST_DOC__',
+      extractKeywords: [],
+      kakaoRecipientName: '나',
       rawQuestion: raw,
       serverTokenCostWon: 0,
     };
