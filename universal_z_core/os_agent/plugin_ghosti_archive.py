@@ -1479,6 +1479,45 @@ def smart_create_zip(target_path: str | List[str], password: Optional[str] = Non
             "message": f"ZIP 압축 생성 중 오류가 발생했습니다: {e}",
         }
 
+    # 방금 생성한 ZIP 파일도 Ctrl+0 귀신검색창에서 0.05초 만에 검색·[📦 1초 압축 풀기] 버튼이 뜨도록 즉시 큐 등록
+    try:
+        _ensure_care_dir()
+        _now_iso_z = datetime.datetime.now().isoformat()
+        _now_ts_z = time.time()
+        _new_z_rec = {
+            "fileName": out_zip.name,
+            "filePath": str(out_zip),
+            "folderPath": str(parent_dir),
+            "textSnippet": f"압축파일 ({added_count}개 파일 포함)",
+            "indexedAt": _now_iso_z,
+            "indexedTs": _now_ts_z,
+        }
+        _prev_items: List[Dict[str, Any]] = []
+        if EXTRACTED_INDEX_QUEUE_FILE.exists():
+            try:
+                _old_q = json.loads(EXTRACTED_INDEX_QUEUE_FILE.read_text(encoding="utf-8"))
+                if isinstance(_old_q, dict) and isinstance(_old_q.get("indexedFiles"), list):
+                    _prev_items = [
+                        r for r in _old_q["indexedFiles"]
+                        if isinstance(r, dict) and r.get("filePath") != str(out_zip)
+                    ][:200]
+            except Exception:
+                _prev_items = []
+        EXTRACTED_INDEX_QUEUE_FILE.write_text(
+            json.dumps(
+                {
+                    "lastExtractedFolder": str(parent_dir),
+                    "updatedAt": _now_iso_z,
+                    "indexedFiles": ([_new_z_rec] + _prev_items)[:300],
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
     return {
         "ok": True,
         "zipPath": str(out_zip),
