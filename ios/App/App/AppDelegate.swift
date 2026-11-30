@@ -228,69 +228,33 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
     }
 
-    static func scheduleLocalPcClipNotification(
-        pushId: String,
-        plainText: String,
-        senderName: String,
-        replaceExisting: Bool = false
-    ) {
+    static func scheduleLocalPcClipNotification(pushId: String, plainText: String, senderName: String) {
         let trimmed = plainText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if !replaceExisting && !pushId.isEmpty && !GhostKeySharedClipboardStore.markPushIdSeen(pushId) {
+        if !pushId.isEmpty && !GhostKeySharedClipboardStore.markPushIdSeen(pushId) {
             return
-        }
-        if replaceExisting && !pushId.isEmpty {
-            _ = GhostKeySharedClipboardStore.markPushIdSeen(pushId)
         }
 
         DispatchQueue.main.async {
             GhostiPcClipNotificationProxy.shared.installOnMain()
-            let center = UNUserNotificationCenter.current()
-            let postNew = {
-                let content = UNMutableNotificationContent()
-                let cleanSender = senderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "내 PC" : senderName
-                content.title = "📋 \(cleanSender)에서 보낸 클립보드"
-                content.subtitle = "아래로 당겨 [📋 복사] 또는 배너 한 번 터치"
-                let preview = trimmed.replacingOccurrences(of: "\n", with: " ")
-                content.body = preview.count > 96 ? String(preview.prefix(96)) + "…" : preview
-                content.sound = replaceExisting ? nil : .default
-                content.categoryIdentifier = AppDelegate.pcClipCategoryIdentifier
-                content.userInfo = [
-                    "type": "GHOSTI_PC_CLIP",
-                    "ghosti_clip_text": trimmed,
-                    "ghosti_push_id": pushId,
-                    "pushId": pushId
-                ]
+            let content = UNMutableNotificationContent()
+            let cleanSender = senderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "내 PC" : senderName
+            content.title = "📋 \(cleanSender)에서 보낸 클립보드"
+            content.subtitle = "아래로 당겨 [📋 복사] 또는 배너 한 번 터치"
+            let preview = trimmed.replacingOccurrences(of: "\n", with: " ")
+            content.body = preview.count > 96 ? String(preview.prefix(96)) + "…" : preview
+            content.sound = .default
+            content.categoryIdentifier = AppDelegate.pcClipCategoryIdentifier
+            content.userInfo = [
+                "type": "GHOSTI_PC_CLIP",
+                "ghosti_clip_text": trimmed,
+                "ghosti_push_id": pushId,
+                "pushId": pushId
+            ]
 
-                let identifier = pushId.isEmpty ? "ghosti_pc_clip_\(Int(Date().timeIntervalSince1970 * 1000))" : pushId
-                let req = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-                center.add(req, withCompletionHandler: nil)
-            }
-
-            if replaceExisting {
-                center.getDeliveredNotifications { delivered in
-                    let toRemove = delivered.compactMap { n -> String? in
-                        let ui = n.request.content.userInfo
-                        let nPushId = (ui["pushId"] as? String ?? ui["ghosti_push_id"] as? String ?? "")
-                        if !pushId.isEmpty && nPushId == pushId {
-                            return n.request.identifier
-                        }
-                        if n.request.content.categoryIdentifier == AppDelegate.pcClipCategoryIdentifier,
-                           n.request.content.body.contains("새 클립보드가 도착했습니다") {
-                            return n.request.identifier
-                        }
-                        return nil
-                    }
-                    if !toRemove.isEmpty {
-                        center.removeDeliveredNotifications(withIdentifiers: toRemove)
-                    }
-                    DispatchQueue.main.async {
-                        postNew()
-                    }
-                }
-            } else {
-                postNew()
-            }
+            let identifier = pushId.isEmpty ? "ghosti_pc_clip_\(Int(Date().timeIntervalSince1970 * 1000))" : pushId
+            let req = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
         }
     }
 
@@ -334,43 +298,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        let pushId = (userInfo["pushId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let senderName = (userInfo["senderName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "내 PC"
-        let isPcClip = (userInfo["type"] as? String) == "GHOSTI_PC_CLIP"
-        guard isPcClip else {
-            completionHandler(.noData)
-            return
+        if let pushId = userInfo["pushId"] as? String, !pushId.isEmpty {
+            _ = GhostKeySharedClipboardStore.markPushIdSeen(pushId)
         }
-
-        // 백그라운드 APNs 도착 시 즉시 복호화해 고정 문구 배너를 실제 클립보드 미리보기 알림으로 교체
-        if let cB64 = userInfo["cipherB64"] as? String,
-           let ivB64 = userInfo["ivB64"] as? String,
-           !cB64.isEmpty, !ivB64.isEmpty,
-           let plain = GhostKeySharedClipboardStore.decryptClipText(cipherB64: cB64, ivB64: ivB64)?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !plain.isEmpty {
-            AppDelegate.scheduleLocalPcClipNotification(
-                pushId: pushId,
-                plainText: plain,
-                senderName: senderName,
-                replaceExisting: true
-            )
-            completionHandler(.newData)
-            return
-        }
-
-        GhostKeySharedClipboardStore.fetchClipTextForPushId(pushId) { plain, srvSender in
-            if let clean = plain?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty {
-                AppDelegate.scheduleLocalPcClipNotification(
-                    pushId: pushId,
-                    plainText: clean,
-                    senderName: srvSender.isEmpty ? senderName : srvSender,
-                    replaceExisting: true
-                )
-                completionHandler(.newData)
-            } else {
-                completionHandler(.noData)
-            }
-        }
+        completionHandler(.newData)
     }
 
     func application(
