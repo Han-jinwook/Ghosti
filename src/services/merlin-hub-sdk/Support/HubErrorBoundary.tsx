@@ -57,24 +57,24 @@ export class HubErrorBoundary extends Component<HubErrorBoundaryProps, HubErrorB
         value: `${msg} ${errorInfo?.componentStack?.substring(0, 120) || ''}`,
       });
 
-      // 1) 배포 직후 동적 import 청크 해시 불일치 에러는 무소음 1회 새로고침으로 자동 복구
+      // 1) 배포 직후 동적 import 청크/CSS 해시 불일치(SPA fallback HTML 응답에 의한 Unexpected token '<' 포함)는 무소음 1회 새로고침으로 자동 복구
       if (
-        /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i.test(
+        /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk|Unable to preload CSS|Unexpected token '<'|not a valid JavaScript MIME type/i.test(
           msg
         ) &&
         typeof window !== 'undefined'
       ) {
         const reloadKey = 'ghosti_chunk_auto_reload_ts';
         const lastReload = Number(sessionStorage.getItem(reloadKey) || '0');
-        if (Date.now() - lastReload > 15_000) {
+        if (Date.now() - lastReload > 10_000) {
           sessionStorage.setItem(reloadKey, String(Date.now()));
           window.location.reload();
           return;
         }
       }
 
-      // 2) 대화·화면 전환 중 일시적인 렌더링 글리치는 에러 화면 노출 없이 즉시 1회 자동 복구
-      if (this.state.autoRetryCount < 1) {
+      // 2) 대화·화면 전환 중 일시적인 렌더링 글리치는 에러 화면 노출 없이 즉시 자동 복구
+      if (this.state.autoRetryCount < 2) {
         this.setState((prev) => ({
           hasError: false,
           error: null,
