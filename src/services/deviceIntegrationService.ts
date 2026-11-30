@@ -3297,7 +3297,7 @@ export async function executeRealDeviceSyncNow(opts: {
             message:
               ident.deviceKind === 'pc_master'
                 ? resp.status === 404
-                  ? 'PC 엔진(Z-코어)이 최신 버전(v2.14.41)으로 자동 업데이트 대기 중입니다. 1분 후 다시 눌러 주세요.'
+                  ? 'PC 엔진이 백그라운드에서 최신 기능으로 준비 중입니다. 잠시 후 다시 시도해 주세요.'
                   : `내 PC Z-코어 응답 오류(${resp.status || data.error || 'unknown'}). 잠시 후 다시 시도해 주세요.`
                 : '연결된 내 PC와의 직통 연결이 끊어졌습니다. PC에서 귀신같이가 켜져 있는지 확인해 주세요.',
           };

@@ -27,9 +27,6 @@ import {
 import {
   zCoreBridge,
   hasActiveGhostiLoginSession,
-  isZCoreOutdated,
-  LATEST_Z_CORE_VERSION,
-  Z_CORE_ZIP_URL,
 } from '../../services/zCoreBridge';
 import { wasLastPhotoDatasetFetchOk } from '../../services/aiEngine';
 import {
@@ -491,7 +488,6 @@ export const Stage1MinimalCarePreview: React.FC = () => {
   }, [zConnected, isStoreAppMode, layout, pcAuditBusy, skippedGroupIds.size, dupCount, activeDuplicateGroups.length]);
 
   const showDuplicatePickSection = currentTab === 'duplicate';
-  const zCoreOutdated = zConnected && isZCoreOutdated(zVersion);
 
   return (
     <div
@@ -522,21 +518,6 @@ export const Stage1MinimalCarePreview: React.FC = () => {
               ? `‘${pendingReturnShareRoom.roomTitle}’으로 이동해 사진 올리기`
               : `‘${pendingReturnShareRoom.roomTitle}’으로 돌아가기`}
           </button>
-        </div>
-      )}
-
-      {zCoreOutdated && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[13.5px] text-amber-900 font-semibold">
-            실행 중인 PC 엔진(v{zCoreBridge.version || '구버전'})을 최신 버전(v{LATEST_Z_CORE_VERSION})으로 업데이트해 주세요.
-          </span>
-          <a
-            href={Z_CORE_ZIP_URL}
-            download="Merlin_Z_Core.zip"
-            className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-semibold whitespace-nowrap cursor-pointer"
-          >
-            최신 PC 엔진 다운로드 (v{LATEST_Z_CORE_VERSION})
-          </a>
         </div>
       )}
 
