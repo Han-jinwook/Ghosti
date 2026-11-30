@@ -6218,32 +6218,6 @@ def _toast_worker() -> None:
                         row2_frame.pack(fill="x", anchor="w", pady=(2, 0))
                         _bind_row_buttons(row2_frame, line2_txt, "#E2E8F0")
 
-                        # 클립보드/미니바에 표시된 항목이 실제 압축파일(.zip/.7z/.rar/.tar/.gz/.tgz)이면 즉시 [📦 1초 압축 풀기] 버튼 노출
-                        _arch_cand_ui1 = line1_txt.strip().strip('"').strip("'")
-                        if (
-                            _arch_cand_ui1
-                            and _arch_cand_ui1.lower().endswith((".zip", ".7z", ".rar", ".tar", ".gz", ".tgz"))
-                            and os.path.isfile(_arch_cand_ui1)
-                        ):
-                            _ui1_unzip_btn = tk.Label(
-                                row2_frame,
-                                text="📦 1초 압축 풀기",
-                                fg="#0B1120",
-                                bg="#FBBF24",
-                                padx=7,
-                                pady=1,
-                                font=("Malgun Gothic", 8, "bold"),
-                                cursor="hand2",
-                            )
-                            _ui1_unzip_btn.pack(side="left", padx=(0, 6))
-                            _ui1_unzip_btn.bind(
-                                "<Button-1>",
-                                lambda _e, fp=_arch_cand_ui1: (
-                                    _close_win(),
-                                    _toast_queue.put((f"__UI4_ARCHIVE__|{fp}", 11000)),
-                                ),
-                            )
-
                         extra_panel_box = tk.Frame(container, bg="#0B1120")
                         panel_state = {"mode": None}
 
@@ -6272,7 +6246,7 @@ def _toast_worker() -> None:
                                         b_lbl.grid(row=(idx_f - 1) // 3, column=(idx_f - 1) % 3, padx=3, pady=2, sticky="ew")
                                         b_lbl.bind("<Button-1>", lambda _e, s_n=idx_f: (_close_win(), _CLICKED_SUPERPOWER_QUEUE.put(("snippet", s_n))))
                                 else:
-                                    tk.Label(p_inner, text="💡 [숨은 귀신 기능 & 꿀팁]", fg="#FDE047", bg="#0F172A", font=("Malgun Gothic", 8, "bold"), anchor="w").pack(fill="x", pady=(0, 4))
+                                    tk.Label(p_inner, text="💡 [숨은 귀신 초능력 & 꿀팁]", fg="#FDE047", bg="#0F172A", font=("Malgun Gothic", 8, "bold"), anchor="w").pack(fill="x", pady=(0, 4))
                                     for tl in (
                                         "• 🧹 [1]번 서식·줄바꿈(무료) : 문장 복사(Ctrl+C)나 드래그 후 [1]번 클릭 시 서식세탁·끊어진 줄바꿈 즉시 정리 (Ctrl+Z 원복)!",
                                         "• 📦 1초 스마트 ZIP 압축(무료) : 탐색기에서 더블클릭·일반 우클릭 메뉴(또는 Ctrl+0) 시 광고 0% 즉시 압축·해제!",
