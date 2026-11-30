@@ -668,7 +668,7 @@ def _perform_direct_sc_operations(
     service_names: List[str],
     start_types_map: Optional[Dict[str, str]] = None,
 ) -> List[str]:
-    """관리자 권한 상태에서 화이트리스트 재검증 후 sc config / sc stop / sc start를 병렬 수행합니다."""
+    """관리자 권한 상태에서 화이트리스트 재검증 후 sc config / sc stop / sc start를 병렬 수행하고, 절전 시 연관 보안 트레이 프로세스도 함께 종료합니다."""
     if sys.platform != "win32" or not service_names:
         return []
     if mode not in ("sleep", "wake", "restore"):
@@ -677,6 +677,13 @@ def _perform_direct_sc_operations(
     if not safe_names:
         return []
     st_map = start_types_map or {}
+    wl = _load_bundled_only_whitelist()
+    tray_exes_for_pat: List[tuple[List[str], List[str]]] = []
+    for item in wl.get("web_security_services_whitelist", []):
+        pats = [str(p).strip().lower() for p in item.get("service_patterns", []) if p]
+        exes = [str(e).strip().lower() for e in item.get("tray_executables", []) if e]
+        if pats and exes:
+            tray_exes_for_pat.append((pats, exes))
 
     def _work(sname: str) -> Optional[str]:
         try:
@@ -708,13 +715,29 @@ def _perform_direct_sc_operations(
                     svc_pid = int(m_pid.group(1)) if m_pid else 0
                     if svc_pid > 4:
                         rk = subprocess.run(
-                            ["taskkill", "/F", "/PID", str(svc_pid)],
+                            ["taskkill", "/F", "/T", "/PID", str(svc_pid)],
                             capture_output=True,
                             timeout=2.0,
                             creationflags=CREATE_NO_WINDOW,
                         )
                         if rk.returncode == 0:
                             stopped_ok = True
+                # 해당 서비스가 거느린 화이트리스트 트레이 실행파일(CrossEXService.exe 등)이 관리자/SYSTEM 권한으로 남아있지 않도록 함께 종료
+                s_low = sname.lower()
+                related_exes: List[str] = []
+                for pats, exes in tray_exes_for_pat:
+                    if any(pt in s_low for pt in pats):
+                        related_exes.extend(exes)
+                if related_exes:
+                    tk_cmd = ["taskkill", "/F", "/T"]
+                    for rx in sorted(set(related_exes)):
+                        tk_cmd.extend(["/IM", rx])
+                    subprocess.run(
+                        tk_cmd,
+                        capture_output=True,
+                        timeout=2.0,
+                        creationflags=CREATE_NO_WINDOW,
+                    )
                 if stopped_ok or "STOPPED" in qex_str or "1062" in out_str:
                     return sname
             elif mode == "wake":
@@ -1731,18 +1754,30 @@ def capture_and_sleep_user_security_processes(
     reclaimed_ram_mb = 0
     running_procs = precomputed_procs if precomputed_procs is not None else _scan_running_user_security_processes()
     pids_to_kill = [int(p.get("pid") or 0) for p in running_procs if int(p.get("pid") or 0) > 4]
-    if kill_running and pids_to_kill:
+    names_to_kill = sorted({str(p.get("name") or "").strip().lower() for p in running_procs if str(p.get("name") or "").strip()})
+    if kill_running and (pids_to_kill or names_to_kill):
         try:
-            kill_cmd = ["taskkill", "/F"]
-            for pid_val in pids_to_kill:
-                kill_cmd.extend(["/PID", str(pid_val)])
-            subprocess.run(
-                kill_cmd,
-                capture_output=True,
-                timeout=3.0,
-                creationflags=CREATE_NO_WINDOW,
-            )
-            time.sleep(0.1)
+            if pids_to_kill:
+                kill_cmd = ["taskkill", "/F", "/T"]
+                for pid_val in pids_to_kill:
+                    kill_cmd.extend(["/PID", str(pid_val)])
+                subprocess.run(
+                    kill_cmd,
+                    capture_output=True,
+                    timeout=3.0,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+            if names_to_kill:
+                name_cmd = ["taskkill", "/F", "/T"]
+                for nm_val in names_to_kill:
+                    name_cmd.extend(["/IM", nm_val])
+                subprocess.run(
+                    name_cmd,
+                    capture_output=True,
+                    timeout=3.0,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+            time.sleep(0.15)
         except Exception:
             pass
 
@@ -1836,7 +1871,7 @@ def sleep_security_services(
     stopped_services: List[str] = []
     elevation_method = "USER_SESSION_DIRECT"
 
-    # 실제 중지할 윈도우 서비스가 있을 때만 권한 헬퍼를 호출 (서비스가 0개일 때 불필요한 UAC 블로킹/타임아웃 원천 차단)
+    # 실제 중지할 윈도우 서비스 또는 다른 권한으로 떠 있는 보안 트레이 프로세스가 있을 때만 권한 헬퍼를 호출
     if target_service_names:
         elevation_res = execute_elevated_service_control(
             "sleep",
@@ -1905,6 +1940,7 @@ def sleep_security_services(
     )
     sleep_state = get_sleeping_security_state()
     sleeping_labels = sleep_state.get("sleepingLabels") or []
+    self_defense_labels = list(status.get("selfDefenseModuleLabels") or [])
 
     metrics = _load_weekly_metrics()
     if total_stopped_now > 0:
@@ -1919,6 +1955,8 @@ def sleep_security_services(
         "stoppedServices": stopped_services,
         "stoppedModuleLabels": stopped_labels,
         "sleepingModuleLabels": sleeping_labels,
+        "selfDefenseModuleLabels": self_defense_labels,
+        "selfDefenseCount": len(self_defense_labels),
         "savedUserBridgesCount": len(newly_killed_bridges),
         "totalManagedSleepingCount": len(sleeping_labels),
         "reclaimedRamMb": reclaimed_mb,

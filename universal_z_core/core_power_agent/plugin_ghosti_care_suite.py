@@ -668,7 +668,7 @@ def _perform_direct_sc_operations(
     service_names: List[str],
     start_types_map: Optional[Dict[str, str]] = None,
 ) -> List[str]:
-    """관리자 권한 상태에서 화이트리스트 재검증 후 sc config / sc stop / sc start를 병렬 수행합니다."""
+    """관리자 권한 상태에서 화이트리스트 재검증 후 sc config / sc stop / sc start를 병렬 수행하고, 절전 시 연관 보안 트레이 프로세스도 함께 종료합니다."""
     if sys.platform != "win32" or not service_names:
         return []
     if mode not in ("sleep", "wake", "restore"):
@@ -677,6 +677,13 @@ def _perform_direct_sc_operations(
     if not safe_names:
         return []
     st_map = start_types_map or {}
+    wl = _load_bundled_only_whitelist()
+    tray_exes_for_pat: List[tuple[List[str], List[str]]] = []
+    for item in wl.get("web_security_services_whitelist", []):
+        pats = [str(p).strip().lower() for p in item.get("service_patterns", []) if p]
+        exes = [str(e).strip().lower() for e in item.get("tray_executables", []) if e]
+        if pats and exes:
+            tray_exes_for_pat.append((pats, exes))
 
     def _work(sname: str) -> Optional[str]:
         try:
@@ -708,13 +715,29 @@ def _perform_direct_sc_operations(
                     svc_pid = int(m_pid.group(1)) if m_pid else 0
                     if svc_pid > 4:
                         rk = subprocess.run(
-                            ["taskkill", "/F", "/PID", str(svc_pid)],
+                            ["taskkill", "/F", "/T", "/PID", str(svc_pid)],
                             capture_output=True,
                             timeout=2.0,
                             creationflags=CREATE_NO_WINDOW,
                         )
                         if rk.returncode == 0:
                             stopped_ok = True
+                # 해당 서비스가 거느린 화이트리스트 트레이 실행파일(CrossEXService.exe 등)이 관리자/SYSTEM 권한으로 남아있지 않도록 함께 종료
+                s_low = sname.lower()
+                related_exes: List[str] = []
+                for pats, exes in tray_exes_for_pat:
+                    if any(pt in s_low for pt in pats):
+                        related_exes.extend(exes)
+                if related_exes:
+                    tk_cmd = ["taskkill", "/F", "/T"]
+                    for rx in sorted(set(related_exes)):
+                        tk_cmd.extend(["/IM", rx])
+                    subprocess.run(
+                        tk_cmd,
+                        capture_output=True,
+                        timeout=2.0,
+                        creationflags=CREATE_NO_WINDOW,
+                    )
                 if stopped_ok or "STOPPED" in qex_str or "1062" in out_str:
                     return sname
             elif mode == "wake":
@@ -1154,8 +1177,12 @@ def get_security_services_status() -> Dict[str, Any]:
 
     def _classify_self_defense_module(raw_svc: str, raw_disp: str) -> Tuple[str, str]:
         comb = f"{raw_svc} {raw_disp}".lower()
+        if any(k in comb for k in ("v3lite", "v3 service", "v3svc", "asdsvc", "v3l4sp", "v3lite4exp", "ahnlab v3")):
+            return "ahnlab_v3", "AhnLab V3 Lite (안랩 자가보호 상주 보안모듈)"
         if any(k in comb for k in ("astx", "ahnlab", "safetransaction", "safe_transaction")):
             return "astx", "AhnLab Safe Transaction (자가보호 금융보안)"
+        if any(k in comb for k in ("alyac", "ayagent", "alupdate")):
+            return "alyac", "알약 ALYac (자가보호 상주 보안모듈)"
         if any(k in comb for k in ("nossvc", "nprotect", "npkcrypt", "nosstarter")):
             return "nprotect", "nProtect Online Security (자가보호 금융보안)"
         return (raw_svc.lower() or "self_defense"), f"{raw_disp or raw_svc} (자가보호 상주 보안)"
@@ -1727,18 +1754,30 @@ def capture_and_sleep_user_security_processes(
     reclaimed_ram_mb = 0
     running_procs = precomputed_procs if precomputed_procs is not None else _scan_running_user_security_processes()
     pids_to_kill = [int(p.get("pid") or 0) for p in running_procs if int(p.get("pid") or 0) > 4]
-    if kill_running and pids_to_kill:
+    names_to_kill = sorted({str(p.get("name") or "").strip().lower() for p in running_procs if str(p.get("name") or "").strip()})
+    if kill_running and (pids_to_kill or names_to_kill):
         try:
-            kill_cmd = ["taskkill", "/F"]
-            for pid_val in pids_to_kill:
-                kill_cmd.extend(["/PID", str(pid_val)])
-            subprocess.run(
-                kill_cmd,
-                capture_output=True,
-                timeout=3.0,
-                creationflags=CREATE_NO_WINDOW,
-            )
-            time.sleep(0.1)
+            if pids_to_kill:
+                kill_cmd = ["taskkill", "/F", "/T"]
+                for pid_val in pids_to_kill:
+                    kill_cmd.extend(["/PID", str(pid_val)])
+                subprocess.run(
+                    kill_cmd,
+                    capture_output=True,
+                    timeout=3.0,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+            if names_to_kill:
+                name_cmd = ["taskkill", "/F", "/T"]
+                for nm_val in names_to_kill:
+                    name_cmd.extend(["/IM", nm_val])
+                subprocess.run(
+                    name_cmd,
+                    capture_output=True,
+                    timeout=3.0,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+            time.sleep(0.15)
         except Exception:
             pass
 
@@ -1832,7 +1871,7 @@ def sleep_security_services(
     stopped_services: List[str] = []
     elevation_method = "USER_SESSION_DIRECT"
 
-    # 실제 중지할 윈도우 서비스가 있을 때만 권한 헬퍼를 호출 (서비스가 0개일 때 불필요한 UAC 블로킹/타임아웃 원천 차단)
+    # 실제 중지할 윈도우 서비스 또는 다른 권한으로 떠 있는 보안 트레이 프로세스가 있을 때만 권한 헬퍼를 호출
     if target_service_names:
         elevation_res = execute_elevated_service_control(
             "sleep",
@@ -1901,6 +1940,7 @@ def sleep_security_services(
     )
     sleep_state = get_sleeping_security_state()
     sleeping_labels = sleep_state.get("sleepingLabels") or []
+    self_defense_labels = list(status.get("selfDefenseModuleLabels") or [])
 
     metrics = _load_weekly_metrics()
     if total_stopped_now > 0:
@@ -1915,6 +1955,8 @@ def sleep_security_services(
         "stoppedServices": stopped_services,
         "stoppedModuleLabels": stopped_labels,
         "sleepingModuleLabels": sleeping_labels,
+        "selfDefenseModuleLabels": self_defense_labels,
+        "selfDefenseCount": len(self_defense_labels),
         "savedUserBridgesCount": len(newly_killed_bridges),
         "totalManagedSleepingCount": len(sleeping_labels),
         "reclaimedRamMb": reclaimed_mb,
@@ -2502,18 +2544,36 @@ DEEP_UNINSTALL_SYNONYM_MAP: Dict[str, Dict[str, Any]] = {
         "keywords": ["anydesk"],
     },
     "구라": {
-        "label": "관공서·은행 상주 보안 플러그인 일괄",
+        "label": "관공서·은행·안랩 상주 보안 플러그인 일괄",
         "keywords": [
-            "anysign", "touchen", "veraport", "magicline", "ipinside", "astx",
-            "crosscert", "iniline", "delfino", "wizvera", "ksign", "nprotect", "nossvc",
+            "ahnlab", "안랩", "v3lite", "v3 lite", "asdsvc", "v3l4sp", "anysign", "touchen",
+            "veraport", "magicline", "ipinside", "astx", "crosscert", "iniline", "delfino",
+            "wizvera", "ksign", "nprotect", "nossvc", "keysharp", "crossex",
         ],
     },
     "보안프로그램": {
-        "label": "관공서·은행 상주 보안 플러그인 일괄",
+        "label": "관공서·은행·안랩 상주 보안 플러그인 일괄",
         "keywords": [
-            "anysign", "touchen", "veraport", "magicline", "ipinside", "astx",
-            "crosscert", "iniline", "delfino", "wizvera", "ksign", "nprotect", "nossvc",
+            "ahnlab", "안랩", "v3lite", "v3 lite", "asdsvc", "v3l4sp", "anysign", "touchen",
+            "veraport", "magicline", "ipinside", "astx", "crosscert", "iniline", "delfino",
+            "wizvera", "ksign", "nprotect", "nossvc", "keysharp", "crossex",
         ],
+    },
+    "보안앱": {
+        "label": "관공서·은행·안랩 상주 보안 플러그인 일괄",
+        "keywords": [
+            "ahnlab", "안랩", "v3lite", "v3 lite", "asdsvc", "v3l4sp", "anysign", "touchen",
+            "veraport", "magicline", "ipinside", "astx", "crosscert", "iniline", "delfino",
+            "wizvera", "ksign", "nprotect", "nossvc", "keysharp", "crossex",
+        ],
+    },
+    "안랩": {
+        "label": "AhnLab (V3 Lite · Safe Transaction) 보안 프로그램",
+        "keywords": ["ahnlab", "안랩", "v3lite", "v3 lite", "asdsvc", "v3l4sp", "v3lite4exp", "astx"],
+    },
+    "ahnlab": {
+        "label": "AhnLab (V3 Lite · Safe Transaction) 보안 프로그램",
+        "keywords": ["ahnlab", "안랩", "v3lite", "v3 lite", "asdsvc", "v3l4sp", "v3lite4exp", "astx"],
     },
 }
 
@@ -4282,17 +4342,51 @@ def handle_care_suite_request(action: str, payload: Optional[Dict[str, Any]] = N
                 "message": "귀신같이는 유저가 직접 풀기 전까지 압축파일 내부를 미리 열어보지 않습니다(봉인 존중 원칙).",
             }
         if act in ("extract-archive", "extract_archive", "smart-unzip", "archive/extract"):
-            return smart_extract_archive(
-                archive_path=str(data.get("path") or data.get("archivePath") or ""),
+            raw_arch = str(data.get("path") or data.get("archivePath") or "").strip()
+            if not raw_arch:
+                dl_archives = _count_downloads_archive_files()
+                raw_arch = str(dl_archives.get("latestPath") or "").strip()
+                if not raw_arch:
+                    # 다운로드 폴더에 압축파일이 하나도 없으면 테스트용 샘플 ZIP을 즉시 생성해 실물 압축 해제를 시연
+                    dl_dir = _get_downloads_dir()
+                    dl_dir.mkdir(parents=True, exist_ok=True)
+                    sample_zip = dl_dir / "귀신같이_1초압축풀기_테스트.zip"
+                    if not sample_zip.exists():
+                        import zipfile as _zf_s
+
+                        with _zf_s.ZipFile(sample_zip, "w", compression=_zf_s.ZIP_DEFLATED) as zfs:
+                            zfs.writestr("1초_스마트_압축해제_안내.txt", "광고 없이 맥북·윈도우 한글 깨짐과 압축폭탄을 완벽 방어하여 풀렸습니다!\n")
+                    raw_arch = str(sample_zip)
+            res_ext = smart_extract_archive(
+                archive_path=raw_arch,
                 password=data.get("password"),
             )
+            if res_ext.get("ok") and res_ext.get("outputDir") and bool(data.get("openExplorer")):
+                try:
+                    import merlin_z_core_os as _zos_e
+
+                    _zos_e.open_file_location_on_interactive_desktop(Path(str(res_ext["outputDir"])), mode="open_file_location")
+                except Exception:
+                    pass
+            return res_ext
         if act in ("create-zip", "create_zip", "smart-zip", "archive/zip"):
             raw_paths = data.get("paths")
+            pw_arg = data.get("password")
             if isinstance(raw_paths, list) and raw_paths:
-                return smart_create_zip([str(x) for x in raw_paths if x])
-            return smart_create_zip(
-                target_path=str(data.get("path") or data.get("targetPath") or ""),
-            )
+                res_zip = smart_create_zip([str(x) for x in raw_paths if x], password=pw_arg)
+            else:
+                res_zip = smart_create_zip(
+                    target_path=str(data.get("path") or data.get("targetPath") or ""),
+                    password=pw_arg,
+                )
+            if res_zip.get("ok") and res_zip.get("zipPath") and bool(data.get("openExplorer")):
+                try:
+                    import merlin_z_core_os as _zos_z
+
+                    _zos_z.open_file_location_on_interactive_desktop(Path(str(res_zip["zipPath"])), mode="open_file_location")
+                except Exception:
+                    pass
+            return res_zip
         if act in ("open-downloads", "open_downloads"):
             dl_dir = _get_downloads_dir()
             dl_archives = _count_downloads_archive_files()

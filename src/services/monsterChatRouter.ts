@@ -2496,8 +2496,12 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
     });
   }
 
-  // 0-B) 은행·관공서 보안프로그램 현재 상태 조회 ("확인해줘" 발화가 멋대로 절전을 실행하지 않도록 분리)
-  if (/(은행.*?보안\s*(?:프로그램|모듈|앱).*?(확인|상태|점검|몇\s*개|보여)|보안\s*(?:프로그램|모듈|앱)\s*(상태|확인|몇\s*개))/i.test(clean)) {
+  // 0-B) 은행·관공서 보안프로그램 현재 상태 조회 및 "무슨 프로그램을 재운거야?" 후속 질문 ("확인해줘" 발화가 멋대로 절전을 실행하지 않도록 분리)
+  if (
+    /(은행.*?보안\s*(?:프로그램|모듈|앱).*?(확인|상태|점검|몇\s*개|보여)|보안\s*(?:프로그램|모듈|앱)\s*(상태|확인|몇\s*개)|(?:무슨|어떤|어느|뭐)\s*(?:보안\s*)?(?:프로그램|모듈|앱|서비스)?.*?(?:재운|재웠|재워|잠재운|잠재웠|절전)|(?:재운|재웠|잠재운|잠재웠|절전한)\s*(?:프로그램|모듈|앱|게|거).*?(?:뭐|무슨|어떤|알려|보여))/i.test(
+      clean
+    )
+  ) {
     const stRes = await fetch(getZCoreUrl('/api/care/security-services/status'))
       .then((r) => r.json())
       .catch(() => null);
@@ -2759,11 +2763,16 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
     const reclaimedMb = Math.max(0, Number(sleepRes?.reclaimedRamMb ?? 0));
     const stoppedLabels: string[] = Array.isArray(sleepRes?.stoppedModuleLabels) ? sleepRes.stoppedModuleLabels : [];
     const sleepingLabels: string[] = Array.isArray(sleepRes?.sleepingModuleLabels) ? sleepRes.sleepingModuleLabels : [];
+    const selfDefenseLabels: string[] = Array.isArray(sleepRes?.selfDefenseModuleLabels) ? sleepRes.selfDefenseModuleLabels : [];
     const displaySleepList = stoppedLabels.length > 0 ? stoppedLabels : sleepingLabels;
     const sleepListBlock =
       displaySleepList.length > 0
         ? `\n\n **절전 수면 관리 중인 보안 모듈 (${displaySleepList.length}종)**\n` +
-          displaySleepList.map((l) => `• ${l} ( 절전 수면 중)`).join('\n')
+          displaySleepList.map((l) => `• **${l}** (절전 수면 중)`).join('\n')
+        : '';
+    const selfDefenseBlock =
+      selfDefenseLabels.length > 0
+        ? `\n\n🛡️ **참고 (커널 자가보호 모듈 ${selfDefenseLabels.length}종)**: \`${selfDefenseLabels.join(', ')}\`은 윈도우 커널 자가보호가 걸려 있어 강제 종료 시 즉시 되살아나므로 절전 대상에서 제외됩니다. 평소에 쓰지 않으시면 아래 **[안 쓰는 보안앱 완전 삭제]**로 깔끔히 제거하실 수 있어요.`
         : '';
 
     const issuedRec = appendLocalHealthCheckRecord({
@@ -2779,14 +2788,14 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
     const msgKo =
       stoppedCount > 0
         ? ` **[은행·관공서 보안절전 완료]**\n` +
-          `지금 뒤에서 메모리를 차지하던 은행·관공서 보안프로그램 **${stoppedCount}종**을 삭제하지 않고 조용히 재워두었습니다! (메모리 약 **${reclaimedMb}MB** 확보 완료)\n` +
-          `은행·홈택스 접속 시 자동으로 깨어나며, 아래 **[보안프로그램 즉시 깨우기]** 버튼으로 언제든 즉시 깨우실 수 있어요!${sleepListBlock}`
+          `지금 뒤에서 메모리를 차지하던 은행·관공서 보안프로그램 **${stoppedCount}종**(${displaySleepList.join(', ') || '웹 보안 모듈'})을 삭제하지 않고 조용히 재워두었습니다! (메모리 약 **${reclaimedMb}MB** 확보 완료)\n` +
+          `은행·홈택스 접속 시 자동으로 깨어나며, 아래 **[보안프로그램 즉시 깨우기]** 버튼으로 언제든 즉시 깨우실 수 있어요!${sleepListBlock}${selfDefenseBlock}`
         : sleepingLabels.length > 0
         ? ` **[은행·관공서 보안절전 상태 유지 확인]**\n` +
-          `현재 추가로 실행 중인 보안프로그램은 **0종**이며, 기존 **${sleepingLabels.length}종**이 변함없이 조용히 절전 수면 중입니다!\n` +
-          `은행 업무가 필요하시면 아래 **[보안프로그램 즉시 깨우기]** 버튼을 눌러 깨워보세요!${sleepListBlock}`
+          `현재 추가로 실행 중인 절전 대상 보안프로그램은 **0종**이며, 기존 **${sleepingLabels.length}종**(${sleepingLabels.join(', ')})이 변함없이 조용히 절전 수면 중입니다!\n` +
+          `은행 업무가 필요하시면 아래 **[보안프로그램 즉시 깨우기]** 버튼을 눌러 깨워보세요!${sleepListBlock}${selfDefenseBlock}`
         : ` **[은행·관공서 보안절전 설정 완료]**\n` +
-          `지금은 켜져 있는 불필요 은행·관공서 보안프로그램이 **0종**으로 아주 깨끗합니다!\n` +
+          `지금은 켜져 있는 절전 대상 은행·관공서 보안프로그램이 **0종**으로 아주 깨끗합니다!${selfDefenseBlock}\n` +
           `앞으로 은행이나 홈택스 사이트에 들어가실 때만 자동으로 깨우고, 업무가 끝난 뒤에는 다시 조용히 재워드릴게요!`;
 
     speak(
