@@ -47,7 +47,39 @@ async function ensureVaultBuckets(supabaseUrl, serviceKey, force = false) {
   }
 }
 
+// [Supabase Storage Egress 99% 감축 — 서버리스 컨테이너 Write-Through 인메모리 캐시]
+const storageJsonMemCache = new Map();
+const STORAGE_MEM_CACHE_MAX_ENTRIES = 200;
+
+function getStorageJsonCacheTtlMs(objectPath) {
+  const p = String(objectPath || '');
+  if (p.endsWith('shadow_catalog_v1.json')) return 60_000;
+  if (p.endsWith('entitlement_v1.json') || p.endsWith('push_tokens_v1.json')) return 45_000;
+  if (
+    p.endsWith('clipboard_mailbox_v1.json') ||
+    p.endsWith('phone_push_inbox_v1.json') ||
+    p.endsWith('direct_photo_drops_v1.json')
+  ) {
+    return 12_000;
+  }
+  return 10_000;
+}
+
+function setStorageJsonMemCache(cacheKey, data) {
+  if (storageJsonMemCache.size >= STORAGE_MEM_CACHE_MAX_ENTRIES && !storageJsonMemCache.has(cacheKey)) {
+    const oldestKey = storageJsonMemCache.keys().next().value;
+    if (oldestKey !== undefined) storageJsonMemCache.delete(oldestKey);
+  }
+  storageJsonMemCache.set(cacheKey, { data, fetchedAtMs: Date.now() });
+}
+
 async function readStorageJson(supabaseUrl, serviceKey, bucket, objectPath, fallback) {
+  const cacheKey = `${bucket}/${objectPath}`;
+  const ttlMs = getStorageJsonCacheTtlMs(objectPath);
+  const cached = storageJsonMemCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAtMs < ttlMs) {
+    return cached.data ?? fallback;
+  }
   try {
     const bust = `t=${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const res = await fetch(`${supabaseUrl}/storage/v1/object/${bucket}/${objectPath}?${bust}`, {
@@ -59,7 +91,9 @@ async function readStorageJson(supabaseUrl, serviceKey, bucket, objectPath, fall
     });
     if (!res.ok) return fallback;
     const data = await res.json();
-    return data ?? fallback;
+    const resolved = data ?? fallback;
+    setStorageJsonMemCache(cacheKey, resolved);
+    return resolved;
   } catch {
     return fallback;
   }
@@ -67,6 +101,7 @@ async function readStorageJson(supabaseUrl, serviceKey, bucket, objectPath, fall
 
 async function writeStorageJson(supabaseUrl, serviceKey, bucket, objectPath, payload) {
   await ensureVaultBuckets(supabaseUrl, serviceKey, false);
+  const cacheKey = `${bucket}/${objectPath}`;
   const bodyStr = JSON.stringify(payload);
   const doUpload = async (method) =>
     fetch(`${supabaseUrl}/storage/v1/object/${bucket}/${objectPath}`, {
@@ -81,12 +116,21 @@ async function writeStorageJson(supabaseUrl, serviceKey, bucket, objectPath, pay
 
   try {
     let res = await doUpload('POST');
-    if (res.ok) return true;
+    if (res.ok) {
+      setStorageJsonMemCache(cacheKey, payload);
+      return true;
+    }
     // 버킷 미생성 또는 중복 충돌 시 버킷 강제 보장 후 PUT/POST 1회 재시도
     await ensureVaultBuckets(supabaseUrl, serviceKey, true);
     res = await doUpload(res.status === 409 || res.status === 400 ? 'PUT' : 'POST');
-    if (res.ok) return true;
+    if (res.ok) {
+      setStorageJsonMemCache(cacheKey, payload);
+      return true;
+    }
     res = await doUpload('POST');
+    if (res.ok) {
+      setStorageJsonMemCache(cacheKey, payload);
+    }
     return res.ok;
   } catch {
     return false;
@@ -3161,6 +3205,27 @@ export async function handleAuthedWorkAndDeviceAction({
         (a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0)
       )
       .slice(0, CLIPBOARD_MAX_ITEMS);
+    const knownTopClipHash = String(body?.knownTopClipHash || '').trim();
+    const knownCount = Number(body?.knownCount);
+    if (
+      knownTopClipHash &&
+      items[0]?.clipHash === knownTopClipHash &&
+      Number.isFinite(knownCount) &&
+      items.length === knownCount
+    ) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          unchanged: true,
+          items: [],
+          retentionDays: 7,
+          maxItems: CLIPBOARD_MAX_ITEMS,
+          canonicalUserId: userId,
+          canonicalEmail: email,
+        },
+      };
+    }
     return {
       status: 200,
       body: {
