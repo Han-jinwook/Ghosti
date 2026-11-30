@@ -8,6 +8,7 @@ import {
   scrollAppToTop,
   useDashboardNavStore,
 } from '../domains/shared/dashboardNavState';
+import { isSharedPhotoLounge } from '../store/slices/storeSharedRefs';
 import {
   DesktopSidebarContainer,
   DesktopTopHeaderAndLoungeBar,
@@ -252,8 +253,31 @@ export const DesktopDashboard: React.FC = () => {
     }
   }, [ghostSearchWindowStage, initialized, setActiveLoungeType, setDesktopTab]);
 
+  const prevLoungeRef = React.useRef(activeLoungeType);
+  const prevTabRef = React.useRef(desktopTab);
+  const prevRoomRef = React.useRef(activeFamilyRoom);
+
   useEffect(() => {
     if (isMobileDrawerOpen) return;
+    const prevLounge = prevLoungeRef.current;
+    const prevTab = prevTabRef.current;
+    const prevRoom = prevRoomRef.current;
+
+    prevLoungeRef.current = activeLoungeType;
+    prevTabRef.current = desktopTab;
+    prevRoomRef.current = activeFamilyRoom;
+
+    // 사진 공유 화면 내에서 가족 ↔ 동호회 ↔ 동창회 서브메뉴 전환 시 스크롤 위치 유지
+    if (
+      desktopTab === 'dashboard' &&
+      prevTab === 'dashboard' &&
+      isSharedPhotoLounge(activeLoungeType) &&
+      isSharedPhotoLounge(prevLounge) &&
+      activeFamilyRoom === prevRoom
+    ) {
+      return;
+    }
+
     scrollAppToTop();
   }, [activeLoungeType, desktopTab, activeFamilyRoom, isMobileDrawerOpen]);
 

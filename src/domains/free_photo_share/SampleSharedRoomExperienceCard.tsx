@@ -105,24 +105,8 @@ export const PhotoShareInfographicBriefing: React.FC<{
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
         <h3 className="text-[16.5px] sm:text-[18.5px] font-extrabold text-slate-900 tracking-tight break-keep">
-          단계별로 눌러보는 ‘{roomLabel}’ 작동 구조 브리핑
+          {roomLabel} 자동 정리 4단계
         </h3>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveStep((prev) => ((prev + 3) % 4) as 0 | 1 | 2 | 3)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[12px] font-bold cursor-pointer"
-          >
-            ◀ 이전
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveStep((prev) => ((prev + 1) % 4) as 0 | 1 | 2 | 3)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[12px] font-bold cursor-pointer"
-          >
-            다음 ▶
-          </button>
-        </div>
       </div>
 
       {/* 상단 4단계 클릭 폴더 탭 ↔ 하단 다이어그램 스테이지 일체형 */}
@@ -599,8 +583,8 @@ export const SampleSharedRoomExperienceCard: React.FC<{
             }`}
           >
             {showOnboardingPreview
-              ? `${dedicatedRoomLabel} 작동 방식 접기 ▴`
-              : `${dedicatedRoomLabel} 작동 방식 한눈에 보기 ▾`}
+              ? `${dedicatedRoomLabel} 작동 안내 ▴`
+              : `${dedicatedRoomLabel} 작동 안내 ▾`}
           </button>
 
           <button
