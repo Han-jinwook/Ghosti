@@ -96,7 +96,7 @@ def derive_session_title(explicit_title: str | None = None) -> str:
         return re.sub(r"^\d{1,2}-\d{1,2},?\s*(?:\d{1,2}:\d{2})?\s*-\s*", "", explicit_title.strip())
     role_for_title = _resolve_active_role()
     if role_for_title in ("1", "2", "3", "4"):
-        return f"{role_for_title}귀신"
+        return f"Ghosti / {role_for_title}귀신"
     target_handover = ROLE_HANDOVER_FILES.get(role_for_title) if role_for_title in ROLE_HANDOVER_FILES else HANDOVER_FILE
     if not target_handover or not target_handover.exists():
         target_handover = HANDOVER_FILE
