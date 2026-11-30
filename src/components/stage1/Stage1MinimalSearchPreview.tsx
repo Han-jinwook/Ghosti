@@ -481,7 +481,20 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
   const [demoQuery, setDemoQuery] = useState<string>('');
   const [demoExecuted, setDemoExecuted] = useState<boolean>(false);
-  const [selectedDriveFilter, setSelectedDriveFilter] = useState<string>('ALL');
+  const [excludedDrives, setExcludedDrives] = useState<string[]>([]);
+  const [isDriveMenuOpen, setIsDriveMenuOpen] = useState<boolean>(false);
+  const driveMenuRef = React.useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isDriveMenuOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (driveMenuRef.current && !driveMenuRef.current.contains(e.target as Node)) {
+        setIsDriveMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [isDriveMenuOpen]);
 
   const rawPhotos = forceSampleOnly ? DEMO_SEARCH_SAMPLE_PHOTOS_2 : store.photos;
   const rawVideos = forceSampleOnly ? DEMO_SEARCH_SAMPLE_VIDEOS_2 : store.videoSceneItems;
@@ -505,26 +518,44 @@ export const Stage1MinimalSearchPreview: React.FC<{
     });
   }, [rawPhotos, rawVideos, rawDocs]);
 
+  const isDriveFiltered = excludedDrives.length > 0;
+  const includedDriveLetters = useMemo(
+    () => availableDriveLetters.filter((d) => !excludedDrives.includes(d)),
+    [availableDriveLetters, excludedDrives]
+  );
+
+  const driveFilterButtonLabel = useMemo(() => {
+    if (!isDriveFiltered || includedDriveLetters.length === availableDriveLetters.length) {
+      return '전체 드라이브';
+    }
+    if (excludedDrives.length === 1 && availableDriveLetters.length >= 3) {
+      return `${excludedDrives[0]}: 제외`;
+    }
+    if (includedDriveLetters.length === 1) {
+      return formatDriveFilterOptionLabel(includedDriveLetters[0]);
+    }
+    return `${includedDriveLetters.map((d) => `${d}:`).join(', ')} 선택`;
+  }, [isDriveFiltered, includedDriveLetters, availableDriveLetters.length, excludedDrives]);
+
+  const isItemAllowedByDrive = React.useCallback(
+    (item: unknown) => {
+      if (excludedDrives.length === 0) return true;
+      return !excludedDrives.includes(extractItemDriveLetter(item));
+    },
+    [excludedDrives]
+  );
+
   const photos = useMemo(
-    () =>
-      selectedDriveFilter === 'ALL'
-        ? rawPhotos
-        : rawPhotos.filter((p) => extractItemDriveLetter(p) === selectedDriveFilter),
-    [rawPhotos, selectedDriveFilter]
+    () => (!isDriveFiltered ? rawPhotos : rawPhotos.filter(isItemAllowedByDrive)),
+    [rawPhotos, isDriveFiltered, isItemAllowedByDrive]
   );
   const videoSceneItems = useMemo(
-    () =>
-      selectedDriveFilter === 'ALL'
-        ? rawVideos
-        : rawVideos.filter((v) => extractItemDriveLetter(v) === selectedDriveFilter),
-    [rawVideos, selectedDriveFilter]
+    () => (!isDriveFiltered ? rawVideos : rawVideos.filter(isItemAllowedByDrive)),
+    [rawVideos, isDriveFiltered, isItemAllowedByDrive]
   );
   const localDocuments = useMemo(
-    () =>
-      selectedDriveFilter === 'ALL'
-        ? rawDocs
-        : rawDocs.filter((d) => extractItemDriveLetter(d) === selectedDriveFilter),
-    [rawDocs, selectedDriveFilter]
+    () => (!isDriveFiltered ? rawDocs : rawDocs.filter(isItemAllowedByDrive)),
+    [rawDocs, isDriveFiltered, isItemAllowedByDrive]
   );
   const initialized = forceSampleOnly ? true : store.initialized;
   const hasExecutedUserSearch = forceSampleOnly ? demoExecuted : store.hasExecutedUserSearch;
@@ -532,10 +563,10 @@ export const Stage1MinimalSearchPreview: React.FC<{
   const activeQuery = forceSampleOnly ? demoQuery : store.activeQuery;
   const matchedVaultPhotos = useMemo(() => {
     if (forceSampleOnly) return [];
-    return selectedDriveFilter === 'ALL'
+    return !isDriveFiltered
       ? store.matchedVaultPhotos
-      : store.matchedVaultPhotos.filter((p) => extractItemDriveLetter(p) === selectedDriveFilter);
-  }, [forceSampleOnly, store.matchedVaultPhotos, selectedDriveFilter]);
+      : store.matchedVaultPhotos.filter(isItemAllowedByDrive);
+  }, [forceSampleOnly, store.matchedVaultPhotos, isDriveFiltered, isItemAllowedByDrive]);
   const parseSampleTokens = React.useCallback((rawQuery: string): string[] => {
     const conversationalStop = new Set([
       '찾아줘',
@@ -640,22 +671,22 @@ export const Stage1MinimalSearchPreview: React.FC<{
           matchPercentage: 98,
           matchedBy: 'text-direct' as const,
         }));
-    return selectedDriveFilter === 'ALL'
+    return !isDriveFiltered
       ? base
-      : base.filter((r) => extractItemDriveLetter(r.photo) === selectedDriveFilter);
-  }, [forceSampleOnly, store.searchResults, sampleNarrowedAll, selectedDriveFilter]);
+      : base.filter((r) => isItemAllowedByDrive(r.photo));
+  }, [forceSampleOnly, store.searchResults, sampleNarrowedAll, isDriveFiltered, isItemAllowedByDrive]);
   const matchedVideoScenes = useMemo(() => {
     const base = !forceSampleOnly ? store.matchedVideoScenes : sampleNarrowedAll?.videos ?? [];
-    return selectedDriveFilter === 'ALL'
+    return !isDriveFiltered
       ? base
-      : base.filter((v) => extractItemDriveLetter(v) === selectedDriveFilter);
-  }, [forceSampleOnly, store.matchedVideoScenes, sampleNarrowedAll, selectedDriveFilter]);
+      : base.filter(isItemAllowedByDrive);
+  }, [forceSampleOnly, store.matchedVideoScenes, sampleNarrowedAll, isDriveFiltered, isItemAllowedByDrive]);
   const matchedLocalDocs = useMemo(() => {
     const base = !forceSampleOnly ? store.matchedLocalDocs : sampleNarrowedAll?.docs ?? [];
-    return selectedDriveFilter === 'ALL'
+    return !isDriveFiltered
       ? base
-      : base.filter((d) => extractItemDriveLetter(d) === selectedDriveFilter);
-  }, [forceSampleOnly, store.matchedLocalDocs, sampleNarrowedAll, selectedDriveFilter]);
+      : base.filter(isItemAllowedByDrive);
+  }, [forceSampleOnly, store.matchedLocalDocs, sampleNarrowedAll, isDriveFiltered, isItemAllowedByDrive]);
 
   const [ocrModalPhoto, setOcrModalPhoto] = useState<PhotoItem | null>(null);
   const [clearInputSignal, setClearInputSignal] = useState<number>(0);
@@ -918,7 +949,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
     async (q: string) => {
       const { driveLetter, cleanedQuery } = parseNaturalDrivePrefixFromQuery(q);
       if (driveLetter) {
-        setSelectedDriveFilter(driveLetter);
+        setExcludedDrives(availableDriveLetters.filter((d) => d !== driveLetter));
       }
       const effectiveQ = driveLetter ? cleanedQuery : q;
       if (driveLetter && !effectiveQ) {
@@ -934,15 +965,16 @@ export const Stage1MinimalSearchPreview: React.FC<{
       }
       scrollToResults();
     },
-    [forceSampleOnly, runTextQuery, resetSearchSpaceToAll, searchSpace, scrollToResults]
+    [availableDriveLetters, forceSampleOnly, runTextQuery, resetSearchSpaceToAll, searchSpace, scrollToResults]
   );
 
   // 검색 실행 또는 드라이브 필터 변경 후 현재 탭 결과가 0건이고 다른 탭(문서·사진·동영상)에 결과가 있으면 자동으로 해당 탭으로 1회 즉시 전환
   const lastAutoSwitchedQueryRef = React.useRef<string>('');
+  const excludedDriveKey = excludedDrives.join(',');
   React.useEffect(() => {
     const qNorm = String(activeQuery || '').trim();
-    const switchKey = `${selectedDriveFilter}::${hasExecutedUserSearch ? qNorm : '__ALL__'}`;
-    if (!hasExecutedUserSearch && selectedDriveFilter === 'ALL') {
+    const switchKey = `${excludedDriveKey}::${hasExecutedUserSearch ? qNorm : '__ALL__'}`;
+    if (!hasExecutedUserSearch && !isDriveFiltered) {
       lastAutoSwitchedQueryRef.current = '';
       return;
     }
@@ -968,7 +1000,8 @@ export const Stage1MinimalSearchPreview: React.FC<{
     }
   }, [
     activeQuery,
-    selectedDriveFilter,
+    excludedDriveKey,
+    isDriveFiltered,
     hasExecutedUserSearch,
     searchSpace,
     searchResults.length,
@@ -1039,26 +1072,78 @@ export const Stage1MinimalSearchPreview: React.FC<{
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               {!forceSampleOnly && (
-                <select
-                  aria-label="드라이브 필터"
-                  value={selectedDriveFilter}
-                  onChange={(e) => setSelectedDriveFilter(e.target.value)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors border shrink-0 outline-none cursor-pointer ${
-                    selectedDriveFilter !== 'ALL'
-                      ? 'bg-teal-50 text-teal-800 border-teal-500'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <option value="ALL">전체 드라이브</option>
-                  {availableDriveLetters.map((drv) => (
-                    <option key={drv} value={drv}>
-                      {formatDriveFilterOptionLabel(drv)}
-                    </option>
-                  ))}
-                </select>
+                <div ref={driveMenuRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    aria-label="드라이브 선택·제외 필터"
+                    onClick={() => setIsDriveMenuOpen((o) => !o)}
+                    className={`px-3 py-1.5 rounded-lg text-[12.5px] font-semibold flex items-center gap-1.5 transition-colors border shrink-0 whitespace-nowrap outline-none cursor-pointer ${
+                      isDriveFiltered
+                        ? 'bg-teal-50 text-teal-800 border-teal-500'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    <span>{driveFilterButtonLabel}</span>
+                    <span className="text-[10px] text-slate-400">{isDriveMenuOpen ? '▴' : '▾'}</span>
+                  </button>
+
+                  {isDriveMenuOpen && (
+                    <div className="absolute left-0 top-full mt-1 z-40 w-60 rounded-xl bg-white border border-slate-200 shadow-lg p-2.5 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
+                        <span className="text-[11.5px] font-semibold text-slate-600">
+                          검색할 드라이브 선택·제외
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setExcludedDrives([])}
+                          className="text-[11px] font-semibold text-teal-600 hover:text-teal-700 cursor-pointer"
+                        >
+                          전체 선택
+                        </button>
+                      </div>
+
+                      {availableDriveLetters.map((drv) => {
+                        const isChecked = !excludedDrives.includes(drv);
+                        return (
+                          <div
+                            key={drv}
+                            className="flex items-center justify-between gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-50"
+                          >
+                            <label className="flex items-center gap-2 text-[12.5px] font-medium text-slate-800 cursor-pointer flex-1 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => {
+                                  if (isChecked) {
+                                    // 마지막 남은 1개 드라이브까지 꺼서 0개가 되지 않도록 방어
+                                    if (includedDriveLetters.length <= 1) return;
+                                    setExcludedDrives((prev) => [...prev, drv]);
+                                  } else {
+                                    setExcludedDrives((prev) => prev.filter((x) => x !== drv));
+                                  }
+                                }}
+                                className="w-3.5 h-3.5 accent-teal-600 rounded cursor-pointer"
+                              />
+                              <span className="truncate">{formatDriveFilterOptionLabel(drv)}</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExcludedDrives(availableDriveLetters.filter((x) => x !== drv))
+                              }
+                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-teal-50 text-slate-500 hover:text-teal-700 text-[10.5px] font-medium shrink-0 cursor-pointer"
+                            >
+                              만 보기
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               )}
 
               <button
@@ -1127,11 +1212,12 @@ export const Stage1MinimalSearchPreview: React.FC<{
               )}
             </div>
 
-            {(hasExecutedUserSearch || selectedDriveFilter !== 'ALL') && (
+            {(hasExecutedUserSearch || isDriveFiltered) && (
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedDriveFilter('ALL');
+                  setExcludedDrives([]);
+                  setIsDriveMenuOpen(false);
                   setClearInputSignal((c) => c + 1);
                   if (forceSampleOnly) {
                     setDemoQuery('');
