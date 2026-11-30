@@ -420,8 +420,8 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
             </span>
           </div>
 
-          {/* 중앙: 본진 3대 무료 기능 탭 */}
-          <nav className="hidden md:flex items-center gap-5 whitespace-nowrap shrink-0">
+          {/* 중앙: 본진 3대 무료 기능 탭 (몽글몽글하고 존재감 있는 트렌디 필 캡슐 도크) */}
+          <nav className="hidden md:flex items-center gap-2 p-1 rounded-full bg-slate-100/90 border border-slate-200/90 shadow-inner whitespace-nowrap shrink-0">
             {(
               [
                 { id: 'secretary', label: '귀신비서' },
@@ -436,13 +436,20 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectMainTab(item.id, true)}
-                  className={`relative py-2 transition-all cursor-pointer ${
+                  className={`group relative px-4 py-1.5 rounded-full flex items-center gap-1.5 transition-all duration-200 cursor-pointer select-none ${
                     isActive
-                      ? 'text-[16px] font-extrabold text-[#EA580C] after:content-[""] after:absolute after:left-0 after:right-0 after:-bottom-0.5 after:h-[2.5px] after:rounded-full after:bg-[#FB923C]'
-                      : 'text-[13.5px] font-semibold text-slate-600 hover:text-[#EA580C]'
+                      ? 'bg-[#FFF7ED] text-[#EA580C] text-[15px] font-extrabold border-2 border-[#FB923C] shadow-[0_3px_10px_rgba(234,88,12,0.16)] -translate-y-[0.5px]'
+                      : 'bg-white/85 hover:bg-white text-slate-700 hover:text-[#EA580C] text-[14.5px] font-bold border border-slate-200/90 hover:border-[#FDBA74] shadow-2xs hover:shadow-xs'
                   }`}
                 >
-                  {item.label}
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                      isActive
+                        ? 'bg-[#EA580C]'
+                        : 'bg-slate-300 group-hover:bg-[#FB923C]'
+                    }`}
+                  />
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -485,8 +492,8 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
           </div>
         </div>
 
-        {/* 모바일 3대 기능 탭 바 (박스 없이 깔끔한 텍스트+언더라인) */}
-        <nav className="md:hidden max-w-6xl mx-auto px-4 pb-2.5 flex items-center gap-4 overflow-x-auto no-scrollbar whitespace-nowrap">
+        {/* 모바일 3대 기능 탭 바 (몽글몽글한 트렌디 필 캡슐 버튼) */}
+        <nav className="md:hidden max-w-6xl mx-auto px-4 pb-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap">
           {(
             [
               { id: 'secretary', label: '귀신비서' },
@@ -501,13 +508,18 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectMainTab(item.id, true)}
-                className={`relative py-1 transition-all cursor-pointer shrink-0 ${
+                className={`px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition-all cursor-pointer shrink-0 select-none ${
                   isActive
-                    ? 'text-[14.5px] font-extrabold text-[#EA580C] after:content-[""] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#FB923C]'
-                    : 'text-[12.5px] font-semibold text-slate-600'
+                    ? 'bg-[#FFF7ED] text-[#EA580C] text-[13.5px] font-extrabold border-2 border-[#FB923C] shadow-[0_2px_8px_rgba(234,88,12,0.15)]'
+                    : 'bg-slate-50 text-slate-700 text-[13px] font-bold border border-slate-200/90 shadow-2xs'
                 }`}
               >
-                {item.label}
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    isActive ? 'bg-[#EA580C]' : 'bg-slate-300'
+                  }`}
+                />
+                <span>{item.label}</span>
               </button>
             );
           })}
