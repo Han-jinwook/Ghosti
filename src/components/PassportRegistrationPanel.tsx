@@ -258,7 +258,11 @@ export const PassportRegistrationPanel: React.FC = () => {
   };
 
   return (
-    <section ref={sectionRef} className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-3.5">
+    <section
+      ref={sectionRef}
+      data-allow-secretary-jump="true"
+      className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-3.5"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-col gap-0.5 min-w-0">
           <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 break-keep">시기별 얼굴 인식키 등록</h2>

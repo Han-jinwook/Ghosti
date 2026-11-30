@@ -210,7 +210,19 @@ export function countFacePhotos(clusters: FaceMemberCluster[]): number {
   return set.size || fallback;
 }
 
-/** 얼굴 묶음의 시기별 사진 (없으면 대표 사진 1장, 동명 파일 복사본 중복 제거 — 기획서 원안대로 임의 장수 잘라내기 없이 전량 보존) */
+/** 파일 경로에서 폴더 경로·귀신 접미사·OS 복사본 접미사((1), - 복사본 등)를 제거한 순수 원본 파일명 키 */
+function normalizeCutPhotoDedupKey(rawPhoto?: string): string {
+  const raw = (rawPhoto || '').trim();
+  if (!raw) return '';
+  const baseName = raw.split(/[\\/]/).pop() || raw;
+  return baseName
+    .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '')
+    .replace(/(?:\s*\(\d+\)|\s*-\s*(?:복사본|copy)(?:\s*\(\d+\))?|_copy(?:\d+)?)(?=\.[^.]+$)/gi, '')
+    .trim()
+    .toLowerCase();
+}
+
+/** 얼굴 묶음의 시기별 사진 (없으면 대표 사진 1장, 타 폴더·복사본·동일 썸네일 중복 제거 — 기획서 원안대로 임의 장수 잘라내기 없이 전량 보존) */
 export function clusterCuts(c: FaceMemberCluster): YearlyFaceBestCut[] {
   const cuts = Array.isArray(c.yearlyBestCuts) && c.yearlyBestCuts.length > 0
     ? c.yearlyBestCuts
@@ -226,13 +238,16 @@ export function clusterCuts(c: FaceMemberCluster): YearlyFaceBestCut[] {
           boundingBox: c.boundingBox,
         } as YearlyFaceBestCut,
       ];
-  const seen = new Set<string>();
+  const seenPhotoKeys = new Set<string>();
+  const seenCropUrls = new Set<string>();
   return cuts
     .filter((cut) => {
-      const rawKey = cut.representativePhoto || `y${cut.year}`;
-      const baseKey = rawKey.replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '').toLowerCase();
-      if (seen.has(baseKey)) return false;
-      seen.add(baseKey);
+      const photoKey = normalizeCutPhotoDedupKey(cut.representativePhoto) || `y${cut.year}`;
+      if (seenPhotoKeys.has(photoKey)) return false;
+      const cropSig = (cut.cropUrl || cut.avatarUrl || '').trim();
+      if (cropSig && cropSig.length > 32 && seenCropUrls.has(cropSig)) return false;
+      seenPhotoKeys.add(photoKey);
+      if (cropSig && cropSig.length > 32) seenCropUrls.add(cropSig);
       return true;
     })
     .sort((a, b) => b.year - a.year);
