@@ -266,7 +266,7 @@ export const DesktopSidebarContainer: React.FC<{
   }, [isMobileDrawerOpen]);
 
   const renderSidebarNavigationContent = (isMobileDrawer = false) => (
-    <div className="h-full flex flex-col justify-between px-2.5 py-3 select-none overscroll-contain bg-[#FBFBFA] border-r border-slate-200/80 text-slate-700">
+    <div className="h-full flex flex-col justify-between px-2.5 py-3 select-none overscroll-contain bg-[#F3F6FA] border-r border-slate-200/90 text-slate-700">
       <div className="flex flex-col gap-3 overflow-y-auto overscroll-contain no-scrollbar">
         {/* 1. 로고 & 접기 */}
         <div className="flex items-center justify-between px-2 py-1 gap-1.5">
@@ -294,7 +294,7 @@ export const DesktopSidebarContainer: React.FC<{
           </button>
         </div>
 
-        {/* 2. 노션형 5단 미니멀 메뉴 */}
+        {/* 2. 온보딩 클리어파일 감성 5단 엣지 메뉴 */}
         {(() => {
           const isMyDeviceActive =
             activeLoungeType === 'personal' && desktopTab !== 'sync' && !isDeviceIntegrationOpen;
@@ -310,19 +310,30 @@ export const DesktopSidebarContainer: React.FC<{
             (activeLoungeType === 'personal' && desktopTab === 'sync') || isDeviceIntegrationOpen;
 
           const mainBtnClass = (active: boolean) =>
-            `w-full px-2.5 py-1.5 rounded-lg text-[13.5px] flex items-center justify-between gap-2 transition-colors cursor-pointer border ${
+            `group w-full px-3 py-2 rounded-xl text-[13.5px] flex items-center justify-between gap-2 transition-all cursor-pointer border ${
               active
-                ? 'bg-teal-50/90 text-teal-800 border-teal-200/80 font-semibold'
-                : 'border-transparent text-slate-600 hover:text-teal-800 hover:bg-teal-50/40 font-medium'
+                ? 'bg-white text-slate-900 border-slate-300 border-l-[4px] border-l-[#EA580C] font-extrabold shadow-[0_2px_8px_rgba(15,23,42,0.06)]'
+                : 'bg-transparent border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/75 hover:border-slate-200/80 font-semibold'
             }`;
 
-          const subWrapClass = 'ml-4 pl-2.5 border-l border-teal-100 flex flex-col gap-0.5 py-0.5';
+          const iconWrapClass = (active: boolean) =>
+            `transition-colors ${
+              active ? 'text-[#EA580C]' : 'text-slate-400 group-hover:text-slate-700'
+            }`;
+
+          const dotClass = (active: boolean) =>
+            `w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+              active ? 'bg-[#EA580C]' : 'bg-slate-300 group-hover:bg-slate-400'
+            }`;
+
+          const subWrapClass =
+            'ml-4 pl-2.5 border-l-2 border-slate-200/90 flex flex-col gap-1 py-1 mt-0.5';
 
           const subBtnClass = (active: boolean) =>
-            `w-full px-2.5 py-1.5 rounded-md text-left text-[13px] flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
+            `group w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] flex items-center justify-between gap-1.5 transition-all cursor-pointer border ${
               active
-                ? 'bg-teal-50/75 text-teal-800 font-semibold'
-                : 'text-slate-500 hover:text-teal-800 hover:bg-teal-50/40 font-normal'
+                ? 'bg-white text-slate-900 border-slate-300 border-l-[3.5px] border-l-[#EA580C] font-extrabold shadow-2xs'
+                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-white/70 font-semibold'
             }`;
 
           const isTrialActive =
@@ -332,10 +343,10 @@ export const DesktopSidebarContainer: React.FC<{
             superpowerStatus.trial_status !== 'EXPIRED_LOCKED';
 
           return (
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-1">
               <div className="px-2.5 pb-1 pt-1 flex items-center justify-between gap-1.5">
-                <span className="text-[11px] font-medium text-slate-400">기본 메뉴</span>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[10.5px] font-bold whitespace-nowrap">
+                <span className="text-[11px] font-bold text-slate-500 tracking-tight">기본 메뉴</span>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white border border-teal-300/90 text-teal-800 text-[10px] font-extrabold whitespace-nowrap shadow-2xs">
                   광고 팝업 0% · 평생 무료
                 </span>
               </div>
@@ -352,8 +363,11 @@ export const DesktopSidebarContainer: React.FC<{
                 }}
                 className={mainBtnClass(isGhostSecretaryActive)}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <SidebarLineIcon kind="secretary" />
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className={dotClass(isGhostSecretaryActive)} />
+                  <span className={iconWrapClass(isGhostSecretaryActive)}>
+                    <SidebarLineIcon kind="secretary" />
+                  </span>
                   <span className="truncate">귀신비서</span>
                 </span>
               </button>
@@ -371,11 +385,22 @@ export const DesktopSidebarContainer: React.FC<{
                 }}
                 className={mainBtnClass(isGhostSearchActive)}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <SidebarLineIcon kind="search" />
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className={dotClass(isGhostSearchActive)} />
+                  <span className={iconWrapClass(isGhostSearchActive)}>
+                    <SidebarLineIcon kind="search" />
+                  </span>
                   <span className="truncate">귀신검색</span>
                 </span>
-                <span className="text-[11px] text-slate-400 font-mono">Ctrl+0</span>
+                <span
+                  className={`text-[10.5px] font-mono px-1.5 py-0.5 rounded-md border ${
+                    isGhostSearchActive
+                      ? 'bg-[#FFF3E6] text-[#EA580C] border-[#FDBA74] font-bold'
+                      : 'bg-white/80 text-slate-500 border-slate-200/80 font-medium'
+                  }`}
+                >
+                  Ctrl+0
+                </span>
               </button>
 
               {/* 3. 사진 공유 */}
@@ -396,63 +421,63 @@ export const DesktopSidebarContainer: React.FC<{
                   }}
                   className={mainBtnClass(isPhotoShareActive)}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <SidebarLineIcon kind="photo" />
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className={dotClass(isPhotoShareActive)} />
+                    <span className={iconWrapClass(isPhotoShareActive)}>
+                      <SidebarLineIcon kind="photo" />
+                    </span>
                     <span className="truncate">사진 공유</span>
                   </span>
-                  <span className="text-[11px] text-slate-400 shrink-0">
+                  <span
+                    className={`text-[11px] shrink-0 font-bold ${
+                      isPhotoShareActive ? 'text-[#EA580C]' : 'text-slate-400'
+                    }`}
+                  >
                     {isPhotoShareActive ? '▾' : '▸'}
                   </span>
                 </button>
 
                 {isPhotoShareActive && (
                   <div className={subWrapClass}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsDeviceIntegrationOpen(false);
-                        setActiveLoungeType('family');
-                        setDesktopTab('dashboard');
-                        resetToZenCanvas();
-                        if (isMobileDrawer) setIsMobileDrawerOpen(false);
-                      }}
-                      className={subBtnClass(activeLoungeType === 'family')}
-                    >
-                      <span>가족</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsDeviceIntegrationOpen(false);
-                        setActiveLoungeType('club');
-                        setDesktopTab('dashboard');
-                        resetToZenCanvas();
-                        if (isMobileDrawer) setIsMobileDrawerOpen(false);
-                      }}
-                      className={subBtnClass(activeLoungeType === 'club')}
-                    >
-                      <span>동호회·모임</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsDeviceIntegrationOpen(false);
-                        setActiveLoungeType('student');
-                        setDesktopTab('dashboard');
-                        resetToZenCanvas();
-                        if (isMobileDrawer) setIsMobileDrawerOpen(false);
-                      }}
-                      className={subBtnClass(activeLoungeType === 'student')}
-                    >
-                      <span>동창회</span>
-                    </button>
+                    {(
+                      [
+                        { id: 'family' as const, label: '가족' },
+                        { id: 'club' as const, label: '동호회·모임' },
+                        { id: 'student' as const, label: '동창회' },
+                      ] as const
+                    ).map((sub) => {
+                      const subActive = activeLoungeType === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => {
+                            setIsDeviceIntegrationOpen(false);
+                            setActiveLoungeType(sub.id);
+                            setDesktopTab('dashboard');
+                            resetToZenCanvas();
+                            if (isMobileDrawer) setIsMobileDrawerOpen(false);
+                          }}
+                          className={subBtnClass(subActive)}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                subActive ? 'bg-[#EA580C]' : 'bg-slate-300'
+                              }`}
+                            />
+                            <span>{sub.label}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
 
               {/* 확장 섹션 */}
-              <div className="mt-3 pt-3 border-t border-slate-200/80 flex flex-col gap-0.5" aria-label="확장 메뉴">
-                <div className="px-2.5 pb-1 text-[11px] font-medium text-slate-400">
+              <div className="mt-3 pt-3 border-t border-slate-200/90 flex flex-col gap-1" aria-label="확장 메뉴">
+                <div className="px-2.5 pb-1 text-[11px] font-bold text-slate-500 tracking-tight">
                   기기 · 팀 확장
                 </div>
 
@@ -468,15 +493,28 @@ export const DesktopSidebarContainer: React.FC<{
                   }}
                   className={mainBtnClass(isPhonePcIntegrationActive)}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <SidebarLineIcon kind="sync" />
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className={dotClass(isPhonePcIntegrationActive)} />
+                    <span className={iconWrapClass(isPhonePcIntegrationActive)}>
+                      <SidebarLineIcon kind="sync" />
+                    </span>
                     <span className="truncate">내 기기 통합</span>
                   </span>
                   <span className="flex items-center gap-1.5 shrink-0">
                     {isTrialActive ? (
-                      <span className="text-[10.5px] text-teal-700 font-medium">체험중</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-700 font-bold">
+                        체험중
+                      </span>
                     ) : !isStoreAppMode ? (
-                      <span className="text-[10.5px] text-slate-400 font-medium">Pro</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold ${
+                          isPhonePcIntegrationActive
+                            ? 'bg-[#FFF3E6] text-[#EA580C] border-[#FDBA74]'
+                            : 'bg-white/80 text-slate-500 border-slate-200/80'
+                        }`}
+                      >
+                        Pro
+                      </span>
                     ) : null}
                   </span>
                 </button>
@@ -494,8 +532,11 @@ export const DesktopSidebarContainer: React.FC<{
                   }}
                   className={mainBtnClass(isWorkShareActive)}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <SidebarLineIcon kind="work" />
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className={dotClass(isWorkShareActive)} />
+                    <span className={iconWrapClass(isWorkShareActive)}>
+                      <SidebarLineIcon kind="work" />
+                    </span>
                     <span className="truncate">업무 공유 (S:)</span>
                   </span>
                 </button>
