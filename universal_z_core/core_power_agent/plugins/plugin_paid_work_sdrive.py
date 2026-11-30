@@ -3041,18 +3041,13 @@ def write_uploaded_work_file(data: Dict[str, Any] | None = None) -> Dict[str, An
         if not raw_name:
             return {"ok": False, "error": "EMPTY_FILE_NAME"}
         sub_map = dict(SUBFOLDER_SPECS)
-        if folder_id in sub_map:
+        if folder_id.startswith("dir:") and folder_id[4:].strip():
+            rel_path = f"{folder_id[4:].strip()}/{raw_name}"
+        elif folder_id in sub_map and (vault_dir / sub_map[folder_id]).is_dir():
             rel_path = f"{sub_map[folder_id]}/{raw_name}"
         else:
-            ext_l = Path(raw_name).suffix.lower()
-            if ext_l in (".xlsx", ".xls", ".csv"):
-                rel_path = f"02_견적서_엑셀문서/{raw_name}"
-            elif ext_l in (".hwp", ".hwpx", ".docx", ".doc"):
-                rel_path = f"01_계약서_법무문서/{raw_name}"
-            elif ext_l in _IMAGE_EXTS or ext_l in (".dwg", ".dxf", ".mp4", ".mov"):
-                rel_path = f"04_현장시공_도면_미디어/{raw_name}"
-            else:
-                rel_path = raw_name
+            # 사용자 폴더 구조를 임의로 오염시키지 않도록 01_~04_ 미존재 폴더를 자동 생성하지 않고 S:\ 최상단에 바로 저장
+            rel_path = raw_name
 
     target = _safe_resolve_inside_vault(vault_dir, rel_path)
     if target is None:

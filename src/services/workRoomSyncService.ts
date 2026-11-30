@@ -1822,9 +1822,25 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     return { ok: false, error: 'READ_FILE_FAILED' };
   }
 
+  const rawFolderId = (opts.folderId || '').trim();
+  const safeFileName = opts.file.name.replace(/[\\/]+/g, '_').trim() || 'upload_file';
+  const presetSubfolderMap: Record<string, string> = {
+    contracts: '01_계약서_법무문서',
+    quotes: '02_견적서_엑셀문서',
+    tax: '03_세금계산서_회계증빙',
+    site: '04_현장시공_도면_미디어',
+  };
+  let resolvedRelPath = safeFileName;
+  if (rawFolderId.startsWith('dir:') && rawFolderId.slice(4).trim()) {
+    resolvedRelPath = `${rawFolderId.slice(4).trim()}/${safeFileName}`;
+  } else if (rawFolderId in presetSubfolderMap) {
+    resolvedRelPath = `${presetSubfolderMap[rawFolderId]}/${safeFileName}`;
+  }
+
   const bodyPayload = JSON.stringify({
-    fileName: opts.file.name,
-    folderId: opts.folderId && opts.folderId !== 'all' ? opts.folderId : '',
+    fileName: safeFileName,
+    relPath: resolvedRelPath,
+    folderId: rawFolderId && rawFolderId !== 'all' ? rawFolderId : '',
     base64Data,
     author: opts.author || '',
     ...(roomId ? { workRoom: roomId } : {}),
