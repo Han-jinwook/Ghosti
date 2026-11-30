@@ -151,6 +151,41 @@ const Stage1IsolatedSearchInputForm: React.FC<{
     };
 
     const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
+    const [autoSaveRecent, setAutoSaveRecent] = useState<boolean>(() => {
+      if (typeof window === 'undefined') return true;
+      try {
+        return window.localStorage.getItem('ghosti_recent_search_autosave_v1') !== 'off';
+      } catch {
+        return true;
+      }
+    });
+
+    const persistRecentList = (nextList: string[]) => {
+      setRecentSearches(nextList);
+      try {
+        window.localStorage.setItem('ghosti_recent_searches_v1', JSON.stringify(nextList));
+      } catch {
+        // ignore storage quota errors
+      }
+    };
+
+    const handleRemoveRecentTerm = (term: string) => {
+      persistRecentList(recentSearches.filter((t) => t !== term));
+    };
+
+    const handleClearAllRecent = () => {
+      persistRecentList([]);
+    };
+
+    const handleToggleAutoSaveRecent = () => {
+      const nextVal = !autoSaveRecent;
+      setAutoSaveRecent(nextVal);
+      try {
+        window.localStorage.setItem('ghosti_recent_search_autosave_v1', nextVal ? 'on' : 'off');
+      } catch {
+        // ignore
+      }
+    };
 
     const handleTextSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -159,7 +194,9 @@ const Stage1IsolatedSearchInputForm: React.FC<{
       const q = (textInput.trim() || fallbackExample).trim();
       if (!q) return;
       setTextInput(q);
-      setRecentSearches(pushRecentSearch(q));
+      if (autoSaveRecent) {
+        setRecentSearches(pushRecentSearch(q));
+      }
       setIsInputFocused(false);
       await onExecuteQuery(q);
     };
@@ -170,7 +207,9 @@ const Stage1IsolatedSearchInputForm: React.FC<{
       const q = fallbackExample.trim();
       if (!q) return;
       setTextInput(q);
-      setRecentSearches(pushRecentSearch(q));
+      if (autoSaveRecent) {
+        setRecentSearches(pushRecentSearch(q));
+      }
       setIsInputFocused(false);
       await onExecuteQuery(q);
     };
@@ -203,25 +242,79 @@ const Stage1IsolatedSearchInputForm: React.FC<{
             }
             className="w-full h-11 md:h-12 pl-10 pr-[92px] sm:pr-[240px] rounded-xl bg-white border border-slate-300 focus:border-slate-600 shadow-xs outline-none text-[13.5px] md:text-[14.5px] text-slate-900 placeholder:text-slate-400 transition-colors"
           />
-          {isInputFocused && !textInput.trim() && recentSearches.length > 0 && (
-            <div className="absolute left-0 right-0 top-full mt-1 z-30 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 shadow-md flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span className="text-[11px] text-slate-400 shrink-0 select-none">⏱️</span>
-              {recentSearches.map((term) => (
+          {isInputFocused && !textInput.trim() && (recentSearches.length > 0 || !autoSaveRecent) && (
+            <div className="absolute left-0 right-0 top-full mt-1 z-30 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 shadow-md flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+                <span className="text-[11px] text-slate-400 shrink-0 select-none">⏱️</span>
+                {recentSearches.length > 0 ? (
+                  recentSearches.map((term) => (
+                    <span
+                      key={term}
+                      className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-0.5 rounded-full bg-slate-100 hover:bg-teal-50 text-slate-700 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setTextInput(term);
+                          if (autoSaveRecent) {
+                            setRecentSearches(pushRecentSearch(term));
+                          }
+                          setIsInputFocused(false);
+                          void onExecuteQuery(term);
+                        }}
+                        className="hover:text-teal-700 cursor-pointer"
+                      >
+                        {term}
+                      </button>
+                      <button
+                        type="button"
+                        title={`"${term}" 기록 삭제`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleRemoveRecentTerm(term);
+                        }}
+                        className="w-4 h-4 rounded-full hover:bg-slate-200 text-slate-400 hover:text-slate-700 flex items-center justify-center text-[11px] leading-none cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[11.5px] text-slate-400 whitespace-nowrap">
+                    검색어 자동저장이 꺼져 있습니다.
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-slate-200">
+                {recentSearches.length > 0 && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleClearAllRecent();
+                    }}
+                    className="text-[11px] font-medium text-slate-500 hover:text-rose-600 whitespace-nowrap cursor-pointer"
+                  >
+                    전체 삭제
+                  </button>
+                )}
                 <button
-                  key={term}
                   type="button"
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    setTextInput(term);
-                    setRecentSearches(pushRecentSearch(term));
-                    setIsInputFocused(false);
-                    void onExecuteQuery(term);
+                    handleToggleAutoSaveRecent();
                   }}
-                  className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-slate-700 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className={`text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                    autoSaveRecent
+                      ? 'text-slate-500 hover:text-slate-800'
+                      : 'text-teal-600 hover:text-teal-700'
+                  }`}
                 >
-                  {term}
+                  {autoSaveRecent ? '자동저장 끄기' : '자동저장 켜기'}
                 </button>
-              ))}
+              </div>
             </div>
           )}
 
