@@ -199,7 +199,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
       {/* 1. 헤더 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[14px] font-semibold text-slate-900">7일 통합 클립보드 보관함</h3>
+          <h3 className="text-[14px] font-semibold text-slate-900">내 기기 연결 및 실시간 동기화</h3>
           {isLoggedIn && (
             <span className="text-[12px] text-slate-500">
               {thisDeviceRevoked
@@ -440,40 +440,8 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
         </div>
       )}
 
-      {/* 3. 텍스트 전송 */}
-      <form onSubmit={handleSendClip} className="flex flex-wrap items-center gap-2">
-        <input
-          type="text"
-          value={clipDraft}
-          onChange={(e) => setClipDraft(e.target.value)}
-          placeholder={
-            isLoggedIn
-              ? '전송할 내용을 입력하거나 복사(Ctrl+C)하세요'
-              : '로그인 후 사용할 수 있습니다'
-          }
-          className="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-900 text-[13px] placeholder-slate-400 focus:outline-none focus:border-slate-400"
-        />
-        {isLoggedIn && !isMobileDevice && (
-          <button
-            type="button"
-            disabled={pullingLocalClip}
-            onClick={() => void handleSendCurrentOsClipboardToPhone()}
-            className="px-3 py-2 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[12px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
-          >
-            {pullingLocalClip ? '전송 중...' : '📱 폰으로 보내기'}
-          </button>
-        )}
-        <button
-          type="submit"
-          disabled={sendingClip}
-          className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
-        >
-          {!isLoggedIn ? '로그인' : sendingClip ? '전송 중...' : isMobileDevice ? 'PC로 보내기' : '보관함 저장'}
-        </button>
-      </form>
-
       <p className="text-[11.5px] text-slate-500 leading-normal break-keep">
-        카톡 &lsquo;나에게 보내기&rsquo; 없이 <strong>7일간(최대 500건)</strong> 암호화 보관됩니다. <strong>PC끼리는 Ctrl+C만 누르면 바로 붙고</strong>, 스마트폰에서는 귀신같이 앱을 열 필요 없이 <strong>안드로이드 [드래그 ➔ PC로 보내기] 1탭 · 아이폰 [공유... ➔ 귀신같이] 2탭</strong>(사진·스크린샷은 <strong>[공유 ➔ 귀신같이] 2탭</strong>)으로 PC Ctrl+V와 이 화면에 즉시 도착합니다. PC에서 폰으로 보낼 때는 이 화면의 <strong>[📱 폰으로 보내기]</strong>를 눌러 폰 알림의 <strong>[📋 복사]</strong> 버튼 1탭으로 복사하세요.
+        PC끼리는 평소처럼 <strong>Ctrl+C</strong>만 누르면 자동 연결되며, 스마트폰에서는 앱을 열지 않고 <strong>안드로이드 [드래그 ➔ PC로 보내기] 1탭 · 아이폰 [공유... ➔ 귀신같이] 2탭</strong>(사진은 <strong>[공유 ➔ 귀신같이] 2탭</strong>)으로 PC Ctrl+V에 바로 도착합니다.
       </p>
 
       {/* 3.5. 스마트폰 [공유 ➔ 귀신같이] 최근 직송 도착 사진 (4. 내 기기 통합 화면 즉시 표시) */}
@@ -546,100 +514,6 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
           </div>
         </div>
       )}
-
-      {/* 4. 최근 공유 목록 (7일 보관 · 최대 500건) */}
-      {isLoggedIn && syncedClipboardItems.length > 0 && (() => {
-        const q = clipSearchQuery.trim().toLowerCase();
-        const filteredClips = q
-          ? syncedClipboardItems.filter(
-              (c) =>
-                c.text.toLowerCase().includes(q) || c.senderName.toLowerCase().includes(q)
-            )
-          : syncedClipboardItems;
-        const visibleClips = showAllClips ? filteredClips : filteredClips.slice(0, 6);
-        return (
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11.5px] font-medium text-slate-500">
-                7일 보관 기록 ({syncedClipboardItems.length}건 / 최대 500건)
-              </span>
-              {syncedClipboardItems.length > 6 && (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={clipSearchQuery}
-                    onChange={(e) => setClipSearchQuery(e.target.value)}
-                    placeholder="클립보드 검색..."
-                    className="w-36 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11.5px] text-slate-800 placeholder-slate-400 focus:outline-none focus:border-teal-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowAllClips((v) => !v)}
-                    className="px-2 py-1 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 text-[11px] font-medium cursor-pointer whitespace-nowrap"
-                  >
-                    {showAllClips ? '접기' : `전체 보기 (${filteredClips.length})`}
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="flex flex-col divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden bg-white max-h-[360px] overflow-y-auto">
-              {visibleClips.map((clip) => {
-                const isCopied = copiedHash === clip.clipHash;
-                const isSentPhone = sentPhoneHash === clip.clipHash;
-                return (
-                  <div
-                    key={`${clip.clipHash}:${clip.createdAt}`}
-                    className="px-3 py-2 flex items-center justify-between gap-2.5 hover:bg-slate-50/70"
-                  >
-                    <div className="flex flex-col min-w-0 flex-1">
-                      <span className="text-[11px] text-slate-400 truncate">
-                        {clip.senderName.replace(/^[⚡📋📱💻\s]+/, '')}
-                      </span>
-                      <p className="text-[13px] text-slate-800 truncate">{clip.text}</p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {!isMobileDevice && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const ok = await sendClipToPhoneNotification(clip.text);
-                            if (ok) {
-                              setSentPhoneHash(clip.clipHash);
-                              window.setTimeout(() => setSentPhoneHash(null), 2200);
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold shrink-0 cursor-pointer border transition-colors ${
-                            isSentPhone
-                              ? 'bg-teal-600 text-white border-teal-600'
-                              : 'bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200'
-                          }`}
-                        >
-                          {isSentPhone ? '전송됨' : '📱 폰으로 보내기'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await writeTextToLocalOsClipboard(clip.text, clip.clipHash);
-                          setCopiedHash(clip.clipHash);
-                          window.setTimeout(() => setCopiedHash(null), 2000);
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-[11.5px] font-medium shrink-0 cursor-pointer border ${
-                          isCopied
-                            ? 'bg-teal-600 text-white border-teal-600'
-                            : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {isCopied ? '복사됨' : '복사'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 };
