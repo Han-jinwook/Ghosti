@@ -337,8 +337,10 @@ def set_autostart_enabled(enable: bool, daemon_script_path: Optional[str] = None
                 is_frozen = bool(getattr(sys, "frozen", False))
                 if is_frozen:
                     # PyInstaller 단일 실행파일(.exe) 환경: 영구 경로(%LOCALAPPDATA%\Programs\MerlinFamily\Merlin_Z_Core_Setup.exe) 등록!
+                    # 만약 이전 폴더 잠금으로 인해 교대 폴더(MerlinFamily_live 등)에서 실행 중이고 영구 경로 exe가 비어있다면 현재 실행 중인 exe를 등록하여 부팅 누락 방지!
                     persistent_exe = ensure_persistent_frozen_install()
-                    cmd = f'"{persistent_exe}"'
+                    active_exe = persistent_exe if os.path.exists(persistent_exe) else os.path.abspath(sys.executable)
+                    cmd = f'"{active_exe}"'
                 else:
                     target_script = daemon_script_path or os.path.abspath(
                         os.path.join(os.path.dirname(__file__), "merlin_z_core_daemon.py")

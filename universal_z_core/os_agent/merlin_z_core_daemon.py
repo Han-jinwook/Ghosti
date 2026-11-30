@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.56"
+CORE_VERSION = "2.14.57"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -2014,6 +2014,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             try:
                 st_res = subprocess.run(
                     [str(extracted_exe), "--selftest"],
+                    cwd=str(extracted_exe.parent),
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -2058,9 +2059,16 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                     zombie_exe = cur_dir / f"{current_exe.name}.zombie_{ts_tag}.tmp"
                     os.replace(current_exe, zombie_exe)
                 if is_onedir_update and extracted_internal.is_dir():
-                    os.replace(extracted_internal, cur_internal)
-                os.replace(extracted_exe, current_exe)
-                launch_exe = current_exe
+                    try:
+                        os.replace(extracted_internal, cur_internal)
+                    except OSError:
+                        _shutil_u.copytree(extracted_internal, cur_internal, dirs_exist_ok=True)
+                try:
+                    os.replace(extracted_exe, current_exe)
+                except OSError:
+                    _shutil_u.copy2(extracted_exe, current_exe)
+                if current_exe.exists() and (not is_onedir_update or cur_internal.is_dir()):
+                    launch_exe = current_exe
             except OSError:
                 launch_exe = None
 
@@ -2328,6 +2336,8 @@ def _self_purge_legacy_conflicts() -> None:
 
     canonical_exe_norm = os.path.normcase(os.path.abspath(w32.get_persistent_zcore_exe_path()))
     canonical_dir = Path(canonical_exe_norm).parent
+    active_exe_path = Path(sys.executable).resolve() if getattr(sys, "frozen", False) else (canonical_dir / "Merlin_Z_Core_Setup.exe")
+    active_exe_norm = os.path.normcase(str(active_exe_path))
     legacy_pids: set[int] = set()
     try:
         import psutil
@@ -2342,8 +2352,8 @@ def _self_purge_legacy_conflicts() -> None:
                     continue
                 pexe = os.path.normcase(os.path.abspath(str(proc.info.get("exe") or ""))) if proc.info.get("exe") else ""
                 cmdline = " ".join(str(x) for x in (proc.info.get("cmdline") or [])).lower()
-                # 정식 설치 경로가 아닌 타 경로에서 실행 중인 이전/중복 Merlin_Z_Core 또는 독립 seq_paste_daemon 정리
-                if ("merlin_z_core" in pname or "merlin_z_core" in cmdline) and pexe != canonical_exe_norm:
+                # 정식 설치 경로(또는 현재 활성 교대 폴더)가 아닌 타 경로에서 실행 중인 이전/중복 Merlin_Z_Core 또는 독립 seq_paste_daemon 정리
+                if ("merlin_z_core" in pname or "merlin_z_core" in cmdline) and pexe not in (canonical_exe_norm, active_exe_norm):
                     legacy_pids.add(pid)
                 elif "seq_paste_daemon" in cmdline and "merlin_z_core_setup" not in pname:
                     if not getattr(sys, "frozen", False) and str(THIS_DIR.parent).lower() in cmdline:
