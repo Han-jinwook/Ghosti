@@ -1007,11 +1007,42 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
   }, [activeWorkRoomId, merlinAuth?.email]);
 
+  const [workDisplayName, setWorkDisplayName] = useState<string>(() => {
+    try {
+      return (localStorage.getItem('ghosti_work_display_name_v1') || '').trim();
+    } catch {
+      return '';
+    }
+  });
+  const [editingDisplayName, setEditingDisplayName] = useState<boolean>(false);
+  const [displayNameDraft, setDisplayNameDraft] = useState<string>('');
+
   const actorNickname = useMemo(() => {
+    if (workDisplayName.trim()) return workDisplayName.trim();
     const clean = resolveCleanWorkClientNickname(undefined, merlinAuth?.email || undefined);
     if (clean) return clean;
     return inviteMeta.hasWorkInvite ? '팀원' : '방장';
-  }, [merlinAuth?.email, authSyncTick, inviteMeta.hasWorkInvite]);
+  }, [workDisplayName, merlinAuth?.email, authSyncTick, inviteMeta.hasWorkInvite]);
+
+  const handleSaveWorkDisplayName = () => {
+    const trimmed = displayNameDraft.trim().slice(0, 24);
+    setWorkDisplayName(trimmed);
+    setEditingDisplayName(false);
+    try {
+      if (trimmed) {
+        localStorage.setItem('ghosti_work_display_name_v1', trimmed);
+      } else {
+        localStorage.removeItem('ghosti_work_display_name_v1');
+      }
+    } catch {
+      /* ignore */
+    }
+    showToast(
+      trimmed
+        ? `✅ 업무 공유방 표시 이름이 '${trimmed}'(으)로 설정되었습니다.`
+        : '✅ 업무 공유방 표시 이름을 기본 닉네임으로 되돌렸습니다.'
+    );
+  };
 
   const peerIdRef = useRef<string>(`peer_${Math.random().toString(36).slice(2, 10)}`);
 
@@ -1355,14 +1386,18 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return;
     }
 
-    // 외부 팀원/모바일: 방장 PC 상시 아웃바운드 HTTPS 직통 터널에서 잠금 상태 직접 조회
+    // 외부 팀원/모바일: 방장 PC 상시 아웃바운드 HTTPS 직통 터널에서 잠금 상태 직접 조회 (Realtime 팀원 잠금 보존 병합)
     const tunnel = getActiveHostTunnelSession();
     if (tunnel?.tunnelUrl && isWorkUnlocked) {
       const tLocks = await fetchWorkLocksFromHostTunnel(tunnel.tunnelUrl, tunnel.accessKey);
       if (tLocks.ok) {
-        setRemoteLocksByRelPath((prev) =>
-          JSON.stringify(prev) === JSON.stringify(tLocks.locks) ? prev : tLocks.locks
-        );
+        setRemoteLocksByRelPath((prev) => {
+          const merged: Record<string, string | null> = { ...prev };
+          for (const [rp, owner] of Object.entries(tLocks.locks)) {
+            if (owner) merged[rp] = owner;
+          }
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
       }
     }
   }, [isZCoreConnected, actorNickname, isWorkUnlocked, hasOwnExpiredHostVault, syncRealWorkFiles]);
@@ -2721,6 +2756,19 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const selectedDoc =
     filteredDocs.find((d) => d.id === selectedDocId) || filteredDocs[0] || docs[0];
 
+  // PC·모바일 어디서든 문서를 열어 보고 있을 때(Side Peek) 팀원 전원에게 실시간 열람/편집 중 잠금 전파
+  const activePeekRelPath = isSidePeekOpen && selectedDoc?.relPath ? selectedDoc.relPath : '';
+  useEffect(() => {
+    if (!isWorkUnlocked || !activeWorkRoomId) return;
+    if (activePeekRelPath) {
+      realtimeRef.current?.broadcastLocks({ [activePeekRelPath]: actorNickname });
+      return () => {
+        realtimeRef.current?.broadcastLocks({ [activePeekRelPath]: null });
+      };
+    }
+    return undefined;
+  }, [isWorkUnlocked, activeWorkRoomId, activePeekRelPath, actorNickname]);
+
   const handleCopyWorkInviteLink = async () => {
     if (!hasAuthenticatedHubAccountSession()) {
       showToast('팀원 초대 링크를 발급하려면 먼저 이메일 로그인을 완료해 주세요!');
@@ -3766,6 +3814,49 @@ export const WorkLoungeB2BHub: React.FC = () => {
               <span>팀원 권한 &amp; S: 드라이브 연결 ({teamMembers.length}/{roomSeatLimit}명)</span>
               <span>{showMemberPermissions ? '▴' : '▾'}</span>
             </button>
+            {editingDisplayName ? (
+              <div className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white border border-teal-400 shadow-xs">
+                <input
+                  type="text"
+                  value={displayNameDraft}
+                  onChange={(e) => setDisplayNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveWorkDisplayName();
+                    if (e.key === 'Escape') setEditingDisplayName(false);
+                  }}
+                  placeholder="이름 + 직책 (예: 김민수 팀장)"
+                  maxLength={24}
+                  autoFocus
+                  className="w-36 sm:w-44 text-[11.5px] text-slate-900 placeholder:text-slate-400 outline-none bg-transparent"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveWorkDisplayName}
+                  className="px-2 py-0.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  저장
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingDisplayName(false)}
+                  className="px-1.5 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-semibold cursor-pointer"
+                >
+                  취소
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setDisplayNameDraft(workDisplayName || actorNickname);
+                  setEditingDisplayName(true);
+                }}
+                title="업무 공유방에 표시될 내 이름과 직책을 설정합니다 (예: 김민수 팀장)"
+                className="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-zinc-200 font-label-sm text-[11.5px] font-bold cursor-pointer flex items-center gap-1"
+              >
+                <span>✏️ {actorNickname}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowBackupManager((v) => !v)}

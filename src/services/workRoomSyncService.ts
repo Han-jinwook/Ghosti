@@ -853,24 +853,21 @@ export async function ensureMyWorkRoomAndInvite(opts: {
   }
 
   const origin =
-    typeof window !== 'undefined' && window.location.origin.startsWith('http')
+    typeof window !== 'undefined' &&
+    window.location.origin.startsWith('http') &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
       ? window.location.origin
       : 'https://ghosti.sundreamer.app';
-  const qs = new URLSearchParams({
-    lounge: 'work',
-    tab: 'dashboard',
-    workRoom: bridgeRes.roomId,
-    inviteToken: bridgeRes.inviteToken,
-    host: hostNickname,
-    title: roomTitle,
-  });
+  const shortCode = bridgeRes.inviteToken.slice(0, 10);
+  const inviteUrl = `${origin}/w/${encodeURIComponent(shortCode)}`;
 
   return {
     ok: true,
     roomId: bridgeRes.roomId,
     inviteToken: bridgeRes.inviteToken,
     seatLimit: bridgeRes.seatLimit,
-    inviteUrl: `${origin}/?${qs.toString()}`,
+    inviteUrl,
   };
 }
 

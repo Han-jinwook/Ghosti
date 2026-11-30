@@ -63,7 +63,22 @@ export const MobileWorkInviteBridgeOverlay: React.FC = () => {
 
   const handleOpenApp = () => {
     if (!deepLinkUrl) return;
+    setStoreNotice('귀신같이 앱을 여는 중입니다...');
+    let appOpened = false;
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') {
+        appOpened = true;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
     window.location.href = deepLinkUrl;
+    window.setTimeout(() => {
+      document.removeEventListener('visibilitychange', onVisChange);
+      if (!appOpened && document.visibilityState === 'visible') {
+        setStoreNotice('앱이 설치되어 있지 않아 스토어로 자동 이동합니다...');
+        void handleGoStore();
+      }
+    }, 1200);
   };
 
   const handleGoStore = async () => {
