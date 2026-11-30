@@ -10,6 +10,7 @@ import {
   type PassportRegMode,
 } from '../../services/passportRegistrationFlow';
 import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
+import { scrollAppToTop } from '../shared/dashboardNavState';
 
 export const PhotoShareInfographicBriefing: React.FC<{
   loungeType: LoungeType;
@@ -593,7 +594,16 @@ export const SampleSharedRoomExperienceCard: React.FC<{
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setShowOnboardingPreview((prev) => !prev)}
+            onClick={() => {
+              setShowOnboardingPreview((prev) => {
+                const nextState = !prev;
+                // 펼쳐진 상태에서 접기(▴)를 누를 때 화면 맨 위로 매끄럽게 복귀
+                if (!nextState) {
+                  scrollAppToTop();
+                }
+                return nextState;
+              });
+            }}
             className={`px-4 py-2.5 rounded-xl border text-[13px] font-bold cursor-pointer transition-colors ${
               showOnboardingPreview
                 ? 'bg-slate-900 border-slate-900 text-white'
