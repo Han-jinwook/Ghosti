@@ -120,11 +120,10 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
     : effectiveTotal;
 
   // [귀신검색창('search-bar') 전용 1줄 슬림 진행 바]:
-  // 1) 인덱싱 100% 완료(평상시) + 우선반영 토스트·여권 칩이 없을 때는 높이 0px(완전 숨김)으로 검색창을 깔끔하게 유지합니다.
+  // 1) 인덱싱 100% 완료(평상시)에는 높이 0px(완전 숨김)으로 검색창을 깔끔하게 유지합니다.
   // 2) 인덱싱 진행 중(1~99%)일 때만 검색창 바로 아래 1줄 슬림 바로 진행률·건수·안심 안내를 표시합니다.
   if (variant === 'search-bar') {
-    const hasPassportChip = Boolean(passportChipMode && !sharedMode);
-    if (!isIndexingInProgress && !showPriorityJumpToast && !hasPassportChip) {
+    if (!isIndexingInProgress) {
       return null;
     }
 
@@ -196,36 +195,6 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
         {showPriorityJumpToast && snap.lastPriorityJump && (
           <div className="px-2.5 py-1 rounded-md bg-white/90 border border-teal-200 text-[12px] font-medium text-slate-700">
             &ldquo;{snap.lastPriorityJump.query}&rdquo; 관련 파일 {snap.lastPriorityJump.jumpedCount}건을 먼저 반영했습니다.
-          </div>
-        )}
-
-        {hasPassportChip && passportChipMode && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                const mode = passportChipMode;
-                setPassportChipMode(null);
-                openPassportRegistration(mode);
-                jumpToGhostSecretary();
-              }}
-              className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-[12px] font-medium cursor-pointer transition-colors"
-            >
-              시기별 얼굴 인식키 등록
-              {(() => {
-                const s = summarizePassportPending();
-                const n = passportChipMode === 'self' ? s.selfPendingCount : s.familyPendingCount;
-                return n > 0 ? ` · ${n}장` : '';
-              })()}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPassportChipMode(null)}
-              aria-label="닫기"
-              className="w-6 h-6 rounded-md text-[11px] text-slate-400 hover:text-slate-700 cursor-pointer"
-            >
-              ✕
-            </button>
           </div>
         )}
       </div>
