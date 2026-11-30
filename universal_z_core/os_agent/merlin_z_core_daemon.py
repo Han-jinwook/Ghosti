@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.53"
+CORE_VERSION = "2.14.54"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -2147,7 +2147,7 @@ def _is_internal_dev_or_qa_machine() -> bool:
             "DESKTOP-IEJJ5OL",
             "DESKTOP-BPS5LKU",
             "OFFICE-MERLINCO",
-        ) or user in ("merlincode", "chichi", "sun-multi", "chiuk", "wd"):
+        ) or user in ("merlincode", "chichi", "sun-multi", "chiuk", "wd", "user"):
             return True
         if Path(r"D:\Ghosti").is_dir() or Path(r"D:\Secretary").is_dir():
             return True
