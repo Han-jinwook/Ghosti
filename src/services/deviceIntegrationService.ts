@@ -2040,6 +2040,7 @@ export async function sendClipToPhonePush(opts: {
   const encrypted = await encryptClipboardE2ee(cleanText, normEmail, opts.userId);
   const nowIso = new Date().toISOString();
 
+  const previewText = cleanText.replace(/\s+/g, ' ').slice(0, 72);
   const res = await callGhostiServerBridge<{
     pushId?: string;
     createdAt?: string;
@@ -2048,6 +2049,7 @@ export async function sendClipToPhonePush(opts: {
     clipHash: encrypted.clipHash,
     cipherB64: encrypted.cipherB64,
     ivB64: encrypted.ivB64,
+    previewText,
     senderDeviceId: ident.deviceId,
     senderName: ident.displayName,
     createdAt: nowIso,

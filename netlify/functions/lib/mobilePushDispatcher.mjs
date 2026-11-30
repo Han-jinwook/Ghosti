@@ -334,12 +334,16 @@ export async function dispatchPcClipPushToTokens({
       if (!tok) return { ok: false, tok, invalidToken: false };
 
       if (plat === 'ios' && secrets.apns) {
+        const rawPreview = String(pushItem.previewText || '').replace(/\s+/g, ' ').trim();
+        const alertBody = rawPreview
+          ? (rawPreview.length > 68 ? `${rawPreview.slice(0, 68)}…` : rawPreview)
+          : '새 클립보드가 도착했습니다. 눌러서 바로 복사하세요.';
         const apnsBody = {
           aps: {
             alert: {
               title: `📋 ${cleanSender}에서 보낸 클립보드`,
               subtitle: '아래로 당겨 [📋 복사] 또는 배너 한 번 터치',
-              body: '새 클립보드가 도착했습니다. 눌러서 바로 복사하세요.',
+              body: alertBody,
             },
             sound: 'default',
             category: 'GHOSTI_PC_CLIP',

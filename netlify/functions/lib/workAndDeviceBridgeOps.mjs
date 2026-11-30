@@ -3309,9 +3309,10 @@ export async function handleAuthedWorkAndDeviceAction({
       if (targetPushTokens.length === 0) return { attempted: 0, delivered: 0, invalidTokens: [] };
       try {
         const { dispatchPcClipPushToTokens } = await import('./mobilePushDispatcher.mjs');
+        const ephemeralPreview = String(body?.previewText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
         const disp = await dispatchPcClipPushToTokens({
           tokens: targetPushTokens,
-          pushItem,
+          pushItem: { ...pushItem, previewText: ephemeralPreview },
           readPrivateJson: (objPath) =>
             readStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, objPath, null),
         });
