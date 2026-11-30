@@ -2884,12 +2884,16 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
             locally_deleted.append(rel)
 
     local_tombs: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
+    now_resurrect_sec = time.time()
     resurrected = [
         rel_p
         for _, rel_p, st in entries
         if isinstance(local_tombs.get(rel_p), dict)
-        and _parse_iso_mtime_sec(local_tombs[rel_p].get("deletedAt")) > 0
-        and st.st_mtime > _parse_iso_mtime_sec(local_tombs[rel_p].get("deletedAt")) + 5.0
+        and (
+            _parse_iso_mtime_sec(local_tombs[rel_p].get("deletedAt")) <= 0
+            or st.st_mtime > _parse_iso_mtime_sec(local_tombs[rel_p].get("deletedAt")) + 5.0
+            or (now_resurrect_sec - _parse_iso_mtime_sec(local_tombs[rel_p].get("deletedAt"))) > 5.0
+        )
     ]
     next_known = sorted(cur_rel_set | (prev_known_set & hidden_rel_set)) if scan_complete else None
     known_changed = next_known is not None and (next_known != sorted(prev_known_set) or known_vault != vault_key)

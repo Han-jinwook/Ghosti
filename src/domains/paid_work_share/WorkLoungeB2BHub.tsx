@@ -1210,14 +1210,26 @@ export const WorkLoungeB2BHub: React.FC = () => {
     if (res.targetDir) {
       setDriveTargetPath((prev) => (prev === res.targetDir ? prev : res.targetDir!));
     }
+    const amAuthoritativeHost = !isJoinedInvitedMember && myRoomRole === 'host';
+    const liveLocalRelSet = new Set(
+      (res.docs || [])
+        .filter((d) => !inFlightDeletesRef.current.has(d.relPath))
+        .map((d) => d.relPath.replace(/\\/g, '/').replace(/^\/+/, '').trim().toLowerCase())
+    );
     if (res.localDeletedTombstones && Object.keys(res.localDeletedTombstones).length > 0) {
-      const curTombs = deletedTombstonesRef.current;
-      const hasTombDiff = Object.entries(res.localDeletedTombstones).some(([k, v]) => {
+      const filteredLocalTombs: WorkDeletedTombstoneMap = {};
+      for (const [k, v] of Object.entries(res.localDeletedTombstones)) {
         const low = k.replace(/\\/g, '/').replace(/^\/+/, '').trim().toLowerCase();
+        // 방장 PC 정본 폴더에 실제로 존재하는 파일(예: 휴지통 복원)은 낡은 삭제 기록을 무시
+        if (amAuthoritativeHost && liveLocalRelSet.has(low)) continue;
+        filteredLocalTombs[low] = v;
+      }
+      const curTombs = deletedTombstonesRef.current;
+      const hasTombDiff = Object.entries(filteredLocalTombs).some(([low, v]) => {
         return !curTombs[low] || curTombs[low]?.deletedAt !== v?.deletedAt;
       });
       if (hasTombDiff) {
-        mergeAndPersistTombstones(res.localDeletedTombstones);
+        mergeAndPersistTombstones(filteredLocalTombs);
       }
     }
     if (res.unchanged) {
@@ -1230,6 +1242,33 @@ export const WorkLoungeB2BHub: React.FC = () => {
     const activeLocalDocs = res.docs.filter((d) => !inFlightDeletesRef.current.has(d.relPath));
     localDocsRef.current = activeLocalDocs;
     setLocalDocs((prev) => (areWorkDocsEqual(prev, activeLocalDocs) ? prev : activeLocalDocs));
+
+    // 방장 PC에서 윈도우 [휴지통] 복원 등으로 실제 파일이 S:\에 돌아왔는데 낡은 삭제 기록(Tombstone)이 남아 있는 경우
+    // (휴지통 복원은 파일의 예전 수정 시각 mtime을 유지하므로 mtime 비교 없이 실물 존재만으로 즉시 부활 처리)
+    if (amAuthoritativeHost && activeLocalDocs.length > 0) {
+      const nowMs = Date.now();
+      const revivedRelPaths: string[] = [];
+      for (const d of activeLocalDocs) {
+        const curTomb =
+          lookupWorkTombstone(deletedTombstonesRef.current, d.relPath) ||
+          lookupWorkTombstone(res.localDeletedTombstones || {}, d.relPath);
+        if (curTomb?.deletedAt) {
+          const delTs = Date.parse(curTomb.deletedAt) || 0;
+          if (delTs <= 0 || nowMs - delTs > 4000) {
+            revivedRelPaths.push(d.relPath);
+          }
+        }
+      }
+      if (revivedRelPaths.length > 0) {
+        mergeAndPersistTombstones({}, revivedRelPaths);
+        for (const revRel of revivedRelPaths) {
+          void restoreDeletedWorkFileShared({
+            roomId: activeWorkRoomId || undefined,
+            relPath: revRel,
+          });
+        }
+      }
+    }
 
     setRemoteDocs((prev) => {
       if (prev.length === 0) return prev;
@@ -1251,7 +1290,6 @@ export const WorkLoungeB2BHub: React.FC = () => {
     });
 
     // 정본 S:\ 폴더를 보유한 방장 PC에서만 로컬 스캔 삭제를 원격 전파 (초대 팀원 PC 미러 초기화·재합류 시 방장 원본 오삭제 원천 차단)
-    const amAuthoritativeHost = !isJoinedInvitedMember && myRoomRole === 'host';
     if (res.locallyDeletedRelPaths.length > 0 && isWorkUnlocked && amAuthoritativeHost) {
       const nowIso = new Date().toISOString();
       const delPatch: WorkDeletedTombstoneMap = {};
@@ -1301,6 +1339,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
     const uploadableDocs = activeLocalDocs.filter((d) => {
       if (inFlightDeletesRef.current.has(d.relPath)) return false;
+      if (amAuthoritativeHost) return true;
       const tomb = lookupWorkTombstone(deletedTombstonesRef.current, d.relPath);
       if (tomb?.deletedAt) {
         const delTs = Date.parse(tomb.deletedAt) || 0;
@@ -2351,10 +2390,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [activeWorkRoomId]);
 
-  // 팀원(및 방장) PC에서 PC 엔진이 켜져 있을 때 실제 원격 파일 목록이 변경된 경우에만 내 S:\ 폴더로 동기화 (6초 폴링 시 중복 다운로드·숫자 무한 누적 원천 차단)
+  // 초대받은 팀원 PC에서 PC 엔진이 켜져 있을 때만 방장 정본 파일 목록을 내 S:\ 미러 폴더로 동기화
+  // (방장 PC는 원본 정본이므로 절대 자기 자신에게 pull-sync·삭제 기록 역반영을 실행하지 않음 — 휴지통 복원 파일 재삭제 원천 차단)
   useEffect(() => {
     const mirrorAuthoritative = Boolean(isJoinedInvitedMember && hasLiveTunnelSnapshot);
     if (
+      !isJoinedInvitedMember ||
       !isZCoreConnected ||
       !isWorkUnlocked ||
       !hasAuthoritativeRemoteState ||
@@ -2507,14 +2548,17 @@ export const WorkLoungeB2BHub: React.FC = () => {
         lockedBy: sanitizeWorkLockOwner(rd.lockedBy, rd.author || '팀원'),
       });
     }
+    const amAuthoritativeHost = !isJoinedInvitedMember && myRoomRole === 'host';
     for (const ld of localDocs) {
       if (inFlightDeletesRef.current.has(ld.relPath)) continue;
       if (liveRemoteRelSet && !liveRemoteRelSet.has(ld.relPath.toLowerCase())) continue;
-      const tomb = lookupWorkTombstone(deletedTombstones, ld.relPath);
-      if (tomb?.deletedAt) {
-        const delTs = Date.parse(tomb.deletedAt) || 0;
-        const locTs = Date.parse(ld.fileMtimeIso) || 0;
-        if (delTs > 0 && locTs <= delTs + 5000) continue;
+      if (!amAuthoritativeHost) {
+        const tomb = lookupWorkTombstone(deletedTombstones, ld.relPath);
+        if (tomb?.deletedAt) {
+          const delTs = Date.parse(tomb.deletedAt) || 0;
+          const locTs = Date.parse(ld.fileMtimeIso) || 0;
+          if (delTs > 0 && locTs <= delTs + 5000) continue;
+        }
       }
       const prev = byRel.get(ld.relPath);
       const localOwner = sanitizeWorkLockOwner(ld.lockedBy, ld.author || actorNickname);
@@ -2543,6 +2587,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     isWorkUnlocked,
     hasOwnExpiredHostVault,
     isJoinedInvitedMember,
+    myRoomRole,
     hasLiveTunnelSnapshot,
     localDocs,
     remoteDocs,

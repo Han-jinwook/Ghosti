@@ -1866,13 +1866,39 @@ export async function handleAuthedWorkAndDeviceAction({
       return { status: 403, body: { ok: false, reason: 'WORK_VIEWER_READ_ONLY' } };
     }
     const { state, tombstones } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    let nextTombstones = tombstones;
+    // 방장 PC 정본 폴더에 실제로 존재하는 파일(예: 윈도우 휴지통에서 복원된 파일)에 대한 낡은 삭제 기록(Tombstone) 자동 정리
+    if (ctx.isMaster && Array.isArray(body.files) && body.files.length > 0 && nextTombstones && Object.keys(nextTombstones).length > 0) {
+      const nowMs = Date.now();
+      let purged = false;
+      const cloned = { ...nextTombstones };
+      for (const item of body.files) {
+        const rel = String(item?.relPath || '').replace(/\\/g, '/').replace(/^\/+/, '').trim();
+        if (!rel) continue;
+        const low = rel.toLowerCase();
+        const entry = cloned[low] || cloned[rel];
+        if (entry) {
+          const delTs = Date.parse(entry?.deletedAt || '') || 0;
+          if (delTs <= 0 || nowMs - delTs > 4000) {
+            delete cloned[low];
+            delete cloned[rel];
+            purged = true;
+          }
+        }
+      }
+      if (purged) {
+        state.deletedTombstones = cloned;
+        nextTombstones = cloned;
+        await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+      }
+    }
     return {
       status: 200,
       body: {
         ok: true,
         zeroCloudDirectP2p: true,
         files: [],
-        deletedTombstones: tombstones,
+        deletedTombstones: nextTombstones,
         hostTunnel: {
           tunnelUrl: state.hostTunnelUrl,
           accessKey: state.hostAccessKey,

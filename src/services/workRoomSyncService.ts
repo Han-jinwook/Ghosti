@@ -2000,10 +2000,20 @@ export async function fetchWorkFilesFromHostTunnel(
     if (!data?.ok || !Array.isArray(data.files)) {
       return { ok: false, docs: [], deletedTombstones: {} };
     }
+    const mappedDocs = data.files.map((rf, idx) => mapRawWorkFileToDto(rf, idx));
+    const liveRelLowSet = new Set(
+      mappedDocs.map((d) => d.relPath.replace(/\\/g, '/').replace(/^\/+/, '').trim().toLowerCase())
+    );
+    const cleanedTombs = normalizeWorkTombstoneMap(data.localDeletedTombstones);
+    for (const k of Object.keys(cleanedTombs)) {
+      if (liveRelLowSet.has(k.toLowerCase())) {
+        delete cleanedTombs[k];
+      }
+    }
     return {
       ok: true,
-      docs: data.files.map((rf, idx) => mapRawWorkFileToDto(rf, idx)),
-      deletedTombstones: normalizeWorkTombstoneMap(data.localDeletedTombstones),
+      docs: mappedDocs,
+      deletedTombstones: cleanedTombs,
     };
   } catch {
     return { ok: false, docs: [], deletedTombstones: {} };
