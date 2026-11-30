@@ -59,6 +59,13 @@ export interface WorkLoungeHostAdminPanelsProps {
   onBroadcastMembersUpdated?: (members: WorkRoomServerMemberDto[]) => void;
   onMarkMemberMutation?: (kickedEmail?: string) => void;
   showToast: (msg: string) => void;
+  workDisplayName?: string;
+  actorNickname?: string;
+  editingDisplayName?: boolean;
+  setEditingDisplayName?: (editing: boolean) => void;
+  displayNameDraft?: string;
+  setDisplayNameDraft?: (draft: string) => void;
+  handleSaveWorkDisplayName?: () => void;
 }
 
 export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps> = ({
@@ -99,6 +106,13 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
   onBroadcastMembersUpdated,
   onMarkMemberMutation,
   showToast,
+  workDisplayName = '',
+  actorNickname = '',
+  editingDisplayName = false,
+  setEditingDisplayName,
+  displayNameDraft = '',
+  setDisplayNameDraft,
+  handleSaveWorkDisplayName,
 }) => {
   const [pendingKickMember, setPendingKickMember] = React.useState<WorkTeamMemberViewItem | null>(
     null
@@ -549,7 +563,14 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {teamMembers.map((member) => (
+            {teamMembers.map((member) => {
+              const cleanCurEmail = currentUserEmail.trim().toLowerCase();
+              const isMe = Boolean(
+                (cleanCurEmail && member.email.toLowerCase() === cleanCurEmail) ||
+                member.name.includes('(나)')
+              );
+
+              return (
               <div
                 key={member.id}
                 className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-2"
@@ -569,6 +590,69 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                       : '팀원'}
                   </span>
                 </div>
+
+                {/* 내 팀원 카드일 때 표시 이름+직책 변경 인라인 UI 제공 */}
+                {isMe && (
+                  <div className="mt-1 p-2 rounded-lg bg-teal-50/70 border border-teal-200/80 flex flex-col gap-1.5">
+                    {editingDisplayName ? (
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={displayNameDraft}
+                            onChange={(e) => setDisplayNameDraft?.(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleSaveWorkDisplayName?.();
+                              if (e.key === 'Escape') setEditingDisplayName?.(false);
+                            }}
+                            placeholder="이름 + 직책 (예: 김민수 팀장)"
+                            maxLength={24}
+                            autoFocus
+                            className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-teal-300 text-[12px] text-slate-900 placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-teal-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveWorkDisplayName?.()}
+                            className="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-700 text-white text-[11.5px] font-bold cursor-pointer shrink-0 shadow-xs"
+                          >
+                            저장
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingDisplayName?.(false)}
+                            className="px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-[11.5px] font-medium cursor-pointer shrink-0"
+                          >
+                            취소
+                          </button>
+                        </div>
+                        <span className="text-[10px] text-teal-700">
+                          팀원들에게 공유되는 내 표시 이름과 직책입니다.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[10.5px] text-teal-800 font-semibold truncate">
+                            내 표시 이름: {actorNickname || workDisplayName || '기본 닉네임'}
+                          </span>
+                          <span className="text-[9.5px] text-teal-600 truncate">
+                            이름+직책으로 변경하면 팀원 구분이 쉬워집니다
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDisplayNameDraft?.(workDisplayName || actorNickname);
+                            setEditingDisplayName?.(true);
+                          }}
+                          className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer shrink-0 shadow-xs flex items-center gap-1"
+                        >
+                          <span>✏️ 이름+직책 변경</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200">
                   <span className="text-[11px] text-slate-600 font-medium truncate min-w-0">
@@ -660,7 +744,8 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                   )}
                 </div>
               </div>
-            ))}
+            );
+          })}
           </div>
         </div>
       )}

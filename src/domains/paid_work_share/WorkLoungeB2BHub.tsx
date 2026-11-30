@@ -1402,6 +1402,21 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
   }, [isZCoreConnected, actorNickname, isWorkUnlocked, hasOwnExpiredHostVault, syncRealWorkFiles]);
 
+  // [모바일 및 외부 브라우저 전용]: Z-코어 미연결 환경에서도 방장 PC 터널 또는 잠금 폴링을 주기적으로 실행해 [열람 중] 상태 유지
+  useEffect(() => {
+    if (!isWorkUnlocked && !hasOwnExpiredHostVault) return undefined;
+    if (isZCoreConnected && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      return undefined;
+    }
+    const mobileLockInterval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void pollLocalLocksFast();
+    }, 3000);
+    return () => {
+      window.clearInterval(mobileLockInterval);
+    };
+  }, [isWorkUnlocked, hasOwnExpiredHostVault, isZCoreConnected, pollLocalLocksFast]);
+
   // PC 엔진 연결 시: 로컬 S:\ 파일·원본 폴더 즉시 병렬 선조회 + 권한 동기화 ➔ S: 마운트/해제 순차 실행
   useEffect(() => {
     if (isMobileOrStore) return undefined;
@@ -2169,13 +2184,17 @@ export const WorkLoungeB2BHub: React.FC = () => {
       }
     },
     onRemoteLockMap: (locks) => {
-      const sanitized: Record<string, string | null> = {};
-      for (const [k, v] of Object.entries(locks || {})) {
-        sanitized[k] = sanitizeWorkLockOwner(v, '팀원');
-      }
-      setRemoteLocksByRelPath((prev) =>
-        JSON.stringify(prev) === JSON.stringify(sanitized) ? prev : sanitized
-      );
+      setRemoteLocksByRelPath((prev) => {
+        const next: Record<string, string | null> = { ...prev };
+        for (const [k, v] of Object.entries(locks || {})) {
+          if (!v) {
+            delete next[k];
+          } else {
+            next[k] = sanitizeWorkLockOwner(v, '팀원');
+          }
+        }
+        return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+      });
     },
     onPresenceMembers: (members) => {
       setPresencePeers((prev) =>
@@ -3811,52 +3830,21 @@ export const WorkLoungeB2BHub: React.FC = () => {
               onClick={() => setShowMemberPermissions((v) => !v)}
               className="px-3 py-1 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-label-sm text-[11.5px] font-extrabold cursor-pointer flex items-center gap-1 shadow-xs"
             >
-              <span>팀원 권한 &amp; S: 드라이브 연결 ({teamMembers.length}/{roomSeatLimit}명)</span>
+              <span>팀원 관리 &amp; S: 연결 ({teamMembers.length}/{roomSeatLimit}명)</span>
               <span>{showMemberPermissions ? '▴' : '▾'}</span>
             </button>
-            {editingDisplayName ? (
-              <div className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white border border-teal-400 shadow-xs">
-                <input
-                  type="text"
-                  value={displayNameDraft}
-                  onChange={(e) => setDisplayNameDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSaveWorkDisplayName();
-                    if (e.key === 'Escape') setEditingDisplayName(false);
-                  }}
-                  placeholder="이름 + 직책 (예: 김민수 팀장)"
-                  maxLength={24}
-                  autoFocus
-                  className="w-36 sm:w-44 text-[11.5px] text-slate-900 placeholder:text-slate-400 outline-none bg-transparent"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveWorkDisplayName}
-                  className="px-2 py-0.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer"
-                >
-                  저장
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingDisplayName(false)}
-                  className="px-1.5 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-semibold cursor-pointer"
-                >
-                  취소
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setDisplayNameDraft(workDisplayName || actorNickname);
-                  setEditingDisplayName(true);
-                }}
-                title="업무 공유방에 표시될 내 이름과 직책을 설정합니다 (예: 김민수 팀장)"
-                className="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-zinc-200 font-label-sm text-[11.5px] font-bold cursor-pointer flex items-center gap-1"
-              >
-                <span>✏️ {actorNickname}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowMemberPermissions(true);
+                setDisplayNameDraft(workDisplayName || actorNickname);
+                setEditingDisplayName(true);
+              }}
+              title="업무 공유방에 표시될 내 이름과 직책을 설정합니다 (예: 김민수 팀장)"
+              className="px-2.5 py-1 rounded-xl bg-teal-700/40 hover:bg-teal-700/60 border border-teal-400/60 text-teal-200 font-label-sm text-[11.5px] font-bold cursor-pointer flex items-center gap-1 shadow-xs"
+            >
+              <span>✏️ 내 이름·직책: {actorNickname}</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowBackupManager((v) => !v)}
@@ -3984,6 +3972,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
             realtimeRef.current?.broadcastMembersUpdated(nextMembers);
           }}
           showToast={showToast}
+          workDisplayName={workDisplayName}
+          actorNickname={actorNickname}
+          editingDisplayName={editingDisplayName}
+          setEditingDisplayName={setEditingDisplayName}
+          displayNameDraft={displayNameDraft}
+          setDisplayNameDraft={setDisplayNameDraft}
+          handleSaveWorkDisplayName={handleSaveWorkDisplayName}
         />
 
         {/* 듀얼 모드 스위처 (명세 5.8-2: 🔍 본문·표 내용 검색 vs 🗂️ 폴더별 보기 (S:\)) + 검색창 + 폴더 필터 알약 */}

@@ -416,12 +416,18 @@ export const App: React.FC = () => {
         return 'workspace';
       }
       const params = new URLSearchParams(window.location.search);
+      const hasWorkRoomOrInvite =
+        params.has('workRoom') ||
+        params.has('inviteToken') ||
+        params.has('invite') ||
+        params.has('pairCode');
       const fromParam = (params.get('from') || '').toLowerCase();
       const isPaidLandingEntry =
-        fromParam === 'b2b' ||
-        fromParam === 'pro' ||
-        /[?&]from=(b2b|pro)\b/i.test(window.location.href) ||
-        window.location.hash === '#work-share';
+        !hasWorkRoomOrInvite &&
+        (fromParam === 'b2b' ||
+          fromParam === 'pro' ||
+          /[?&]from=(b2b|pro)\b/i.test(window.location.href) ||
+          window.location.hash === '#work-share');
       if (params.get('view') === 'showroom' || isPaidLandingEntry) {
         return 'showroom';
       }
@@ -661,9 +667,12 @@ export const App: React.FC = () => {
         useSaySeeStore.getState().activeFamilyRoom ||
         '우리집';
       const isB2bUrl =
-        params.get('from') === 'b2b' ||
-        /[?&]from=b2b\b/i.test(window.location.href) ||
-        window.location.hash === '#work-share';
+        !hasWorkRoomLink &&
+        !hasInviteLink &&
+        !hasPairCodeLink &&
+        (params.get('from') === 'b2b' ||
+          /[?&]from=b2b\b/i.test(window.location.href) ||
+          window.location.hash === '#work-share');
       const isNativeRuntime = Boolean(
         (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
       );
