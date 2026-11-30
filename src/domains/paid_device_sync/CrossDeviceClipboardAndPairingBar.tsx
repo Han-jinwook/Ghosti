@@ -75,7 +75,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
             });
             void st.triggerSyncNow();
           }
-        }, 1400);
+        }, 2400);
         return () => window.clearTimeout(tid);
       }
       localStorage.removeItem('ghosti_pending_device_sync_resume_v1');

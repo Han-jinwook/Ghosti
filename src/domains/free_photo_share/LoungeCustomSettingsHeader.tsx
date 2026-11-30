@@ -832,7 +832,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                   }
                   return isShadowMode
                     ? `스마트폰 용량 절약 중 (원본 PC 보관 · 모바일 점유 ${livePackMB}MB)`
-                    : `양쪽 원본 보관 중 (${liveOriginalGB > 0 ? `${liveOriginalGB}GB` : `${photos.filter((p) => !p.quarantined).length}장`})`;
+                    : `양쪽 원본 보관 중 (이 PC 보유 사진 ${liveOriginalGB > 0 ? `${liveOriginalGB}GB` : `${photos.filter((p) => !p.quarantined).length}장`} · 폰 원본 자동 백업)`;
                 })()}
               </span>
               {syncState.syncing && deviceSyncProgress && (
@@ -840,14 +840,13 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 text-[12px] text-teal-700 font-semibold">
                     <span>{deviceSyncProgress.phase}</span>
                     <span className="tabular-nums">
-                      {deviceSyncProgress.current}/{Math.max(1, deviceSyncProgress.total)} (
                       {Math.min(
                         100,
                         Math.round(
                           (deviceSyncProgress.current / Math.max(1, deviceSyncProgress.total)) * 100
                         )
                       )}
-                      %)
+                      %
                     </span>
                   </div>
                   <div className="w-full h-1.5 rounded-full bg-teal-100 overflow-hidden">
