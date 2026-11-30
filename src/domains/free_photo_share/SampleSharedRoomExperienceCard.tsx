@@ -24,10 +24,10 @@ export const PhotoShareInfographicBriefing: React.FC<{
 
   const peopleTagExample =
     loungeType === 'club'
-      ? '나 · 영철 · 모임 회원'
+      ? '나 · 총무 · 동호회 회원'
       : loungeType === 'student'
-      ? '나 · 영순 · 동창 친구'
-      : '나 · 영순 · 민준 · 초코';
+      ? '나 · 동창 친구들'
+      : '나 · 배우자 · 아이 · 반려동물';
 
   const memberLabelA =
     loungeType === 'club' ? '박총무' : loungeType === 'student' ? '영철(동창)' : '엄마';
@@ -39,54 +39,54 @@ export const PhotoShareInfographicBriefing: React.FC<{
       loungeType === 'club'
         ? [
             {
-              q: '설악산 영철 정상',
-              tags: ['👤 인물: 영철 ✓', '📍 장소: 설악산 ✓', '⛰️ 상황: 정상 등반 ✓'],
+              q: '설악산 가을 단체사진',
+              tags: ['👥 구도: 회원 단체컷 ✓', '📍 장소: 설악산 ✓', '⛰️ 상황: 가을 정기산행 ✓'],
               result: '2025.10 가을 정기산행 원본 (4032×3024)',
             },
             {
-              q: '가을 모임 단체사진',
-              tags: ['👥 구도: 단체컷 ✓', '🍂 시기: 가을 ✓', '🏕️ 모임 앨범 ✓'],
+              q: '정기모임 뒤풀이 맛집',
+              tags: ['🍲 상황: 뒤풀이 식사 ✓', '🍂 시기: 가을 ✓', '📍 모임 추천 맛집 ✓'],
               result: '2025.11 정기모임 기념 단체 원본 (3840×2160)',
             },
             {
-              q: '남한산성 뒤풀이 맛집',
-              tags: ['📍 장소: 남한산성 ✓', '🍲 상황: 뒤풀이 식사 ✓', '📅 동반 코스 ✓'],
+              q: '봄 산행 정상 완등',
+              tags: ['📍 장소: 남한산성 ✓', '⛰️ 상황: 정상 완등 ✓', '📅 동반 코스 ✓'],
               result: '2026.04 봄 산행 뒤풀이 원본 (4000×3000)',
             },
           ]
         : loungeType === 'student'
         ? [
             {
-              q: '경주 영순 수학여행',
-              tags: ['👤 인물: 영순 ✓', '📍 장소: 경주 ✓', '🎒 상황: 수학여행 ✓'],
+              q: '경주 불국사 수학여행',
+              tags: ['📍 장소: 경주 불국사 ✓', '🎒 상황: 학창시절 수학여행 ✓', '👥 친구들 단체컷 ✓'],
               result: '1989년 봄 불국사 수학여행 스캔 원본',
             },
             {
-              q: '운동장 체육대회',
-              tags: ['📍 장소: 모교 운동장 ✓', '🏃 상황: 체육대회 ✓', '🎓 추억 트랙 ✓'],
+              q: '모교 운동장 체육대회',
+              tags: ['📍 장소: 모교 운동장 ✓', '🏃 상황: 가을 체육대회 ✓', '🎓 추억 트랙 ✓'],
               result: '학창시절 가을 운동회 단체 원본',
             },
             {
-              q: '송년회 반가운 얼굴들',
-              tags: ['👥 구도: 동창 모임 ✓', '✨ 상황: 송년회 ✓', '📸 최근 근황 ✓'],
+              q: '동창 송년회 모임',
+              tags: ['👥 구도: 동창 모임 ✓', '✨ 상황: 연말 송년회 ✓', '📸 최근 근황 ✓'],
               result: '동기 송년 모임 고해상도 원본 (4032×3024)',
             },
           ]
         : [
             {
-              q: '제주도 영순 노을',
-              tags: ['👤 인물: 영순 ✓', '📍 장소: 제주도 ✓', '🌅 상황: 해변 노을 ✓'],
+              q: '제주도 가족여행 해변 노을',
+              tags: ['🌅 상황: 해변 노을 ✓', '📍 장소: 제주도 ✓', '👨‍👩‍👧 가족 전체 동반 ✓'],
               result: '제주 가족여행 해변 노을 원본 (4032×3024)',
             },
             {
-              q: '거실 민준 걸음마',
-              tags: ['👤 인물: 민준 ✓', '🏠 장소: 우리집 거실 ✓', '👣 상황: 첫 걸음마 ✓'],
+              q: '거실 아이 첫 걸음마',
+              tags: ['👶 인물: 아이 ✓', '🏠 장소: 우리집 거실 ✓', '👣 상황: 첫 걸음마 순간 ✓'],
               result: '우리집 거실 첫 걸음마 순간 원본 (3840×2160)',
             },
             {
-              q: '공원 초코 산책',
-              tags: ['🐶 반려견: 초코 ✓', '🌳 장소: 주말 공원 ✓', '☀️ 상황: 야외 산책 ✓'],
-              result: '주말 공원 잔디밭 반려견 스냅 원본 (4000×3000)',
+              q: '공원 반려동물 주말 산책',
+              tags: ['🐶 반려동물: 강아지 ✓', '🌳 장소: 주말 공원 ✓', '☀️ 상황: 야외 산책 ✓'],
+              result: '주말 공원 잔디밭 반려동물 스냅 원본 (4000×3000)',
             },
           ],
     [loungeType]
@@ -94,8 +94,8 @@ export const PhotoShareInfographicBriefing: React.FC<{
 
   const stepsMeta: Array<{ badge: string; shortTitle: string; subBadge: string }> = [
     { badge: 'STEP 1', shortTitle: '얼굴 인식키 자동 선별', subBadge: '사생활 제외' },
-    { badge: 'STEP 2', shortTitle: '합본 DB & 고화질 승격', subBadge: '원본 이동 0B' },
-    { badge: 'STEP 3', shortTitle: `폰은 가볍게 · PC엔 ${roomLabel} 폴더`, subBadge: '중복 용량 0B' },
+    { badge: 'STEP 2', shortTitle: '초대 수락 ➔ 썸네일 즉시 쏙', subBadge: '원본 전송 없음' },
+    { badge: 'STEP 3', shortTitle: '가족도 사진 추가 & 최고화질 정돈', subBadge: '용량 걱정 없음' },
     { badge: 'STEP 4', shortTitle: '등록 이름으로 1초 검색', subBadge: '귀신검색 연동' },
   ];
 
@@ -212,45 +212,111 @@ export const PhotoShareInfographicBriefing: React.FC<{
           </div>
         )}
 
+        {/* STEP 2: 초대 수락 ➔ 초경량 썸네일만 즉시 쏙 (가장 중요한 최초 공유 상황) */}
         {activeStep === 1 && (
           <div className="flex flex-col gap-3.5">
             <div className="grid grid-cols-1 lg:grid-cols-11 gap-3 items-center">
-              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center">
-                <div className="text-[11px] font-bold text-teal-700">방장 기기 인덱싱</div>
+              {/* 방장 PC */}
+              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center shadow-2xs">
+                <div className="text-[11px] font-bold text-teal-700">방장 기기 (PC / 폰)</div>
                 <div className="text-[14px] font-extrabold text-slate-900">
-                  📋 가벼운 앨범 DB (A)
+                  💻 고화질 원본 1,000장
                 </div>
-                <div className="text-[11.5px] text-slate-500">13KB 미리보기 + 태그 목록</div>
-              </div>
-
-              <div className="lg:col-span-1 text-center font-extrabold text-teal-700 text-[18px]">
-                ＋
-              </div>
-
-              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center">
-                <div className="text-[11px] font-bold text-[#EA580C]">{memberLabelB} 기기 인덱싱</div>
-                <div className="text-[14px] font-extrabold text-slate-900">
-                  📸 새 사진 변화분만 추가
-                </div>
-                <div className="text-[11.5px] text-slate-500">방장 PC 독박 부하 0%</div>
+                <div className="text-[11.5px] text-slate-500">수십 GB 원본은 내 자리에 보존</div>
               </div>
 
               <div className="lg:col-span-1 text-center font-extrabold text-teal-700 text-[18px]">
                 ➔
               </div>
 
+              {/* 중매: 원본 전송 없이 썸네일만 */}
               <div className="lg:col-span-3 rounded-xl bg-teal-50 border-2 border-teal-600 p-3.5 space-y-1 text-center shadow-2xs">
-                <div className="text-[11px] font-extrabold text-teal-800">방장 · 참여자 전원 동기화</div>
-                <div className="text-[14px] font-extrabold text-slate-900">
-                  ✨ 통합 앨범 DB (A2) 일치
+                <div className="text-[11px] font-extrabold text-teal-800">초대 수락 즉시 동기화</div>
+                <div className="text-[14px] font-extrabold text-teal-950">
+                  ✨ 초경량 썸네일 & 태그 목록
                 </div>
-                <div className="text-[11.5px] font-bold text-teal-900">
-                  무거운 원본 이동 0 Byte!
+                <div className="text-[11.5px] font-bold text-teal-700">
+                  원본 전송 없음 (수십 GB 전송 0회)
+                </div>
+              </div>
+
+              <div className="lg:col-span-1 text-center font-extrabold text-teal-700 text-[18px]">
+                ➔
+              </div>
+
+              {/* 가족 스마트폰 */}
+              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center shadow-2xs">
+                <div className="text-[11px] font-bold text-[#EA580C]">{memberLabelA} 스마트폰</div>
+                <div className="text-[14px] font-extrabold text-slate-900">
+                  📱 1초 만에 전체 앨범 구경
+                </div>
+                <div className="text-[11.5px] font-semibold text-slate-700">
+                  용량 걱정 없음 (1,000장에 불과 몇 MB)
                 </div>
               </div>
             </div>
 
-            {/* 중복 자동 승격 다이어그램 바 */}
+            {/* 안내 배너 */}
+            <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+              <div className="flex items-center gap-2">
+                <span className="text-[16px]">💌</span>
+                <span className="font-extrabold text-teal-950">
+                  방장이 초대장을 보내고 가족이 수락하면?
+                </span>
+                <span className="text-teal-900">
+                  무거운 사진 원본 대신 <strong>가벼운 썸네일과 인물·장소 태그</strong>만 1초 만에 쏙 전달되어 폰 용량을 전혀 차지하지 않습니다.
+                </span>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full bg-teal-600 text-white text-[11px] font-bold shrink-0">
+                방장 PC가 꺼져도 24시간 열람
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 3: 구성원도 내 사진 추가 & 진짜 원본이나 고화질로 선별 정리 */}
+        {activeStep === 2 && (
+          <div className="flex flex-col gap-3.5">
+            <div className="grid grid-cols-1 lg:grid-cols-11 gap-3 items-center">
+              {/* 가족 사진 추가 */}
+              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center shadow-2xs">
+                <div className="text-[11px] font-bold text-[#EA580C]">{memberLabelB} 기기에서</div>
+                <div className="text-[14px] font-extrabold text-slate-900">
+                  📸 내가 찍은 사진 1탭 추가
+                </div>
+                <div className="text-[11.5px] text-slate-500">새 사진 변화분만 가볍게 등록</div>
+              </div>
+
+              <div className="lg:col-span-1 text-center font-extrabold text-[#EA580C] text-[18px]">
+                ＋
+              </div>
+
+              {/* 기존 방 사진과 비교 */}
+              <div className="lg:col-span-3 rounded-xl bg-white border border-slate-300 p-3.5 space-y-1 text-center shadow-2xs">
+                <div className="text-[11px] font-bold text-teal-700">스마트 중복 감별</div>
+                <div className="text-[14px] font-extrabold text-slate-900">
+                  ⚖️ 같은 순간 사진 대조
+                </div>
+                <div className="text-[11.5px] text-slate-500">카톡 전송본 vs 촬영 원본 비교</div>
+              </div>
+
+              <div className="lg:col-span-1 text-center font-extrabold text-[#EA580C] text-[18px]">
+                ➔
+              </div>
+
+              {/* 진짜 원본 고화질 자동 승격 */}
+              <div className="lg:col-span-3 rounded-xl bg-[#FFF7ED] border-2 border-[#FB923C] p-3.5 space-y-1 text-center shadow-2xs">
+                <div className="text-[11px] font-extrabold text-[#9A3412]">진짜 원본 고화질 선별 정리</div>
+                <div className="text-[14px] font-extrabold text-[#9A3412]">
+                  ✨ 최고화질 1장으로 자동 교체
+                </div>
+                <div className="text-[11.5px] font-bold text-slate-700">
+                  중복 없이 앨범 자동 정돈
+                </div>
+              </div>
+            </div>
+
+            {/* 중복 자동 승격 예시 바 */}
             <div className="rounded-xl bg-[#FFF7ED] border border-[#FDBA74] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold line-through">
@@ -262,63 +328,8 @@ export const PhotoShareInfographicBriefing: React.FC<{
                 </span>
               </div>
               <span className="font-extrabold text-[#9A3412] break-keep">
-                ✓ 댓글 · 하트는 그대로 보존한 채 최고화질 원본 1장으로 자동 교체 승격!
+                ✓ 댓글 · 반응은 그대로 보존한 채 진짜 원본이나 고화질로 선별 정리됩니다!
               </span>
-            </div>
-          </div>
-        )}
-
-        {activeStep === 2 && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-            {/* 왼쪽: 평소 스마트폰 (동기화 OFF) */}
-            <div className="rounded-xl bg-white border border-slate-300 p-4 flex flex-col justify-between gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13.5px] font-extrabold text-slate-900">
-                  📱 평소 스마트폰 · 가벼운 기기 (기본값)
-                </span>
-                <span className="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold shrink-0">
-                  폰 용량 걱정 0%
-                </span>
-              </div>
-
-              <div className="rounded-lg bg-slate-50 border border-slate-300 p-3 space-y-1.5 text-[12px]">
-                <div className="font-bold text-slate-800">
-                  · 앱 안 숨김 금고에 <span className="text-teal-700">13KB 미리보기 DB</span>만 보관
-                </div>
-                <div className="text-slate-600">
-                  · 방장 PC가 꺼져 있어도 24시간 전체 앨범 구경 & 1초 검색
-                </div>
-                <div className="font-bold text-[#9A3412] pt-1 border-t border-slate-200">
-                  · 보다가 원하는 사진만 [🔍 고화질 원본 보기 / 1장 저장] 즉시 가능!
-                </div>
-              </div>
-            </div>
-
-            {/* 오른쪽: 소장용 내 PC (낱장 저장 또는 원본 동기화 ON) */}
-            <div className="rounded-xl bg-teal-50/70 border-2 border-teal-600 p-4 flex flex-col justify-between gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13.5px] font-extrabold text-slate-900">
-                  💻 원본 소장 기기 (1장 저장 · 원본 동기화 ON)
-                </span>
-                <span className="px-2 py-0.5 rounded bg-[#EA580C] text-white text-[11px] font-bold shrink-0">
-                  전용 폴더 자동 생성
-                </span>
-              </div>
-
-              <div className="rounded-lg bg-white border border-teal-200 p-3 space-y-1.5 text-[12px]">
-                <div className="font-extrabold text-teal-950">
-                  📁 내 PC [사진] \ Ghosti_Shared_Rooms \ {roomLabel}
-                </div>
-                <div className="text-slate-700">
-                  · <strong>가족·멤버가 폰·PC로 올린 사진</strong>: 직통 터널로 진짜 고화질 원본(5~20MB) 자동 안착 (클라우드 저장비 0원)
-                </div>
-                <div className="text-slate-700">
-                  · <strong>내가 올린 내 사진</strong>:{' '}
-                  <span className="font-bold text-teal-800">
-                    0 Byte 하드링크 연결 (용량 중복 0 · 귀신비서 중복 오탐 0%)
-                  </span>
-                </div>
-              </div>
             </div>
           </div>
         )}
