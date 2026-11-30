@@ -744,21 +744,8 @@ export async function dispatchFileToKakaoRealChatroom(params: {
     params.extractedText ? `\n${params.extractedText.slice(0, 400)}` : ''
   }${params.filePath ? `\n경로: ${params.filePath}` : ''}`;
 
-  try {
-    // 1) 로컬 파일 경로가 있으면 먼저 Windows 클립보드에 실물 파일(CF_HDROP)로 복사 (사용자가 직접 Ctrl+V 할 때도 글자가 아닌 실제 파일이 첨부되도록 보장)
-    if (params.filePath) {
-      void fetch(getZCoreUrl('/__merlin/clipboard'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath: params.filePath }),
-        signal: AbortSignal.timeout(2500),
-      }).catch(() => {});
-    } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(clipPayload).catch(() => {});
-    }
-  } catch {
-    /* ignore */
-  }
+  // 0) 항상 먼저 브라우저 클립보드에도 텍스트 요약본을 즉시 복사 (웹 단독 환경이나 로컬 파일 경로 불일치 시에도 Ctrl+V가 절대 빈칸이 되지 않도록 1차 안전망 확보)
+  void copyTextToClipboardDirectly(clipPayload);
 
   try {
     const res = await fetch(getZCoreUrl('/api/senstalk/dispatch'), {
@@ -767,7 +754,7 @@ export async function dispatchFileToKakaoRealChatroom(params: {
       body: JSON.stringify({
         name: params.recipientName,
         channel: 'kakao',
-        filePath: params.filePath,
+        filePath: params.filePath || params.fileName,
         msg: clipPayload,
       }),
       signal: AbortSignal.timeout(6000),
@@ -779,6 +766,30 @@ export async function dispatchFileToKakaoRealChatroom(params: {
     }
   } catch {
     delivered = false;
+  }
+
+  // 1) 카톡 자동 검색/장전(dispatch)이 끝난 직후 마지막으로 Windows OS 클립보드에 실물 파일(CF_HDROP + 텍스트 동시)을 확정 주입!
+  //    (dispatch 내부에서 카톡 친구 검색 시 클립보드를 검색어로 덮어쓰므로 반드시 dispatch 완료 직후에 호출해야 유저가 직접 Ctrl+V를 눌렀을 때 실제 파일이 100% 붙여넣어짐)
+  let fileClipCopied = false;
+  try {
+    const clipRes = await fetch(getZCoreUrl('/__merlin/clipboard'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filePath: params.filePath || params.fileName,
+        text: clipPayload,
+      }),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (clipRes.ok) {
+      const clipJson = await clipRes.json().catch(() => null);
+      fileClipCopied = Boolean(clipJson?.ok);
+    }
+  } catch {
+    /* ignore */
+  }
+  if (!fileClipCopied) {
+    await copyTextToClipboardDirectly(clipPayload);
   }
 
   const announcement = delivered

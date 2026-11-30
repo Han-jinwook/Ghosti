@@ -1236,12 +1236,14 @@ def find_and_focus_image_popup():
         return popup_hwnd
     return None
 
-def set_clipboard_hdrop_file_senstalk(file_path_str: str) -> bool:
+def set_clipboard_hdrop_file_senstalk(file_path_str: str, label_text: str | None = None) -> bool:
     """실물 파일(.pdf, .xlsx, .hwp, .docx, .png 등) 경로를 Windows 탐색기 파일 복사 규격(CF_HDROP=15)으로 클립보드에 장전"""
     if not file_path_str or not os.path.isfile(file_path_str):
         return False
     try:
         import seq_paste_daemon as _spd_hd
+        if hasattr(_spd_hd, "set_clipboard_hdrop_files"):
+            return bool(_spd_hd.set_clipboard_hdrop_files([str(Path(file_path_str).resolve())], label_text=label_text))
         if hasattr(_spd_hd, "set_clipboard_hdrop_file"):
             return bool(_spd_hd.set_clipboard_hdrop_file(str(Path(file_path_str).resolve())))
     except Exception:
@@ -1250,9 +1252,10 @@ def set_clipboard_hdrop_file_senstalk(file_path_str: str) -> bool:
         import struct as _st_hd
         abs_p = str(Path(file_path_str).resolve())
         utf16_bytes = abs_p.encode("utf-16le") + b"\x00\x00\x00\x00"
-        dropfiles_hdr = _st_hd.pack("<IIiii", 20, 0, 0, 0, 1)
+        dropfiles_hdr = _st_hd.pack("<IiiII", 20, 0, 0, 0, 1)
         payload = dropfiles_hdr + utf16_bytes
         CF_HDROP = 15
+        CF_UNICODETEXT = 13
         GMEM_MOVEABLE = 0x0002
         opened = False
         for _ in range(15):
@@ -1273,6 +1276,15 @@ def set_clipboard_hdrop_file_senstalk(file_path_str: str) -> bool:
             ctypes.memmove(ptr, payload, len(payload))
             GlobalUnlock(h_mem)
             SetClipboardData(CF_HDROP, h_mem)
+            if label_text:
+                txt_b = (str(label_text) + "\x00").encode("utf-16-le")
+                h_txt = GlobalAlloc(GMEM_MOVEABLE, len(txt_b))
+                if h_txt:
+                    ptr_t = GlobalLock(h_txt)
+                    if ptr_t:
+                        ctypes.memmove(ptr_t, txt_b, len(txt_b))
+                        GlobalUnlock(h_txt)
+                        SetClipboardData(CF_UNICODETEXT, h_txt)
             return True
         finally:
             user32.CloseClipboard()
@@ -4797,7 +4809,8 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
         message = body.get("message") or body.get("msg") or body.get("text") or ""
         file_path_raw = str(body.get("filePath") or "").strip()
         blocks = body.get("blocks", None)
-        if not blocks and file_path_raw:
+        resolved_fp = ""
+        if file_path_raw:
             resolved_fp = file_path_raw
             if not os.path.isfile(resolved_fp):
                 try:
@@ -4805,19 +4818,23 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
                     res_p, _, st_p = _pgo_fp.resolve_local_media_file({"p": file_path_raw})
                     if res_p is not None and st_p == 200 and res_p.is_file():
                         resolved_fp = str(res_p.resolve())
+                    elif hasattr(_pgo_fp, "resolve_any_local_file_for_share"):
+                        res_any = _pgo_fp.resolve_any_local_file_for_share(file_path_raw)
+                        if res_any and os.path.isfile(res_any):
+                            resolved_fp = res_any
                 except Exception:
                     pass
-            if os.path.isfile(resolved_fp):
-                blocks = [
-                    {
-                        "type": "file",
-                        "filePath": resolved_fp,
-                        "fileName": os.path.basename(resolved_fp),
-                        "title": "실물 파일 첨부",
-                    }
-                ]
-                if message:
-                    blocks.append({"type": "text", "content": message, "title": "문서 안내 메시지"})
+        if not blocks and resolved_fp and os.path.isfile(resolved_fp):
+            blocks = [
+                {
+                    "type": "file",
+                    "filePath": resolved_fp,
+                    "fileName": os.path.basename(resolved_fp),
+                    "title": "실물 파일 첨부",
+                }
+            ]
+            if message:
+                blocks.append({"type": "text", "content": message, "title": "문서 안내 메시지"})
         condition = body.get("condition", None)
         mode = body.get("mode", "classic")
         channel = body.get("channel", SYNCED_STATE.get("channel", "kakao"))
@@ -4831,6 +4848,15 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
 
         result = execute_dispatch(target_name, message, mode, blocks, target_rec, condition, channel)
         result["ok"] = result.get("status") == "success"
+        # ⭐️ [핵심 방어]: 카톡 친구 검색 도중 클립보드(set_clipboard_text)가 검색어 또는 빈 문자열로 덮어써지므로,
+        # 대화방 자동 오픈이 실패했거나 유저가 수동으로 Ctrl+V를 누를 때를 대비해 반환 직전 반드시 실물 파일(CF_HDROP) 또는 안내 텍스트를 클립보드에 최종 복원!
+        if not result["ok"]:
+            if resolved_fp and os.path.isfile(resolved_fp):
+                set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=message or None)
+            elif message:
+                set_clipboard_text(message)
+        elif resolved_fp and os.path.isfile(resolved_fp):
+            set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=message or None)
         return result
 
     if sub == "self-update":

@@ -2577,6 +2577,36 @@ def resolve_local_media_file(params: Dict[str, Any] | None = None) -> tuple[Path
     return full_path, content_type, 200
 
 
+def resolve_any_local_file_for_share(rel_or_path: str) -> str:
+    """사진·동영상뿐만 아니라 로컬 문서(.pdf, .xlsx, .hwp, .docx, .txt 등)까지 파일명 또는 상대경로로 실물 절대경로를 찾아 반환합니다."""
+    rel = (rel_or_path or "").strip()
+    if not rel:
+        return ""
+    direct_p = Path(rel)
+    if direct_p.exists() and direct_p.is_file() and _is_safe_user_media_path(direct_p):
+        return str(direct_p.resolve())
+    res_m, _, st_m = resolve_local_media_file({"p": rel})
+    if res_m is not None and st_m == 200 and res_m.is_file():
+        return str(res_m.resolve())
+    base_name = Path(rel).name
+    base_low = base_name.lower()
+    stem_clean = re.sub(r"__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)", "", base_name, flags=re.IGNORECASE).lower()
+    try:
+        for d in _iter_scan_dirs(_get_user_scan_roots(), max_depth=3):
+            if _is_virtual_cloud_drive_path(d):
+                continue
+            cand = d / base_name
+            if cand.exists() and cand.is_file() and _is_safe_user_media_path(cand):
+                return str(cand.resolve())
+            if stem_clean and stem_clean != base_low:
+                cand2 = d / stem_clean
+                if cand2.exists() and cand2.is_file() and _is_safe_user_media_path(cand2):
+                    return str(cand2.resolve())
+    except Exception:
+        pass
+    return ""
+
+
 _PHOTO_THUMBS_DIR = getattr(safe, "MERLIN_DIR", Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Merlin") / "photo_thumbs"
 _PREWARM_RUNNING = False
 

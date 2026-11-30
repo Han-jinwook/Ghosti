@@ -1013,6 +1013,8 @@ export const createSearchSlice: StateCreator<
       const kakaoRes = await dispatchFileToKakaoRealChatroom({
         recipientName: voiceDocCmd.kakaoRecipientName,
         fileName: targetTitle,
+        filePath: matchedDoc?.path || targetTitle,
+        extractedText: matchedDoc?.extractedText,
       });
       if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
       set({

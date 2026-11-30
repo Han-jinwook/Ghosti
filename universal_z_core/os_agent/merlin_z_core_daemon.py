@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.54"
+CORE_VERSION = "2.14.55"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1583,10 +1583,13 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
                 txt_v = str((body or {}).get("text") or "")
                 fp_v = str((body or {}).get("filePath") or (body or {}).get("p") or "").strip()
-                if fp_v and not txt_v:
-                    resolved_m, _, st_m = plugin_ghosti_os.resolve_local_media_file({"p": fp_v})
-                    real_fp = str(resolved_m.resolve()) if (resolved_m is not None and st_m == 200) else fp_v
-                    ok_cp = bool(spd.set_clipboard_hdrop_file(real_fp)) if Path(real_fp).exists() else False
+                if fp_v:
+                    real_fp = plugin_ghosti_os.resolve_any_local_file_for_share(fp_v) or fp_v
+                    ok_cp = bool(spd.set_clipboard_hdrop_files([real_fp], label_text=txt_v or None)) if Path(real_fp).exists() else False
+                    if not ok_cp and txt_v:
+                        spd.set_clipboard_text(txt_v)
+                        self._send_json({"ok": True, "mode": "text_fallback", "length": len(txt_v)})
+                        return
                     self._send_json({"ok": ok_cp, "mode": "file", "filePath": real_fp})
                     return
                 if txt_v:
