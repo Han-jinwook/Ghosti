@@ -745,7 +745,15 @@ export async function dispatchFileToKakaoRealChatroom(params: {
   }${params.filePath ? `\n경로: ${params.filePath}` : ''}`;
 
   try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    // 1) 로컬 파일 경로가 있으면 먼저 Windows 클립보드에 실물 파일(CF_HDROP)로 복사 (사용자가 직접 Ctrl+V 할 때도 글자가 아닌 실제 파일이 첨부되도록 보장)
+    if (params.filePath) {
+      void fetch(getZCoreUrl('/__merlin/clipboard'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filePath: params.filePath }),
+        signal: AbortSignal.timeout(2500),
+      }).catch(() => {});
+    } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(clipPayload).catch(() => {});
     }
   } catch {
@@ -774,9 +782,9 @@ export async function dispatchFileToKakaoRealChatroom(params: {
   }
 
   const announcement = delivered
-    ? `찾으신 '${params.fileName}' 파일을 카카오톡 '${params.recipientName}' 대화방에 바로 올려두었어요! 실제 카톡 화면에서 대화방을 확인하신 뒤 엔터만 한 번 눌러주세요!`
+    ? `찾으신 '${params.fileName}' 실제 파일과 안내 메시지를 카카오톡 '${params.recipientName}' 대화방에 바로 올려두었어요! 실제 카톡 화면에서 대화방을 확인하신 뒤 엔터만 눌러 전송해 주세요!`
     : engineAlive
-    ? `찾으신 '${params.fileName}' 문서를 확인해 클립보드에 바로 복사해 두었어요! 카카오톡 PC에서 '${params.recipientName}' 대화방을 열고 붙여넣기(Ctrl+V)만 누르시면 바로 전달됩니다.`
+    ? `찾으신 '${params.fileName}' 실제 파일을 클립보드에 바로 복사해 두었어요! 카카오톡 PC에서 '${params.recipientName}' 대화방을 열고 붙여넣기(Ctrl+V)만 누르시면 실제 파일이 바로 첨부됩니다.`
     : `찾으신 '${params.fileName}' 문서 내용을 클립보드에 복사해 두었어요! 카카오톡 대화방에서 붙여넣기(Ctrl+V)로 바로 전달하실 수 있습니다.`;
   void speakWithHyunsuOrSunhi(announcement, 'hyunsu_briefing');
 

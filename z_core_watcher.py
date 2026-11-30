@@ -475,7 +475,7 @@ def _audit_cluster_zcore_version_parity() -> None:
     ps_probe = (
         "$h = curl.exe -s --max-time 2 http://127.0.0.1:5199/__merlin/health\n"
         "$v = if ($h -match '\"version\":\\s*\"([^\"]+)\"') { $Matches[1] } else { 'DOWN' }\n"
-        f"$latest = '{latest_ver}'\n"
+        f"$latest = '{expected_ver}'\n"
         "if ($v -eq 'DOWN') { $d = Join-Path $env:LOCALAPPDATA 'Programs\\MerlinFamily_heal'; $exe = Join-Path $d 'Merlin_Z_Core_Setup.exe'; if (!(Test-Path $exe)) { New-Item -ItemType Directory -Force $d | Out-Null; $z = Join-Path $env:TEMP 'zcore_heal.zip'; if (!(Test-Path $z) -or ((Get-Item $z).Length -lt 50000000)) { curl.exe -L -s --max-time 35 -o $z 'https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip' }; Expand-Archive -Path $z -DestinationPath $d -Force -ErrorAction SilentlyContinue }; if (Test-Path $exe) { schtasks /create /tn 'MerlinZCoreAutoHeal' /tr $exe /sc once /st 23:59 /f >$null 2>&1; schtasks /run /tn 'MerlinZCoreAutoHeal' >$null 2>&1; Start-Sleep -Seconds 5; $h = curl.exe -s --max-time 2 http://127.0.0.1:5199/__merlin/health; $v = if ($h -match '\"version\":\\s*\"([^\"]+)\"') { $Matches[1] } else { 'DOWN' } } }\n"
         "elseif ($v -ne $latest) { curl.exe -s --max-time 2 -X POST http://127.0.0.1:5199/__merlin/self-update -H 'Content-Type: application/json' -d \"{\\\"targetVersion\\\":\\\"$latest\\\"}\" >$null 2>&1 }\n"
         "$rogue = @(Get-CimInstance Win32_Process | Where-Object { "

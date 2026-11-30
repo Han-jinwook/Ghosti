@@ -1236,6 +1236,127 @@ def find_and_focus_image_popup():
         return popup_hwnd
     return None
 
+def set_clipboard_hdrop_file_senstalk(file_path_str: str) -> bool:
+    """실물 파일(.pdf, .xlsx, .hwp, .docx, .png 등) 경로를 Windows 탐색기 파일 복사 규격(CF_HDROP=15)으로 클립보드에 장전"""
+    if not file_path_str or not os.path.isfile(file_path_str):
+        return False
+    try:
+        import seq_paste_daemon as _spd_hd
+        if hasattr(_spd_hd, "set_clipboard_hdrop_file"):
+            return bool(_spd_hd.set_clipboard_hdrop_file(str(Path(file_path_str).resolve())))
+    except Exception:
+        pass
+    try:
+        import struct as _st_hd
+        abs_p = str(Path(file_path_str).resolve())
+        utf16_bytes = abs_p.encode("utf-16le") + b"\x00\x00\x00\x00"
+        dropfiles_hdr = _st_hd.pack("<IIiii", 20, 0, 0, 0, 1)
+        payload = dropfiles_hdr + utf16_bytes
+        CF_HDROP = 15
+        GMEM_MOVEABLE = 0x0002
+        opened = False
+        for _ in range(15):
+            if user32.OpenClipboard(None):
+                opened = True
+                break
+            time.sleep(0.03)
+        if not opened:
+            return False
+        try:
+            user32.EmptyClipboard()
+            h_mem = GlobalAlloc(GMEM_MOVEABLE, len(payload))
+            if not h_mem:
+                return False
+            ptr = GlobalLock(h_mem)
+            if not ptr:
+                return False
+            ctypes.memmove(ptr, payload, len(payload))
+            GlobalUnlock(h_mem)
+            SetClipboardData(CF_HDROP, h_mem)
+            return True
+        finally:
+            user32.CloseClipboard()
+    except Exception as e:
+        print(f"⚠️ CF_HDROP 파일 클립보드 복사 실패: {e}")
+        return False
+
+
+def paste_file_to_chat(chat_hwnd, file_path_str: str):
+    """카카오톡 대화방 입력창에 실물 파일(CF_HDROP)을 붙여넣어 파일 첨부 전송(또는 클립보드 팝업)을 실행"""
+    global CURRENT_POPUP_HWND, WAITING_FOR_USER_ENTER, _EARLY_USER_ENTER_DETECTED
+    global _LOADED_RE_HWND, _LOADED_RE_HAD_TEXT, _LOADED_POPUP_HWND, _LOADED_HAD_POPUP, _LOADED_BLOCK_TIME
+    ensure_desktop_attached()
+
+    if not set_clipboard_hdrop_file_senstalk(file_path_str):
+        print(f"⚠️ 실물 파일 클립보드(CF_HDROP) 장전 실패: {file_path_str}")
+        return False
+
+    _LOADED_RE_HWND = None
+    _LOADED_RE_HAD_TEXT = False
+    _LOADED_POPUP_HWND = None
+    _LOADED_HAD_POPUP = False
+
+    force_foreground(chat_hwnd)
+    time.sleep(0.12)
+
+    re_hwnds = []
+    def find_re(h, lp):
+        c = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(h, c, 256)
+        if 'RICHEDIT' in c.value:
+            re_hwnds.append(h)
+        return True
+
+    WNDENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumChildWindows(chat_hwnd, WNDENUM(find_re), 0)
+
+    if re_hwnds:
+        re_hwnd = re_hwnds[0]
+        rect_re = wintypes.RECT()
+        user32.GetWindowRect(re_hwnd, ctypes.byref(rect_re))
+        click_x = rect_re.left + 35
+        click_y = rect_re.top + 15
+        user32.SetCursorPos(click_x, click_y)
+        time.sleep(random.uniform(0.015, 0.035))
+        user32.mouse_event(0x0002, 0, 0, 0, 0)
+        time.sleep(random.uniform(0.015, 0.035))
+        user32.mouse_event(0x0004, 0, 0, 0, 0)
+        time.sleep(random.uniform(0.04, 0.08))
+
+        cur_tid = kernel32.GetCurrentThreadId()
+        chat_tid = user32.GetWindowThreadProcessId(chat_hwnd, None)
+        user32.AttachThreadInput(cur_tid, chat_tid, True)
+        user32.SetFocus(re_hwnd)
+        user32.AttachThreadInput(cur_tid, chat_tid, False)
+
+    _flush_enter_key_state()
+    _EARLY_USER_ENTER_DETECTED = False
+    press_hotkey(VK_CONTROL, VK_V)
+
+    popup = None
+    t_img0 = time.time()
+    while time.time() - t_img0 < 0.42:
+        time.sleep(0.04)
+        if _check_and_latch_user_enter():
+            break
+        popup = find_and_focus_image_popup()
+        if popup:
+            break
+
+    CURRENT_POPUP_HWND = popup
+    if popup and not _EARLY_USER_ENTER_DETECTED:
+        force_foreground(popup)
+        time.sleep(0.04)
+        _check_and_latch_user_enter()
+        if not user32.IsWindow(popup) or not user32.IsWindowVisible(popup):
+            _EARLY_USER_ENTER_DETECTED = True
+        else:
+            _LOADED_POPUP_HWND = popup
+            _LOADED_HAD_POPUP = True
+    _LOADED_BLOCK_TIME = time.time()
+    return True
+
+
 def paste_image_to_chat(chat_hwnd, data_url_str: str):
     """카카오톡 대화방 입력창에 이미지를 붙여넣어 [클립보드 이미지 전송] 팝업을 띄우고 포커스를 안착"""
     global CURRENT_POPUP_HWND, WAITING_FOR_USER_ENTER, _EARLY_USER_ENTER_DETECTED
@@ -3279,6 +3400,16 @@ def get_blocks_for_recipient(blocks, rec, condition=None, channel=None):
                         "title": b.get("title", "이미지 블록")
                     })
 
+            elif b_type == "file":
+                file_p = str(b.get("filePath") or b.get("dataUrl") or "").strip()
+                if file_p and os.path.isfile(file_p):
+                    valid_blocks.append({
+                        "type": "file",
+                        "filePath": file_p,
+                        "fileName": b.get("fileName") or os.path.basename(file_p),
+                        "title": b.get("title", "실물 파일 첨부")
+                    })
+
             elif b_type == "emoticon":
                 # 카톡 이모티콘 플러스 추천창 전용 블록 (카카오톡 외 채널은 자동 건너뜀)
                 active_ch = channel or SYNCED_STATE.get("channel", "kakao")
@@ -3726,12 +3857,14 @@ def load_emoticon_to_chat(chat_hwnd, block):
         return True
 
 def dispatch_single_block(chat_hwnd, block, expected_seq_id: int = None):
-    """대화방에 단일 블록(텍스트 / 사진 / 카톡 이모티콘)을 장전"""
+    """대화방에 단일 블록(텍스트 / 사진 / 실물 파일 / 카톡 이모티콘)을 장전"""
     if expected_seq_id is not None and expected_seq_id != _DISPATCH_SEQ_ID:
         return False
     b_type = block.get("type", "text")
     if b_type == "image":
         return paste_image_to_chat(chat_hwnd, block.get("dataUrl", ""))
+    elif b_type == "file":
+        return paste_file_to_chat(chat_hwnd, block.get("filePath", ""))
     elif b_type == "emoticon":
         return load_emoticon_to_chat(chat_hwnd, block)
     else:
@@ -4010,7 +4143,7 @@ def enter_listener_loop():
                                     if not (user32.GetAsyncKeyState(VK_ESCAPE) & 0x8000):
                                         auto_sent_detected = True
                                         print("   [⚡ 자동 전송 감지] 대화방 입력창의 메시지가 이미 전송 완료된 것을 감지하여 멈춤 없이 다음 단계로 진행합니다.")
-                elif curr_b_type_chk == "image" and _LOADED_HAD_POPUP and _LOADED_POPUP_HWND:
+                elif curr_b_type_chk in ("image", "file") and _LOADED_HAD_POPUP and _LOADED_POPUP_HWND:
                     if CURRENT_CHAT_HWND and user32.IsWindow(CURRENT_CHAT_HWND) and user32.IsWindowVisible(CURRENT_CHAT_HWND):
                         if not user32.IsWindow(_LOADED_POPUP_HWND) or not user32.IsWindowVisible(_LOADED_POPUP_HWND):
                             if not (user32.GetAsyncKeyState(VK_ESCAPE) & 0x8001):
@@ -4064,7 +4197,7 @@ def enter_listener_loop():
                         user32.EnumChildWindows(chat_h_chk, ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(_find_re_chk), 0)
                         re_h = re_chk_list[0] if re_chk_list else None
 
-                        if curr_b_type == "image":
+                        if curr_b_type in ("image", "file"):
                             time.sleep(0.06)
                             still_pop = (prev_popup_hwnd if (prev_popup_hwnd and user32.IsWindow(prev_popup_hwnd) and user32.IsWindowVisible(prev_popup_hwnd)) else find_and_focus_image_popup())
                             if still_pop:
@@ -4662,7 +4795,29 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
             )
 
         message = body.get("message") or body.get("msg") or body.get("text") or ""
+        file_path_raw = str(body.get("filePath") or "").strip()
         blocks = body.get("blocks", None)
+        if not blocks and file_path_raw:
+            resolved_fp = file_path_raw
+            if not os.path.isfile(resolved_fp):
+                try:
+                    import plugin_ghosti_os as _pgo_fp
+                    res_p, _, st_p = _pgo_fp.resolve_local_media_file({"p": file_path_raw})
+                    if res_p is not None and st_p == 200 and res_p.is_file():
+                        resolved_fp = str(res_p.resolve())
+                except Exception:
+                    pass
+            if os.path.isfile(resolved_fp):
+                blocks = [
+                    {
+                        "type": "file",
+                        "filePath": resolved_fp,
+                        "fileName": os.path.basename(resolved_fp),
+                        "title": "실물 파일 첨부",
+                    }
+                ]
+                if message:
+                    blocks.append({"type": "text", "content": message, "title": "문서 안내 메시지"})
         condition = body.get("condition", None)
         mode = body.get("mode", "classic")
         channel = body.get("channel", SYNCED_STATE.get("channel", "kakao"))
