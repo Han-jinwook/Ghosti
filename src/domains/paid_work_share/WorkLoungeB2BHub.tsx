@@ -71,6 +71,7 @@ import {
   setWorkNightPowerSaveNative,
   sortWorkRoomServerMembers,
   syncCachedMyWorkRoomMetaFromServer,
+  syncPeerWorkLocksToLocalEngine,
   updateWorkRoomMemberRoleOnServer,
   uploadWorkFileToNativeSDrive,
   upsertWorkFilesToSupabase,
@@ -1247,7 +1248,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return changed ? next : prev;
     });
 
-    if (res.locallyDeletedRelPaths.length > 0 && isWorkUnlocked) {
+    // 정본 S:\ 폴더를 보유한 방장 PC에서만 로컬 스캔 삭제를 원격 전파 (초대 팀원 PC 미러 초기화·재합류 시 방장 원본 오삭제 원천 차단)
+    const amAuthoritativeHost = !isJoinedInvitedMember && myRoomRole === 'host';
+    if (res.locallyDeletedRelPaths.length > 0 && isWorkUnlocked && amAuthoritativeHost) {
       const nowIso = new Date().toISOString();
       const delPatch: WorkDeletedTombstoneMap = {};
       for (const rel of res.locallyDeletedRelPaths) {

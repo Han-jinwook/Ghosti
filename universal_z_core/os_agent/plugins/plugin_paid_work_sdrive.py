@@ -473,10 +473,15 @@ def get_work_vault_dir(custom_target: Optional[str] = None, ensure_dirs: bool = 
     cfg = _load_sdrive_config()
     saved_dir = str(cfg.get("targetDir") or "").strip()
     default_dir = _default_work_vault_dir()
+    is_invited_mirror_mode = (
+        cfg.get("isWorkHost") is False
+        and str(cfg.get("workPlanId") or "").strip() == "work_invited_member"
+    )
     vault_dir: Optional[Path] = None
     is_custom = False
 
-    if saved_dir:
+    # 초대받은 팀원 PC는 과거 방장 테스트 때 남아 있던 사용자 지정 폴더(targetDir)를 절대 쓰지 않고 기본 미러 폴더만 사용
+    if saved_dir and not is_invited_mirror_mode:
         valid_saved, _r = _validate_custom_work_target(saved_dir)
         if valid_saved is not None:
             vault_dir = valid_saved
@@ -488,11 +493,11 @@ def get_work_vault_dir(custom_target: Optional[str] = None, ensure_dirs: bool = 
     if ensure_dirs:
         try:
             vault_dir.mkdir(parents=True, exist_ok=True)
-            is_invited_mirror_mode = (
+            is_invited_or_non_host = (
                 cfg.get("isWorkHost") is False
                 or str(cfg.get("workPlanId") or "").strip() == "work_invited_member"
             )
-            if not is_custom and not is_invited_mirror_mode:
+            if not is_custom and not is_invited_or_non_host:
                 for _, folder_name in SUBFOLDER_SPECS:
                     (vault_dir / folder_name).mkdir(parents=True, exist_ok=True)
                 _purge_legacy_vite_mock_files_once(vault_dir)
@@ -2036,9 +2041,140 @@ def _fallback_lock_owner(fallback_owner: str = "") -> str:
     return clean_fallback
 
 
-def detect_file_lock_owner(file_path: Path, fallback_owner: str = "") -> Optional[str]:
-    """~$ 오피스·한셀 잠금 파일, .lck 한글 잠금 파일, .dwl CAD 잠금 및 OS 파일 핸들 점유를 실시간 감지하여 친숙한 사용자 이름을 반환합니다."""
+# 구글 시트·문서·슬라이드는 원래 실시간 동시 공동편집(코웍)용이므로 잠금 감지 및 충돌 안내 대상에서 100% 제외
+_GOOGLE_COWORK_EXTS = {".gsheet", ".gdoc", ".gslides"}
+
+# 파일 잠금 파일(~$)이나 배타 핸들을 만들지 않는 메모장(notepad.exe) 등 문서 편집기 창 제목 실시간 감지용
+_EDITOR_EXE_NAMES = {
+    "notepad.exe",
+    "notepad++.exe",
+    "wordpad.exe",
+    "excel.exe",
+    "winword.exe",
+    "powerpnt.exe",
+    "hwp.exe",
+    "hwpmain.exe",
+    "hcell.exe",
+    "hshow.exe",
+    "soffice.bin",
+    "acrord32.exe",
+    "acrobat.exe",
+    "foxitpdfreader.exe",
+}
+_PID_EXE_CACHE: Dict[int, Tuple[float, str]] = {}
+
+
+def _get_process_exe_name_fast(pid: int) -> str:
+    if os.name != "nt" or pid <= 0:
+        return ""
+    now_m = time.monotonic()
+    cached = _PID_EXE_CACHE.get(pid)
+    if cached and (now_m - cached[0]) < 15.0:
+        return cached[1]
+    exe_name = ""
     try:
+        k32 = ctypes.windll.kernel32
+        h_proc = k32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if h_proc:
+            try:
+                buf = ctypes.create_unicode_buffer(520)
+                sz = wintypes.DWORD(520)
+                if k32.QueryFullProcessImageNameW(h_proc, 0, buf, ctypes.byref(sz)):
+                    exe_name = os.path.basename(buf.value or "").lower()
+            finally:
+                k32.CloseHandle(h_proc)
+    except Exception:
+        exe_name = ""
+    if len(_PID_EXE_CACHE) > 512:
+        _PID_EXE_CACHE.clear()
+    _PID_EXE_CACHE[pid] = (now_m, exe_name)
+    return exe_name
+
+
+def _collect_open_editor_windows_win32() -> List[Tuple[int, str, str]]:
+    """현재 데스크톱에 열려 있는 문서 편집기(메모장·엑셀·한글·워드 등) 최상위 창 목록 [(hwnd, title_lower, exe_name)] 반환 (<0.5ms)."""
+    if os.name != "nt":
+        return []
+    results: List[Tuple[int, str, str]] = []
+    try:
+        u32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        my_pid = os.getpid()
+
+        def _cb(hwnd: int, _lp: int) -> bool:
+            try:
+                if not u32.IsWindowVisible(hwnd):
+                    return True
+                length = u32.GetWindowTextLengthW(hwnd)
+                if length <= 0 or length > 300:
+                    return True
+                pid_dw = wintypes.DWORD(0)
+                u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_dw))
+                pid = int(pid_dw.value or 0)
+                if pid <= 0 or pid == my_pid:
+                    return True
+                exe_n = _get_process_exe_name_fast(pid)
+                if exe_n not in _EDITOR_EXE_NAMES:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 2)
+                u32.GetWindowTextW(hwnd, buf, length + 2)
+                title = (buf.value or "").strip()
+                if title:
+                    results.append((int(hwnd), title, exe_n))
+            except Exception:
+                pass
+            return True
+
+        cb_ref = WNDENUMPROC(_cb)
+        u32.EnumWindows(cb_ref, 0)
+    except Exception:
+        pass
+    return results
+
+
+def _match_editor_window_title_to_file(
+    file_path: Path, open_windows: List[Tuple[int, str, str]]
+) -> Optional[int]:
+    """열려 있는 편집기 창 제목에서 해당 파일(예: '메모.txt - Windows 메모장', '*메모 - 메모장', '견적서.xlsx - Excel')과 일치하는 HWND를 찾습니다."""
+    if file_path.suffix.lower() in _GOOGLE_COWORK_EXTS or not open_windows:
+        return None
+    fn_low = file_path.name.lower()
+    stem_low = file_path.stem.lower()
+    for hwnd, raw_title, _exe in open_windows:
+        t = raw_title.lstrip("*●• ").strip().lower()
+        if not t:
+            continue
+        if (
+            t == fn_low
+            or t.startswith(fn_low + " -")
+            or t.startswith(fn_low + " [")
+            or t.startswith(fn_low + " (")
+            or f"\\{fn_low}" in t
+            or f"/{fn_low}" in t
+            or f"[{fn_low}]" in t
+        ):
+            return hwnd
+        if len(stem_low) >= 2 and (
+            t.startswith(stem_low + " - ")
+            or t.startswith(stem_low + " [")
+            or t == f"{stem_low} - 메모장"
+            or t == f"{stem_low} - windows 메모장"
+            or t == f"{stem_low} - notepad"
+        ):
+            return hwnd
+    return None
+
+
+def detect_file_lock_owner(
+    file_path: Path,
+    fallback_owner: str = "",
+    open_windows: Optional[List[Tuple[int, str, str]]] = None,
+) -> Optional[str]:
+    """~$ 오피스·한셀 잠금 파일, .lck 한글 잠금 파일, .dwl CAD 잠금, OS 파일 핸들 및 메모장 등 편집기 창 열림을 실시간 감지합니다.
+    (구글 시트·문서 .gsheet/.gdoc/.gslides는 공동편집 문서이므로 잠금 감지 제외)"""
+    try:
+        if file_path.suffix.lower() in _GOOGLE_COWORK_EXTS:
+            return None
         clean_fallback = _fallback_lock_owner(fallback_owner)
         for lc in _lock_artifact_candidates(file_path):
             if lc.exists() and lc.is_file():
@@ -2046,6 +2182,10 @@ def detect_file_lock_owner(file_path: Path, fallback_owner: str = "") -> Optiona
                 return owner or clean_fallback
 
         if file_path.suffix.lower() in _LOCK_PROBE_EXTS and _is_win32_exclusively_locked(file_path):
+            return clean_fallback
+
+        wins = open_windows if open_windows is not None else _collect_open_editor_windows_win32()
+        if _match_editor_window_title_to_file(file_path, wins) is not None:
             return clean_fallback
     except Exception:
         pass
@@ -2589,8 +2729,15 @@ def _win32_lock_owner_map(entries: List[Tuple[Path, str, os.stat_result]], fallb
 
 
 def _lock_owner_from_scan(
-    full_p: Path, dir_lock_names: Optional[set], fallback: str, win32_map: Dict[str, Optional[str]], rel_p: str
+    full_p: Path,
+    dir_lock_names: Optional[set],
+    fallback: str,
+    win32_map: Dict[str, Optional[str]],
+    rel_p: str,
+    open_windows: Optional[List[Tuple[int, str, str]]] = None,
 ) -> Optional[str]:
+    if full_p.suffix.lower() in _GOOGLE_COWORK_EXTS:
+        return None
     if dir_lock_names:
         for lc in _lock_artifact_candidates(full_p):
             if lc.name.lower() in dir_lock_names:
@@ -2600,7 +2747,12 @@ def _lock_owner_from_scan(
                 except Exception:
                     owner = None
                 return owner or fallback
-    return win32_map.get(rel_p)
+    w_owner = win32_map.get(rel_p)
+    if w_owner:
+        return w_owner
+    if open_windows and _match_editor_window_title_to_file(full_p, open_windows) is not None:
+        return fallback
+    return None
 
 
 def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
@@ -2641,6 +2793,7 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
     entries, lock_names_by_dir, scan_complete = _scan_work_vault(vault_dir, hidden_rel_set, include_hidden)
     entries.sort(key=lambda x: x[2].st_mtime, reverse=True)
     win32_map = _win32_lock_owner_map(entries, fallback_owner)
+    open_editor_wins = _collect_open_editor_windows_win32()
 
     deadline = _time.monotonic() + _PREVIEW_SYNC_BUDGET_SEC
     pending_count = 0
@@ -2674,7 +2827,12 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
             synced_doc_cache_any = True
         folder_id, folder_name, folder_path = _resolve_folder_meta(rel_p, mounted_letter)
         locked_by = _lock_owner_from_scan(
-            full_p, lock_names_by_dir.get(os.path.normcase(str(full_p.parent))), fallback_owner, win32_map, rel_p
+            full_p,
+            lock_names_by_dir.get(os.path.normcase(str(full_p.parent))),
+            fallback_owner,
+            win32_map,
+            rel_p,
+            open_editor_wins,
         )
         is_hidden = rel_p in hidden_rel_set
         sig_h.update(
@@ -2801,13 +2959,23 @@ def get_work_locks_fast(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
 
     entries, lock_names_by_dir, _complete = _scan_work_vault(vault_dir, hidden_rel_set, include_hidden=False)
     win32_map = _win32_lock_owner_map(entries, fallback_owner)
+    open_editor_wins = _collect_open_editor_windows_win32()
     locks_out: Dict[str, Optional[str]] = {}
     for full_p, rel_p, _st in entries:
         owner = _lock_owner_from_scan(
-            full_p, lock_names_by_dir.get(os.path.normcase(str(full_p.parent))), fallback_owner, win32_map, rel_p
+            full_p,
+            lock_names_by_dir.get(os.path.normcase(str(full_p.parent))),
+            fallback_owner,
+            win32_map,
+            rel_p,
+            open_editor_wins,
         )
         if owner:
             locks_out[rel_p] = owner
+    # 다른 팀원 PC에서 보고된 활성 잠금(_PEER_LOCKS_BY_PEER)도 병합해 직통 터널 조회 시 전 팀원 잠금을 한 번에 반환
+    for p_rel, p_owner in _get_active_other_peer_locks(exclude_peer_id="").items():
+        if p_rel not in locks_out and p_owner:
+            locks_out[p_rel] = p_owner
     return {
         "ok": True,
         "locks": locks_out,
@@ -3028,6 +3196,16 @@ def pull_sync_work_files(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
 
     vault_dir = get_work_vault_dir(ensure_dirs=True)
     mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
+    peer_t_url = str(payload.get("peerTunnelUrl") or "").strip().rstrip("/")
+    peer_t_key = str(payload.get("peerTunnelAccessKey") or "").strip()
+    if peer_t_url:
+        _save_sdrive_config(
+            {
+                "peerTunnelUrl": peer_t_url,
+                **({"peerTunnelAccessKey": peer_t_key} if peer_t_key else {}),
+            }
+        )
+    _ensure_work_conflict_guard_started()
     cfg = _load_sdrive_config()
     up_map = dict(cfg.get("uploaderByRelPath") or {})
     merged_tombstones: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
@@ -4682,7 +4860,15 @@ def sync_work_entitlement_state(data: Dict[str, Any] | None = None) -> Dict[str,
                 "hiddenRelPaths": list(cur.get("hiddenRelPaths") or []),
             }
         new_key = f"{email}::{room_id}"
-        if (email != prev_email or room_id != prev_room) and (email or room_id):
+        if purge_invited:
+            by_scope.pop(new_key, None)
+            if prev_email or prev_room:
+                by_scope.pop(f"{prev_email}::{prev_room}", None)
+            cur["knownRelPaths"] = []
+            cur["deletedTombstones"] = {}
+            cur["uploaderByRelPath"] = {}
+            cur["hiddenRelPaths"] = []
+        elif (email != prev_email or room_id != prev_room) and (email or room_id):
             restored = by_scope.get(new_key) if isinstance(by_scope.get(new_key), dict) else {}
             cur["knownRelPaths"] = list(restored.get("knownRelPaths") or [])
             cur["deletedTombstones"] = dict(restored.get("deletedTombstones") or {})
@@ -4727,6 +4913,7 @@ def sync_work_entitlement_state(data: Dict[str, Any] | None = None) -> Dict[str,
         status_before = inspect_s_drive_status()
         if not status_before.get("mounted"):
             mount_or_unmount_s_drive({"action": "mount", "email": email, "openExplorer": False})
+        _ensure_work_conflict_guard_started()
 
     is_host_final = bool(effective_state.get("isHost"))
     tunnel_info = ensure_outbound_work_tunnel() if is_host_final else get_outbound_work_tunnel_status()
@@ -4757,6 +4944,7 @@ def auto_mount_s_drive_if_unlocked() -> Dict[str, Any]:
         cfg = _load_sdrive_config()
         if cfg.get("workEntitlementLocked") is False:
             mount_res = mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
+            _ensure_work_conflict_guard_started()
             if cfg.get("isWorkHost") or (
                 str(cfg.get("workPlanId") or "").strip() not in ("", "work_invited_member")
             ):
@@ -4805,5 +4993,607 @@ def handle_action(act: str, data: Dict[str, Any]) -> Dict[str, Any] | None:
         return set_night_power_save_mode(data)
     if act == "sdrive-backup-servers":
         return manage_backup_server_nodes(data)
+    if act == "sdrive-peer-locks":
+        return sync_peer_work_locks(data)
 
     return {"ok": False, "track": "paid-work", "error": f"UNHANDLED_PAID_WORK_ACTION: {act}"}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [방장 PC ↔ 팀원 PC 1초 실시간 잠금 공유 허브 & 탐색기(S:\)·귀신검색창 타인 사용 중 네이티브 선택 토스트]
+# - 메모장(.txt), 엑셀(.xlsx), 한글(.hwp/.hwpx), 워드(.docx) 등 일반 파일: A가 열어둔 파일을 B가 탐색기/귀신검색창에서 열면
+#   즉시 화면 최상단 토스트 안내창('[창 닫기] / [다른 이름으로 새로 만들기]')을 표시합니다.
+# - 구글 시트·문서(.gsheet/.gdoc/.gslides): 원래 실시간 동시 공동편집(코웍) 문서이므로 안내창 없이 그대로 열립니다.
+# ─────────────────────────────────────────────────────────────────────────────
+_PEER_LOCK_HUB_LOCK = threading.RLock()
+_PEER_LOCK_TTL_SEC = 12.0
+# 방장 PC가 수신한 원격 팀원별 잠금: { peer_id: {"updatedMono": float, "owner": str, "locks": {rel_p: owner}} }
+_PEER_LOCKS_BY_PEER: Dict[str, Dict[str, Any]] = {}
+# 팀원 PC가 방장 터널 및 로컬 웹에서 수신한 타인 잠금 캐시: { rel_p_lower: (rel_p, owner, updatedMono) }
+_REMOTE_OTHER_LOCKS_CACHE: Dict[str, Tuple[str, str, float]] = {}
+_CONFLICT_GUARD_STARTED = False
+_ACTIVE_CONFLICT_DIALOG_RELS: Dict[str, float] = {}
+_RECENT_SELF_CREATED_COPIES: Dict[str, float] = {}
+
+
+def _get_or_create_local_lock_peer_id() -> str:
+    cfg = _load_sdrive_config()
+    cur_pid = str(cfg.get("localLockPeerId") or "").strip()
+    if len(cur_pid) >= 10:
+        return cur_pid
+    new_pid = f"pc_{secrets.token_hex(6)}"
+    _save_sdrive_config({"localLockPeerId": new_pid})
+    return new_pid
+
+
+def _get_my_work_display_name(cfg: Optional[Dict[str, Any]] = None) -> str:
+    c = cfg if cfg is not None else _load_sdrive_config()
+    for k in ("actorNickname", "hostNickname"):
+        v = str(c.get(k) or "").strip()
+        if v and _is_valid_human_lock_owner(v):
+            return v[:24]
+    email = str(c.get("activeAccountEmail") or "").strip()
+    if email and "@" in email:
+        return email.split("@", 1)[0][:20]
+    return (os.environ.get("USERNAME") or "").strip() or "팀원"
+
+
+def _get_active_other_peer_locks(exclude_peer_id: str = "") -> Dict[str, str]:
+    now_m = time.monotonic()
+    out: Dict[str, str] = {}
+    with _PEER_LOCK_HUB_LOCK:
+        stale_peers = [
+            pid
+            for pid, info in _PEER_LOCKS_BY_PEER.items()
+            if (now_m - float(info.get("updatedMono") or 0.0)) > _PEER_LOCK_TTL_SEC
+        ]
+        for pid in stale_peers:
+            _PEER_LOCKS_BY_PEER.pop(pid, None)
+        for pid, info in _PEER_LOCKS_BY_PEER.items():
+            if exclude_peer_id and pid == exclude_peer_id:
+                continue
+            locks_map = info.get("locks")
+            if isinstance(locks_map, dict):
+                for rp, ow in locks_map.items():
+                    clean_rp = str(rp or "").strip().replace("\\", "/").lstrip("/")
+                    clean_ow = str(ow or info.get("owner") or "").strip()
+                    if clean_rp and clean_ow and Path(clean_rp).suffix.lower() not in _GOOGLE_COWORK_EXTS:
+                        out[clean_rp] = clean_ow
+    return out
+
+
+def _scan_local_open_work_locks_with_hwnd(
+    vault_dir: Path, my_name: str
+) -> Dict[str, Tuple[str, Optional[int], Path]]:
+    """현재 내 PC에서 열려 있는 S:\\ 파일들을 스캔해 { rel_p: (owner_name, editor_hwnd, full_path) } 반환."""
+    if not vault_dir.exists():
+        return {}
+    cfg = _load_sdrive_config()
+    hidden_rel_set = set(cfg.get("hiddenRelPaths") or [])
+    entries, lock_names_by_dir, _ = _scan_work_vault(vault_dir, hidden_rel_set, include_hidden=False)
+    fallback_owner = _fallback_lock_owner(my_name)
+    win32_map = _win32_lock_owner_map(entries, fallback_owner)
+    open_wins = _collect_open_editor_windows_win32()
+    found: Dict[str, Tuple[str, Optional[int], Path]] = {}
+    for full_p, rel_p, _st in entries:
+        if full_p.suffix.lower() in _GOOGLE_COWORK_EXTS:
+            continue
+        hwnd = _match_editor_window_title_to_file(full_p, open_wins)
+        owner = _lock_owner_from_scan(
+            full_p,
+            lock_names_by_dir.get(os.path.normcase(str(full_p.parent))),
+            fallback_owner,
+            win32_map,
+            rel_p,
+            open_wins,
+        )
+        if owner or hwnd is not None:
+            found[rel_p] = (my_name or owner or fallback_owner, hwnd, full_p)
+    return found
+
+
+def sync_peer_work_locks(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """웹(로컬 동기화) 및 원격 팀원 PC Z-코어의 실시간 잠금 하트비트를 수신하고 타인 잠금표를 반환합니다."""
+    payload = data or {}
+    my_peer_id = _get_or_create_local_lock_peer_id()
+    now_m = time.monotonic()
+
+    # 1) 로컬 웹 브라우저가 전달한 표시이름·방장 터널·Realtime 잠금 동기화
+    if payload.get("localSync") is True:
+        nick = str(payload.get("ownerNickname") or "").strip()[:24]
+        p_url = str(payload.get("peerTunnelUrl") or "").strip().rstrip("/")
+        p_key = str(payload.get("peerTunnelAccessKey") or "").strip()
+        patch: Dict[str, Any] = {}
+        if nick:
+            patch["actorNickname"] = nick
+            if payload.get("isHost"):
+                patch["hostNickname"] = nick
+        if p_url:
+            patch["peerTunnelUrl"] = p_url
+        if p_key:
+            patch["peerTunnelAccessKey"] = p_key
+        if patch:
+            _save_sdrive_config(patch)
+        rem_locks = payload.get("remoteLocks")
+        if isinstance(rem_locks, dict):
+            my_cur_nick = _get_my_work_display_name()
+            with _PEER_LOCK_HUB_LOCK:
+                for rp, ow in rem_locks.items():
+                    clean_rp = str(rp or "").strip().replace("\\", "/").lstrip("/")
+                    clean_ow = str(ow or "").strip()
+                    if not clean_rp or Path(clean_rp).suffix.lower() in _GOOGLE_COWORK_EXTS:
+                        continue
+                    if not clean_ow:
+                        _REMOTE_OTHER_LOCKS_CACHE.pop(clean_rp.lower(), None)
+                    elif clean_ow != my_cur_nick:
+                        _REMOTE_OTHER_LOCKS_CACHE[clean_rp.lower()] = (clean_rp, clean_ow, now_m)
+        _ensure_work_conflict_guard_started()
+        return {"ok": True, "peerId": my_peer_id}
+
+    # 2) 원격 팀원 PC Z-코어가 직통 터널로 보낸 잠금 하트비트 수신 -> 방장 로컬 잠금 + 타 팀원 잠금 반환
+    sender_peer = str(payload.get("peerId") or "").strip()[:40]
+    sender_owner = str(payload.get("ownerNickname") or "팀원").strip()[:24] or "팀원"
+    raw_locks = payload.get("locks")
+    clean_sender_locks: Dict[str, str] = {}
+    if isinstance(raw_locks, dict):
+        for rp, ow in raw_locks.items():
+            clean_rp = str(rp or "").strip().replace("\\", "/").lstrip("/")
+            if clean_rp and Path(clean_rp).suffix.lower() not in _GOOGLE_COWORK_EXTS:
+                clean_sender_locks[clean_rp] = str(ow or sender_owner).strip()[:24] or sender_owner
+    if sender_peer and sender_peer != my_peer_id:
+        with _PEER_LOCK_HUB_LOCK:
+            _PEER_LOCKS_BY_PEER[sender_peer] = {
+                "updatedMono": now_m,
+                "owner": sender_owner,
+                "locks": clean_sender_locks,
+            }
+
+    other_locks = _get_active_other_peer_locks(exclude_peer_id=sender_peer)
+    # 방장 PC 본인이 현재 열고 있는 로컬 파일 잠금도 합쳐서 팀원 PC에 알려줌
+    try:
+        cfg = _load_sdrive_config()
+        host_name = _get_my_work_display_name(cfg)
+        vault_dir = get_work_vault_dir(ensure_dirs=False)
+        for rp, (ow, _hwnd, _fp) in _scan_local_open_work_locks_with_hwnd(vault_dir, host_name).items():
+            if sender_peer != my_peer_id:
+                other_locks[rp] = ow
+    except Exception:
+        pass
+    return {"ok": True, "otherLocks": other_locks}
+
+
+def _lookup_other_owner_for_rel(rel_p: str) -> Optional[str]:
+    clean_rp = str(rel_p or "").strip().replace("\\", "/").lstrip("/")
+    if not clean_rp or Path(clean_rp).suffix.lower() in _GOOGLE_COWORK_EXTS:
+        return None
+    low_rp = clean_rp.lower()
+    my_peer_id = _get_or_create_local_lock_peer_id()
+    for rp, ow in _get_active_other_peer_locks(exclude_peer_id=my_peer_id).items():
+        if rp.lower() == low_rp and ow:
+            return ow
+    now_m = time.monotonic()
+    with _PEER_LOCK_HUB_LOCK:
+        hit = _REMOTE_OTHER_LOCKS_CACHE.get(low_rp)
+        if hit and (now_m - hit[2]) <= 15.0:
+            return hit[1]
+    return None
+
+
+def _close_editor_window_for_file(full_p: Path, hint_hwnd: Optional[int] = None) -> None:
+    if os.name != "nt":
+        return
+    try:
+        u32 = ctypes.windll.user32
+        hwnd = hint_hwnd
+        if not hwnd:
+            wins = _collect_open_editor_windows_win32()
+            hwnd = _match_editor_window_title_to_file(full_p, wins)
+        if hwnd:
+            u32.PostMessageW(int(hwnd), 0x0010, 0, 0)  # WM_CLOSE
+    except Exception:
+        pass
+
+
+def _open_path_in_windows_shell(target_path: Path) -> None:
+    if os.name != "nt":
+        return
+    try:
+        hr = ctypes.windll.ole32.CoInitializeEx(None, 0x2)
+        inited = hr in (0, 1)
+        try:
+            shell32 = ctypes.windll.shell32
+            shell32.ShellExecuteW.argtypes = [
+                wintypes.HWND,
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                ctypes.c_int,
+            ]
+            shell32.ShellExecuteW.restype = ctypes.c_void_p
+            rc = int(
+                shell32.ShellExecuteW(
+                    None,
+                    "open",
+                    str(target_path),
+                    None,
+                    str(target_path.parent),
+                    1,
+                )
+                or 0
+            )
+            if rc <= 32:
+                os.startfile(str(target_path))
+        finally:
+            if inited:
+                ctypes.windll.ole32.CoUninitialize()
+    except Exception:
+        try:
+            os.startfile(str(target_path))
+        except Exception:
+            pass
+
+
+def _create_and_open_new_named_work_copy(full_p: Path, vault_dir: Path) -> Optional[Path]:
+    """타인이 사용 중인 원본 대신 같은 S:\\ 폴더 안에 '파일명_내이름_새사본.확장자'를 만들어 즉시 열고 방장 PC에도 반영합니다."""
+    cfg = _load_sdrive_config()
+    my_name = re.sub(r'[\\/:*?"<>|]+', "", _get_my_work_display_name(cfg)).strip() or "사본"
+    stem = full_p.stem
+    ext = full_p.suffix
+    cand = full_p.parent / f"{stem}_{my_name}_새사본{ext}"
+    idx = 2
+    while cand.exists() and idx < 100:
+        cand = full_p.parent / f"{stem}_{my_name}_새사본{idx}{ext}"
+        idx += 1
+
+    raw_bytes = read_work_file_bytes_safe(full_p)
+    cand.write_bytes(raw_bytes)
+    new_rel = str(cand.relative_to(vault_dir)).replace("\\", "/")
+    with _PEER_LOCK_HUB_LOCK:
+        _RECENT_SELF_CREATED_COPIES[new_rel.lower()] = time.monotonic()
+
+    def _record_copy(cur: Dict[str, Any]) -> None:
+        known = set(cur.get("knownRelPaths") or [])
+        known.add(new_rel)
+        cur["knownRelPaths"] = sorted(known)
+        up = dict(cur.get("uploaderByRelPath") or {})
+        up[new_rel] = my_name
+        cur["uploaderByRelPath"] = up
+
+    _mutate_sdrive_config(_record_copy)
+
+    # 초대 팀원 PC인 경우 새로 만든 사본을 방장 PC 직통 터널로도 즉시 업로드해 전체 팀원 S:\에 자동 공유
+    if not bool(cfg.get("isWorkHost")):
+        p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
+        p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
+        if p_url and len(raw_bytes) <= WORK_MAX_FILE_BYTES:
+            def _push_copy_bg() -> None:
+                try:
+                    b64 = base64.b64encode(raw_bytes).decode("ascii")
+                    body_b = json.dumps(
+                        {
+                            "fileName": cand.name,
+                            "relPath": new_rel,
+                            "base64Data": b64,
+                            "author": my_name,
+                        },
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    headers = {
+                        "Content-Type": "application/json",
+                        "Origin": "https://ghosti.sundreamer.app",
+                        **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                    }
+                    req = urllib.request.Request(f"{p_url}/__work/upload", data=body_b, method="POST", headers=headers)
+                    with urllib.request.urlopen(req, timeout=25):
+                        pass
+                except Exception:
+                    pass
+
+            threading.Thread(target=_push_copy_bg, daemon=True).start()
+
+    mounted_letter = _mounted_letter_for_vault(vault_dir)
+    open_target = Path(_drive_root(mounted_letter) + new_rel.replace("/", "\\")) if mounted_letter else cand
+    _open_path_in_windows_shell(open_target if open_target.exists() else cand)
+    return cand
+
+
+def _show_work_conflict_choice_toast_async(
+    full_p: Path,
+    rel_p: str,
+    other_owner: str,
+    vault_dir: Path,
+    editor_hwnd: Optional[int] = None,
+) -> None:
+    """화면 우측 하단/중앙 최상단(TopMost)에 타인 사용 중 안내 토스트창([창 닫기] / [다른 이름으로 새로 만들기])을 띄웁니다."""
+    if os.name != "nt" or full_p.suffix.lower() in _GOOGLE_COWORK_EXTS:
+        return
+    low_rp = rel_p.lower()
+    now_m = time.monotonic()
+    with _PEER_LOCK_HUB_LOCK:
+        prev_shown = _ACTIVE_CONFLICT_DIALOG_RELS.get(low_rp, 0.0)
+        if (now_m - prev_shown) < 5.0:
+            return
+        _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = now_m
+
+    def _ui_worker() -> None:
+        try:
+            import tkinter as tk
+
+            root = tk.Tk()
+            root.withdraw()
+            root.title("귀신같이 · 업무 공유 파일 사용 중 안내")
+            root.configure(bg="#FFFBEB")
+            root.resizable(False, False)
+            root.attributes("-topmost", True)
+
+            outer = tk.Frame(root, bg="#FFFBEB", highlightbackground="#F59E0B", highlightthickness=2, padx=18, pady=15)
+            outer.pack(fill="both", expand=True)
+
+            lbl_title = tk.Label(
+                outer,
+                text=f"⚠️ 이미 {other_owner}님이 사용 중인 파일입니다",
+                font=("Malgun Gothic", 11, "bold"),
+                fg="#78350F",
+                bg="#FFFBEB",
+                anchor="w",
+                justify="left",
+            )
+            lbl_title.pack(fill="x")
+
+            lbl_file = tk.Label(
+                outer,
+                text=f"파일: {full_p.name}",
+                font=("Malgun Gothic", 9, "bold"),
+                fg="#92400E",
+                bg="#FFFBEB",
+                anchor="w",
+                justify="left",
+                pady=3,
+            )
+            lbl_file.pack(fill="x")
+
+            lbl_desc = tk.Label(
+                outer,
+                text="동시 수정으로 내용이 덮어써지는 것을 막기 위해\n창을 닫거나, 이 파일을 다른 이름으로 새로 만들어 작업해 주세요.",
+                font=("Malgun Gothic", 9),
+                fg="#451A03",
+                bg="#FFFBEB",
+                anchor="w",
+                justify="left",
+                pady=4,
+            )
+            lbl_desc.pack(fill="x")
+
+            btn_row = tk.Frame(outer, bg="#FFFBEB", pady=6)
+            btn_row.pack(fill="x")
+
+            def _on_close_win() -> None:
+                try:
+                    _close_editor_window_for_file(full_p, editor_hwnd)
+                finally:
+                    with _PEER_LOCK_HUB_LOCK:
+                        _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = time.monotonic()
+                    root.destroy()
+
+            def _on_save_as_new() -> None:
+                try:
+                    _close_editor_window_for_file(full_p, editor_hwnd)
+                    time.sleep(0.15)
+                    _create_and_open_new_named_work_copy(full_p, vault_dir)
+                finally:
+                    with _PEER_LOCK_HUB_LOCK:
+                        _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = time.monotonic()
+                    root.destroy()
+
+            btn_close = tk.Button(
+                btn_row,
+                text="창 닫기",
+                command=_on_close_win,
+                font=("Malgun Gothic", 9, "bold"),
+                fg="#334155",
+                bg="#FFFFFF",
+                activebackground="#F1F5F9",
+                relief="solid",
+                bd=1,
+                padx=14,
+                pady=6,
+                cursor="hand2",
+            )
+            btn_close.pack(side="left", expand=True, fill="x", padx=(0, 6))
+
+            btn_copy = tk.Button(
+                btn_row,
+                text="다른 이름으로 새로 만들기",
+                command=_on_save_as_new,
+                font=("Malgun Gothic", 9, "bold"),
+                fg="#FFFFFF",
+                bg="#0D9488",
+                activebackground="#0F766E",
+                activeforeground="#FFFFFF",
+                relief="flat",
+                bd=0,
+                padx=14,
+                pady=7,
+                cursor="hand2",
+            )
+            btn_copy.pack(side="left", expand=True, fill="x")
+
+            root.protocol("WM_DELETE_WINDOW", _on_close_win)
+            root.update_idletasks()
+            w = max(root.winfo_reqwidth(), 410)
+            h = max(root.winfo_reqheight(), 165)
+            sw = root.winfo_screenwidth()
+            sh = root.winfo_screenheight()
+            x = max(20, sw - w - 32)
+            y = max(20, sh - h - 76)
+            root.geometry(f"{w}x{h}+{x}+{y}")
+            root.deiconify()
+            root.lift()
+            root.focus_force()
+            root.mainloop()
+        except Exception:
+            pass
+
+    threading.Thread(target=_ui_worker, name="ghosti-work-conflict-toast", daemon=True).start()
+
+
+def check_and_handle_work_file_open_conflict(target_path_str: str) -> bool:
+    """귀신검색창(Ctrl+0) 등에서 파일을 열기 직전 호출:
+    S:\\ 업무 공유 파일이고 타인이 사용 중이면 원본을 열지 않고 즉시 선택 토스트창을 띄운 뒤 True를 반환합니다."""
+    if os.name != "nt" or not target_path_str:
+        return False
+    try:
+        p = Path(os.path.abspath(target_path_str))
+        if p.suffix.lower() in _GOOGLE_COWORK_EXTS:
+            return False
+        cfg = _load_sdrive_config()
+        if cfg.get("workEntitlementLocked") is True:
+            return False
+        vault_dir = get_work_vault_dir(ensure_dirs=False)
+        if not vault_dir.exists():
+            return False
+        mounted_letter = _mounted_letter_for_vault(vault_dir)
+        rel_p = ""
+        try:
+            rel_p = str(p.relative_to(vault_dir)).replace("\\", "/")
+            full_p = p
+        except ValueError:
+            if mounted_letter and os.path.normcase(p.drive) == os.path.normcase(mounted_letter.rstrip("\\")):
+                sub = str(p)[len(p.drive) :].lstrip("\\/")
+                cand = _safe_resolve_inside_vault(vault_dir, sub.replace("\\", "/"))
+                if cand is not None and cand.exists():
+                    full_p = cand
+                    rel_p = str(cand.relative_to(vault_dir)).replace("\\", "/")
+                else:
+                    return False
+            else:
+                return False
+
+        other_owner = _lookup_other_owner_for_rel(rel_p)
+        if not other_owner and not bool(cfg.get("isWorkHost")):
+            # 팀원 PC에서 아직 캐시가 비어 있을 경우 방장 터널에 1.2초 초단기 즉시 확인
+            p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
+            p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
+            if p_url:
+                try:
+                    req = urllib.request.Request(
+                        f"{p_url}/__work/locks",
+                        method="GET",
+                        headers={
+                            "Origin": "https://ghosti.sundreamer.app",
+                            **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                        },
+                    )
+                    with urllib.request.urlopen(req, timeout=1.5) as resp:
+                        j = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                        lmap = j.get("locks") if isinstance(j, dict) else {}
+                        if isinstance(lmap, dict):
+                            my_name = _get_my_work_display_name(cfg)
+                            for k_rp, v_ow in lmap.items():
+                                if str(k_rp).replace("\\", "/").lower() == rel_p.lower() and v_ow and str(v_ow) != my_name:
+                                    other_owner = str(v_ow)
+                                    break
+                except Exception:
+                    pass
+        if other_owner:
+            _show_work_conflict_choice_toast_async(full_p, rel_p, other_owner, vault_dir, editor_hwnd=None)
+            return True
+    except Exception:
+        return False
+    return False
+
+
+def _ensure_work_conflict_guard_started() -> None:
+    """탐색기(S:\\)에서 더블클릭으로 파일을 열었을 때도 1.2초 내에 타인 사용 중 충돌을 포착해 선택 토스트창을 띄우는 상시 감시 워커."""
+    global _CONFLICT_GUARD_STARTED
+    if os.name != "nt":
+        return
+    with _PEER_LOCK_HUB_LOCK:
+        if _CONFLICT_GUARD_STARTED:
+            return
+        _CONFLICT_GUARD_STARTED = True
+
+    def _loop() -> None:
+        prev_local_rels: set = set()
+        first_tick = True
+        my_peer_id = _get_or_create_local_lock_peer_id()
+        while True:
+            time.sleep(1.2)
+            try:
+                cfg = _load_sdrive_config()
+                if cfg.get("workEntitlementLocked") is True:
+                    prev_local_rels.clear()
+                    continue
+                vault_dir = get_work_vault_dir(ensure_dirs=False)
+                if not vault_dir.exists():
+                    prev_local_rels.clear()
+                    continue
+                my_name = _get_my_work_display_name(cfg)
+                cur_local = _scan_local_open_work_locks_with_hwnd(vault_dir, my_name)
+                cur_rels = set(cur_local.keys())
+
+                # 팀원 PC인 경우 방장 PC 직통 터널과 1.2초 주기로 내 열림 목록 ↔ 타인 열림 목록 양방향 교환
+                if not bool(cfg.get("isWorkHost")):
+                    p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
+                    p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
+                    if p_url:
+                        try:
+                            body_b = json.dumps(
+                                {
+                                    "peerId": my_peer_id,
+                                    "ownerNickname": my_name,
+                                    "locks": {rp: info[0] for rp, info in cur_local.items()},
+                                },
+                                ensure_ascii=False,
+                            ).encode("utf-8")
+                            req = urllib.request.Request(
+                                f"{p_url}/__work/peer-locks",
+                                data=body_b,
+                                method="POST",
+                                headers={
+                                    "Content-Type": "application/json",
+                                    "Origin": "https://ghosti.sundreamer.app",
+                                    **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                                },
+                            )
+                            with urllib.request.urlopen(req, timeout=2.5) as resp:
+                                rj = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                                o_locks = rj.get("otherLocks") if isinstance(rj, dict) else None
+                                if isinstance(o_locks, dict):
+                                    now_m = time.monotonic()
+                                    with _PEER_LOCK_HUB_LOCK:
+                                        _REMOTE_OTHER_LOCKS_CACHE.clear()
+                                        for k_rp, v_ow in o_locks.items():
+                                            c_rp = str(k_rp or "").strip().replace("\\", "/").lstrip("/")
+                                            c_ow = str(v_ow or "").strip()
+                                            if c_rp and c_ow:
+                                                _REMOTE_OTHER_LOCKS_CACHE[c_rp.lower()] = (c_rp, c_ow, now_m)
+                        except Exception:
+                            pass
+
+                if first_tick:
+                    prev_local_rels = cur_rels
+                    first_tick = False
+                    continue
+
+                newly_opened = cur_rels - prev_local_rels
+                prev_local_rels = cur_rels
+                now_m = time.monotonic()
+                for rel_p in newly_opened:
+                    with _PEER_LOCK_HUB_LOCK:
+                        created_at = _RECENT_SELF_CREATED_COPIES.get(rel_p.lower(), 0.0)
+                    if (now_m - created_at) < 15.0:
+                        continue
+                    _my_ow, hwnd, full_p = cur_local[rel_p]
+                    if full_p.suffix.lower() in _GOOGLE_COWORK_EXTS:
+                        continue
+                    other_owner = _lookup_other_owner_for_rel(rel_p)
+                    if other_owner:
+                        _show_work_conflict_choice_toast_async(
+                            full_p, rel_p, other_owner, vault_dir, editor_hwnd=hwnd
+                        )
+            except Exception:
+                pass
+
+    threading.Thread(target=_loop, name="ghosti-work-explorer-conflict-guard", daemon=True).start()

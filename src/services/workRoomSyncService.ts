@@ -509,6 +509,44 @@ export function withWorkRoomQuery(url: string, roomId?: string | null): string {
   return `${url}${url.includes('?') ? '&' : '?'}workRoom=${encodeURIComponent(cleanRoom)}`;
 }
 
+/** 로컬 Z-코어에 현재 사용자의 업무방 표시 이름·터널 정보·원격 팀원 잠금표를 전달해 탐색기(S:\)/귀신검색창 열기 충돌 안내창이 즉시 작동하도록 동기화합니다. */
+export async function syncPeerWorkLocksToLocalEngine(opts: {
+  roomId?: string;
+  actorNickname?: string;
+  isHost?: boolean;
+  remoteLocks?: Record<string, string | null>;
+}): Promise<void> {
+  if (!zCoreBridge.isConnected) return;
+  try {
+    const cleanRoom = (opts.roomId || '').trim();
+    const ep =
+      cleanRoom && activeHostTunnelSession?.roomId === cleanRoom
+        ? activeHostTunnelSession
+        : cleanRoom
+        ? readCachedHostTunnelEndpointSync(cleanRoom)
+        : null;
+    await fetchWithTimeout(
+      getZCoreUrl('/__work/peer-locks'),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          localSync: true,
+          roomId: cleanRoom,
+          ownerNickname: (opts.actorNickname || '').trim(),
+          isHost: Boolean(opts.isHost),
+          peerTunnelUrl: ep?.tunnelUrl || '',
+          peerTunnelAccessKey: ep?.accessKey || '',
+          remoteLocks: opts.remoteLocks || {},
+        }),
+      },
+      3000
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
 /** [디버그 원인 확인용] 업로드 등 터널 작업 실패 시 정확한 실패 지점을 서버에 기록합니다(화면 표시 X). */
 export function reportWorkClientDiag(diag: Record<string, unknown>): void {
   try {
@@ -2113,8 +2151,11 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
       base64Data: d.inlineSyncBase64,
     }));
 
-  // 인라인 Base64가 없는 파일(.gsheet 가상 스텁 포함)은 방장 PC의 상시 HTTPS 직통 터널(/__work/file-sync-payload)에서 직접 가져와 동기화 (서버 저장 0 Byte)
-  const tunnel = activeHostTunnelSession;
+  // 인라인 Base64가 없는 파일(.gsheet 가상 스텁 포함)은 방 번호(roomId)로 결속된 방장 PC 직통 터널(/__work/file-sync-payload)에서 직접 가져와 동기화 (서버 저장 0 Byte)
+  let tunnel = opts?.roomId
+    ? (await resolveHostTunnelForRoom(opts.roomId)).session
+    : activeHostTunnelSession;
+  let refreshedTunnelOnce = false;
   if (tunnel?.tunnelUrl) {
     const needFetchDocs = remoteDocs.filter(
       (d) =>
@@ -2123,33 +2164,47 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
         d.byteSize >= 0 &&
         d.byteSize <= 15 * 1024 * 1024
     );
-    for (const d of needFetchDocs.slice(0, 25)) {
-      try {
+    for (const d of needFetchDocs.slice(0, 50)) {
+      const fetchOne = async (ep: HostTunnelSession) => {
         const pRes = await fetchWithTimeout(
-          `${tunnel.tunnelUrl}/__work/file-sync-payload?relPath=${encodeURIComponent(d.relPath)}`,
+          withWorkRoomQuery(
+            `${ep.tunnelUrl}/__work/file-sync-payload?relPath=${encodeURIComponent(d.relPath)}`,
+            ep.roomId
+          ),
           {
             method: 'GET',
-            headers: tunnel.accessKey ? { 'X-Ghosti-Work-Key': tunnel.accessKey } : {},
+            headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
           },
-          8000
+          10000
         );
-        if (pRes.ok) {
-          const pj = (await pRes.json()) as {
-            ok?: boolean;
-            base64Data?: string;
-            size?: number;
-            mtime?: string;
-          };
-          if (pj?.ok && pj.base64Data) {
-            inlineItems.push({
-              relPath: d.relPath,
-              sha256: d.sha256,
-              byteSize: Number(pj.size ?? d.byteSize ?? 0),
-              fileMtimeIso: pj.mtime || d.fileMtimeIso,
-              uploaderNickname: d.author,
-              base64Data: pj.base64Data,
-            });
+        if (!pRes.ok) return null;
+        const pj = (await pRes.json()) as {
+          ok?: boolean;
+          base64Data?: string;
+          size?: number;
+          mtime?: string;
+        };
+        return pj?.ok && pj.base64Data ? pj : null;
+      };
+      try {
+        let pj = await fetchOne(tunnel);
+        if (!pj && !refreshedTunnelOnce && opts?.roomId) {
+          refreshedTunnelOnce = true;
+          const fresh = await resolveHostTunnelForRoom(opts.roomId, { forceRefresh: true });
+          if (fresh.session) {
+            tunnel = fresh.session;
+            pj = await fetchOne(tunnel);
           }
+        }
+        if (pj?.base64Data) {
+          inlineItems.push({
+            relPath: d.relPath,
+            sha256: d.sha256,
+            byteSize: Number(pj.size ?? d.byteSize ?? 0),
+            fileMtimeIso: pj.mtime || d.fileMtimeIso,
+            uploaderNickname: d.author,
+            base64Data: pj.base64Data,
+          });
         }
       } catch {
         /* ignore */
@@ -2178,6 +2233,12 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
             authoritativeRelPaths: remoteDocs
               .filter((d) => !lookupWorkTombstone(tombstones, d.relPath))
               .map((d) => d.relPath),
+            ...(tunnel?.tunnelUrl
+              ? {
+                  peerTunnelUrl: tunnel.tunnelUrl,
+                  peerTunnelAccessKey: tunnel.accessKey || '',
+                }
+              : {}),
           }),
         },
         15000

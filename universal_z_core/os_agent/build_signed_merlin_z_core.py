@@ -553,12 +553,12 @@ def sync_release_zip_and_frontend_version(exe_path: Path) -> Dict[str, Any]:
         zf.writestr("안내_README.txt", readme_content.encode("utf-8"))
     try:
         os.replace(tmp_zip, zip_target)
-    except PermissionError:
+    except OSError:
         import shutil
         try:
             shutil.copyfile(tmp_zip, zip_target)
             tmp_zip.unlink(missing_ok=True)
-        except PermissionError:
+        except OSError:
             # public/Merlin_Z_Core.zip이 로컬 프로세스에 의해 잠겨 있을 때는 tmp_zip을 그대로 GitHub Release 업로드에 사용
             zip_target = tmp_zip
 
