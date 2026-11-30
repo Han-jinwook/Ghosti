@@ -12,7 +12,7 @@ export const Z_CORE_PORT = 5199;
 export const Z_CORE_ORIGIN = `http://127.0.0.1:${Z_CORE_PORT}`;
 export const Z_CORE_ZIP_URL = 'https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip';
 /** 현재 배포 중인 최신 Z-코어 버전 (Merlin_Z_Core.zip 안의 Merlin_Z_Core_Setup.exe 버전과 반드시 일치시킬 것 — 불일치 시 self-update 루프 발생) */
-export const LATEST_Z_CORE_VERSION = '2.14.55';
+export const LATEST_Z_CORE_VERSION = '2.14.56';
 
 /**
  * 현재 브라우저 세션이 로그인된 실사용자인지, 아니면 비로그인(크롬 게스트 모드 / 시크릿 창 / 첫 방문자)인지 판별합니다.
@@ -169,10 +169,10 @@ class ZCoreBridgeManager {
   public async triggerSilentSelfUpdate(): Promise<void> {
     if (typeof window === 'undefined') return;
     const now = Date.now();
-    if (this.selfUpdateRequested || now < this.selfUpdateCooldownUntil) return;
+    if (now < this.selfUpdateCooldownUntil) return;
     this.selfUpdateRequested = true;
-    // 개발 중 ZIP 버전 타이밍 어긋남으로 인한 무한 재시작 방지 (15분 쿨다운) + 재시작 구간(30초) 동안 미연결 팝업 차단 유예
-    this.selfUpdateCooldownUntil = now + 15 * 60 * 1000;
+    // 데몬 자체 감지기(5분)와 동일하게 5분 쿨다운 통일 + 재시작 구간(30초) 동안 미연결 팝업 차단 유예
+    this.selfUpdateCooldownUntil = now + 5 * 60 * 1000;
     this.selfUpdateGraceUntil = now + 30 * 1000;
     try {
       const originUrl = Z_CORE_ZIP_URL.startsWith('http')
