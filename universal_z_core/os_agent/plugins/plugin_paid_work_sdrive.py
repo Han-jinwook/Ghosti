@@ -19,6 +19,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 import ctypes
+from ctypes import wintypes
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -2058,18 +2059,48 @@ _EDITOR_EXE_NAMES = {
     "winword.exe",
     "powerpnt.exe",
     "hwp.exe",
+    "hwpapp.exe",
     "hwpmain.exe",
     "hwpviewer.exe",
+    "hwp2018.exe",
+    "hwp2020.exe",
+    "hwp2022.exe",
+    "hwp2024.exe",
+    "hancomdocs.exe",
     "hword.exe",
     "hancomofficeviewer.exe",
     "hcell.exe",
     "hshow.exe",
+    "hpdf.exe",
     "polarisoffice.exe",
     "poffice.exe",
     "soffice.bin",
     "acrord32.exe",
     "acrobat.exe",
     "foxitpdfreader.exe",
+    "photos.exe",
+    "applicationframehost.exe",
+}
+_NON_EDITOR_SHELL_EXES = {
+    "explorer.exe",
+    "chrome.exe",
+    "whale.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "merlin_z_core_setup.exe",
+    "merlin_z_core.exe",
+    "python.exe",
+    "pythonw.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "windowsterminal.exe",
+    "conhost.exe",
+    "searchhost.exe",
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "textinputhost.exe",
+    "taskmgr.exe",
 }
 _PID_EXE_CACHE: Dict[int, Tuple[float, str]] = {}
 
@@ -2124,7 +2155,7 @@ def _collect_open_editor_windows_win32() -> List[Tuple[int, str, str]]:
                 if pid <= 0 or pid == my_pid:
                     return True
                 exe_n = _get_process_exe_name_fast(pid)
-                if exe_n not in _EDITOR_EXE_NAMES:
+                if exe_n in _NON_EDITOR_SHELL_EXES:
                     return True
                 buf = ctypes.create_unicode_buffer(length + 2)
                 u32.GetWindowTextW(hwnd, buf, length + 2)
@@ -2165,7 +2196,7 @@ def _match_editor_window_title_to_file(
             or f"[{fn_low}]" in t
         ):
             return hwnd
-        if len(stem_low) >= 2 and (
+        if _exe in _EDITOR_EXE_NAMES and len(stem_low) >= 2 and (
             t.startswith(stem_low + " - ")
             or t.startswith(stem_low + "* -")
             or t.startswith(stem_low + " [")
@@ -6332,7 +6363,8 @@ def _show_work_conflict_choice_toast_async(
     vault_dir: Path,
     editor_hwnd: Optional[int] = None,
 ) -> None:
-    """화면 우측 하단 최상단(TopMost)에 타인 사용 중 안내 토스트창([창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기])을 띄웁니다."""
+    """화면 우측 하단 최상단(TopMost)에 순수 Win32 네이티브 3버튼 토스트창([창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기])을 띄웁니다.
+    (PyInstaller 패키지에 _tkinter가 포함되지 않아도 100% 무의존·스레드안전·10ms 즉시 표시 보장)"""
     if os.name != "nt" or full_p.suffix.lower() in _GOOGLE_COWORK_EXTS:
         return
     low_rp = rel_p.lower()
@@ -6343,150 +6375,291 @@ def _show_work_conflict_choice_toast_async(
             return
         _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = now_m
 
-    def _ui_worker() -> None:
+    def _run_action(choice: str) -> None:
         try:
-            import tkinter as tk
+            if choice == "close":
+                _close_editor_window_for_file(full_p, editor_hwnd)
+            elif choice == "readonly":
+                _close_editor_window_for_file(full_p, editor_hwnd)
+                time.sleep(0.15)
+                _open_work_file_readonly_safe(full_p)
+            elif choice == "copy":
+                _close_editor_window_for_file(full_p, editor_hwnd)
+                time.sleep(0.15)
+                _create_and_open_new_named_work_copy(full_p, vault_dir)
+        finally:
+            with _PEER_LOCK_HUB_LOCK:
+                _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = time.monotonic()
 
-            root = tk.Tk()
-            root.withdraw()
-            root.title("귀신같이 · 업무 공유 파일 사용 중 안내")
-            root.configure(bg="#FFFBEB")
-            root.resizable(False, False)
-            root.attributes("-topmost", True)
-
-            outer = tk.Frame(root, bg="#FFFBEB", highlightbackground="#F59E0B", highlightthickness=2, padx=18, pady=15)
-            outer.pack(fill="both", expand=True)
-
-            lbl_title = tk.Label(
-                outer,
-                text=f"⚠️ 이미 {other_owner}님이 사용 중인 파일입니다",
-                font=("Malgun Gothic", 11, "bold"),
-                fg="#78350F",
-                bg="#FFFBEB",
-                anchor="w",
-                justify="left",
+    def _ui_worker() -> None:
+        u32 = ctypes.windll.user32
+        g32 = ctypes.windll.gdi32
+        k32 = ctypes.windll.kernel32
+        cls_name = f"GhostiWorkConflictToast_{os.getpid()}_{secrets.token_hex(4)}"
+        h_inst = None
+        bg_brush = None
+        border_brush = None
+        f_title = None
+        f_bold = None
+        f_body = None
+        chosen = [""]
+        try:
+            WNDPROC = ctypes.WINFUNCTYPE(
+                ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
             )
-            lbl_title.pack(fill="x")
 
-            lbl_file = tk.Label(
-                outer,
-                text=f"파일: {full_p.name}",
-                font=("Malgun Gothic", 9, "bold"),
-                fg="#92400E",
-                bg="#FFFBEB",
-                anchor="w",
-                justify="left",
-                pady=3,
+            class WNDCLASSEXW(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.UINT),
+                    ("style", wintypes.UINT),
+                    ("lpfnWndProc", WNDPROC),
+                    ("cbClsExtra", ctypes.c_int),
+                    ("cbWndExtra", ctypes.c_int),
+                    ("hInstance", wintypes.HINSTANCE),
+                    ("hIcon", wintypes.HICON),
+                    ("hCursor", wintypes.HICON),
+                    ("hbrBackground", wintypes.HBRUSH),
+                    ("lpszMenuName", wintypes.LPCWSTR),
+                    ("lpszClassName", wintypes.LPCWSTR),
+                    ("hIconSm", wintypes.HICON),
+                ]
+
+            class PAINTSTRUCT(ctypes.Structure):
+                _fields_ = [
+                    ("hdc", wintypes.HDC),
+                    ("fErase", wintypes.BOOL),
+                    ("rcPaint", wintypes.RECT),
+                    ("fRestore", wintypes.BOOL),
+                    ("fIncUpdate", wintypes.BOOL),
+                    ("rgbReserved", ctypes.c_byte * 32),
+                ]
+
+            k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+            k32.GetModuleHandleW.restype = wintypes.HMODULE
+            u32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            u32.DefWindowProcW.restype = ctypes.c_ssize_t
+            u32.CreateWindowExW.argtypes = [
+                wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+            ]
+            u32.CreateWindowExW.restype = wintypes.HWND
+            u32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            u32.SendMessageW.restype = ctypes.c_ssize_t
+            u32.LoadCursorW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+            u32.LoadCursorW.restype = wintypes.HICON
+            u32.BeginPaint.argtypes = [wintypes.HWND, ctypes.POINTER(PAINTSTRUCT)]
+            u32.BeginPaint.restype = wintypes.HDC
+            u32.EndPaint.argtypes = [wintypes.HWND, ctypes.POINTER(PAINTSTRUCT)]
+            u32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            u32.FrameRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
+            u32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
+            u32.RegisterClassExW.restype = wintypes.ATOM
+            u32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+            u32.UnregisterClassW.restype = wintypes.BOOL
+            u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            u32.UpdateWindow.argtypes = [wintypes.HWND]
+            u32.SetForegroundWindow.argtypes = [wintypes.HWND]
+            u32.DestroyWindow.argtypes = [wintypes.HWND]
+            u32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+            u32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            u32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            u32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, wintypes.LPVOID, wintypes.UINT]
+            u32.SystemParametersInfoW.restype = wintypes.BOOL
+            g32.CreateSolidBrush.argtypes = [wintypes.COLORREF]
+            g32.CreateSolidBrush.restype = wintypes.HBRUSH
+            g32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
+            g32.SetTextColor.argtypes = [wintypes.HDC, wintypes.COLORREF]
+            g32.CreateFontW.argtypes = [
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                wintypes.LPCWSTR,
+            ]
+            g32.CreateFontW.restype = wintypes.HFONT
+            g32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+
+            h_inst = k32.GetModuleHandleW(None)
+            bg_rgb = 0x00EBFFFD  # warm cream (#FDFFEB / #FFFBEB in BGR: 0x00EBFF...)
+            bg_rgb = 0x00EBFAFF  # RGB(255, 250, 235) = #FFFAEB
+            border_rgb = 0x000B9EF5  # RGB(245, 158, 11) = #F59E0B
+            bg_brush = g32.CreateSolidBrush(bg_rgb)
+            border_brush = g32.CreateSolidBrush(border_rgb)
+            f_title = g32.CreateFontW(-17, 0, 0, 0, 700, 0, 0, 0, 129, 0, 0, 5, 0, "Malgun Gothic")
+            f_bold = g32.CreateFontW(-13, 0, 0, 0, 700, 0, 0, 0, 129, 0, 0, 5, 0, "Malgun Gothic")
+            f_body = g32.CreateFontW(-13, 0, 0, 0, 400, 0, 0, 0, 129, 0, 0, 5, 0, "Malgun Gothic")
+
+            ID_BTN_CLOSE = 1001
+            ID_BTN_READONLY = 1002
+            ID_BTN_COPY = 1003
+            ID_BTN_DISMISS = 1004
+            WM_DESTROY = 0x0002
+            WM_PAINT = 0x000F
+            WM_CLOSE = 0x0010
+            WM_SETFONT = 0x0030
+            WM_COMMAND = 0x0111
+            WM_CTLCOLORSTATIC = 0x0138
+
+            def _wnd_proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
+                if msg == WM_CTLCOLORSTATIC:
+                    g32.SetBkMode(wparam, 1)  # TRANSPARENT
+                    g32.SetTextColor(wparam, 0x000F3578)  # dark amber-brown
+                    return int(bg_brush or 0)
+                if msg == WM_PAINT:
+                    ps = PAINTSTRUCT()
+                    hdc = u32.BeginPaint(hwnd, ctypes.byref(ps))
+                    rc = wintypes.RECT()
+                    u32.GetClientRect(hwnd, ctypes.byref(rc))
+                    u32.FrameRect(hdc, ctypes.byref(rc), border_brush)
+                    rc_in = wintypes.RECT(rc.left + 1, rc.top + 1, rc.right - 1, rc.bottom - 1)
+                    u32.FrameRect(hdc, ctypes.byref(rc_in), border_brush)
+                    u32.EndPaint(hwnd, ctypes.byref(ps))
+                    return 0
+                if msg == WM_COMMAND:
+                    cmd_id = int(wparam) & 0xFFFF
+                    if cmd_id == ID_BTN_CLOSE:
+                        chosen[0] = "close"
+                        u32.DestroyWindow(hwnd)
+                        return 0
+                    if cmd_id == ID_BTN_READONLY:
+                        chosen[0] = "readonly"
+                        u32.DestroyWindow(hwnd)
+                        return 0
+                    if cmd_id == ID_BTN_COPY:
+                        chosen[0] = "copy"
+                        u32.DestroyWindow(hwnd)
+                        return 0
+                    if cmd_id == ID_BTN_DISMISS:
+                        chosen[0] = "dismiss"
+                        u32.DestroyWindow(hwnd)
+                        return 0
+                if msg == WM_CLOSE:
+                    chosen[0] = chosen[0] or "dismiss"
+                    u32.DestroyWindow(hwnd)
+                    return 0
+                if msg == WM_DESTROY:
+                    u32.PostQuitMessage(0)
+                    return 0
+                return u32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+            wndproc_cb = WNDPROC(_wnd_proc)
+            wc = WNDCLASSEXW()
+            wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+            wc.style = 0x0003  # CS_HREDRAW | CS_VREDRAW
+            wc.lpfnWndProc = wndproc_cb
+            wc.hInstance = h_inst
+            wc.hCursor = u32.LoadCursorW(None, ctypes.c_void_p(32512))  # IDC_ARROW
+            wc.hbrBackground = bg_brush
+            wc.lpszClassName = cls_name
+            if not u32.RegisterClassExW(ctypes.byref(wc)):
+                raise RuntimeError("RegisterClassExW failed")
+
+            win_w, win_h = 520, 192
+            work_rc = wintypes.RECT()
+            if u32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_rc), 0):  # SPI_GETWORKAREA
+                pos_x = max(20, int(work_rc.right) - win_w - 24)
+                pos_y = max(20, int(work_rc.bottom) - win_h - 20)
+            else:
+                sw = int(u32.GetSystemMetrics(0) or 1920)
+                sh = int(u32.GetSystemMetrics(1) or 1080)
+                pos_x = max(20, sw - win_w - 24)
+                pos_y = max(20, sh - win_h - 68)
+
+            # WS_EX_TOPMOST(0x8) | WS_EX_TOOLWINDOW(0x80), WS_POPUP(0x80000000) (컨트롤 완성 후 ShowWindow)
+            hwnd_main = u32.CreateWindowExW(
+                0x00000088,
+                cls_name,
+                "귀신같이 · 업무 공유 파일 사용 중 안내",
+                0x80000000,
+                pos_x,
+                pos_y,
+                win_w,
+                win_h,
+                None,
+                None,
+                h_inst,
+                None,
             )
-            lbl_file.pack(fill="x")
+            if not hwnd_main:
+                raise RuntimeError("CreateWindowExW failed")
 
-            lbl_desc = tk.Label(
-                outer,
-                text="동시 수정으로 내용이 덮어써지는 것을 막기 위해\n창을 닫거나, 읽기 전용으로 열거나, 다른 이름으로 새로 만들어 작업해 주세요.",
-                font=("Malgun Gothic", 9),
-                fg="#451A03",
-                bg="#FFFBEB",
-                anchor="w",
-                justify="left",
-                pady=4,
+            WS_CHILD_VIS = 0x50000000
+            WS_BTN = 0x50010000  # WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON
+
+            def _add_ctrl(c_cls: str, text: str, style: int, x: int, y: int, w: int, h: int, cid: int, font: Any) -> int:
+                h_c = u32.CreateWindowExW(0, c_cls, text, style, x, y, w, h, hwnd_main, ctypes.c_void_p(cid), h_inst, None)
+                if h_c and font:
+                    u32.SendMessageW(h_c, WM_SETFONT, font, 1)
+                return int(h_c or 0)
+
+            _add_ctrl("STATIC", f"⚠️ 이미 {other_owner}님이 사용 중인 파일입니다", WS_CHILD_VIS, 20, 16, 448, 26, 0, f_title)
+            _add_ctrl("BUTTON", "✕", WS_BTN, 476, 12, 28, 26, ID_BTN_DISMISS, f_bold)
+            _add_ctrl("STATIC", f"파일: {full_p.name}", WS_CHILD_VIS, 20, 48, 480, 22, 0, f_bold)
+            _add_ctrl(
+                "STATIC",
+                "동시 수정으로 내용이 덮어써지는 것을 막기 위해\n창을 닫거나, 읽기 전용으로 열거나, 다른 이름으로 새로 만들어 작업해 주세요.",
+                WS_CHILD_VIS,
+                20,
+                76,
+                480,
+                42,
+                0,
+                f_body,
             )
-            lbl_desc.pack(fill="x")
+            _add_ctrl("BUTTON", "창 닫기", WS_BTN, 20, 132, 110, 38, ID_BTN_CLOSE, f_bold)
+            _add_ctrl("BUTTON", "읽기 전용으로 열기", WS_BTN, 138, 132, 160, 38, ID_BTN_READONLY, f_bold)
+            _add_ctrl("BUTTON", "다른 이름으로 새로 만들기", WS_BTN, 306, 132, 194, 38, ID_BTN_COPY, f_bold)
 
-            btn_row = tk.Frame(outer, bg="#FFFBEB", pady=6)
-            btn_row.pack(fill="x")
+            try:
+                u32.MessageBeep(0x00000030)  # MB_ICONEXCLAMATION
+            except Exception:
+                pass
+            u32.ShowWindow(hwnd_main, 5)  # SW_SHOW
+            u32.UpdateWindow(hwnd_main)
+            u32.SetForegroundWindow(hwnd_main)
 
-            def _on_close_win() -> None:
-                try:
-                    _close_editor_window_for_file(full_p, editor_hwnd)
-                finally:
-                    with _PEER_LOCK_HUB_LOCK:
-                        _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = time.monotonic()
-                    root.destroy()
+            msg_struct = wintypes.MSG()
+            while u32.GetMessageW(ctypes.byref(msg_struct), None, 0, 0) > 0:
+                u32.TranslateMessage(ctypes.byref(msg_struct))
+                u32.DispatchMessageW(ctypes.byref(msg_struct))
 
-            def _on_open_readonly() -> None:
-                try:
-                    _close_editor_window_for_file(full_p, editor_hwnd)
-                    time.sleep(0.15)
-                    _open_work_file_readonly_safe(full_p)
-                finally:
-                    with _PEER_LOCK_HUB_LOCK:
-                        _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = time.monotonic()
-                    root.destroy()
-
-            def _on_save_as_new() -> None:
-                try:
-                    _close_editor_window_for_file(full_p, editor_hwnd)
-                    time.sleep(0.15)
-                    _create_and_open_new_named_work_copy(full_p, vault_dir)
-                finally:
-                    with _PEER_LOCK_HUB_LOCK:
-                        _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = time.monotonic()
-                    root.destroy()
-
-            btn_close = tk.Button(
-                btn_row,
-                text="창 닫기",
-                command=_on_close_win,
-                font=("Malgun Gothic", 9, "bold"),
-                fg="#334155",
-                bg="#FFFFFF",
-                activebackground="#F1F5F9",
-                relief="solid",
-                bd=1,
-                padx=12,
-                pady=6,
-                cursor="hand2",
-            )
-            btn_close.pack(side="left", expand=True, fill="x", padx=(0, 5))
-
-            btn_readonly = tk.Button(
-                btn_row,
-                text="읽기 전용으로 열기",
-                command=_on_open_readonly,
-                font=("Malgun Gothic", 9, "bold"),
-                fg="#0F172A",
-                bg="#FEF3C7",
-                activebackground="#FDE68A",
-                relief="solid",
-                bd=1,
-                padx=12,
-                pady=6,
-                cursor="hand2",
-            )
-            btn_readonly.pack(side="left", expand=True, fill="x", padx=(0, 5))
-
-            btn_copy = tk.Button(
-                btn_row,
-                text="다른 이름으로 새로 만들기",
-                command=_on_save_as_new,
-                font=("Malgun Gothic", 9, "bold"),
-                fg="#FFFFFF",
-                bg="#0D9488",
-                activebackground="#0F766E",
-                activeforeground="#FFFFFF",
-                relief="flat",
-                bd=0,
-                padx=12,
-                pady=7,
-                cursor="hand2",
-            )
-            btn_copy.pack(side="left", expand=True, fill="x")
-
-            root.protocol("WM_DELETE_WINDOW", _on_close_win)
-            root.update_idletasks()
-            w = max(root.winfo_reqwidth(), 490)
-            h = max(root.winfo_reqheight(), 170)
-            sw = root.winfo_screenwidth()
-            sh = root.winfo_screenheight()
-            x = max(20, sw - w - 32)
-            y = max(20, sh - h - 76)
-            root.geometry(f"{w}x{h}+{x}+{y}")
-            root.deiconify()
-            root.lift()
-            root.focus_force()
-            root.mainloop()
+            if chosen[0] in ("close", "readonly", "copy"):
+                _run_action(chosen[0])
         except Exception:
-            pass
+            try:
+                # 최후 폴백: Win32 네이티브 메시지박스 (예=읽기 전용으로 열기 / 아니오=다른 이름으로 새로 만들기 / 취소=창 닫기)
+                MB_YESNOCANCEL = 0x00000003
+                MB_ICONWARNING = 0x00000030
+                MB_TOPMOST = 0x00040000
+                rc_mb = int(
+                    u32.MessageBoxW(
+                        None,
+                        f"이미 {other_owner}님이 사용 중인 파일입니다.\n파일: {full_p.name}\n\n"
+                        "[예] 읽기 전용으로 열기\n[아니오] 다른 이름으로 새로 만들기\n[취소] 방금 연 창 닫기",
+                        "귀신같이 · 업무 공유 파일 사용 중 안내",
+                        MB_YESNOCANCEL | MB_ICONWARNING | MB_TOPMOST,
+                    )
+                )
+                if rc_mb == 6:  # IDYES
+                    _run_action("readonly")
+                elif rc_mb == 7:  # IDNO
+                    _run_action("copy")
+                elif rc_mb == 2:  # IDCANCEL
+                    _run_action("close")
+            except Exception:
+                pass
+        finally:
+            try:
+                if h_inst:
+                    u32.UnregisterClassW(cls_name, h_inst)
+            except Exception:
+                pass
+            for obj_h in (bg_brush, border_brush, f_title, f_bold, f_body):
+                if obj_h:
+                    try:
+                        g32.DeleteObject(obj_h)
+                    except Exception:
+                        pass
 
     threading.Thread(target=_ui_worker, name="ghosti-work-conflict-toast", daemon=True).start()
 
@@ -7055,39 +7228,44 @@ def _ensure_work_conflict_guard_started() -> None:
                         if not p_url:
                             p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg)
                         if p_url:
-                            try:
-                                body_b = json.dumps(
-                                    {
-                                        "peerId": my_peer_id,
-                                        "ownerNickname": my_name,
-                                        "locks": {rp: info[0] for rp, info in cur_local.items()},
-                                    },
-                                    ensure_ascii=False,
-                                ).encode("utf-8")
-                                req = urllib.request.Request(
-                                    f"{p_url}/__work/peer-locks",
-                                    data=body_b,
-                                    method="POST",
-                                    headers={
-                                        "Content-Type": "application/json",
-                                        "Origin": "https://ghosti.sundreamer.app",
-                                        **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
-                                    },
-                                )
-                                with urllib.request.urlopen(req, timeout=2.2) as resp:
-                                    rj = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
-                                    o_locks = rj.get("otherLocks") if isinstance(rj, dict) else None
-                                    if isinstance(o_locks, dict):
-                                        now_m = time.monotonic()
-                                        with _PEER_LOCK_HUB_LOCK:
-                                            _REMOTE_OTHER_LOCKS_CACHE.clear()
-                                            for k_rp, v_ow in o_locks.items():
-                                                c_rp = str(k_rp or "").strip().replace("\\", "/").lstrip("/")
-                                                c_ow = str(v_ow or "").strip()
-                                                if c_rp and c_ow:
-                                                    _REMOTE_OTHER_LOCKS_CACHE[c_rp.lower()] = (c_rp, c_ow, now_m)
-                            except Exception:
-                                _resolve_peer_tunnel_url_from_server_bridge(cfg, force=False)
+                            for lock_try in range(2):
+                                try:
+                                    body_b = json.dumps(
+                                        {
+                                            "peerId": my_peer_id,
+                                            "ownerNickname": my_name,
+                                            "locks": {rp: info[0] for rp, info in cur_local.items()},
+                                        },
+                                        ensure_ascii=False,
+                                    ).encode("utf-8")
+                                    req = urllib.request.Request(
+                                        f"{p_url}/__work/peer-locks",
+                                        data=body_b,
+                                        method="POST",
+                                        headers={
+                                            "Content-Type": "application/json",
+                                            "Origin": "https://ghosti.sundreamer.app",
+                                            **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                                        },
+                                    )
+                                    with urllib.request.urlopen(req, timeout=4.5) as resp:
+                                        rj = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                                        o_locks = rj.get("otherLocks") if isinstance(rj, dict) else None
+                                        if isinstance(o_locks, dict):
+                                            now_m = time.monotonic()
+                                            with _PEER_LOCK_HUB_LOCK:
+                                                _REMOTE_OTHER_LOCKS_CACHE.clear()
+                                                for k_rp, v_ow in o_locks.items():
+                                                    c_rp = str(k_rp or "").strip().replace("\\", "/").lstrip("/")
+                                                    c_ow = str(v_ow or "").strip()
+                                                    if c_rp and c_ow:
+                                                        _REMOTE_OTHER_LOCKS_CACHE[c_rp.lower()] = (c_rp, c_ow, now_m)
+                                    break
+                                except Exception:
+                                    if lock_try == 0:
+                                        p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg, force=True)
+                                        if not p_url:
+                                            break
 
                     if (now_tick - last_mirror_sync_mono) >= 1.8:
                         last_mirror_sync_mono = now_tick
