@@ -705,6 +705,7 @@ def build_ui2_search_window(
     daemon_copy_file = ctx.get("daemon_copy_file")
     get_last_rbtn_dismiss_esc_ts = ctx["get_last_rbtn_dismiss_esc_ts"]
     get_trial_badge_summary = ctx.get("get_trial_badge_summary")
+    check_feature_quota_allowed = ctx.get("check_feature_quota_allowed")
     get_external_drive_banner = ctx.get("get_external_drive_banner")
     decide_external_drive = ctx.get("decide_external_drive")
     get_indexing_progress_banner = ctx.get("get_indexing_progress_banner")
@@ -1099,6 +1100,7 @@ def build_ui2_search_window(
 
     outer = tk.Frame(win, bg="#0D1424", highlightbackground="#1E3A4C", highlightthickness=1, padx=10, pady=8)
     outer.pack(fill="both", expand=True)
+    outer.pack_propagate(False)
 
     # 1단 헤더: 일체형 모던 1줄 검색바 ([애기귀신] [귀검창/귀신검색창] + [넓은 검색 입력창] + [↗↙] [✕])
     hdr = tk.Frame(outer, bg="#0D1424", padx=2, pady=2)
@@ -1649,6 +1651,7 @@ def build_ui2_search_window(
     # 3단 결과 영역 (빈 영역 우클릭도 메뉴 오픈 + 좌클릭 시 열린 메뉴 닫기)
     body_frame = tk.Frame(outer, bg="#0D1424")
     body_frame.pack(fill="both", expand=True)
+    body_frame.pack_propagate(False)
     for _bf_w in (fbar, body_frame):
         _bf_w.bind("<Button-3>", lambda e: _show_context_menu(e, None))
         _bf_w.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
@@ -1710,11 +1713,10 @@ def build_ui2_search_window(
             except Exception:
                 pass
 
-    # [탐색기형 테두리·우하단 모서리 무떨림 자유 크기 조절 (Resize) + 마지막 크기 로컬 저장]:
+    # [탐색기형 테두리·모서리 실화면 무떨림 자유 크기 조절 (Resize) + 마지막 크기 로컬 저장]:
+    # outer/body_frame에 pack_propagate(False)를 적용해 자식 그리드의 역방향 크기 간섭(드드드득 떨림)을 차단하고,
+    # 숫자 오버레이 없이 실제 검색 화면 내용물을 그대로 보여준 채 부드럽게 크기를 조절합니다.
     _rsz_state: dict[str, Any] = {"active": False, "edge": "", "sx": 0, "sy": 0, "sw": 520, "sh": 330, "wx": 0, "wy": 0, "hwnd": 0, "last_ts": 0.0}
-    _rsz_overlay = tk.Frame(win, bg="#0D1424", highlightbackground="#2DD4BF", highlightthickness=1)
-    _rsz_size_lbl = tk.Label(_rsz_overlay, text="", fg="#5EEAD4", bg="#0D1424", font=("Malgun Gothic", 10, "bold"))
-    _rsz_size_lbl.place(relx=0.5, rely=0.5, anchor="center")
 
     def _on_edge_resize_start(event, edge: str) -> str:
         try:
@@ -1728,19 +1730,7 @@ def build_ui2_search_window(
                 ui_dragging_ref[0] = True
             wx, wy = int(win.winfo_x()), int(win.winfo_y())
             ww, wh = max(500, int(win.winfo_width() or 520)), max(62, int(win.winfo_height() or 330))
-            hwnd_rsz = 0
-            # [드드드득 울림 0% 근본 해결]: 드래그 도중 무거운 내부 그리드(outer) 레이아웃 재계산을 일시 분리하고
-            # 가벼운 단일 다크 오버레이 프레임만 표시하여 120fps 무떨림 리사이즈 수행!
-            try:
-                outer.pack_forget()
-                _rsz_size_lbl.config(text=f"{ww} × {wh}")
-                _rsz_overlay.place(x=0, y=0, relwidth=1.0, relheight=1.0)
-                _rsz_overlay.lift()
-                for _w_r, _ek, _pl in _all_rsz_handles:
-                    _w_r.lift()
-            except Exception:
-                pass
-            _rsz_state.update({"active": True, "edge": edge, "sx": int(event.x_root), "sy": int(event.y_root), "sw": ww, "sh": wh, "wx": wx, "wy": wy, "hwnd": hwnd_rsz, "last_ts": 0.0})
+            _rsz_state.update({"active": True, "edge": edge, "sx": int(event.x_root), "sy": int(event.y_root), "sw": ww, "sh": wh, "wx": wx, "wy": wy, "hwnd": 0, "last_ts": 0.0})
         except Exception:
             pass
         return "break"
@@ -1749,7 +1739,7 @@ def build_ui2_search_window(
         if not _rsz_state.get("active"):
             return "break"
         now_m = time.time()
-        if (now_m - float(_rsz_state.get("last_ts") or 0.0)) < 0.012:
+        if (now_m - float(_rsz_state.get("last_ts") or 0.0)) < 0.016:
             return "break"
         _rsz_state["last_ts"] = now_m
         try:
@@ -1789,7 +1779,6 @@ def build_ui2_search_window(
             st_state["pref_large_w"] = nw
             st_state["pref_large_h"] = nh
             st_state["user_pos"] = (nx, ny)
-            _rsz_size_lbl.config(text=f"{nw} × {nh}")
             win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
             if isinstance(win_rect_ref, list) and win_rect_ref:
                 win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
@@ -1806,13 +1795,6 @@ def build_ui2_search_window(
         is_hovered[0] = True
         if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
             ui_dragging_ref[0] = False
-        try:
-            _rsz_overlay.place_forget()
-            outer.pack(fill="both", expand=True)
-            for _w_r, _ek, _pl in _all_rsz_handles:
-                _w_r.lift()
-        except Exception:
-            pass
         nw = int(st_state.get("custom_w") or 900)
         nh = int(st_state.get("custom_h") or 580)
         _save_ui2_window_state("large", nw, nh)
@@ -2867,8 +2849,10 @@ def build_ui2_search_window(
             list_parent = tk.Frame(body_frame, bg="#0B1120")
             list_parent.pack(side="left", fill="both", expand=True)
         elif st_now == "large":
-            list_parent.grid_columnconfigure(0, weight=1, uniform="gcol")
-            list_parent.grid_columnconfigure(1, weight=1, uniform="gcol")
+            list_parent.grid_columnconfigure(0, weight=1)
+            list_parent.grid_columnconfigure(1, weight=1)
+            list_parent.bind("<Button-3>", lambda e: _show_context_menu(e, None))
+            list_parent.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
 
         pending_thumb_paths: list[str] = []
         for idx_c, rec in enumerate(candidates):
