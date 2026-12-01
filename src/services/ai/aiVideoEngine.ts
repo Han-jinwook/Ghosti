@@ -38,6 +38,7 @@ import {
   matchKoTokenInStems,
   matchKoreanOcrFuzzyToken,
   persistMediaCacheEntry,
+  stripCollisionKeySuffix,
   stripKoSearchParticle,
 } from './aiSharedRuntime';
 
@@ -230,27 +231,15 @@ export function formatVideoDurationText(sec: number): string {
 }
 
 const GENERIC_MEDIA_FOLDER_RX =
-  /^(?:내\s*pc|videos?|동영상|동영상\s*모음|\d{2}_.+|pictures|photos|사진|desktop|바탕\s*화면|downloads|다운로드|documents|문서|camera(?:\s*roll)?|dcim|movies|clips|test_photos|sample_photos_301|ghosti_test_corpus)$/i;
+  /^(?:내\s*pc|videos?|동영상|동영상\s*모음|\d{2}_.+|pictures|photos|사진|desktop|바탕\s*화면|downloads|다운로드|documents|문서|camera(?:\s*roll)?|dcim|movies|clips|test_photos|sample_photos_301|ghosti_test_corpus|(?:카카오톡|카톡|카카오워크|텔레그램|네이트온)\s*받은\s*파일|받은\s*파일)$/i;
 
 function deriveLocalVideoSemanticEnrichment(video: VideoSceneItem): {
   extraKeywords: string[];
   customSceneDesc?: string;
   phaseCaptions?: string[];
 } {
-  // 특정 파일명 하드코딩(편법) 0% — 실제 폴더명·제목에 사용자가 적은 순수 의미 단어만 정직하게 추출
+  // 특정 파일명 하드코딩(편법) 0% — 폴더명 오염 없이 실제 파일명·제목에 사용자가 적은 순수 의미 단어만 정직하게 추출
   const extra = new Set<string>();
-  const locParts = String(video.locationKo || '')
-    .split(/[·/\\|]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 2 && !GENERIC_MEDIA_FOLDER_RX.test(s));
-  for (const part of locParts) {
-    const cleaned = part.replace(/^\d{4,8}[_\-\s]?/, '').replace(/[_\-&]+/g, ' ').trim();
-    for (const tk of cleaned.split(/\s+/)) {
-      if (tk.length >= 2 && !/^\d+$/.test(tk) && !GENERIC_MEDIA_FOLDER_RX.test(tk)) {
-        extra.add(tk.toLowerCase());
-      }
-    }
-  }
   const stem = String(video.videoFileName || '')
     .replace(/\.[^.]+$/, '')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -895,40 +884,45 @@ export async function searchVideoSceneItemsAsync(
     }
   }
 
-  // 1) 로컬 Z-코어 화면 OCR 텍스트 검색 결과 병합 (1.2초 타임아웃 가드로 썸네일 추출 중에도 검색 지연 원천 차단)
-  try {
-    const ctrl = new AbortController();
-    const tId = setTimeout(() => ctrl.abort(), 1200);
-    const res = await fetch(getZCoreUrl('/__videos/search'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: q }),
-      signal: ctrl.signal,
-    }).finally(() => clearTimeout(tId));
-    if (res.ok) {
-      const json = await res.json();
-      if (json.ok && Array.isArray(json.videos)) {
-        for (const rawV of json.videos as VideoSceneItem[]) {
-          if (!rawV || rawV.isAllBlack) continue;
-          if (realFileNameSet.size > 0 && rawV.videoFileName && !realFileNameSet.has(rawV.videoFileName)) {
-            continue;
-          }
-          if (!String(rawV.id || '').startsWith('local_vid_') && realFileNameSet.size > 0) {
-            continue;
-          }
-          const v = normalizeLocalVideoSceneItem(rawV);
-          const k = v.videoFileName || v.id;
-          if (k && !lexicalByKey.has(k)) {
-            lexicalByKey.set(k, {
-              ...v,
-              matchedTimestamp: cleanVideoTimestampLabel(v.matchedTimestamp),
-            });
+  // 1) 로컬 Z-코어 화면 OCR 텍스트 검색 결과 병합:
+  //    프론트에서 이미 최신 로컬 영상 목록(fallbackVideos)을 모두 보유하고 있으면 searchVideoSceneItems가
+  //    폴더명·자동 설명('로컬 동영상 파일') 오염 없이 정밀 판정을 완료했으므로, 구버전 Z-코어 /__videos/search가
+  //    sceneDescription('... 로컬 동영상 파일')이나 폴더명('카카오워크 받은 파일') 때문에 전체 영상을 역주입하지 않도록 생략합니다.
+  if (nonBlackVideos.length === 0) {
+    try {
+      const ctrl = new AbortController();
+      const tId = setTimeout(() => ctrl.abort(), 1200);
+      const res = await fetch(getZCoreUrl('/__videos/search'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q }),
+        signal: ctrl.signal,
+      }).finally(() => clearTimeout(tId));
+      if (res.ok) {
+        const json = await res.json();
+        if (json.ok && Array.isArray(json.videos)) {
+          for (const rawV of json.videos as VideoSceneItem[]) {
+            if (!rawV || rawV.isAllBlack) continue;
+            if (realFileNameSet.size > 0 && rawV.videoFileName && !realFileNameSet.has(rawV.videoFileName)) {
+              continue;
+            }
+            if (!String(rawV.id || '').startsWith('local_vid_') && realFileNameSet.size > 0) {
+              continue;
+            }
+            const v = normalizeLocalVideoSceneItem(rawV);
+            const k = v.videoFileName || v.id;
+            if (k && !lexicalByKey.has(k)) {
+              lexicalByKey.set(k, {
+                ...v,
+                matchedTimestamp: cleanVideoTimestampLabel(v.matchedTimestamp),
+              });
+            }
           }
         }
       }
+    } catch {
+      /* OCR search optional */
     }
-  } catch {
-    /* OCR search optional */
   }
 
   // 2) [콜드 스타트 무누락 보장 + 멀티모달 768차원 비전 벡터(CSLS 허브니스 보정) & 연속 촬영 세션 결합]
@@ -1341,7 +1335,9 @@ export function searchVideoSceneItems(
 
   for (const vid of sourceVideos) {
     if (vid.isAllBlack) continue;
-    const videoFileStemRaw = String(vid.videoFileName || '').replace(/\.[^.]+$/, '');
+    const videoFileStemRaw = stripCollisionKeySuffix(
+      String(vid.videoFileName || '').replace(/\.[^.]+$/, '')
+    );
     const videoFileStems = extractKoStems(videoFileStemRaw);
     const isRealLocalVid = Boolean(
       (vid as any).filePath ||
@@ -1349,11 +1345,14 @@ export function searchVideoSceneItems(
         String(vid.id || '').startsWith('local_vid_') ||
         /로컬\s*동영상\s*파일/.test(String(vid.sceneDescription || ''))
     );
-    // 실제 로컬 동영상은 시스템 자동 템플릿 문구('... 로컬 동영상 파일 (12MB · 전체 길이 ...)') 및 폴더명(locationKo)을 제외하고
-    // 실제 파일명·제목·화면 OCR 텍스트로만 정밀 매칭!
+    // 실제 로컬 동영상은 시스템 자동 템플릿 문구('... 로컬 동영상 파일 (12MB · 전체 길이 ...)') 및 폴더명이 붙은 title('... (카카오워크 받은 파일)')과 locationKo를 제외하고
+    // 실제 파일명·화면 OCR 텍스트로만 정밀 매칭!
+    const safeTitle = isRealLocalVid
+      ? String(vid.title || '').replace(/\s*\([^()]*\)\s*$/, '').trim()
+      : vid.title || '';
     const safeSceneDesc = isRealLocalVid ? '' : vid.sceneDescription || '';
     const safeKeywords = isRealLocalVid ? '' : vid.keywords.join(' ');
-    const videoLevelRaw = `${vid.title || ''} ${videoFileStemRaw} ${safeSceneDesc} ${safeKeywords}`;
+    const videoLevelRaw = `${safeTitle} ${videoFileStemRaw} ${safeSceneDesc} ${safeKeywords}`;
     const videoOcrCorpus = String(vid.ocrFullText || '').toLowerCase();
     const hasVideoOcr = Boolean(vid.hasScreenOcrText || videoOcrCorpus);
     const defaultRepFrame = vid.timelineFrames[0];
@@ -1439,6 +1438,7 @@ export function searchVideoSceneItems(
 
     if (!bestFrame && !bestOcrLine) continue;
     const allFramesCorpus = vid.timelineFrames
+      .filter((f) => !isRealLocalVid || hasVideoOcr || String(f.frameId || '').startsWith('f_ocr_'))
       .map((f) => `${f.sceneCaption} ${f.keywords.join(' ')}`)
       .join(' ');
     const allOcrLinesCorpus = Array.isArray(vid.ocrLines)

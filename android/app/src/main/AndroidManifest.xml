@@ -129,7 +129,7 @@
         <!-- [Ghosti 3귀신] Android 공식 상단 빠른 설정 타일 1: 앱 안 열고 1탭으로 PC 최신 Ctrl+C 복사본 가져오기 -->
         <service
             android:name=".GhostiPcClipboardTileService"
-            android:label="PC 복사"
+            android:label="PC에서 가져오기"
             android:icon="@drawable/ic_stat_ghosti_clip"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">

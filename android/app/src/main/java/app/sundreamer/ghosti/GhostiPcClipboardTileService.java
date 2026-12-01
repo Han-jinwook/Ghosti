@@ -10,16 +10,16 @@ import android.service.quicksettings.TileService;
 import android.widget.Toast;
 
 /**
- * [Ghosti 3귀신] Android 공식 상단 빠른 설정 타일([PC 복사])
+ * [Ghosti 3귀신] Android 공식 상단 빠른 설정 타일([PC에서 가져오기])
  * - PC에서는 평소대로 Ctrl+C만 해두고, 스마트폰에서는 카톡·메모장을 나가지 않고(앱 오픈 0%)
- *   상단바를 살짝 내려 [PC 복사] 타일을 1탭하면 0.3초 만에 PC 최신 복사본을 폰 클립보드에 담아줍니다.
+ *   상단바를 살짝 내려 [PC에서 가져오기] 타일을 1탭하면 0.3초 만에 PC 최신 복사본을 폰 클립보드에 담아줍니다.
  */
 public class GhostiPcClipboardTileService extends TileService {
 
     @Override
     public void onStartListening() {
         super.onStartListening();
-        updateTileState(Tile.STATE_INACTIVE, "PC 복사");
+        updateTileState(Tile.STATE_INACTIVE, "PC에서 가져오기");
     }
 
     @Override
@@ -30,7 +30,7 @@ public class GhostiPcClipboardTileService extends TileService {
         new Thread(() -> {
             final String latestText = GhostiNativeClipboardSync.fetchLatestPcClipTextSync(getApplicationContext());
             mainHandler.post(() -> {
-                updateTileState(Tile.STATE_INACTIVE, "PC 복사");
+                updateTileState(Tile.STATE_INACTIVE, "PC에서 가져오기");
                 if (latestText == null || latestText.trim().isEmpty()) {
                     Toast.makeText(
                         getApplicationContext(),

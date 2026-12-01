@@ -638,7 +638,7 @@ public final class GhostiNativeClipboardSync {
     }
 
     /**
-     * [Ghosti 3귀신] Android 상단 빠른 설정 타일([PC 복사]) 1탭 전용:
+     * [Ghosti 3귀신] Android 상단 빠른 설정 타일([PC에서 가져오기]) 1탭 전용:
      * PC에서 평소대로 Ctrl+C 한 최신 클립보드 1건을 0.3초 만에 E2EE 복호화해 반환합니다.
      */
     public static String fetchLatestPcClipTextSync(Context ctx) {

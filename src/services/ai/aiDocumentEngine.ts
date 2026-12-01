@@ -8,6 +8,16 @@ import {
 
 export const LOCAL_DOCUMENT_FILES: LocalDocumentFile[] = [];
 
+const SYSTEM_BOILERPLATE_DOC_TEXT_RX =
+  /^\[[^\]]+\]\s*폴더에\s*보관된\s*.+?(?:로컬\s*문서\s*파일|클라우드\s*연동\s*문서|PDF\s*문서)입니다\.|^📦\s*\[[^\]]+\]\s*폴더의\s*압축파일\(/i;
+
+export function sanitizeSystemDocExtractedText(rawText: string | undefined | null): string {
+  const txt = String(rawText || '').trim();
+  if (!txt) return '';
+  if (SYSTEM_BOILERPLATE_DOC_TEXT_RX.test(txt)) return '';
+  return txt;
+}
+
 export const GDRIVE_SMART_DOC_ITEMS: LocalDocumentFile[] = [  {
     id: 'doc_1_주택임대차_표준계약서',
     fileName: '주택임대차_표준계약서_확정일자_사본.pdf',
@@ -239,6 +249,7 @@ export async function fetchIndexedDocumentsSafe(): Promise<{
           ...d,
           fileName: fname,
           ext: derivedExt,
+          extractedText: sanitizeSystemDocExtractedText(d.extractedText),
           deviceSource: (d.deviceSource || '내 PC 문서함').replace(/\s*\(test_docs\)/g, ''),
         });
       }
@@ -269,6 +280,7 @@ export async function searchLocalDocumentFilesAsync(
   const localScored = searchLocalDocumentFiles(q, fallbackDocs);
   const exactLocalHits = localScored.filter((d) => d.matchType !== 'SIMILAR');
   if (
+    fallbackDocs.length > 0 ||
     exactLocalHits.length > 0 ||
     !hasActiveGhostiLoginSession() ||
     !zCoreBridge.isConnected
@@ -364,10 +376,11 @@ export function searchLocalDocumentFiles(
       const fileNameStemRaw = String(doc.fileName || '').replace(/\.[^.]+$/, '');
       // 시스템 자동 배지(categoryBadge: '📄 로컬 문서 파일' 등)는 제외하고 실제 제목·파일명으로만 매칭
       const titleAndNameRaw = `${doc.title || ''} ${fileNameStemRaw} ${doc.fileName || ''}`;
-      // 실제 로컬 PC/구글드라이브 문서는 부모 폴더명이 섞인 keywords 대신 파일명·제목·실제 본문(extractedText)으로만 정밀 매칭!
+      // 실제 로컬 PC/구글드라이브 문서는 부모 폴더명이 섞인 keywords 및 시스템 자동 템플릿 문구('... 폴더에 보관된 ... 로컬 문서 파일입니다')를 제외하고
+      // 파일명·제목·실제 본문(extractedText)으로만 정밀 매칭!
       const isRealLocalDoc = Boolean(doc.path || String(doc.id || '').startsWith('local_doc_'));
       const kwTextRaw = isRealLocalDoc ? '' : (doc.keywords || []).join(' ');
-      const bodyTextRaw = doc.extractedText || '';
+      const bodyTextRaw = sanitizeSystemDocExtractedText(doc.extractedText);
       const corpusRaw = `${titleAndNameRaw} ${kwTextRaw} ${bodyTextRaw}`;
       const fileNameStems = extractKoStems(fileNameStemRaw);
       const titleStems = extractKoStems(titleAndNameRaw);

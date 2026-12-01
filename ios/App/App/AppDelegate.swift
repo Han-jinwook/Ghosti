@@ -326,13 +326,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
 #if canImport(AppIntents)
 /// [Ghosti 3귀신] Apple 공식 AppIntent (단축어 · 제어센터 · 뒷면 2번 탭 · 동작 버튼 지원)
-/// - PC에서 평소대로 Ctrl+C만 해두고, 아이폰에서는 앱을 열지 않고 제어센터/뒷면 2번 탭 1번으로
-///   PC 최신 복사본을 E2EE 복호화해 클립보드에 즉시 담아줍니다.
+/// - iOS 16+ 보안 샌드박스 정책상 백그라운드(openAppWhenRun=false)에서는 UIPasteboard.general 읽기/쓰기가
+///   OS에 의해 무음 차단되므로, openAppWhenRun=true로 포그라운드 권한을 즉시 확보해 PC最新 복사본을
+///   아이폰 클립보드에 100% 반영하고 상단 토스트까지 함께 띄웁니다.
 @available(iOS 16.0, *)
 struct PullPcClipboardIntent: AppIntent {
-    static var title: LocalizedStringResource = "PC 복사 가져오기"
+    static var title: LocalizedStringResource = "PC에서 가져오기"
     static var description = IntentDescription("연결된 내 PC에서 방금 복사(Ctrl+C)한 최신 글자를 가져와 아이폰 클립보드에 복사합니다.")
-    static var openAppWhenRun: Bool = false
+    static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let latestText: String? = await withCheckedContinuation { continuation in
@@ -348,6 +349,8 @@ struct PullPcClipboardIntent: AppIntent {
         }
         await MainActor.run {
             UIPasteboard.general.string = clean
+            UserDefaults.standard.set(clean, forKey: "ghosti_pending_push_copy_text")
+            AppDelegate.showFloatingCopiedToast()
         }
         let preview = clean.replacingOccurrences(of: "\n", with: " ")
         let shortPreview = preview.count > 36 ? String(preview.prefix(36)) + "…" : preview
@@ -362,14 +365,33 @@ struct PullPcClipboardIntent: AppIntent {
 struct SendToPcClipboardIntent: AppIntent {
     static var title: LocalizedStringResource = "PC로 보내기"
     static var description = IntentDescription("아이폰에 복사해 둔 최신 글자를 연결된 내 PC(Ctrl+V)로 바로 보냅니다.")
-    static var openAppWhenRun: Bool = false
+    static var openAppWhenRun: Bool = true
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        let clipText: String = await MainActor.run {
-            (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    @Parameter(
+        title: "보낼 글자 (비워두면 현재 복사된 글자 자동 전송)",
+        description: "단축어에서 클립보드나 입력 텍스트를 연결하거나, 비워두면 현재 아이폰 클립보드를 자동으로 읽어 전송합니다."
+    )
+    var inputText: String?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("PC로 보내기 (\(\.$inputText))")
+    }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let paramClean = (inputText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let clipText: String
+        if !paramClean.isEmpty {
+            clipText = paramClean
+        } else {
+            clipText = await MainActor.run {
+                (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
         guard !clipText.isEmpty else {
-            return .result(dialog: IntentDialog("보낼 복사 내용이 비어 있습니다. 먼저 글자를 복사해 주세요."))
+            return .result(
+                value: "",
+                dialog: IntentDialog("보낼 복사 내용이 비어 있습니다. 먼저 글자를 복사해 주세요.")
+            )
         }
         let nowIso = GhostKeySharedClipboardStore.formatIsoUtcNow()
         let entry = GhostKeyClipEntry(
@@ -387,9 +409,15 @@ struct SendToPcClipboardIntent: AppIntent {
         if ok {
             let preview = clipText.replacingOccurrences(of: "\n", with: " ")
             let shortPreview = preview.count > 36 ? String(preview.prefix(36)) + "…" : preview
-            return .result(dialog: IntentDialog("PC로 전송 완료: \(shortPreview)"))
+            return .result(
+                value: clipText,
+                dialog: IntentDialog("PC로 전송 완료: \(shortPreview)")
+            )
         }
-        return .result(dialog: IntentDialog("전송에 실패했습니다. 귀신같이 앱 로그인 상태를 확인해 주세요."))
+        return .result(
+            value: "",
+            dialog: IntentDialog("전송에 실패했습니다. 귀신같이 앱 로그인 상태를 확인해 주세요.")
+        )
     }
 }
 
@@ -399,11 +427,12 @@ struct GhostiAppShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: PullPcClipboardIntent(),
             phrases: [
+                "\(.applicationName) PC에서 가져오기",
                 "\(.applicationName) PC 복사 가져오기",
-                "\(.applicationName) 피씨 복사 가져오기",
-                "PC 복사 가져오기 \(.applicationName)"
+                "\(.applicationName) 피씨에서 가져오기",
+                "PC에서 가져오기 \(.applicationName)"
             ],
-            shortTitle: "PC 복사 가져오기",
+            shortTitle: "PC에서 가져오기",
             systemImageName: "doc.on.clipboard"
         )
         AppShortcut(

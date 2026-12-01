@@ -871,19 +871,26 @@ export async function loadInitialPhotoDataset(): Promise<{
     const isBrowserWebSaveOrTechFolder =
       rawFolderName.length > 0 &&
       (/(?:_files|_파일|\.files)$/i.test(rawFolderName) ||
-        /^(?:test_photos|sample_photos_301|ghosti_test_corpus|pictures|photos|desktop|downloads|documents|videos|ocam|앱오류|문서|사진|동영상|바탕\s*화면|바탕화면|다운로드|내\s*문서|내\s*사진|내\s*동영상|카카오톡\s*받은\s*파일|카톡받은파일|telegram\s*desktop|onedrive|icloud\s*photos|camera\s*roll|saved\s*pictures|screenshots|assets?|static|stage|staging|public|dist|build|images?|imgs?|media|res|resources?|cache|temp|tmp|files?|backup|백업|web|www|html|\d{2}_.+)$/i.test(
+        /^(?:test_photos|sample_photos_301|ghosti_test_corpus|pictures|photos|desktop|downloads|documents|videos|ocam|앱오류|문서|사진|동영상|바탕\s*화면|바탕화면|다운로드|내\s*문서|내\s*사진|내\s*동영상|(?:카카오톡|카톡|카카오워크|네이처|네이버|텔레그램|라인|위챗|슬랙|잔디|네이트온)\s*받은\s*파일|카톡받은파일|카카오워크받은파일|받은\s*파일|받은파일|telegram\s*desktop|onedrive|icloud\s*photos|camera\s*roll|saved\s*pictures|screenshots|assets?|static|stage|staging|public|dist|build|images?|imgs?|media|res|resources?|cache|temp|tmp|files?|backup|백업|web|www|html|\d{2}_.+)$/i.test(
           rawFolderName
         ));
+    const GENERIC_FOLDER_TOKEN_STOP = new Set([
+      '파일', '폴더', '문서', '사진', '동영상', '영상', '이미지', '자료', '사본', '백업',
+      '받은', '보낸', '받은파일', '보낸파일', '다운로드', '바탕화면', '바탕', '화면',
+      '카카오톡', '카톡', '카카오워크', '텔레그램', '네이트온', '메신저', '내문서', '내사진', '내동영상',
+    ]);
     if (rawFolderName && !isBrowserWebSaveOrTechFolder) {
       const cleanedFolder = rawFolderName
         .replace(/^\d{4,8}[_-]?/, '')
         .replace(/바탕\s+화면/g, '바탕화면')
-        .replace(/카카오톡\s+받은\s+파일/g, '카톡받은파일')
+        .replace(/(?:카카오톡|카톡|카카오워크|텔레그램|네이트온)\s*받은\s*파일/gi, ' ')
+        .replace(/받은\s*파일/g, ' ')
         .replace(/[_&-]+/g, ' ')
         .trim();
       for (const tk of cleanedFolder.split(/\s+/)) {
-        if (tk.length >= 2) {
-          folderTokens.push(tk);
+        const cleanTk = tk.trim();
+        if (cleanTk.length >= 2 && !GENERIC_FOLDER_TOKEN_STOP.has(cleanTk.toLowerCase())) {
+          folderTokens.push(cleanTk);
         }
       }
     }
@@ -1102,7 +1109,7 @@ const KO_PHOTO_SYNONYM_GROUPS: readonly (readonly string[])[] = [  ['강아지',
 
 const PHOTO_BOILERPLATE_TAG_RX = SHARED_PHOTO_BOILERPLATE_TAG_RX;
 const PHOTO_BOILERPLATE_LOC_RX =
-  /^(?:내\s*스마트폰.*|스마트폰\s*다운로드|스마트폰\s*사진첩.*|pc\s*로컬\s*폴더|camera|dcim|recents|all\s*photos|camera\s*roll|downloads?|pictures|photos|desktop|documents)$/i;
+  /^(?:내\s*스마트폰.*|스마트폰\s*다운로드|스마트폰\s*사진첩.*|pc\s*로컬\s*폴더|camera|dcim|recents|all\s*photos|camera\s*roll|downloads?|pictures|photos|desktop|documents|(?:카카오톡|카톡|카카오워크|텔레그램|네이트온)(?:\s*·\s*|\s+)받은(?:\s*·\s*|\s+)파일|받은(?:\s*·\s*|\s+)파일)$/i;
 
 function expandKoPhotoTokenVariants(token: string): string[] {
   const variants = new Set<string>([token]);
@@ -1400,22 +1407,31 @@ export async function executeTextSearch(
     const capEn = (photo.captionEn || '').toLowerCase();
     const isStaticCapPhoto = staticCaptionedPhotoIds.has(photo.id);
     const hasStaticVisualCaption = isStaticCapPhoto && Boolean(cap);
+    const folderNoiseForSearch = extractPhotoFolderNoiseTokens(photo);
     const kws = (photo.keywordsKo ?? [])
-      .filter((k) => k && !PHOTO_BOILERPLATE_TAG_RX.test(k) && k !== '내폰' && k !== '갤러리' && k !== '사진')
+      .filter(
+        (k) =>
+          k &&
+          !PHOTO_BOILERPLATE_TAG_RX.test(k) &&
+          !folderNoiseForSearch.has(k.trim().toLowerCase()) &&
+          k !== '내폰' &&
+          k !== '갤러리' &&
+          k !== '사진'
+      )
       .map((k) => k.toLowerCase());
     const ontoPrimary = (photo.ontologyPrimaryTags ?? [])
       .filter((k) => k && !PHOTO_BOILERPLATE_TAG_RX.test(k))
       .map((k) => k.toLowerCase());
     const ontoCaption = (photo.ontologyCaptionTags ?? []).map((k) => k.toLowerCase());
     const cleanTags = photo.tags
-      .filter((t) => !PHOTO_BOILERPLATE_TAG_RX.test(t))
+      .filter(
+        (t) =>
+          !PHOTO_BOILERPLATE_TAG_RX.test(t) &&
+          !folderNoiseForSearch.has(String(t || '').replace(/^#/, '').trim().toLowerCase())
+      )
       .map((t) => t.toLowerCase());
-    const cleanLoc =
-      photo.locationKo && !PHOTO_BOILERPLATE_LOC_RX.test(photo.locationKo.trim())
-        ? photo.locationKo
-        : '';
 
-    const tagAndKwText = `${cleanTags.join(' ')} ${kws.join(' ')} ${ontoPrimary.join(' ')} ${cleanLoc} ${photo.vaultCategoryLabel || ''}`.toLowerCase();
+    const tagAndKwText = `${cleanTags.join(' ')} ${kws.join(' ')} ${ontoPrimary.join(' ')} ${photo.vaultCategoryLabel || ''}`.toLowerCase();
     const fullText = `${tagAndKwText} ${cap} ${capEn}`.toLowerCase();
 
     // 2) 시맨틱 가드레일 (정적 AI 시각 캡션이 사전 생성된 코퍼스 사진에만 적용 — 캡션 미생성 실사진은 CSLS 보정 768차원 비전 벡터로 판정)

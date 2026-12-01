@@ -4150,7 +4150,7 @@ public class GhostiMobileCarePlugin extends Plugin {
 
     /**
      * [Ghosti 3귀신] Android 13+(API 33+) 공식 StatusBarManager.requestAddTileService로
-     * 상단 빠른 설정에 [PC 복사] 타일을 원탭 [추가] 팝업으로 바로 등록합니다.
+     * 상단 빠른 설정에 [PC에서 가져오기] / [PC로 보내기] 타일을 원탭 [추가] 팝업으로 바로 등록합니다.
      */
     @PluginMethod
     public void requestAddPcClipTile(PluginCall call) {
@@ -4169,7 +4169,7 @@ public class GhostiMobileCarePlugin extends Plugin {
                 android.app.StatusBarManager sbm = ctx.getSystemService(android.app.StatusBarManager.class);
                 if (sbm != null) {
                     Class<?> tileCls = isSend ? GhostiSendToPcTileService.class : GhostiPcClipboardTileService.class;
-                    String tileLabel = isSend ? "PC로 보내기" : "PC 복사";
+                    String tileLabel = isSend ? "PC로 보내기" : "PC에서 가져오기";
                     android.content.ComponentName cn = new android.content.ComponentName(ctx, tileCls);
                     android.graphics.drawable.Icon icon = android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_stat_ghosti_clip);
                     sbm.requestAddTileService(cn, tileLabel, icon, ctx.getMainExecutor(), resultCode -> {

@@ -43,7 +43,7 @@ export const DeviceIntegrationBeforeAfterShowcase: React.FC<
       beforeText:
         'PC에서 찾은 주소·링크·문구를 휴대폰으로 보내려다 보니 카톡 ‘나에게 보내기’ 대화창이 온갖 메모와 캡처로 뒤죽박죽 도배됩니다.',
       afterText:
-        'PC 웹 화면을 열 필요 없이 평소처럼 Ctrl+C만 해두세요. 카톡·메모 중에 안드로이드는 상단바 [PC 복사] 1탭, 아이폰은 제어센터·뒷면 2번 탭으로 앱을 열지 않고 바로 붙여넣습니다.',
+        'PC 웹 화면을 열 필요 없이 평소처럼 Ctrl+C만 해두세요. 카톡·메모 중에 안드로이드는 상단바 [PC에서 가져오기] 1탭, 아이폰은 제어센터·뒷면 2번 탭으로 바로 붙여넣습니다.',
     },
     isStoreAppMode
       ? {

@@ -332,12 +332,14 @@ export function confirmedCutsFor(c: FaceMemberCluster, st: PassportRegState): Ye
   const rejected = new Set(st.rejectedKeys);
   const rejectedPhotosForCluster = new Set(
     st.rejectedKeys
-      .filter((k) => k.startsWith(`${c.clusterId}::`))
+      .filter((k) => k.startsWith(`${c.clusterId}::`) || (st.selfClusterId && k.startsWith(`${st.selfClusterId}::`)))
       .map((k) => k.split('::')[1])
       .filter(Boolean)
   );
   const fromCluster = clusterCuts(c).filter((cut) => {
     const k = cutKey(c.clusterId, cut);
+    const pName = cut.representativePhoto || '';
+    if (pName && rejectedPhotosForCluster.has(pName)) return false;
     return confirmed.has(k) && !rejected.has(k);
   });
   const spanYears: 10 | 5 = c.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
@@ -349,15 +351,44 @@ export function confirmedCutsFor(c: FaceMemberCluster, st: PassportRegState): Ye
   const merged = [...fromCluster];
   for (const snap of st.confirmedSelfCuts) {
     const pName = snap.representativePhoto || '';
-    if (!pName || seen.has(pName) || rejectedPhotosForCluster.has(pName)) continue;
+    const snapKey = cutKey(c.clusterId, snap);
+    if (!pName || seen.has(pName) || rejectedPhotosForCluster.has(pName) || rejected.has(snapKey)) continue;
     seen.add(pName);
     merged.push(snap);
   }
-  return enforceTimelineBucketCap(
+  const capped = enforceTimelineBucketCap(
     merged.sort((a, b) => b.year - a.year),
     spanYears,
     anchorYear
   );
+  // ⭐️ [핵심 방어]: 구버전에서 6장 이상(예: 15장)이 confirmedKeys / confirmedSelfCuts에 잘못 누적되어 있을 때,
+  // 화면에 보이는 5장 중 1장을 지웠는데 뒤에 숨어 있던 6~15번째 사진(다른 인물 사진)이 5장으로 자동 재채움되는 현상을 원천 차단!
+  // 시기 바구니 상한(5장) 밖의 초과 잉여 컷이 감지되면 즉시 스토리지에서도 화면 표시분(capped)과 1:1 일치하도록 자동 정화합니다.
+  if (merged.length > capped.length) {
+    const allowedPhotoSet = new Set(capped.map((cut) => cut.representativePhoto).filter(Boolean));
+    const allowedKeySet = new Set(capped.map((cut) => cutKey(c.clusterId, cut)));
+    const cleanedConfirmedKeys = st.confirmedKeys.filter((k) => {
+      if (!k.startsWith(`${c.clusterId}::`)) return true;
+      const pPart = k.split('::')[1] || '';
+      return allowedKeySet.has(k) || (Boolean(pPart) && allowedPhotoSet.has(pPart));
+    });
+    const cleanedSelfCuts = (st.confirmedSelfCuts || []).filter(
+      (yc) => Boolean(yc.representativePhoto) && allowedPhotoSet.has(yc.representativePhoto)
+    );
+    try {
+      localStorage.setItem(
+        PASSPORT_REG_STATE_KEY,
+        JSON.stringify({
+          ...st,
+          confirmedKeys: cleanedConfirmedKeys,
+          confirmedSelfCuts: cleanedSelfCuts,
+        })
+      );
+    } catch {
+      /* ignore */
+    }
+  }
+  return capped;
 }
 
 export function findSelfCluster(st = loadPassportRegState()): FaceMemberCluster | null {
@@ -414,8 +445,13 @@ export function findSelfCluster(st = loadPassportRegState()): FaceMemberCluster 
   if (!found) return null;
   const hasConfirmed = confirmedCutsFor(found, st).length > 0;
   const hasPending = pendingCutsFor(found, st).length > 0;
-  // 유저가 직접 본인 얼굴로 고른 묶음은 확정 컷 또는 대기 컷이 1장이라도 있으면 그대로 본인 여권으로 유지
-  if (hasConfirmed || hasPending) return found;
+  // 아직 확정 등록 전(confirmedKeys=0)에 유저가 방금 본인 얼굴 후보로 클릭해 둔 초기 선택 상태만 대기 컷(hasPending)으로 유지하고,
+  // 이미 등록된 사진을 유저가 휴지통 버튼으로 지워서 확정 컷(hasConfirmed)이 0장이 된 경우에는 미등록 대기 컷 때문에 클러스터가 부활하지 않도록 null 반환!
+  if (hasConfirmed) return found;
+  const hasAnyEverConfirmedOrRejectedForSelf =
+    st.confirmedKeys.some((k) => k.startsWith(`${found!.clusterId}::`)) ||
+    st.rejectedKeys.some((k) => k.startsWith(`${found!.clusterId}::`));
+  if (!hasAnyEverConfirmedOrRejectedForSelf && hasPending) return found;
   return null;
 }
 
@@ -894,7 +930,11 @@ export async function registerManualSelfPassportPhotoFile(
         }
       }
     }
-    absorbedCuts.sort((a, b) => b.year - a.year);
+    const cappedFamCuts = enforceTimelineBucketCap(
+      absorbedCuts.sort((a, b) => b.year - a.year),
+      spanYearsFam === 5 ? 5 : 10,
+      anchorYearFam
+    );
     const targetClusterId =
       existingFamilyByName?.clusterId ||
       matchedSubClusters[0]?.clusterId ||
@@ -943,7 +983,7 @@ export async function registerManualSelfPassportPhotoFile(
       avatarUrl: extracted.avatarDataUrl,
       cropUrl: extracted.avatarDataUrl,
       boundingBox: extracted.boundingBox,
-      yearlyBestCuts: absorbedCuts,
+      yearlyBestCuts: cappedFamCuts,
       matchedPhotoCount: Math.max(1, mergedMatchedFilesList.length),
       matchedPhotoFiles: mergedMatchedFilesList,
       seedVecPreview: finalVec,
@@ -964,10 +1004,10 @@ export async function registerManualSelfPassportPhotoFile(
     const nextConfirmedKeys = new Set(
       (st.confirmedKeys || []).filter((k) => {
         const cid = k.split('::')[0];
-        return !absorbedClusterIds.has(cid) || cid === targetClusterId;
+        return !absorbedClusterIds.has(cid);
       })
     );
-    for (const cut of absorbedCuts) {
+    for (const cut of cappedFamCuts) {
       nextConfirmedKeys.add(cutKey(targetClusterId, cut));
     }
     saveGhostPassportBook(upsertPassportMember(book, familyName));
@@ -1098,7 +1138,11 @@ export async function registerManualSelfPassportPhotoFile(
       }
     }
   }
-  absorbedCuts.sort((a, b) => b.year - a.year);
+  const cappedAbsorbedCuts = enforceTimelineBucketCap(
+    absorbedCuts.sort((a, b) => b.year - a.year),
+    spanYearsSelf === 5 ? 5 : 10,
+    anchorYearSelf
+  );
 
   const targetClusterId =
     existingSelf?.clusterId ||
@@ -1150,7 +1194,7 @@ export async function registerManualSelfPassportPhotoFile(
     avatarUrl: extracted.avatarDataUrl,
     cropUrl: extracted.avatarDataUrl,
     boundingBox: extracted.boundingBox,
-    yearlyBestCuts: absorbedCuts,
+    yearlyBestCuts: cappedAbsorbedCuts,
     matchedPhotoCount: Math.max(1, mergedMatchedFilesList.length),
     matchedPhotoFiles: mergedMatchedFilesList,
     seedVecPreview: finalVec,
@@ -1175,10 +1219,10 @@ export async function registerManualSelfPassportPhotoFile(
   const nextConfirmedKeys = new Set(
     (st.confirmedKeys || []).filter((k) => {
       const cid = k.split('::')[0];
-      return !absorbedClusterIds.has(cid) || cid === targetClusterId;
+      return !absorbedClusterIds.has(cid);
     })
   );
-  for (const cut of absorbedCuts) {
+  for (const cut of cappedAbsorbedCuts) {
     nextConfirmedKeys.add(cutKey(targetClusterId, cut));
   }
   const nextRejectedKeys = (st.rejectedKeys || []).filter(
@@ -1200,7 +1244,7 @@ export async function registerManualSelfPassportPhotoFile(
     selfClusterId: targetClusterId,
     firstOfferShown: true,
     confirmedKeys: Array.from(nextConfirmedKeys),
-    confirmedSelfCuts: absorbedCuts,
+    confirmedSelfCuts: cappedAbsorbedCuts,
     rejectedKeys: nextRejectedKeys,
     dismissedClusterIds: (st.dismissedClusterIds || []).filter((id) => !absorbedClusterIds.has(id)),
     lastPromptedSeq: st.activitySeq,
@@ -1814,7 +1858,16 @@ export async function submitPassportRegistration(
           seenSelfPhotos.add(ac.representativePhoto);
           mergedSelfCuts.push(ac);
         }
-        nextConfirmedSelfCuts = mergedSelfCuts.sort((a, b) => b.year - a.year);
+        const targetSpanYears: 10 | 5 = targetCluster?.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
+        const targetAnchorYear =
+          targetCluster?.timelineBucket?.anchorCreationYear ||
+          targetCluster?.representativeYear ||
+          new Date().getFullYear();
+        nextConfirmedSelfCuts = enforceTimelineBucketCap(
+          mergedSelfCuts.sort((a, b) => b.year - a.year),
+          targetSpanYears,
+          targetAnchorYear
+        );
       }
 
       st = {
@@ -1894,10 +1947,28 @@ export async function submitPassportRegistration(
         seenSelfPhotos.add(ac.representativePhoto);
         mergedSelfCuts.push(ac);
       }
+      const selfClusterObj = useSaySeeStore.getState().faceClusters.find((c) => c.clusterId === p.clusterId);
+      const selfSpanYears: 10 | 5 = selfClusterObj?.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
+      const selfAnchorYear =
+        selfClusterObj?.timelineBucket?.anchorCreationYear ||
+        selfClusterObj?.representativeYear ||
+        new Date().getFullYear();
+      const cappedSelfCuts = enforceTimelineBucketCap(
+        mergedSelfCuts.sort((a, b) => b.year - a.year),
+        selfSpanYears,
+        selfAnchorYear
+      );
+      const allowedSelfKeys = new Set(cappedSelfCuts.map((c) => cutKey(p.clusterId, c)));
+      const allowedSelfPhotos = new Set(cappedSelfCuts.map((c) => c.representativePhoto).filter(Boolean));
       st = {
         ...st,
         selfClusterId: p.clusterId,
-        confirmedSelfCuts: mergedSelfCuts.sort((a, b) => b.year - a.year),
+        confirmedKeys: Array.from(confirmedKeys).filter((k) => {
+          if (!k.startsWith(`${p.clusterId}::`)) return true;
+          const pPart = k.split('::')[1] || '';
+          return allowedSelfKeys.has(k) || (Boolean(pPart) && allowedSelfPhotos.has(pPart));
+        }),
+        confirmedSelfCuts: cappedSelfCuts,
       };
       registered += p.acceptedCuts.length || (safeRealName ? 1 : 0);
     } else if (p.acceptedCuts.length > 0) {
@@ -1995,25 +2066,75 @@ export function clearSelfClusterPick(): void {
 /** 프로필 ➔ 여권: 사진 1장 지우기 (지운 사진은 다시 추천하지 않음, 만약 내 얼굴 인식키의 모든 사진을 지웠다면 다시 얼굴을 고를 수 있도록 본인 선택 상태를 초기화) */
 export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): void {
   const st = loadPassportRegState();
+  const selfCluster = findSelfCluster(st);
+  const isDeletingSelf =
+    clusterId === st.selfClusterId ||
+    clusterId === 'self' ||
+    (selfCluster !== null && clusterId === selfCluster.clusterId);
+
+  // ⭐️ 삭제 직전 현재 화면에 실제로 표시되고 있던 확정 사진 목록(최대 5장/시기)만 기준으로 삼고,
+  //    구버전 스토리지에 숨어 있던 6~15번째 초과/타인 컷이 빈자리를 타고 자동으로 기어 올라오는 버그를 100% 원천 차단!
+  const visibleSelfCutsBefore = isDeletingSelf
+    ? selfCluster
+      ? confirmedCutsFor(selfCluster, st)
+      : enforceTimelineBucketCap([...(st.confirmedSelfCuts || [])].sort((a, b) => b.year - a.year), 10)
+    : [];
+
   const k = cutKey(clusterId, cut);
   const photoName = cut.representativePhoto || '';
-  const nextConfirmed = st.confirmedKeys.filter(
-    (x) => x !== k && !(photoName && st.selfClusterId && x === `${st.selfClusterId}::${photoName}`)
-  );
-  const nextSelfCuts = (st.confirmedSelfCuts || []).filter(
-    (yc) => yc.representativePhoto !== photoName || (!photoName && yc.year !== cut.year)
-  );
+  const deletedKeySet = new Set<string>([
+    k,
+    ...(photoName && st.selfClusterId ? [`${st.selfClusterId}::${photoName}`] : []),
+    ...(photoName && selfCluster ? [`${selfCluster.clusterId}::${photoName}`] : []),
+  ]);
+
+  let nextSelfCuts: YearlyFaceBestCut[];
+  let nextConfirmed: string[];
+  const extraHiddenRejected: string[] = [];
+
+  if (isDeletingSelf) {
+    nextSelfCuts = visibleSelfCutsBefore.filter(
+      (yc) => yc.representativePhoto !== photoName && (!photoName ? yc.year !== cut.year : true)
+    );
+    const remainingAllowedPhotos = new Set(nextSelfCuts.map((yc) => yc.representativePhoto).filter(Boolean));
+    const remainingAllowedSuffixes = new Set(
+      nextSelfCuts.map((yc) => yc.representativePhoto || `y${yc.year}`).filter(Boolean)
+    );
+    const selfIdPrefixes = new Set(
+      [clusterId, st.selfClusterId, selfCluster?.clusterId].filter(Boolean) as string[]
+    );
+    nextConfirmed = [];
+    for (const x of st.confirmedKeys) {
+      const [cid, pPart] = x.split('::');
+      if (selfIdPrefixes.has(cid)) {
+        if (!deletedKeySet.has(x) && pPart && (remainingAllowedPhotos.has(pPart) || remainingAllowedSuffixes.has(pPart))) {
+          nextConfirmed.push(x);
+        } else if (pPart) {
+          extraHiddenRejected.push(x);
+        }
+      } else if (!deletedKeySet.has(x)) {
+        nextConfirmed.push(x);
+      }
+    }
+  } else {
+    nextConfirmed = st.confirmedKeys.filter((x) => !deletedKeySet.has(x));
+    nextSelfCuts = (st.confirmedSelfCuts || []).filter(
+      (yc) => yc.representativePhoto !== photoName || (!photoName && yc.year !== cut.year)
+    );
+  }
+
   const nextRejected = Array.from(
     new Set([
       ...st.rejectedKeys,
-      k,
-      ...(photoName && st.selfClusterId ? [`${st.selfClusterId}::${photoName}`] : []),
+      ...Array.from(deletedKeySet),
+      ...extraHiddenRejected,
     ])
   );
-  const isDeletingSelf = clusterId === st.selfClusterId || clusterId === 'self';
-  const remainingSelfConfirmed =
-    nextConfirmed.filter((x) => st.selfClusterId && x.startsWith(`${st.selfClusterId}::`)).length +
-    nextSelfCuts.length;
+
+  const remainingSelfConfirmed = isDeletingSelf
+    ? nextSelfCuts.length
+    : nextConfirmed.filter((x) => st.selfClusterId && x.startsWith(`${st.selfClusterId}::`)).length +
+      nextSelfCuts.length;
   const shouldResetSelfPick = isDeletingSelf && remainingSelfConfirmed === 0;
   if (shouldResetSelfPick) {
     try {
@@ -2030,7 +2151,17 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
     confirmedSelfCuts: shouldResetSelfPick ? [] : nextSelfCuts,
     rejectedKeys: nextRejected,
   });
-  if (cut.representativePhoto) removeCutsFromCluster(clusterId, [cut.representativePhoto]);
+  if (cut.representativePhoto) {
+    removeCutsFromCluster(clusterId, [cut.representativePhoto]);
+    if (isDeletingSelf && selfCluster && selfCluster.clusterId !== clusterId) {
+      removeCutsFromCluster(selfCluster.clusterId, [cut.representativePhoto]);
+    }
+    // 숨어 있던 초과 잉여 컷들도 클러스터에서 함께 정리하여 재등장 원천 차단
+    if (extraHiddenRejected.length > 0) {
+      const hiddenPhotos = extraHiddenRejected.map((rk) => rk.split('::')[1]).filter(Boolean);
+      removeCutsFromCluster(selfCluster?.clusterId || clusterId, hiddenPhotos);
+    }
+  }
 }
 
 /** 프로필 ➔ 여권: 이름(실명) 수정 — 별명은 그대로 함께 묶임 */

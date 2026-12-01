@@ -344,7 +344,7 @@ export const SHOWROOM_BEFORE_AFTER_MENU_CASES: ShowroomBeforeAfterMenuCase[] = [
     ],
     afterItems: [
       '폰 ➔ PC 무화면 1탭 직송: 폰에서 글자 복사 후 Android 상단바 [PC로 보내기] 1탭 · iPhone 제어센터/뒷면 2번 탭(사진·스크린샷 [공유 ➔ 귀신같이] 2탭)이면 앱 화면도 안 열리고 0.3초 만에 PC Ctrl+V에 즉시 장착',
-      'PC ➔ 폰 1탭 복사: PC에서 Ctrl+C만 눌러두면 끝! 폰 상단바 [PC 복사] 1탭 · iPhone 제어센터/뒷면 2번 탭으로 앱을 열지 않고 바로 붙여넣기',
+      'PC ➔ 폰 1탭 복사: PC에서 Ctrl+C만 눌러두면 끝! 폰 상단바 [PC에서 가져오기] 1탭 · iPhone 제어센터/뒷면 2번 탭으로 바로 붙여넣기',
       '외출 중에도 스마트폰에서 "견적서" 검색 한 번이면 사무실 PC 하드와 연결된 클라우드 드라이브 파일까지 1초 원격 확인',
     ],
     hookLine: "“아직도 카톡 '나에게 보내기'로 사진·글자 옮기세요? 공유 2번만 누르면 앱도 안 열리고 PC Ctrl+V에 바로 꽂힙니다!”",
