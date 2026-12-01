@@ -25,6 +25,10 @@ import {
   useCustomFamilyRoomSlots,
 } from '../free_photo_share/customFamilyRoomSlots';
 import {
+  getPhotoShareTheme,
+  PHOTO_SHARE_THEMES,
+} from '../free_photo_share/photoShareTheme';
+import {
   getEffectiveLatestZCoreVersion,
   isZCoreOutdated,
   zCoreBridge,
@@ -440,13 +444,6 @@ export const DesktopSidebarContainer: React.FC<{
           const subWrapClass =
             'ml-4 pl-2.5 border-l-2 border-slate-200/90 flex flex-col gap-1 py-1 mt-0.5';
 
-          const subBtnClass = (active: boolean) =>
-            `group w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] flex items-center justify-between gap-1.5 transition-all cursor-pointer border ${
-              active
-                ? 'bg-white text-slate-900 border-slate-300 border-l-[3.5px] border-l-[#EA580C] font-extrabold shadow-2xs'
-                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-white/70 font-semibold'
-            }`;
-
           const isTrialActive =
             superpowerStatus?.trial_status &&
             superpowerStatus.trial_status !== 'NOT_STARTED' &&
@@ -558,6 +555,7 @@ export const DesktopSidebarContainer: React.FC<{
                       ] as const
                     ).map((sub) => {
                       const subActive = activeLoungeType === sub.id;
+                      const subTheme = PHOTO_SHARE_THEMES[sub.id];
                       return (
                         <button
                           key={sub.id}
@@ -571,15 +569,27 @@ export const DesktopSidebarContainer: React.FC<{
                             if (isMobileDrawer) setIsMobileDrawerOpen(false);
                             restorePhotoShareScroll();
                           }}
-                          className={subBtnClass(subActive)}
+                          className={`group w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] flex items-center justify-between gap-1.5 transition-all cursor-pointer ${
+                            subActive
+                              ? subTheme.sidebarActiveText
+                              : 'text-slate-500 hover:text-slate-800 hover:bg-white/60 font-semibold'
+                          }`}
                         >
                           <span className="flex items-center gap-2">
                             <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                subActive ? 'bg-[#EA580C]' : 'bg-slate-300'
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${
+                                subActive ? subTheme.sidebarActiveDot : 'bg-slate-300 group-hover:bg-slate-400'
                               }`}
                             />
-                            <span>{sub.label}</span>
+                            <span
+                              className={
+                                subActive
+                                  ? subTheme.sidebarActiveUnderline
+                                  : 'border-b-[2.5px] border-transparent pb-0.5'
+                              }
+                            >
+                              {sub.label}
+                            </span>
                           </span>
                         </button>
                       );
@@ -902,23 +912,22 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
           <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pt-5 pb-1 flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
-                {isSharedPhotoLoungeHeader && !hasAnySharedRoomActivity ? (
-                  <button
-                    type="button"
-                    data-create-shared-room={activeLoungeType}
-                    onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                    className="px-3.5 py-1.5 rounded-lg text-[12.5px] font-semibold border bg-teal-600 hover:bg-teal-700 text-white border-teal-700 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs inline-flex items-center gap-1.5"
-                  >
-                    <span>
-                      {activeLoungeType === 'family'
-                        ? '가족방 만들기'
-                        : activeLoungeType === 'club'
-                        ? '모임/동호회방 만들기'
-                        : '동창회방 만들기'}
-                    </span>
-                    <span className="text-[14px] font-bold leading-none">+</span>
-                  </button>
-                ) : activeLoungeType === 'family' ? (
+                {isSharedPhotoLoungeHeader && !hasAnySharedRoomActivity ? (() => {
+                  const activeTheme = getPhotoShareTheme(activeLoungeType);
+                  return (
+                    <button
+                      type="button"
+                      data-create-shared-room={activeLoungeType}
+                      onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                      className={`px-3.5 py-1.5 rounded-xl text-[12.5px] font-bold border transition-all shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-2 active:scale-[0.98] ${activeTheme.createBtn}`}
+                    >
+                      <span>{activeTheme.createLabel}</span>
+                      <span className="w-4.5 h-4.5 rounded-full bg-white/20 flex items-center justify-center text-[13px] font-extrabold leading-none">
+                        +
+                      </span>
+                    </button>
+                  );
+                })() : activeLoungeType === 'family' ? (
                   <>
                     {familyRoomSlots.map((slot) => {
                       const roomActive =
@@ -935,7 +944,7 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                           }}
                           className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs ${
                             roomActive
-                              ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                              ? PHOTO_SHARE_THEMES.family.activeTab
                               : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                           }`}
                         >
@@ -968,7 +977,9 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                     }}
                     className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors cursor-pointer shadow-2xs ${
                       !activeJoinedRoomMeta && desktopTab === 'dashboard'
-                        ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                        ? activeLoungeType === 'work'
+                          ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                          : getPhotoShareTheme(activeLoungeType).activeTab
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >

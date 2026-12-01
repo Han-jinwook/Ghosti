@@ -58,6 +58,7 @@ import {
   AddFamilyRoomModal,
   useCustomFamilyRoomSlots,
 } from '../domains/free_photo_share/customFamilyRoomSlots';
+import { getPhotoShareTheme } from '../domains/free_photo_share/photoShareTheme';
 
 type MainMenuId = 'personal' | 'photo_share' | 'work';
 
@@ -764,6 +765,7 @@ export const MobileAppView: React.FC = () => {
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                     {PHOTO_SHARE_GROUPS.map((group) => {
                       const groupActive = !activeJoinedRoomMeta && activeLoungeType === group.id;
+                      const groupTheme = getPhotoShareTheme(group.id);
                       return (
                         <button
                           key={group.id}
@@ -775,7 +777,7 @@ export const MobileAppView: React.FC = () => {
                           }}
                           className={`px-2.5 py-1 rounded-lg border text-[11.5px] shrink-0 whitespace-nowrap transition-colors outline-none cursor-pointer ${
                             groupActive
-                              ? 'bg-teal-600 border-teal-600 text-white font-semibold'
+                              ? groupTheme.mobileActivePill
                               : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 font-medium'
                           }`}
                         >
@@ -792,23 +794,22 @@ export const MobileAppView: React.FC = () => {
                       {!activeJoinedRoomMeta &&
                       !activeSharedRoomId &&
                       !isGuestPreviewMode &&
-                      searchResults.length === 0 ? (
-                        <button
-                          type="button"
-                          data-create-shared-room={activeLoungeType}
-                          onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                          className="px-3 py-1 rounded-md border bg-teal-600 border-teal-600 text-white text-[11.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <span>
-                            {activeLoungeType === 'family'
-                              ? '가족방 만들기'
-                              : activeLoungeType === 'club'
-                              ? '모임/동호회방 만들기'
-                              : '동창회방 만들기'}
-                          </span>
-                          <span className="text-[13px] font-bold leading-none">+</span>
-                        </button>
-                      ) : activeLoungeType === 'family' ? (
+                      searchResults.length === 0 ? (() => {
+                        const activeTheme = getPhotoShareTheme(activeLoungeType);
+                        return (
+                          <button
+                            type="button"
+                            data-create-shared-room={activeLoungeType}
+                            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                            className={`px-3 py-1 rounded-lg border text-[11.5px] font-bold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
+                          >
+                            <span>{activeTheme.createLabel}</span>
+                            <span className="w-4 h-4 rounded-full bg-white/20 flex items-center justify-center text-[12px] font-extrabold leading-none">
+                              +
+                            </span>
+                          </button>
+                        );
+                      })() : activeLoungeType === 'family' ? (
                         <>
                           <span className="text-[11px] font-semibold text-slate-500 shrink-0 whitespace-nowrap">
                             내 가족방
@@ -937,6 +938,7 @@ export const MobileAppView: React.FC = () => {
               <div className="flex items-center gap-1 shrink-0">
                 {PHOTO_SHARE_GROUPS.map((group) => {
                   const groupActive = !activeJoinedRoomMeta && activeLoungeType === group.id;
+                  const groupTheme = getPhotoShareTheme(group.id);
                   return (
                     <button
                       key={group.id}
@@ -948,7 +950,7 @@ export const MobileAppView: React.FC = () => {
                       }}
                       className={`px-2 py-1 rounded-md border text-[11px] shrink-0 whitespace-nowrap cursor-pointer ${
                         groupActive
-                          ? 'bg-teal-600 border-teal-600 text-white font-semibold'
+                          ? groupTheme.mobileActivePill
                           : 'bg-white border-slate-200 text-slate-600 font-medium'
                       }`}
                     >
@@ -962,25 +964,24 @@ export const MobileAppView: React.FC = () => {
                   !activeJoinedRoomMeta &&
                   !activeSharedRoomId &&
                   !isGuestPreviewMode &&
-                  searchResults.length === 0 ? (
-                    <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
-                      <button
-                        type="button"
-                        data-create-shared-room={activeLoungeType}
-                        onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                        className="px-2.5 py-0.5 rounded-md border bg-teal-600 border-teal-600 text-white text-[10.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <span>
-                          {activeLoungeType === 'family'
-                            ? '가족방 만들기'
-                            : activeLoungeType === 'club'
-                            ? '모임/동호회방 만들기'
-                            : '동창회방 만들기'}
-                        </span>
-                        <span className="text-[12px] font-bold leading-none">+</span>
-                      </button>
-                    </div>
-                  ) : activeLoungeType === 'family' ? (
+                  searchResults.length === 0 ? (() => {
+                    const activeTheme = getPhotoShareTheme(activeLoungeType);
+                    return (
+                      <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
+                        <button
+                          type="button"
+                          data-create-shared-room={activeLoungeType}
+                          onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                          className={`px-2.5 py-0.5 rounded-lg border text-[10.5px] font-bold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
+                        >
+                          <span>{activeTheme.createLabel}</span>
+                          <span className="w-3.5 h-3.5 rounded-full bg-white/20 flex items-center justify-center text-[11px] font-extrabold leading-none">
+                            +
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })() : activeLoungeType === 'family' ? (
                     <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
                       {familyRoomSlots.map((room) => {
                         const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
