@@ -22,6 +22,7 @@ import {
   clearActiveWorkRoomInviteMeta,
   clearCachedHostTunnelEndpoint,
   clearCachedJoinedWorkRoomMeta,
+  clearCachedMyWorkRoomMeta,
   clearPendingKickedWorkRoomNotice,
   clearPendingWorkSeatLimitNotice,
   connectWorkRoomRealtimeChannel,
@@ -47,6 +48,7 @@ import {
   markPendingInvitedVaultPurge,
   mountWorkSDriveNative,
   normalizeWorkTombstoneMap,
+  notifyWorkRoomSyncSignal,
   openGhostSearchForWorkSDrive,
   promoteBackupPcToMasterOnServer,
   pullSyncRemoteWorkFilesToLocalSDrive,
@@ -790,7 +792,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     setSeatLimitExceededNotice(readPendingWorkSeatLimitNotice(effectiveEmail));
     const cachedHostMeta = readCachedMyWorkRoomMeta(effectiveEmail);
     const cachedJoinedMeta = readCachedJoinedWorkRoomMeta(effectiveEmail);
-    if (cachedJoinedMeta && !cachedJoinedMeta.isHost && !cachedHostMeta) {
+    if (cachedJoinedMeta && !cachedJoinedMeta.isHost) {
       setJoinedInvitedRoom(cachedJoinedMeta);
       setMyRoomRole(cachedJoinedMeta.role);
       setRoomSeatLimit(cachedJoinedMeta.seatLimit || 5);
@@ -804,7 +806,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
       setMyRoomRole('host');
       setRemoteRoomLockReason(null);
     }
-    const nextRoomId = cachedHostMeta?.roomId || cachedJoinedMeta?.roomId || '';
+    const nextRoomId =
+      (cachedJoinedMeta && !cachedJoinedMeta.isHost ? cachedJoinedMeta.roomId : '') ||
+      cachedHostMeta?.roomId ||
+      '';
     setActiveWorkRoomId(nextRoomId);
     setServerMembers(
       nextRoomId && effectiveEmail ? readCachedServerMembers(nextRoomId, effectiveEmail) : []
@@ -921,17 +926,33 @@ export const WorkLoungeB2BHub: React.FC = () => {
             return;
           }
         }
-        // 본인 구독 업무방이 없거나(팀원 계정) 아직 활성 방이 없으면 초대받은 팀원방을 최우선 복원
-        if (invitedRoom && (!isOwnWorkUnlocked || !curRoomId || curRoomId === invitedRoom.roomId)) {
+        const hasOwnUnlockedHostedRoom = Boolean(
+          hostedRoom && (hostedRoom.ownerUnlocked || isOwnWorkUnlocked)
+        );
+        const cachedJoinedNow = readCachedJoinedWorkRoomMeta(resolvedEmail);
+        const preferInvitedRoom = Boolean(
+          invitedRoom &&
+            ((inviteMeta.hasWorkInvite && inviteMeta.roomId === invitedRoom.roomId) ||
+              !hasOwnUnlockedHostedRoom ||
+              curRoomId === invitedRoom.roomId ||
+              cachedJoinedNow?.roomId === invitedRoom.roomId)
+        );
+        // 초대 수락 이력이 명시된 팀원 PC는 방장방에 고정하고, 본인 해금 업무방을 가진 방장 PC(3호컴·방장 모바일 앱)는 과거 초대방에 절대 납치되지 않음!
+        if (preferInvitedRoom && invitedRoom) {
           setJoinedInvitedRoom((prev) =>
             isSameJoinedWorkRoomSummary(prev, invitedRoom) ? prev : invitedRoom
           );
           saveCachedJoinedWorkRoomMeta(invitedRoom, resolvedEmail);
+          clearCachedMyWorkRoomMeta(resolvedEmail);
           if (inviteMeta.hasWorkInvite && inviteMeta.roomId === invitedRoom.roomId) {
             clearActiveWorkRoomInviteMeta();
           }
           if (curRoomId !== invitedRoom.roomId) {
             setActiveWorkRoomId(invitedRoom.roomId);
+            const cachedPreview = loadCachedWorkRoomPreviewSync(invitedRoom.roomId, resolvedEmail);
+            if (cachedPreview.length > 0) {
+              setRemoteDocs((prev) => (prev.length > 0 ? prev : cachedPreview));
+            }
           }
           setMyRoomRole(invitedRoom.role);
           setRoomSeatLimit(invitedRoom.seatLimit || 5);
@@ -968,8 +989,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
               invitedRoom.hostTunnel.tunnelUrl,
               invitedRoom.hostTunnel.accessKey
             ).then((fromTunnel) => {
-              if (!cancelled && fromTunnel.ok) {
+              if (cancelled) return;
+              if (fromTunnel.ok) {
                 setHasLiveTunnelSnapshot(true);
+                setHasCompletedFirstDocsFetch(true);
                 setRemoteDocs((prev) => (areWorkDocsEqual(prev, fromTunnel.docs) ? prev : fromTunnel.docs));
                 mergeAndPersistTombstones(fromTunnel.deletedTombstones);
                 void cacheWorkRoomPreviewLocally(
@@ -977,12 +1000,18 @@ export const WorkLoungeB2BHub: React.FC = () => {
                   fromTunnel.docs,
                   resolvedEmail
                 );
+              } else {
+                void notifyWorkRoomSyncSignal(invitedRoom.roomId, 'request_fresh_tunnel');
+                window.setTimeout(() => {
+                  if (!cancelled) void resolveCleanHostTunnelRefresh(invitedRoom.roomId);
+                }, 1300);
               }
             });
           }
           return;
         }
         if (hostedRoom) {
+          setJoinedInvitedRoom(null);
           setServerHostedRoomUnlocked(Boolean(hostedRoom.ownerUnlocked));
           // 미개통(WORK_SUBSCRIPTION_REQUIRED) 또는 모바일 비활성 방장 껍데기 방은 복원하지 않고 '참여 중인 업무 공유방 없음'으로 유지
           if (!hostedRoom.ownerUnlocked && (hostedRoom.lockReason !== 'WORK_TRIAL_EXPIRED' || isMobileOrStore)) {
@@ -1006,6 +1035,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
           );
           if (curRoomId !== hostedRoom.roomId) {
             setActiveWorkRoomId(hostedRoom.roomId);
+            const cachedPreview = loadCachedWorkRoomPreviewSync(hostedRoom.roomId, resolvedEmail);
+            if (cachedPreview.length > 0) {
+              setRemoteDocs((prev) => (prev.length > 0 ? prev : cachedPreview));
+            }
           }
           setMyRoomRole('host');
           setRoomSeatLimit(hostedRoom.seatLimit || 5);
@@ -1046,8 +1079,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
               hostedRoom.hostTunnel.tunnelUrl,
               hostedRoom.hostTunnel.accessKey
             ).then((fromTunnel) => {
-              if (!cancelled && fromTunnel.ok) {
+              if (cancelled) return;
+              if (fromTunnel.ok) {
                 setHasLiveTunnelSnapshot(true);
+                setHasCompletedFirstDocsFetch(true);
                 setRemoteDocs((prev) => (areWorkDocsEqual(prev, fromTunnel.docs) ? prev : fromTunnel.docs));
                 mergeAndPersistTombstones(fromTunnel.deletedTombstones);
                 void cacheWorkRoomPreviewLocally(
@@ -1055,6 +1090,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
                   fromTunnel.docs,
                   resolvedEmail
                 );
+              } else {
+                void notifyWorkRoomSyncSignal(hostedRoom.roomId, 'request_fresh_tunnel');
+                window.setTimeout(() => {
+                  if (!cancelled) void resolveCleanHostTunnelRefresh(hostedRoom.roomId);
+                }, 1300);
               }
             });
           }
@@ -1633,7 +1673,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return true;
     });
 
-    if (activeWorkRoomId && uploadableDocs.length > 0) {
+    if (activeWorkRoomId && uploadableDocs.length > 0 && amAuthoritativeHost) {
       const cloudSig = uploadableDocs
         .map((d) => `${d.relPath}:${d.byteSize}:${d.fileMtimeIso}:${d.sha256}:${d.lockedBy || ''}`)
         .join('|');
@@ -1649,7 +1689,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
           roomId: activeWorkRoomId,
           docs: uploadableDocs,
           actorNickname,
-          isHost: !isJoinedInvitedMember && myRoomRole === 'host',
+          isHost: true,
         }).then((upRes) => {
           if (!upRes.ok) {
             prevCloudUpsertSigRef.current = '';
@@ -2178,6 +2218,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
           };
           setJoinedInvitedRoom(joinedSummary);
           saveCachedJoinedWorkRoomMeta(joinedSummary, saveEmail);
+          clearCachedMyWorkRoomMeta(saveEmail);
         }
         if (nextApproval === 'pending') {
           showToast('🔒 입장 승인 요청이 방장님께 전달되었습니다. 방장 승인 후 문서함이 열립니다.');
@@ -2283,7 +2324,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         cachedEp?.tunnelUrl &&
         (isJoinedInvitedMember || myRoomRole !== 'host' || !isZCoreConnected)
       ) {
-        void fetchWorkFilesFromHostTunnel(cachedEp.tunnelUrl, cachedEp.accessKey).then(
+        void fetchWorkFilesFromHostTunnel(cachedEp.tunnelUrl, cachedEp.accessKey, 1800).then(
           (fastTunnel) => {
             if (
               cancelled ||
@@ -2551,6 +2592,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
   onWorkRoomEventsRef.current = {
     onRemoteSnapshot: (incomingDocs) => {
+      if (!isJoinedInvitedMember && myRoomRole === 'host' && isZCoreConnectedRef.current) {
+        return;
+      }
       const curTombs = deletedTombstonesRef.current;
       const cleaned = incomingDocs.filter((d) => {
         if (inFlightDeletesRef.current.has(d.relPath)) return false;
@@ -2811,6 +2855,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [activeWorkRoomId]);
 
+  const [pullRetryTick, setPullRetryTick] = useState<number>(0);
+
   // 초대받은 팀원 PC에서 PC 엔진이 켜져 있을 때만 방장 정본 파일 목록을 내 S:\ 미러 폴더로 동기화
   // (방장 PC는 원본 정본이므로 절대 자기 자신에게 pull-sync·삭제 기록 역반영을 실행하지 않음 — 휴지통 복원 파일 재삭제 원천 차단)
   useEffect(() => {
@@ -2852,6 +2898,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }).then((pulled) => {
       if (!pulled.ok) {
         lastPullSyncSigRef.current = '';
+        if (activeWorkRoomId) {
+          void notifyWorkRoomSyncSignal(activeWorkRoomId, 'request_fresh_tunnel');
+        }
+        window.setTimeout(() => {
+          setPullRetryTick((t) => t + 1);
+        }, 2500);
         return;
       }
       if (pulled.syncedCount > 0 || pulled.removedCount > 0) {
@@ -2876,6 +2928,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     deletedTombstones,
     activeWorkRoomId,
     inviteMeta.inviteToken,
+    pullRetryTick,
     showToast,
     syncRealWorkFiles,
   ]);

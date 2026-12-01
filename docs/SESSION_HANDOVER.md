@@ -16,6 +16,15 @@
 
 ## 🚀 완료 내역 (2026-12-01)
 
+### 0-0A. 안드로이드 모바일 앱 `[1. 귀신비서]` 악성 클리너·광고앱 상시 점검 안내 통합 및 iOS 구독 안내 정합화 (`v1.0.153`)
+- **Android `[안 쓰는 앱 솎아내기 · 악성 클리너 점검]` 카드 인라인 점검 섹션 탑재 (`MobileUnusedAppsCleanerCard.tsx`, `MobileCleanerRescueBanner.tsx`)**: 평시 0건일 때 상단 0층 배너는 `0px` 비노출 원칙을 유지하면서도, 안드로이드 전용 카드 내부 최상단에 `[사용 정보 접근 허용]` 전에도 즉시 작동하는 **`악성 클리너 · 광고앱 점검 (178종 기준)`** 상태 안내와 `[Play 정기구독 확인]`·`[구글 계정 권한 확인]`·`[다시 점검]` 버튼을 상시 노출(감지 시 3단 구출 전환, iOS는 `return null` 영구 비노출 유지).
+- **모바일 비서 채팅 `광고앱·악성앱 점검` 의도 보강 (`ghostSecretaryEngine.ts`, `monsterChatRouter.ts`)**: `"광고앱 점검해줘"`, `"악성앱 확인"` 발화 시 안드로이드는 클리너 3단 구출 스캔으로 직결하고 아이폰은 `[아이폰 설정 > 내 이름(Apple 계정) > 구독]` 경로만 안내하도록 동기화 후 양대 스토어 **`v1.0.153 (153)`** 빌드·배포.
+
+### 0-0. 귀신비서 대화 중 화면 표시 오류(`v3 삭제해줘` 등) 4중 근본 해결 (`HubErrorBoundary` · 카드 격리 · DOM 변조 방어 · `V3 Lite` 정밀 타겟팅)
+- **`HubErrorBoundary` 누적 카운터 리셋 & 클린 서브트리(`remountKey`) 자동 복구**: 과거 일시적 글리치로 `autoRetryCount`가 누적된 뒤 다음 DOM/렌더 글리치 시 재시도 없이 즉시 화면 표시 오류 창을 띄우던 결함을 해결하기 위해 4초 안정 유지 시 카운터를 `0`으로 초기화하고 `remountKey` 증가로 변조된 DOM 서브트리를 깨끗이 교체하도록 개선.
+- **비서 말풍선 단위 `ChatBubbleCardErrorBoundary` 격리 & Bare Text Node 제거 (`MonsterStandardChatColumn.tsx`, `MonsterInteractiveCards.tsx`)**: 개별 카드 렌더링 예외가 전체 앱 에러 화면으로 번지지 않도록 격리하고, 한국어 입력기·보안 확장프로그램의 텍스트 노드 래핑(`removeChild`/`insertBefore`) 충돌을 막기 위해 `AnimatedSecretaryText` 문장·완료 DOM 구조를 단일화 및 비정형 배열·문자열 필드를 전수 방어.
+- **`v3 삭제해줘` 정밀 라우팅 (`ghostCareAgentEngine.ts`, `monsterChatRouter.ts`)**: 직전 스캔 컨텍스트가 있을 때도 단일 앱 명시 삭제 명령은 심층 제거(`DEEP_UNINSTALL_GATE`)로 직결하고, 단독 `'v3'` 질의를 `'V3 Lite'`로 정규화해 공동인증서 모듈(`CROSSCERT UniCRSV3`) 오매칭을 원천 차단.
+
 ### 0. `Z-Core v2.14.79` 무음 자동 업데이트(`_bg_swap_worker`) 엔진 동반사 · `.exe` 증발 2대 버그 근본 수정 (`[즉시실행]` 완결)
 - **Job Object 동반사 차단 핸드오버 (`_spawn_detached_zcore_replacement`)**: Windows `CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW` 우선 분리 기동 + Job breakaway 거부 시 작업 스케줄러 단발 실행(`MerlinZCoreHandover`) 폴백 + `0.15초` 맹목 종료 대신 포트 `5199/__merlin/health` 생존 확인 후 종료 및 `MERLIN_ZCORE_HANDOVER_FROM_PID` 보호 반영.
 - **원자적 `Rename-Aside` 100% 롤백 & 정식 폴더(`MerlinFamily`) 동기화 락 보호**: `_internal` 잠금 시 `current_exe` 이동 전 즉시 폴백 및 모든 단계 `OSError` 시 `zombie_exe`/`zombie_int` 즉시 원복 보장, `core_win32.INSTALL_SYNC_LOCK`으로 `ensure_persistent_frozen_install()`과 `_self_purge_legacy_conflicts()` 간 경합(`.zombie_*.tmp`·`_internal.staging` 방치) 원천 제거.
@@ -61,20 +70,19 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 10:25 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 11:39 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
-  - **데스크톱 Z-코어**: **`v2.14.54`** (MS 코드서명 빌드 · `Merlin_Z_Core.zip` & GitHub Releases `z-core-latest` 업로드 완료)
+  - **데스크톱 Z-코어**: **`v2.14.82`** (MS 코드서명 빌드 · `Merlin_Z_Core.zip` & GitHub Releases `z-core-latest` 업로드 완료)
   - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료
   - **모바일 양대 스토어**: **`v1.0.132 (132)`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **Layer 0 한국어 형태·필드범위 통합 분석기 + 코퍼스 동적 BM25-IDF + `EmbeddingGemma 2` 하이브리드 검색 전면 교체 & 6대 레이어 문서 동기화 (`aiSharedRuntime.ts`, `aiPhotoFaceEngine.ts`, `aiDocumentEngine.ts`, `aiVideoEngine.ts`, `searchSlice.ts`, `docAndVideoFormatUtils.tsx`, `koreanPhotoOntology.json`)**
-   - 멀린님 승인 정공법으로 파일별 파편화된 불용어 세트·수동 한국어 문법 정규식을 전면 폐기하고 `aiSharedRuntime.ts` 단일 SSOT(`analyzeKoreanSearchQuery`, `expandUnifiedSearchTokenVariants`, `computeBm25TokenIdf`, `areTokensSemanticSiblings`)로 사진·동영상·문서·1ms 프리뷰·하이라이터를 100% 일원화.
-   - `'파일명에 파일이 들어간 거 찾아줘'` 등 `[필드명]+에` 슬롯을 `fieldScope='filename'|'body'`로 분리하고 포함 관계절 목적어(`'파일'`)를 보호해 본문 `'파일명'` 오검색 원천 차단 + `.gsheet` 웹 문서 기본 안내문(`'파일명으로 즉시 검색되며...'`) 및 오촬영 이미지 캡션 내 `'파일'`/ `'손상파일'` 메타 표현을 `'화면'`/`'화면손상'`으로 전면 정제.
-   - `'썬글라스'`↔`'선글라스'` 외래어 경음 정규화 및 콜드스타트 인코더 타임아웃 보완, `'웃는 사진'` 동의어(`웃는·웃고·미소·웃음`) 통합 및 무표정·옆모습·헬멧 가림 배제 대조 비전 앵커 적용, `'나무 사진'`에서 목재 구조물(`나무 데크·선착장·벤치` 등) 및 바다·해변·수영장 배경 혼입 원천 차단(`청라 보트` 0건 · `코타키나발루 보트` 등 회귀 기준 100% 통과).
-   - `AGENTS.md`, `docs/검색엔진_온톨로지_아키텍처.md`, `docs/기능명세.md`, `docs/README.md`, `docs/SESSION_HANDOVER_2.md` 동시 In-Place 업데이트 완료.
+1. **전 코드베이스 잔존 땜빵 정규식·불용어 전수 박멸 & Layer 0 단일 SSOT 완전 일원화 + 귀신검색창 초기 로딩 0초 비차단 즉시 렌더링 (`Z-Core v2.14.82`)**
+   - **전수 조사 및 6곳 잔존 땜빵 정규식 완전 통합**: ① `aiSharedRuntime.ts` `encodeQueryVectors`의 비경계 부분치환 정규식(`'동영상강의'`·`'부분합'`·`'검색엔진'` 훼손 위험) 제거 ➔ `analyzeKoreanSearchQuery` 직결 및 구어체 붙여쓰기(`'웃는거'`, `'들어간거'`, `'찍어둔거'`) 형태 분리 추가, ② `voiceSearchAndAiBatonEngine.ts` 중복 `DOC_QUERY_STOP_WORDS`(55단어)·한글 무효 `\b` 정규식·빈 토큰 1점 반환 버그 제거 ➔ Layer 0 SSOT + `fieldScope` 직결, ③ `shortformCurationEngine.ts` 6개 고정 어미 정규식 ➔ 한국어 용언 어간+생산적 어미 형태 인식 전환, ④ `Stage1MinimalSearchPreview.tsx`·`GhostSearchTrainingPage.tsx` 인라인 `conversationalStop` 폐기 ➔ Layer 0 SSOT 직결, ⑤ `vite.config.ts` `SOFT_WORDS` 내 `'웃는'` 오분류 제거 및 경음/동의어 확장 동기화, ⑥ PC 엔진 `ghosti_setup_parity.py`·`ghost_search_window_ui2.py`를 웹 Layer 0와 1:1 정합(`_analyze_ko_query`: `fieldScope`, 관계절 목적어 보호, 단독 `'파일'` 전체 문서 노출 버그 제거).
+   - **노션 카드 `429f9ffd-80f7` (`귀신검색창 예시 검색 문장 문맥·절 단위 정밀 매칭`) 근본 해결**: ① 절(Clause) 단위 DNF 논리 분해(`clauseSlots` + `matchesAnalyzedClauseGroups`)로 `'맛집 음식 사진이나 카드 영수증 내역 사진'`에서 단독 `'카드'` 파일(`캡컷카드불가.JPG`) 오탐 차단, ② 명시적 매체·확장자 범위(`mediaScope`: `photo/video/doc`, `fileExtScope`: `PDF/엑셀/한글/워드`) 및 문서 1단어 부분합 폴백 제거 + 외래어 브랜드 접미사(`아이마켓` 등) 가드로 `'바닷가에서 아이가 뛰어노는 동영상'` 검색 시 무관한 문서(`여름수면조사.hwp`, `아이마켓코리아.docx`) 및 성인 서핑/보트 사진 노출 원천 차단, ③ 3대 쓰레기 독립 게이트(`allowBlurry`/`allowScreenshot`/`allowMemoAndVault`) 및 아동↔성인 대조 비전 앵커(`getContrastiveAdultOnlyAnchorVecs`) + 개념별 합성 비전 검증(`encodeConceptTokenVecs`) 적용.
+   - **노션 카드 `429f9ffd-ed4c` (`귀신검색창 결과에 아무것도 뜨지 않는 오류`) 근본 해결**: `corpus_550_semantic_index.json` 경량화(`17.98MB` ➔ `8.25MB`) + `loadInitialPhotoDataset({ deferStaticCorpus: true })` 비차단 즉시 렌더링(정적 코퍼스 다운로드 대기 제거, 로컬 사진·영상·문서 `0.1초` 내 첫 화면 즉시 표시 후 백그라운드 보강) + `assistantOnboardingSlice.ts` `instantSnap` F5 새로고침 시 `searchResults`·`matchedVaultPhotos` 동시 복원 + `Stage1MinimalSearchPreview.tsx` 초기 적재 중 허위 `'0장 / 일치하는 사진을 찾지 못했습니다'` 표시 차단.
 
 2. **스마트 압축 다중 파일 분할 생성 레이스 컨디션 박멸 & `Ctrl+0` 미니바 1초 압축 풀기 직결 (`Z-Core v2.14.34 ~ v2.14.49`, `ffcc78b7`, `f0cfc0cb`, `3533a711`)**
    - `universal_z_core/os_agent/plugin_ghosti_archive.py` (`_cli_smart_zip_coalesced`): 안정화 대기 창 `0.8초` 확대 + `get_explorer_selected_paths_non_destructive()` 합집합 병합 + `smart_zip_done_*.json` 4.5초 중복 차단으로 이미지 3장 이상 드래그 ZIP 묶기 시 2개 분할 생성·누락 버그 원천 해결.
@@ -158,33 +166,23 @@
 
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 1PC 1업무방 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-01 02:03 (KST · 체크아웃 완료)
+- **최종 갱신 일시**: 2026-12-01 11:55 (KST · 운영 중)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.14.80`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.151 (151)`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.14.83`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.155 (155)`**
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
-0. **크롬 『브라우저 속도를 저하시키는 탭 수정』 경고 원천 박멸 — 백그라운드(`hidden`) 시 800ms Web Worker 종료 및 전 타이머 0% 휴면 (`deviceIntegrationService.ts` 외 9개 파일)**
-   - **원인**: 사용자가 유튜브 등 다른 크롬 탭을 볼 때(`document.visibilityState === 'hidden'`), `deviceIntegrationService.ts`의 `800ms` Web Worker와 `900ms` 백업 타이머, 그리고 일부 UI 타이머(`DesktopDashboard`, `MonsterStandardChatColumn`, `GhostSearchPane` 등)가 백그라운드에서 계속 깨어나 크롬의 Performance Intervention(성능 감지기) 팝업을 유발함.
-   - **기능 저하 0% 근본 조치**: PC에 `Z-코어`가 연결되어 있을 때는 이미 네이티브 데몬(`plugin_paid_sync_ghostwin.py` `0.12s`/`1.2s`)이 크롬과 무관하게 OS 클립보드를 100% 독립 동기화하므로, 웹 탭이 `hidden`이 되는 즉시 `/__sync/auth-context` 최신화를 보장한 뒤 **Web Worker를 `terminate()`하고 모든 백그라운드 폴링 타이머를 `hidden` 상태에서 즉시 양보**하도록 수정(탭 복귀 `visible` 즉시 `0.01초` 재가동 및 최신 동기화). 1·2·3귀신에 우체국 통보 완료.
-1. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
-   - **SQL·서버 (`ghosti_zero_cloud_schema.sql`, `workAndDeviceBridgeOps.mjs`)**: `ghosti_lounge_rooms.require_host_approval`(기본 `false`) 및 `ghosti_lounge_members.real_name`/`job_title`/`approval_status` 정식 컬럼 반영, `work_set_room_settings` / `work_update_member_profile` / `work_review_member_approval` 엔드포인트 신설 및 `pending` 상태 멤버에 대한 터널 주소·문서 목록·`S:` 마운트 서버 원천 차단.
-   - **프론트 UI (`workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `WorkLoungeHostAdminPanels.tsx`)**: 첫 입장 및 실명·직책 미입력 기존 팀원 진입 시 2칸 필수 입력 카드(`work-invite-profile-gate-card` / `work-existing-profile-gate-card`), 내 카드 `[✏️ 이름 변경]` 2칸 편집, 방장 상단 합류·승인 요청 즉시 알림 배너(`work-host-join-alert-banner`) 및 `[🔒 방장 승인 후 열람]` 토글 + 승인 대기 요청 목록(`[✓ 승인]`/`[✕ 거절]`), 대기 팀원 5초 자동 해금 폴링까지 완결.
-1. **방장 PC `S:` 휴지통 복원 파일 재삭제 무한 루프 · 2호컴 실명+직책 저장 화면 고착(`sortWorkRoomServerMembers` 필드 누락) & 2호컴 탐색기 `S:` 미러링 복원 근본 해결 (`428f9ffd-2c1d-802a-ab1d-ce4011c8eb9a`)**
-   - **원인 1 (휴지통 복원 재삭제)**: 과거 오삭제 기록(`deletedTombstones`)이 남은 상태에서 방장 PC 윈도우 `[휴지통]`에서 파일을 복원하면 예전 `mtime`이 유지되어 방장 자신이 `pullSyncRemoteWorkFilesToLocalSDrive`를 실행해 재삭제하고 목록에서 숨겨지던 연쇄 버그 확인 ➔ 방장 PC 정본에 실존하는 파일은 `mtime` 무관 목록 노출 및 로컬/엔진/서버 삭제 기록 자동 소거로 해결.
-   - **원인 2 (2호컴 실명+직책 저장 화면 무한 루프 & 2호컴 탐색기 `S:\` 미동기화)**: `workRoomSyncService.ts`의 `sortWorkRoomServerMembers()`가 멤버 객체를 재구성할 때 `realName`·`jobTitle`·`approvalStatus` 필드를 복사하지 않고 누락시켜, 서버에 실명+직책을 저장해도 클라이언트 `myServerMemberRow.realName/jobTitle`이 항상 `undefined`가 되어 `needsExistingMemberProfile === true` 게이트 카드에 영구히 갇히고 문서함·탐색기 `S:\` 동기화로 넘어가지 못하던 치명적 버그 확인.
-   - **근본 수정 (`workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `plugin_paid_work_sdrive.py`, `workAndDeviceBridgeOps.mjs`)**: ① `sortWorkRoomServerMembers`에서 `realName`·`jobTitle`·`approvalStatus`·`requestedAt` 100% 보존. ② `pullSyncRemoteWorkFilesToLocalSDrive`에서 2개 소용량 인라인 파일만 수신돼도 `inlineItems.length > 0`으로 조기 성공(`ok: true`) 처리해 나머지 파일 미러링이 영구 중단되던 버그를 `failedFetchCount === 0` 기준으로 교정해 2호컴 탐색기 `S:\`에 전체 파일 100% 동기화 보장. ③ `WorkLoungeB2BHub.tsx`에 미호출 상태였던 `syncPeerWorkLocksToLocalEngine`을 실시간 잠금·터널 수신에 직결하고, `plugin_paid_work_sdrive.py`(`v2.14.69`)에 한글(`hwpviewer.exe`/`hword.exe`/`파일명.hwp* - 한글`) 창 제목 매칭과 `60초` 잠금 캐시 유지를 반영해 3호컴 한글 파일 열람 중 2호컴 탐색기 열기 시 `[창 닫기 / 다른 이름으로 새로 만들기]` 토스트 안내창 100% 표시 보장.
-2. **웹사이트·모바일 웹·모바일 앱 `사용 중` 배지·웹 팝업 전면 제거(오직 탐색기·귀신검색창 Z-코어 네이티브 팝업만 작동) · 모바일 업로드 완료 배너 & PC웹·모바일앱 0.3초 즉시 동시 반영 · `Zero-Cloud 0 Byte` 원안 복원 (`428f9ffd-2c1d-8078-8907-eef1324d8a72`)**
-   - **원인 & 근본 수정**: ① `WorkLoungeB2BHub.tsx`가 우측 미리보기(`activePeekRelPath`) 선택만으로 가짜 잠금을 전파해 아무도 안 연 파일에 `사용 중` 배지가 뜨던 경로를 제거하고, 확정 기획대로 **웹사이트·모바일 웹·모바일 앱 화면의 `OOO님 사용 중` 배지 및 웹 우측 충돌 안내 박스(`WorkLoungeDocListAndSidePeek.tsx`)와 구버전 노션 카드 7장을 전면 교정**하여 오직 **파일탐색기(`S:\`)·`Ctrl+0` 귀신검색창에서 열 때만 `Z-코어` 네이티브 엔진이 `[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]` 3버튼 토스트**를 띄우도록 일원화 (`_open_work_file_readonly_safe`: OS `FILE_ATTRIBUTE_READONLY` 읽기 전용 사본 열기로 원본 덮어쓰기 `0%`). ② 모바일 업로드 완료 시 `[+ 업무 파일 추가]` 바로 아래 초록색 완료 안내 바(`work-upload-success-banner`)를 6.5초간 뚜렷하게 표시하고, `0 Byte` 순수 동기화 신호(`work_notify_room_sync` ➔ `WORK_ROOM_SYNC_SIGNAL`)로 방장 PC 웹사이트(`syncRealWorkFiles`)와 모바일 앱(`resolveCleanHostTunnelRefresh`) 모두 0.3초 내 목록이 즉시 갱신되도록 연결(`Zero-Cloud 0 Byte` 원안 100% 복원).
-   - **감시병 누락 수정 (`notion_qa.py`)**: `is_ghosti_card` 판별 목록에 `[4귀신` / `4귀신]`을 추가해 본문에 `ghosti.sundreamer.app` URL이 들어간 `[4귀신]` 카드가 오필터링되지 않도록 수정.
-3. **PC·모바일 `업무 공유 (S:)` UI/UX 시각 위계 전면 정돈 · 모바일 상하단 중복 서브탭 제거 & 2개 탭 역할 분리 · iOS 하단 잘림 해결 · PC↔모바일 본인 `실명+직책` 100% 양방향 동기화 (`v1.0.145`, `428f9ffd-2c1d-80e6-acbd-c95cf8085f83`)**
-   - **상태 텍스트 vs 클릭 버튼 시각 위계 분리**: 클릭 안 되는 상태 알약(`30일 무료체험`, `방장 PC 직통 연결됨`, `얼굴 인식키 제외` 등)과 클릭 버튼이 둥근 파스텔 알약으로 뒤섞이던 문제를 해소하여, 상태 정보는 평면 텍스트 정보 바(`bg-slate-50`) 1줄로 묶고 버튼은 PC에서 `1단 핵심 작업 줄`과 `2단 관리·폴더 설정 줄` 직사각 버튼으로 명확히 분리(다크 잔재 클래스 전면 제거).
-   - **모바일 중복 서브탭 제거 & 화면 100% 역할 분리 (`MobileAppView.tsx`, `WorkLoungeB2BHub.tsx`)**: 모바일 `업무 공유`에서 상단·하단에 중복 노출되던 서브탭 중 하단 바를 제거해 상단 1곳으로 단일화하고, `[공용 폴더 (S:) 문서]` 탭(평면 상태 바 + `[+ 업무 파일 추가]`·`[팀원 초대 링크 복사]` 2열 버튼 + 라이트 검색창 + 문서 목록)과 `[팀원 권한 · 드라이브 설정]` 탭(방 연결·초대 카드 + 상시 펼쳐진 팀원 권한·백업 PC 관리 패널)을 완전히 분리.
-   - **iOS WKWebView 하단 목록 잘림 근본 해소 & PC↔모바일 본인 `실명+직책` 덮어쓰기 차단 (`v1.0.145 (145)`)**: ① `contentInsetAdjustmentBehavior = .never` 환경에서 `max(env(safe-area-inset-bottom, 0px), var(--ghosti-safe-bottom, 34px)) + 68px` 및 `<main>` 하단 여백(`pb-16`)으로 마지막 문서 잘림 해소(달나라님 iOS 검증 통과). ② 본인이 PC에서 설정한 `실명+직책`을 모바일 앱에서 볼 때 모바일 로컬 `actorNickname`(허브 기본 별명)이 서버 `m.nickname`(`실명 직책`)을 덮어쓰던 문제를 `WorkLoungeB2BHub.tsx`(`teamMembers`·`actorNickname`)와 서버(`workAndDeviceBridgeOps.mjs`) 양단에서 수정해 `serverMembers`의 `realName + jobTitle`이 항상 1순위로 동기화되도록 하고 양대 스토어 **`v1.0.145 (145)`** 배포.
-1. **탐색기(`S:\`)·귀신검색창(`Ctrl+0`) 타인 사용 중 네이티브 선택 토스트창(엑셀·메모장·한글 지원, 구글 시트 코웍 예외) & 팀원 PC 역삭제 차단·`S:\` 미러링 복원 (`Z-Core v2.14.50`)**
-   - **역삭제 원천 차단 & 2호컴 탐색기 `S:\` 미러링 복원**: 초대 팀원 PC의 자동 스캔(`locallyDeletedRelPaths`)이 방장 원본을 역으로 휴지통 이동시키던 경로를 방장 PC 전용으로 봉쇄하고(`purgeInvitedVault` 시 로컬 `knownRelPaths` 완전 초기화·팀원 기본 미러 폴더 강제), `pullSyncRemoteWorkFilesToLocalSDrive`에도 `resolveHostTunnelForRoom`을 연결해 2호컴 탐색기 `S:\` 미러링을 정상화.
-   - **탐색기·귀신검색창 타인 사용 중 선택 토스트창 & 메모장(`.txt`) 열림 감지 (`1안` 확정)**: 오피스 `~$`·한글 `.lck` 외에 문서 편집기 창 제목(`EnumWindows` `0.04ms`)까지 스캔해 메모장(`.txt`) 열림까지 감지하고, 방장↔팀원 Z-코어 간 1.2초 양방향 잠금 교환(`/__work/peer-locks`)으로 탐색기(`S:\`) 더블클릭 또는 `Ctrl+0` 귀신검색창 열기 시 모니터 최상단 `[창 닫기] / [다른 이름으로 새로 만들기]` 토스트 안내창을 즉시 표시 (구글 시트·문서 `.gsheet/.gdoc/.gslides`는 원래 공동편집 코웍용이므로 예외 처리).
+0. **비방장 `WORK_SNAPSHOT` 오염 차단 · 팀원 PC 브라우저 종료 시 무인 `S:\` 전수 미러링 · Google Drive 가상드라이브 윈도우 휴지통 이동 · `Ctrl+0`/탐색기 3버튼 충돌 토스트 연결 & 첫 진입 로딩 가속 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.14.83`, 앱 `v1.0.155`)**
+   - **원인 1 (모바일 앱·방장 화면 파일 1개만 표시 & 2호컴 `S:\` 누락)**: `workRoomSyncService.ts`의 `REQUEST_WORK_SNAPSHOT`·`SUBSCRIBED`·`WorkLoungeB2BHub.tsx`의 `syncRealWorkFiles`에서 초대 팀원 PC(2호컴)도 자기 로컬 일부 파일 목록을 `WORK_SNAPSHOT`으로 방 전체에 브로드캐스트해 모바일 앱과 방장 캐시를 덮어쓰고 있었으며, 과거 상호 초대 테스트 방이 있는 방장 계정이 초기 로딩 시 초대방으로 오진입하던 레이스 확인 ➔ 오직 정본 방장 PC(`role === 'host'`)만 `WORK_SNAPSHOT`을 송신/수신 인정하고, 방장 해금 방(`hostedRoom.ownerUnlocked`) 최우선 고정 및 초대 수락 팀원 PC 캐시 단일화(`clearCachedMyWorkRoomMeta`), 팀원 Z-코어 자체 백그라운드 4.2초 무인 전수 미러링(`_autonomous_peer_mirror_sync_tick` + `work_resolve_tunnel_by_key` 서버 파일 저장 0 Byte)으로 브라우저 ON/OFF 무관 2호컴 탐색기 `S:\` 100% 일치 보장.
+   - **원인 2 (방장 Google Drive `G:\` 폴더 `[휴지통으로 이동]` 시 탐색기 잔존)**: Google Drive 가상드라이브는 볼륨 자체 `$Recycle.Bin`이 없어 직접 `SHFileOperationW(ALLOWUNDO | WANTNUKEWARNING)`가 거부되고 프론트엔드가 성공 확인 전 선제 제거해 불일치 발생 ➔ 로컬 `C:\` 스테이징 경로로 실물 사본을 먼저 윈도우 `[휴지통]`에 안전 격리한 것이 검증된 직후에만 가상드라이브 원본을 제거하고, UI도 실제 삭제 성공 확인 후에만 목록 제거·전파하도록 원자화.
+   - **원인 3 (`Ctrl+0` 귀신검색창·탐색기 3버튼 토스트 미작동 & 첫 진입 지연)**: 별도 프로세스인 `ghost_search_window_ui2.py`가 `127.0.0.1:5199/__work/check-open-conflict`를 호출하지 않았고 잠금 소유자 필터가 표시명 문자열 비교(`!= my_cur_nick`)라 동명이인 잠금이 누락됨 ➔ `ghost_search_window_ui2.py`·`merlin_z_core_os.py` 직결 + 고유 `peerId`(`excludePeerId`) 기준 구분 + 탐색기 감시 `0.6초` 단축으로 `[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]` 3버튼 토스트 즉시 표시, `/__work/files?lite=1`(목록 인라인 이미지 Base64 생략·미리보기 클릭 시 직통 스트리밍)로 모바일·웹 첫 진입 응답을 대폭 단축.
+1. **크롬 『브라우저 속도를 저하시키는 탭 수정』 경고 원천 박멸 — 백그라운드(`hidden`) 시 800ms Web Worker 종료 및 전 타이머 0% 휴면 (`deviceIntegrationService.ts` 외 9개 파일)**
+   - **원인 & 근본 조치**: 탭이 `hidden`일 때도 깨어나던 `800ms` Web Worker와 백업 폴링 타이머를 `hidden` 전환 즉시 종료/휴면 처리하고(네이티브 `Z-코어` 데몬이 독립적으로 클립보드 동기화 유지), 탭 복귀(`visible`) 즉시 0.01초 내 재가동하도록 수정.
+2. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
+   - **SQL·서버·프론트 완결**: `ghosti_lounge_rooms.require_host_approval` 및 `ghosti_lounge_members.real_name`/`job_title`/`approval_status` 정식 컬럼 반영, 첫 입장 2칸 필수 입력 카드, 방장 상단 합류·승인 요청 배너 및 `[🔒 방장 승인 후 열람]` 토글 완결.
+3. **웹·모바일 `사용 중` 배지·웹 팝업 전면 제거 · 탐색기/`Ctrl+0` 3버튼 네이티브 토스트 · 모바일 업로드 완료 배너 & `Zero-Cloud 0 Byte` 원안 복원 (`428f9ffd-2c1d-8078-8907-eef1324d8a72`)**
+   - **근본 수정**: 웹·모바일 화면의 `사용 중` 배지·웹 안내창을 전면 제거하고 오직 탐색기(`S:\`)·`Ctrl+0` 귀신검색창에서만 `[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]` 3버튼 네이티브 토스트(`FILE_ATTRIBUTE_READONLY` 격리 사본 열기)가 작동하도록 일원화, 모바일 업로드 완료 초록 배너 및 `0 Byte` 실시간 동기화 신호(`WORK_ROOM_SYNC_SIGNAL`) 적용.
 1. **`1 PC = 1 업무공유방` 단일 원칙 확정 · 방 번호(`roomId`) 터널 결속 · 모바일 사진 읽기 경합 차단 · 디버그 전용 진단 기록 구축 (`76678fbc`)**
    - **정책 확정 (`1 PC = 1 업무공유방` & 과거 잔류 방 자동 무시)**: 한 대의 방장 PC에서는 정본 업무 공유방(`S:`) 1개만 운영하는 것으로 통일(복수 방 다중 드라이브 분리는 향후 실수요 발생 시 검토). 과거 테스트로 방장 중복 방이나 다중 초대방 기록이 남아 있어도 수동 정리 없이 활성 터널·최신 합류 방 1개로 자동 최우선 연결되도록 서버(`work_list_my_rooms`)·클라이언트 양단 정렬 적용.
    - **방 번호 터널 결속(`resolveHostTunnelForRoom`)**: 여러 방 목록을 불러올 때 마지막 방이 현재 방의 방장 PC 연결 주소를 덮어쓰던 현상과 초대 팀원의 방 번호 누락을 차단하여, 다운로드와 업로드가 항상 현재 방 번호의 방장 PC 주소만 일관되게 사용하도록 통일.

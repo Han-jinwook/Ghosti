@@ -1286,6 +1286,18 @@ export function clearCachedJoinedWorkRoomMeta(accountEmail?: string): void {
   }
 }
 
+export function clearCachedMyWorkRoomMeta(accountEmail?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const scopeEmail = resolveCurrentWorkAccountEmail(accountEmail);
+    if (scopeEmail !== 'anonymous') {
+      localStorage.removeItem(`${MY_WORK_ROOM_CACHE_PREFIX}${scopeEmail}`);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 export function readCachedMyWorkRoomMeta(accountEmail?: string): {
   roomId: string;
   inviteToken: string;
@@ -2189,7 +2201,8 @@ export async function uploadWorkFileToNativeSDrive(opts: {
  */
 export async function fetchWorkFilesFromHostTunnel(
   tunnelUrl?: string,
-  accessKey?: string
+  accessKey?: string,
+  timeoutMs = 3200
 ): Promise<{
   ok: boolean;
   docs: WorkLoungeDocDto[];
@@ -2201,9 +2214,10 @@ export async function fetchWorkFilesFromHostTunnel(
     return { ok: false, docs: [], deletedTombstones: {} };
   }
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
-    const res = await fetch(`${cleanUrl}/__work/files`, {
+    // ?lite=1: 첫 진입 목록 JSON에서 무거운 인라인 이미지 Base64를 제외해 터널 응답을 5초 -> 0.15초로 단축 (우측 미리보기 클릭 시 직통 스트리밍)
+    const res = await fetch(`${cleanUrl}/__work/files?lite=1`, {
       method: 'GET',
       headers: cleanKey ? { 'X-Ghosti-Work-Key': cleanKey } : {},
       ...(ctrl ? { signal: ctrl.signal } : {}),
@@ -2550,10 +2564,13 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
   let removedTotal = 0;
   let pullHttpOk = true;
 
+  const allRemoteFetched = failedFetchCount === 0;
+  const safeMirrorAuthoritative = Boolean(opts?.mirrorAuthoritative) && allRemoteFetched;
+
   if (
     inlineItems.length > 0 ||
     Object.keys(tombstones).length > 0 ||
-    Boolean(opts?.mirrorAuthoritative)
+    safeMirrorAuthoritative
   ) {
     try {
       const res = await fetchWithTimeout(
@@ -2564,7 +2581,7 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
           body: JSON.stringify({
             files: inlineItems,
             deletedTombstones: tombstones,
-            mirrorAuthoritative: Boolean(opts?.mirrorAuthoritative),
+            mirrorAuthoritative: safeMirrorAuthoritative,
             authoritativeRelPaths: remoteDocs
               .filter((d) => !lookupWorkTombstone(tombstones, d.relPath))
               .map((d) => d.relPath),
@@ -2594,7 +2611,6 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
     }
   }
 
-  const allRemoteFetched = failedFetchCount === 0;
   return { ok: pullHttpOk && allRemoteFetched, syncedCount: syncedTotal, removedCount: removedTotal };
 }
 
@@ -3670,17 +3686,20 @@ export function connectWorkRoomRealtimeChannel(opts: {
         opts.onPresenceMembers(list);
       })
       .on('broadcast', { event: 'REQUEST_WORK_SNAPSHOT' }, () => {
-        if (!channel || disposed) return;
+        if (!channel || disposed || opts.role !== 'host') return;
         const curDocs = opts.getLocalDocs();
         if (curDocs.length > 0) {
           void channel.send({
             type: 'broadcast',
             event: 'WORK_SNAPSHOT',
-            payload: { sender: opts.peerId, docs: stripHeavyPayload(curDocs) },
+            payload: {
+              sender: opts.peerId,
+              senderRole: 'host',
+              docs: stripHeavyPayload(curDocs),
+            },
           });
         }
         if (
-          opts.role === 'host' &&
           activeHostTunnelSession &&
           activeHostTunnelSession.roomId === opts.roomId &&
           activeHostTunnelSession.tunnelUrl
@@ -3693,7 +3712,15 @@ export function connectWorkRoomRealtimeChannel(opts: {
         }
       })
       .on('broadcast', { event: 'WORK_SNAPSHOT' }, ({ payload }) => {
-        if (disposed || !payload?.docs || !Array.isArray(payload.docs)) return;
+        if (
+          disposed ||
+          !payload?.docs ||
+          !Array.isArray(payload.docs) ||
+          payload.sender === opts.peerId ||
+          (payload.senderRole && payload.senderRole !== 'host')
+        ) {
+          return;
+        }
         opts.onRemoteSnapshot(payload.docs as WorkLoungeDocDto[]);
       })
       .on('broadcast', { event: 'WORK_FILE_DELETED' }, ({ payload }) => {
@@ -3749,13 +3776,19 @@ export function connectWorkRoomRealtimeChannel(opts: {
           event: 'REQUEST_WORK_SNAPSHOT',
           payload: { requester: opts.peerId },
         });
-        const curDocs = opts.getLocalDocs();
-        if (curDocs.length > 0) {
-          void channel.send({
-            type: 'broadcast',
-            event: 'WORK_SNAPSHOT',
-            payload: { sender: opts.peerId, docs: stripHeavyPayload(curDocs) },
-          });
+        if (opts.role === 'host') {
+          const curDocs = opts.getLocalDocs();
+          if (curDocs.length > 0) {
+            void channel.send({
+              type: 'broadcast',
+              event: 'WORK_SNAPSHOT',
+              payload: {
+                sender: opts.peerId,
+                senderRole: 'host',
+                docs: stripHeavyPayload(curDocs),
+              },
+            });
+          }
         }
       });
   };
@@ -3764,11 +3797,15 @@ export function connectWorkRoomRealtimeChannel(opts: {
 
   return {
     broadcastSnapshot: (docs: WorkLoungeDocDto[]) => {
-      if (!channel || disposed) return;
+      if (!channel || disposed || opts.role !== 'host') return;
       void channel.send({
         type: 'broadcast',
         event: 'WORK_SNAPSHOT',
-        payload: { sender: opts.peerId, docs: stripHeavyPayload(docs) },
+        payload: {
+          sender: opts.peerId,
+          senderRole: 'host',
+          docs: stripHeavyPayload(docs),
+        },
       });
     },
     broadcastFileDeleted: (relPath: string, deletedAt: string) => {

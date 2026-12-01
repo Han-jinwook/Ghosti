@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import {
   handleAuthedWorkAndDeviceAction,
   handleDaemonWorkTunnelRefreshAction,
+  handleDaemonWorkTunnelResolveAction,
   handlePublicWorkPreviewAction,
 } from './lib/workAndDeviceBridgeOps.mjs';
 
@@ -363,6 +364,16 @@ export default async (req) => {
   // 방장 PC 데몬(Merlin_Z_Core) 상시 터널 주소 자동 갱신 (기등록 256-bit hostAccessKey 상수 시간 검증 · 서버 파일 저장 0 Byte)
   if (reqAction === 'work_refresh_tunnel_by_key') {
     const out = await handleDaemonWorkTunnelRefreshAction({
+      supabaseUrl,
+      serviceKey,
+      body,
+    });
+    return json(out.status, out.body);
+  }
+
+  // 팀원 PC 데몬(Merlin_Z_Core) 브라우저 종료 시 최신 방장 터널 주소 무인 재조회 (정식 멤버십 + 256-bit 키 검증 · 서버 파일 저장 0 Byte)
+  if (reqAction === 'work_resolve_tunnel_by_key') {
+    const out = await handleDaemonWorkTunnelResolveAction({
       supabaseUrl,
       serviceKey,
       body,

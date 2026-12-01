@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.81"
+CORE_VERSION = "2.14.83"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -526,6 +526,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 return (True, None)
             if (
                 req_path in (
+                    "/__work/download",
+                    "/api/work/download",
                     "/__photos/file",
                     "/api/ghosti/photos/file",
                     "/__videos/thumb",
@@ -554,6 +556,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             req_path = urllib.parse.urlparse(getattr(self, "path", "") or "").path.rstrip("/")
             if (
                 req_path in (
+                    "/__work/download",
+                    "/api/work/download",
                     "/__photos/file",
                     "/api/ghosti/photos/file",
                     "/__videos/thumb",
@@ -1712,6 +1716,15 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         if path in ("/__work/peer-locks", "/api/work/peer-locks"):
             self._send_json(plugin_paid_work_sdrive.sync_peer_work_locks(body))
+            return
+
+        if path in ("/__work/check-open-conflict", "/api/work/check-open-conflict"):
+            if self._is_external_tunnel_request():
+                self._send_json({"ok": False, "error": "LOCAL_ONLY"}, status=403)
+                return
+            t_path = str(body.get("path") or body.get("targetPath") or "").strip()
+            handled = plugin_paid_work_sdrive.check_and_handle_work_file_open_conflict(t_path)
+            self._send_json({"ok": True, "conflictHandled": bool(handled)})
             return
 
         # [5. 내 기기 통합 네이티브 클립보드 주입 · 0.2초 직통 E2EE 컨텍스트 & 원본 미러링 저장 API]

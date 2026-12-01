@@ -2902,6 +2902,17 @@ def execute_real_os_action(action: str, target_path: str = "") -> Dict[str, Any]
                 for w in find_all_windows_on_default_desktop(resolved_p.stem[:12])
             }
             if action in ("open_file_direct", "open_file_search"):
+                try:
+                    from plugins import plugin_paid_work_sdrive as _ppws  # type: ignore
+
+                    if _ppws.check_and_handle_work_file_open_conflict(str(resolved_p)):
+                        return {
+                            "ok": True,
+                            "opened": str(resolved_p),
+                            "conflictToastShown": True,
+                        }
+                except Exception:
+                    pass
                 viewer_cmd = resolve_viewer_command_for_file(resolved_p)
                 try:
                     pid_v = spawn_on_interactive_desktop(viewer_cmd, hide_console=False)

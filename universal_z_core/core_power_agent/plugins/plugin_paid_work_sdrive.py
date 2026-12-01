@@ -2772,6 +2772,7 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
     qp = params or {}
     include_hidden = str(qp.get("includeHidden") or "").lower() in ("1", "true", "yes")
     include_sync_b64 = str(qp.get("includeSyncBase64") or "").lower() in ("1", "true", "yes")
+    lite_list = str(qp.get("lite") or qp.get("skipImages") or "").lower() in ("1", "true", "yes")
     known_sig = str(qp.get("knownSig") or "").strip()
     vault_dir = get_work_vault_dir(ensure_dirs=True)
     cfg = _load_sdrive_config()
@@ -2873,7 +2874,7 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
                 "tableHeaders": meta["tableHeaders"],
                 "tableRows": meta["tableRows"],
                 "isImage": meta["isImage"],
-                "imageBase64": meta["imageBase64"],
+                "imageBase64": "" if lite_list else meta["imageBase64"],
                 "previewPending": pending,
             }
         )
@@ -2957,6 +2958,8 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
 def get_work_locks_fast(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """[초경량 실시간 잠금 감지 전용]: 본문 파싱 없이 1패스 스캔으로 잠금파일(~$·.lck·.dwl)을 모아 열람자를 즉시 판정합니다."""
     qp = params or {}
+    exclude_peer_id = str(qp.get("excludePeerId") or "").strip()
+    my_peer_id = _get_or_create_local_lock_peer_id()
     vault_dir = get_work_vault_dir(ensure_dirs=False)
     if not vault_dir.exists():
         return {"ok": True, "locks": {}, "fileCount": 0}
@@ -2973,22 +2976,23 @@ def get_work_locks_fast(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
     fallback_owner = _fallback_lock_owner(default_author)
 
     entries, lock_names_by_dir, _complete = _scan_work_vault(vault_dir, hidden_rel_set, include_hidden=False)
-    win32_map = _win32_lock_owner_map(entries, fallback_owner)
-    open_editor_wins = _collect_open_editor_windows_win32()
     locks_out: Dict[str, Optional[str]] = {}
-    for full_p, rel_p, _st in entries:
-        owner = _lock_owner_from_scan(
-            full_p,
-            lock_names_by_dir.get(os.path.normcase(str(full_p.parent))),
-            fallback_owner,
-            win32_map,
-            rel_p,
-            open_editor_wins,
-        )
-        if owner:
-            locks_out[rel_p] = owner
+    if not exclude_peer_id or exclude_peer_id != my_peer_id:
+        win32_map = _win32_lock_owner_map(entries, fallback_owner)
+        open_editor_wins = _collect_open_editor_windows_win32()
+        for full_p, rel_p, _st in entries:
+            owner = _lock_owner_from_scan(
+                full_p,
+                lock_names_by_dir.get(os.path.normcase(str(full_p.parent))),
+                fallback_owner,
+                win32_map,
+                rel_p,
+                open_editor_wins,
+            )
+            if owner:
+                locks_out[rel_p] = owner
     # 다른 팀원 PC에서 보고된 활성 잠금(_PEER_LOCKS_BY_PEER)도 병합해 직통 터널 조회 시 전 팀원 잠금을 한 번에 반환
-    for p_rel, p_owner in _get_active_other_peer_locks(exclude_peer_id="").items():
+    for p_rel, p_owner in _get_active_other_peer_locks(exclude_peer_id=exclude_peer_id).items():
         if p_rel not in locks_out and p_owner:
             locks_out[p_rel] = p_owner
     return {
@@ -3131,6 +3135,8 @@ def _parse_iso_mtime_sec(raw_iso: Any) -> float:
 
 def _move_to_recycle_bin_safe(target: Path) -> bool:
     """OS [휴지통]으로만 이동합니다. 휴지통 이동이 실패하면 절대 영구 삭제하지 않고 False를 반환합니다.
+    Google Drive(G:\\) · 네이버 MYBOX(N:\\) 등 자체 $Recycle.Bin이 없는 가상 클라우드 드라이브 파일은
+    먼저 로컬 C:\\ 스테이징 경로로 실물 사본을 만든 뒤 윈도우 [휴지통]에 안전 격리한 것이 100% 검증된 경우에만 가상드라이브 원본을 치웁니다.
     (명세 8.3-③: 귀신같이 앱은 어떤 경우에도 스스로 파일을 영구 삭제하지 않음)"""
     if not target or not target.exists():
         return True
@@ -3150,7 +3156,11 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
             except OSError:
                 pass
             if not linked:
-                shutil.copy2(str(target), str(undo_dest))
+                try:
+                    shutil.copy2(str(target), str(undo_dest))
+                except OSError:
+                    if target.suffix.lower() in _GOOGLE_COWORK_EXTS:
+                        undo_dest.write_bytes(read_work_file_bytes_safe(target))
             now_t = time.time()
             staged_files = sorted(
                 [p for p in undo_vault.iterdir() if p.is_file()],
@@ -3167,31 +3177,63 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
         pass
     if os.name != "nt":
         return False
-    try:
-        class SHFILEOPSTRUCTW(ctypes.Structure):
-            _fields_ = [
-                ("hwnd", ctypes.c_void_p),
-                ("wFunc", ctypes.c_uint),
-                ("pFrom", ctypes.c_wchar_p),
-                ("pTo", ctypes.c_wchar_p),
-                ("fFlags", ctypes.c_ushort),
-                ("fAnyOperationsAborted", ctypes.c_int),
-                ("hNameMappings", ctypes.c_void_p),
-                ("lpszProgressTitle", ctypes.c_wchar_p),
-            ]
 
-        op = SHFILEOPSTRUCTW()
-        op.hwnd = None
-        op.wFunc = 0x0003  # FO_DELETE
-        op.pFrom = str(target) + "\x00\x00"
-        op.pTo = None
-        # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI | WANTNUKEWARNING
-        # WANTNUKEWARNING(0x4000): 휴지통에 못 넣는 경우(용량 초과 등) 조용히 영구삭제하지 않고 실패 처리
-        op.fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x4000
-        rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
-        return rc == 0 and not op.fAnyOperationsAborted and not target.exists()
-    except Exception:
-        return False
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [
+            ("hwnd", ctypes.c_void_p),
+            ("wFunc", ctypes.c_uint),
+            ("pFrom", ctypes.c_wchar_p),
+            ("pTo", ctypes.c_wchar_p),
+            ("fFlags", ctypes.c_ushort),
+            ("fAnyOperationsAborted", ctypes.c_int),
+            ("hNameMappings", ctypes.c_void_p),
+            ("lpszProgressTitle", ctypes.c_wchar_p),
+        ]
+
+    def _shell_recycle_path(p: Path) -> bool:
+        try:
+            from_buf = ctypes.create_unicode_buffer(str(p) + "\x00\x00")
+            op = SHFILEOPSTRUCTW()
+            op.hwnd = None
+            op.wFunc = 0x0003  # FO_DELETE
+            op.pFrom = ctypes.cast(from_buf, ctypes.c_wchar_p)
+            op.pTo = None
+            # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI | WANTNUKEWARNING
+            op.fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x4000
+            rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+            return rc == 0 and not op.fAnyOperationsAborted and not p.exists()
+        except Exception:
+            return False
+
+    if _shell_recycle_path(target):
+        return True
+
+    # Google Drive(G:\) · 네이버 MYBOX(N:\) 등 가상 드라이브는 볼륨 자체 $Recycle.Bin이 없어 직접 SHFileOperationW가 거부됨 ->
+    # C:\(%LOCALAPPDATA%) 스테이징 폴더에 동일 파일명으로 사본을 만들어 윈도우 [휴지통]에 먼저 넣은 뒤에만 가상 드라이브 원본 제거!
+    if target.is_file():
+        bridge_dir = _get_merlin_appdata_dir() / "_recycle_bin_bridge" / secrets.token_hex(6)
+        try:
+            bridge_dir.mkdir(parents=True, exist_ok=True)
+            staged_p = bridge_dir / target.name
+            try:
+                shutil.copy2(str(target), str(staged_p))
+            except OSError:
+                if target.suffix.lower() in _GOOGLE_COWORK_EXTS:
+                    staged_p.write_bytes(read_work_file_bytes_safe(target))
+                else:
+                    staged_p.write_bytes(target.read_bytes())
+            if staged_p.is_file() and _shell_recycle_path(staged_p):
+                target.unlink()
+                try:
+                    bridge_dir.rmdir()
+                except OSError:
+                    pass
+                return not target.exists()
+        except Exception:
+            pass
+        finally:
+            shutil.rmtree(str(bridge_dir), ignore_errors=True)
+    return False
 
 
 def pull_sync_work_files(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
@@ -3920,14 +3962,9 @@ def _probe_external_tunnel_url_alive(tunnel_url: str, access_key: str = "", time
         return False
 
 
-def _notify_server_bridge_tunnel_url(
-    tunnel_url: str,
-    drain_pending: bool = True,
-    ack_pending_ids: Optional[List[str]] = None,
-) -> bool:
+def _notify_server_bridge_tunnel_url(tunnel_url: str) -> bool:
     """방장 PC의 Z-코어가 새 아웃바운드 터널 주소(*.trycloudflare.com / *.lhr.life)를 확보한 즉시,
-    브라우저 창이 닫혀 있거나 다른 탭에 있어도 서버 중매 상태(p2p_state_v2.json)에 즉시 자동 갱신하고,
-    터널 회전 찰나에 모바일 LTE에서 서버 릴레이 큐로 접수된 업로드 파일이 있으면 즉시 S:\\ 드라이브에 저장 후 서버 큐를 비웁니다."""
+    브라우저 창이 닫혀 있거나 다른 탭에 있어도 서버 중매 상태(p2p_state_v2.json)에 즉시 자동 갱신합니다 (서버 파일 저장 0 Byte)."""
     clean_url = str(tunnel_url or "").strip().rstrip("/")
     if not clean_url or not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
         return False
@@ -3949,10 +3986,7 @@ def _notify_server_bridge_tunnel_url(
         "tunnelUrl": clean_url,
         "masterServerName": str(cfg.get("masterServerName") or "").strip()[:48],
         "backupServers": list(cfg.get("backupServers") or [])[:2],
-        "drainPending": bool(drain_pending),
     }
-    if ack_pending_ids:
-        req_obj["ackPendingIds"] = [str(x).strip() for x in ack_pending_ids if str(x).strip()]
     payload_bytes = json.dumps(req_obj, ensure_ascii=False).encode("utf-8")
     for endpoint in _SERVER_BRIDGE_ENDPOINTS:
         try:
@@ -3973,41 +4007,87 @@ def _notify_server_bridge_tunnel_url(
                     with _TUNNEL_LOCK:
                         _TUNNEL_STATE["lastBridgeNotifyMono"] = time.monotonic()
                         _TUNNEL_STATE["lastBridgeNotifiedUrl"] = clean_url
-                    pending_items = parsed.get("pendingItems")
-                    if isinstance(pending_items, list) and pending_items:
-                        acked: List[str] = []
-                        for item in pending_items:
-                            if not isinstance(item, dict):
-                                continue
-                            item_id = str(item.get("id") or "").strip()
-                            b64 = str(item.get("base64Data") or "").strip()
-                            if not item_id or not b64:
-                                continue
-                            try:
-                                w_res = write_uploaded_work_file(
-                                    {
-                                        "fileName": str(item.get("fileName") or "upload_file"),
-                                        "relPath": str(item.get("relPath") or ""),
-                                        "folderId": str(item.get("folderId") or ""),
-                                        "base64Data": b64,
-                                        "author": str(item.get("author") or ""),
-                                        "workRoom": room_id,
-                                    }
-                                )
-                                if w_res.get("ok"):
-                                    acked.append(item_id)
-                            except Exception:
-                                pass
-                        if acked:
-                            _notify_server_bridge_tunnel_url(
-                                clean_url,
-                                drain_pending=False,
-                                ack_pending_ids=acked,
-                            )
                     return True
         except Exception:
             continue
     return False
+
+
+_LAST_PEER_BRIDGE_RESOLVE_MONO = 0.0
+
+
+def _resolve_peer_tunnel_url_from_server_bridge(
+    cfg: Optional[Dict[str, Any]] = None, force: bool = False
+) -> Tuple[str, str]:
+    """팀원 PC 데몬이 웹 브라우저 종료 상태에서도 방장 터널 회전(502) 시 최신 터널 주소를 무인으로 재조회합니다."""
+    global _LAST_PEER_BRIDGE_RESOLVE_MONO
+    now_m = time.monotonic()
+    if not force and (now_m - _LAST_PEER_BRIDGE_RESOLVE_MONO) < 5.0:
+        c0 = cfg if cfg is not None else _load_sdrive_config()
+        return (
+            str(c0.get("peerTunnelUrl") or "").strip().rstrip("/"),
+            str(c0.get("peerTunnelAccessKey") or "").strip(),
+        )
+    _LAST_PEER_BRIDGE_RESOLVE_MONO = now_m
+    c = cfg if cfg is not None else _load_sdrive_config()
+    if c.get("workEntitlementLocked") is True or bool(c.get("isWorkHost")):
+        return "", ""
+    room_id = str(c.get("activeWorkRoomId") or "").strip()
+    member_email = str(c.get("activeAccountEmail") or "").strip().lower()
+    p_key = str(c.get("peerTunnelAccessKey") or "").strip()
+    if not room_id or not member_email or len(p_key) < 24:
+        return (
+            str(c.get("peerTunnelUrl") or "").strip().rstrip("/"),
+            p_key,
+        )
+    payload_bytes = json.dumps(
+        {
+            "action": "work_resolve_tunnel_by_key",
+            "roomId": room_id,
+            "memberEmail": member_email,
+            "accessKey": p_key,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    for endpoint in _SERVER_BRIDGE_ENDPOINTS:
+        try:
+            req = urllib.request.Request(
+                endpoint,
+                data=payload_bytes,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Origin": "https://sundreamer.app",
+                    "User-Agent": "MerlinZCorePeerSync/2.14",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                parsed = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                if resp.status == 200 and parsed.get("ok"):
+                    new_url = str(parsed.get("tunnelUrl") or "").strip().rstrip("/")
+                    new_key = str(parsed.get("accessKey") or p_key).strip()
+                    srv_tombs = parsed.get("deletedTombstones")
+                    if new_url and _OUTBOUND_TUNNEL_URL_RE.fullmatch(new_url):
+                        def _save_resolved(cur: Dict[str, Any]) -> None:
+                            cur["peerTunnelUrl"] = new_url
+                            if new_key:
+                                cur["peerTunnelAccessKey"] = new_key
+                            if isinstance(srv_tombs, dict) and srv_tombs:
+                                t_cur = dict(cur.get("deletedTombstones") or {})
+                                for tk, tv in srv_tombs.items():
+                                    clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
+                                    if clean_tk:
+                                        t_cur[clean_tk] = tv
+                                cur["deletedTombstones"] = t_cur
+
+                        _mutate_sdrive_config(_save_resolved)
+                        return new_url, new_key
+        except Exception:
+            continue
+    return (
+        str(c.get("peerTunnelUrl") or "").strip().rstrip("/"),
+        p_key,
+    )
 
 
 def _find_windows_openssh_binary() -> Optional[str]:
@@ -5266,7 +5346,6 @@ def sync_peer_work_locks(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
             _save_sdrive_config(patch)
         rem_locks = payload.get("remoteLocks")
         if isinstance(rem_locks, dict):
-            my_cur_nick = _get_my_work_display_name()
             with _PEER_LOCK_HUB_LOCK:
                 for rp, ow in rem_locks.items():
                     clean_rp = str(rp or "").strip().replace("\\", "/").lstrip("/")
@@ -5275,7 +5354,8 @@ def sync_peer_work_locks(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
                         continue
                     if not clean_ow:
                         _REMOTE_OTHER_LOCKS_CACHE.pop(clean_rp.lower(), None)
-                    elif clean_ow != my_cur_nick:
+                    else:
+                        # Realtime 채널 수신 시 이미 senderId != myPeerId로 필터링되었으므로 동일 표시명(예: 달나라↔달나라)이어도 보존
                         _REMOTE_OTHER_LOCKS_CACHE[clean_rp.lower()] = (clean_rp, clean_ow, now_m)
         _ensure_work_conflict_guard_started()
         return {"ok": True, "peerId": my_peer_id}
@@ -5674,13 +5754,18 @@ def check_and_handle_work_file_open_conflict(target_path_str: str) -> bool:
 
         other_owner = _lookup_other_owner_for_rel(rel_p)
         if not other_owner and not bool(cfg.get("isWorkHost")):
-            # 팀원 PC에서 아직 캐시가 비어 있을 경우 방장 터널에 1.2초 초단기 즉시 확인
+            # 팀원 PC에서 아직 캐시가 비어 있을 경우 방장 터널에 초단기 즉시 확인 (내 peerId 제외로 동명이인도 100% 구분)
+            my_peer_id = _get_or_create_local_lock_peer_id()
             p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
             p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
-            if p_url:
+            if not p_url:
+                p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg)
+            for attempt_idx in range(2):
+                if not p_url:
+                    break
                 try:
                     req = urllib.request.Request(
-                        f"{p_url}/__work/locks",
+                        f"{p_url}/__work/locks?excludePeerId={urllib.parse.quote(my_peer_id)}",
                         method="GET",
                         headers={
                             "Origin": "https://ghosti.sundreamer.app",
@@ -5691,13 +5776,14 @@ def check_and_handle_work_file_open_conflict(target_path_str: str) -> bool:
                         j = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
                         lmap = j.get("locks") if isinstance(j, dict) else {}
                         if isinstance(lmap, dict):
-                            my_name = _get_my_work_display_name(cfg)
                             for k_rp, v_ow in lmap.items():
-                                if str(k_rp).replace("\\", "/").lower() == rel_p.lower() and v_ow and str(v_ow) != my_name:
+                                if str(k_rp).replace("\\", "/").lower() == rel_p.lower() and v_ow:
                                     other_owner = str(v_ow)
                                     break
+                    break
                 except Exception:
-                    pass
+                    if attempt_idx == 0:
+                        p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg, force=True)
         if other_owner:
             _show_work_conflict_choice_toast_async(full_p, rel_p, other_owner, vault_dir, editor_hwnd=None)
             return True
@@ -5706,8 +5792,223 @@ def check_and_handle_work_file_open_conflict(target_path_str: str) -> bool:
     return False
 
 
+def _autonomous_peer_mirror_sync_tick(
+    cfg: Dict[str, Any], vault_dir: Path, last_synced_sig_box: List[str]
+) -> None:
+    """팀원 PC(2호컴 등)에서 웹 브라우저를 완전히 닫아둔 상태에서도 방장 PC 직통 터널로부터
+    모든 공유 파일과 휴지통 삭제 내역을 S:\\ 로컬 미러 폴더에 100% 무인으로 동기화합니다."""
+    if (
+        cfg.get("workEntitlementLocked") is True
+        or bool(cfg.get("isWorkHost"))
+        or str(cfg.get("workPlanId") or "").strip() != "work_invited_member"
+        or not _same_path(vault_dir, _default_work_vault_dir())
+    ):
+        return
+    p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
+    p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
+    if not p_url:
+        p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg)
+    if not p_url:
+        return
+
+    remote_data: Optional[Dict[str, Any]] = None
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(
+                f"{p_url}/__work/files?lite=1",
+                method="GET",
+                headers={
+                    "Origin": "https://ghosti.sundreamer.app",
+                    **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                },
+            )
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                parsed = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                if resp.status == 200 and parsed.get("ok") and isinstance(parsed.get("files"), list):
+                    remote_data = parsed
+                    break
+        except Exception:
+            if attempt == 0:
+                p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg, force=True)
+                if not p_url:
+                    return
+    if not remote_data:
+        return
+
+    r_files: List[Dict[str, Any]] = [f for f in (remote_data.get("files") or []) if isinstance(f, dict)]
+    r_sig = str(remote_data.get("listSig") or "")
+    r_scan_complete = bool(remote_data.get("scanComplete", False))
+    r_tombs = remote_data.get("localDeletedTombstones") if isinstance(remote_data.get("localDeletedTombstones"), dict) else {}
+
+    merged_tombs: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
+    for tk, tv in r_tombs.items():
+        clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
+        if clean_tk:
+            merged_tombs[clean_tk] = tv
+
+    # 이미 동일한 listSig이고 방장의 모든 파일이 내 로컬 S:\에 빠짐없이 존재하면 0ms 즉시 통과
+    if r_sig and last_synced_sig_box[0] == f"{p_url}::{r_sig}":
+        all_present = True
+        for rf in r_files:
+            rp_chk = str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
+            if not rp_chk:
+                continue
+            tp_chk = _safe_resolve_inside_vault(vault_dir, rp_chk)
+            if tp_chk is None or not tp_chk.is_file():
+                all_present = False
+                break
+        if all_present:
+            return
+
+    vault_dir.mkdir(parents=True, exist_ok=True)
+    mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
+
+    removed_rels: set = set()
+    added_rels: set = set()
+    revived_rels: set = set()
+    up_patch: Dict[str, str] = {}
+
+    # 1) 삭제 Tombstone 반영 (영구 삭제 금지 -> OS 휴지통 안전 이동)
+    for t_rel, t_info in list(merged_tombs.items()):
+        clean_t = str(t_rel or "").strip().replace("\\", "/").lstrip("/")
+        target_t = _safe_resolve_inside_vault(vault_dir, clean_t)
+        if target_t and target_t.is_file() and not detect_file_lock_owner(target_t):
+            del_ts = _parse_iso_mtime_sec(t_info.get("deletedAt") if isinstance(t_info, dict) else "")
+            if del_ts <= 0 or target_t.stat().st_mtime <= del_ts + 5.0:
+                if _move_to_recycle_bin_safe(target_t):
+                    removed_rels.add(clean_t)
+
+    # 2) 방장 정본에 없어진 구 파일 정리 (방장 스캔이 100% 완전할 때만)
+    if r_scan_complete:
+        auth_low = {
+            str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
+            for rf in r_files
+            if str(rf.get("relPath") or "").strip()
+        }
+        now_sec = time.time()
+        cur_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
+        for cur_full_p, cur_rel_p, cur_st in cur_entries:
+            if cur_rel_p.lower() in auth_low:
+                continue
+            if (now_sec - float(cur_st.st_mtime)) < 15.0:
+                continue
+            if detect_file_lock_owner(cur_full_p):
+                continue
+            if _move_to_recycle_bin_safe(cur_full_p):
+                removed_rels.add(cur_rel_p)
+
+    # 3) 누락되었거나 갱신된 파일 직통 바이너리 다운로드 (/download 스트림으로 50MB까지 무손실 미러링)
+    any_failed = False
+    for rf in r_files:
+        rel_p = str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
+        if not rel_p:
+            continue
+        target = _safe_resolve_inside_vault(vault_dir, rel_p)
+        if target is None or target.suffix.lower() in _BLOCKED_EXEC_EXTS:
+            continue
+        r_mtime = _parse_iso_mtime_sec(rf.get("mtime"))
+        r_sha = str(rf.get("sha256") or "").strip().lower()
+        try:
+            r_size = int(rf.get("size") or 0)
+        except Exception:
+            r_size = 0
+        if r_size > WORK_MAX_FILE_BYTES:
+            continue
+        uploader = str(rf.get("author") or "").strip()
+
+        tomb_e = merged_tombs.get(rel_p)
+        if isinstance(tomb_e, dict):
+            del_ts = _parse_iso_mtime_sec(tomb_e.get("deletedAt"))
+            if del_ts <= 0 or r_mtime <= 0 or r_mtime <= del_ts + 5.0:
+                continue
+            merged_tombs.pop(rel_p, None)
+            revived_rels.add(rel_p)
+
+        if target.exists() and target.is_file():
+            if detect_file_lock_owner(target):
+                added_rels.add(rel_p)
+                continue
+            st = target.stat()
+            if r_size > 0 and st.st_size == r_size and r_mtime > 0 and abs(st.st_mtime - r_mtime) <= 3.0:
+                added_rels.add(rel_p)
+                continue
+            if len(r_sha) == 64:
+                loc_meta = _extract_rich_preview_cached(target, st)
+                if str(loc_meta.get("sha256") or "").lower() == r_sha:
+                    added_rels.add(rel_p)
+                    continue
+            if r_mtime > 0 and st.st_mtime > r_mtime + 2.0:
+                added_rels.add(rel_p)
+                continue
+
+        try:
+            dl_req = urllib.request.Request(
+                f"{p_url}/__work/download?relPath={urllib.parse.quote(rel_p)}",
+                method="GET",
+                headers={
+                    "Origin": "https://ghosti.sundreamer.app",
+                    **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                },
+            )
+            with urllib.request.urlopen(dl_req, timeout=20.0) as dl_resp:
+                if dl_resp.status != 200:
+                    any_failed = True
+                    continue
+                raw_b = dl_resp.read(WORK_MAX_FILE_BYTES + 1)
+            if len(raw_b) > WORK_MAX_FILE_BYTES:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp_p = target.with_name(f".{target.name}.ghosti_sync_tmp")
+            tmp_p.write_bytes(raw_b)
+            os.replace(tmp_p, target)
+            if r_mtime > 0:
+                try:
+                    os.utime(target, (r_mtime, r_mtime))
+                except Exception:
+                    pass
+            if uploader:
+                up_patch[rel_p] = uploader
+            added_rels.add(rel_p)
+        except Exception:
+            any_failed = True
+
+    if r_scan_complete:
+        try:
+            vault_norm = os.path.normcase(os.path.abspath(str(vault_dir)))
+            for root_d, subdirs, files_d in os.walk(str(vault_dir), topdown=False):
+                if os.path.normcase(os.path.abspath(root_d)) == vault_norm:
+                    continue
+                if not files_d and not subdirs:
+                    try:
+                        os.rmdir(root_d)
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+
+    if removed_rels or added_rels or revived_rels or up_patch:
+        def _save_mirror_state(cur: Dict[str, Any]) -> None:
+            cur["knownRelPaths"] = sorted((set(cur.get("knownRelPaths") or []) - removed_rels) | added_rels)
+            cur["knownRelPathsVault"] = str(vault_dir)
+            t_now = dict(cur.get("deletedTombstones") or {})
+            t_now.update(merged_tombs)
+            for rv in revived_rels:
+                t_now.pop(rv, None)
+            cur["deletedTombstones"] = t_now
+            if up_patch:
+                u_now = dict(cur.get("uploaderByRelPath") or {})
+                u_now.update(up_patch)
+                cur["uploaderByRelPath"] = u_now
+
+        _mutate_sdrive_config(_save_mirror_state)
+
+    if not any_failed and r_sig:
+        last_synced_sig_box[0] = f"{p_url}::{r_sig}"
+
+
 def _ensure_work_conflict_guard_started() -> None:
-    """탐색기(S:\\)에서 더블클릭으로 파일을 열었을 때도 1.2초 내에 타인 사용 중 충돌을 포착해 선택 토스트창을 띄우는 상시 감시 워커."""
+    """탐색기(S:\\)에서 더블클릭으로 파일을 열었을 때도 0.6초 내에 타인 사용 중 충돌을 포착해 3버튼 토스트창을 띄우고,
+    팀원 PC에서는 브라우저 종료 시에도 방장 S:\\ 파일 전체를 백그라운드 미러링하는 상시 워커."""
     global _CONFLICT_GUARD_STARTED
     if os.name != "nt":
         return
@@ -5720,59 +6021,76 @@ def _ensure_work_conflict_guard_started() -> None:
         prev_local_rels: set = set()
         first_tick = True
         my_peer_id = _get_or_create_local_lock_peer_id()
+        last_peer_lock_exchange_mono = 0.0
+        last_mirror_sync_mono = 0.0
+        last_synced_sig_box = [""]
         while True:
-            time.sleep(1.2)
+            time.sleep(0.6)
             try:
                 cfg = _load_sdrive_config()
                 if cfg.get("workEntitlementLocked") is True:
                     prev_local_rels.clear()
+                    last_synced_sig_box[0] = ""
                     continue
                 vault_dir = get_work_vault_dir(ensure_dirs=False)
                 if not vault_dir.exists():
-                    prev_local_rels.clear()
-                    continue
+                    if not bool(cfg.get("isWorkHost")) and str(cfg.get("workPlanId") or "").strip() == "work_invited_member":
+                        vault_dir = get_work_vault_dir(ensure_dirs=True)
+                    else:
+                        prev_local_rels.clear()
+                        continue
                 my_name = _get_my_work_display_name(cfg)
                 cur_local = _scan_local_open_work_locks_with_hwnd(vault_dir, my_name)
                 cur_rels = set(cur_local.keys())
+                now_tick = time.monotonic()
 
-                # 팀원 PC인 경우 방장 PC 직통 터널과 1.2초 주기로 내 열림 목록 ↔ 타인 열림 목록 양방향 교환
+                # 팀원 PC인 경우: ① 1.2초 주기로 내 열림 목록 ↔ 타인 열림 목록 양방향 교환 (터널 회전 시 자동 재조회)
+                #               ② 4.2초 주기로 방장 S:\ 전 파일 무인 미러링 (브라우저 닫혀 있어도 탐색기 S:\ 100% 일치)
                 if not bool(cfg.get("isWorkHost")):
-                    p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
-                    p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
-                    if p_url:
-                        try:
-                            body_b = json.dumps(
-                                {
-                                    "peerId": my_peer_id,
-                                    "ownerNickname": my_name,
-                                    "locks": {rp: info[0] for rp, info in cur_local.items()},
-                                },
-                                ensure_ascii=False,
-                            ).encode("utf-8")
-                            req = urllib.request.Request(
-                                f"{p_url}/__work/peer-locks",
-                                data=body_b,
-                                method="POST",
-                                headers={
-                                    "Content-Type": "application/json",
-                                    "Origin": "https://ghosti.sundreamer.app",
-                                    **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
-                                },
-                            )
-                            with urllib.request.urlopen(req, timeout=2.5) as resp:
-                                rj = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
-                                o_locks = rj.get("otherLocks") if isinstance(rj, dict) else None
-                                if isinstance(o_locks, dict):
-                                    now_m = time.monotonic()
-                                    with _PEER_LOCK_HUB_LOCK:
-                                        _REMOTE_OTHER_LOCKS_CACHE.clear()
-                                        for k_rp, v_ow in o_locks.items():
-                                            c_rp = str(k_rp or "").strip().replace("\\", "/").lstrip("/")
-                                            c_ow = str(v_ow or "").strip()
-                                            if c_rp and c_ow:
-                                                _REMOTE_OTHER_LOCKS_CACHE[c_rp.lower()] = (c_rp, c_ow, now_m)
-                        except Exception:
-                            pass
+                    if (now_tick - last_peer_lock_exchange_mono) >= 1.2:
+                        last_peer_lock_exchange_mono = now_tick
+                        p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
+                        p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
+                        if not p_url:
+                            p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg)
+                        if p_url:
+                            try:
+                                body_b = json.dumps(
+                                    {
+                                        "peerId": my_peer_id,
+                                        "ownerNickname": my_name,
+                                        "locks": {rp: info[0] for rp, info in cur_local.items()},
+                                    },
+                                    ensure_ascii=False,
+                                ).encode("utf-8")
+                                req = urllib.request.Request(
+                                    f"{p_url}/__work/peer-locks",
+                                    data=body_b,
+                                    method="POST",
+                                    headers={
+                                        "Content-Type": "application/json",
+                                        "Origin": "https://ghosti.sundreamer.app",
+                                        **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                                    },
+                                )
+                                with urllib.request.urlopen(req, timeout=2.2) as resp:
+                                    rj = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                                    o_locks = rj.get("otherLocks") if isinstance(rj, dict) else None
+                                    if isinstance(o_locks, dict):
+                                        now_m = time.monotonic()
+                                        with _PEER_LOCK_HUB_LOCK:
+                                            _REMOTE_OTHER_LOCKS_CACHE.clear()
+                                            for k_rp, v_ow in o_locks.items():
+                                                c_rp = str(k_rp or "").strip().replace("\\", "/").lstrip("/")
+                                                c_ow = str(v_ow or "").strip()
+                                                if c_rp and c_ow:
+                                                    _REMOTE_OTHER_LOCKS_CACHE[c_rp.lower()] = (c_rp, c_ow, now_m)
+                            except Exception:
+                                _resolve_peer_tunnel_url_from_server_bridge(cfg, force=False)
+
+                    if (now_tick - last_mirror_sync_mono) >= 4.2:
+                        last_mirror_sync_mono = now_tick
+                        _autonomous_peer_mirror_sync_tick(_load_sdrive_config(), vault_dir, last_synced_sig_box)
 
                 if first_tick:
                     prev_local_rels = cur_rels

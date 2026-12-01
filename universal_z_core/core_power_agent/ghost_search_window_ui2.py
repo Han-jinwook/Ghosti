@@ -832,6 +832,22 @@ def build_ui2_search_window(
             return _open_google_workspace_web(abs_fp)
 
         def _launch_worker(target_p: str) -> None:
+            try:
+                _chk_req = urllib.request.Request(
+                    "http://127.0.0.1:5199/__work/check-open-conflict",
+                    data=json.dumps({"path": target_p}, ensure_ascii=False).encode("utf-8"),
+                    method="POST",
+                    headers={
+                        "Content-Type": "application/json",
+                        "Origin": "https://ghosti.sundreamer.app",
+                    },
+                )
+                with urllib.request.urlopen(_chk_req, timeout=1.8) as _chk_resp:
+                    _chk_json = json.loads(_chk_resp.read().decode("utf-8", errors="ignore") or "{}")
+                    if _chk_json.get("conflictHandled") is True:
+                        return
+            except Exception:
+                pass
             opened = False
             if sys.platform == "win32":
                 com_inited = False

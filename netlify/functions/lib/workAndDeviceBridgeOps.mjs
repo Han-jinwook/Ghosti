@@ -1036,6 +1036,52 @@ export async function handleDaemonWorkTunnelRefreshAction({
 }
 
 /**
+ * 팀원 PC 데몬(Merlin_Z_Core)이 웹 브라우저를 완전히 닫은 상태에서도
+ * 방장 터널 도메인 회전 시 최신 직통 터널 주소와 삭제 기록(Tombstone)을 무인으로 재조회합니다.
+ * (정식 DB 멤버십 + 기등록 256-bit hostAccessKey 상수 시간 검증 · 서버 파일 저장 0 Byte)
+ */
+export async function handleDaemonWorkTunnelResolveAction({ supabaseUrl, serviceKey, body }) {
+  const roomId = String(body?.roomId || '').trim();
+  const memberEmail = String(body?.memberEmail || '').trim().toLowerCase();
+  const accessKey = String(body?.accessKey || '').trim();
+  if (!roomId || !memberEmail || accessKey.length < 24) {
+    return { status: 400, body: { ok: false, reason: 'INVALID_PEER_TUNNEL_RESOLVE_PARAMS' } };
+  }
+  const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, memberEmail);
+  if (!ctx) {
+    return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
+  }
+  const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+  if (!ownerGate.ok) {
+    return ownerGate.response;
+  }
+  const { state, tombstones } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+  const savedKey = String(state.hostAccessKey || '').trim();
+  if (savedKey.length < 24) {
+    return { status: 403, body: { ok: false, reason: 'HOST_ACCESS_KEY_NOT_BOUND_YET' } };
+  }
+  const bufProvided = Buffer.from(accessKey, 'utf8');
+  const bufSaved = Buffer.from(savedKey, 'utf8');
+  if (
+    bufProvided.length !== bufSaved.length ||
+    !crypto.timingSafeEqual(bufProvided, bufSaved)
+  ) {
+    return { status: 403, body: { ok: false, reason: 'HOST_ACCESS_KEY_MISMATCH' } };
+  }
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      roomId,
+      tunnelUrl: state.hostTunnelUrl || '',
+      accessKey: state.hostAccessKey || '',
+      updatedAt: state.hostUpdatedAt || '',
+      deletedTombstones: tombstones || {},
+    },
+  };
+}
+
+/**
  * 허브 인증 완료 사용자 전용 업무공유(S:) & 내 기기 통합 핸들러
  */
 export async function handleAuthedWorkAndDeviceAction({

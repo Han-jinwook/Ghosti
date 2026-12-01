@@ -316,25 +316,39 @@ export const WorkLoungeDocListAndSidePeek: React.FC<WorkLoungeDocListAndSidePeek
             </h3>
           </div>
 
-          {selectedDoc.isImage && selectedDoc.imageBase64 && (
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] text-slate-700 font-medium">
-                  이미지 미리보기
-                </span>
-                <span className="text-[11px] text-slate-500">
-                  {selectedDoc.ext} · {selectedDoc.sizeLabel}
-                </span>
+          {(() => {
+            if (!selectedDoc.isImage) return null;
+            const activeEp = getActiveHostTunnelSession();
+            const resolvedPreviewImgSrc =
+              selectedDoc.imageBase64 ||
+              (isZCoreConnected
+                ? getZCoreUrl(`/__work/download?relPath=${encodeURIComponent(selectedDoc.relPath)}&inline=1`)
+                : activeEp?.tunnelUrl
+                ? `${activeEp.tunnelUrl}/__work/download?relPath=${encodeURIComponent(selectedDoc.relPath)}&inline=1${
+                    activeEp.accessKey ? `&workKey=${encodeURIComponent(activeEp.accessKey)}` : ''
+                  }`
+                : '');
+            if (!resolvedPreviewImgSrc) return null;
+            return (
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] text-slate-700 font-medium">
+                    이미지 미리보기
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {selectedDoc.ext} · {selectedDoc.sizeLabel}
+                  </span>
+                </div>
+                <div className="w-full flex items-center justify-center p-2 rounded-lg bg-white border border-slate-200 overflow-hidden">
+                  <img
+                    src={resolvedPreviewImgSrc}
+                    alt={selectedDoc.fileName}
+                    className="max-h-64 object-contain rounded"
+                  />
+                </div>
               </div>
-              <div className="w-full flex items-center justify-center p-2 rounded-lg bg-white border border-slate-200 overflow-hidden">
-                <img
-                  src={selectedDoc.imageBase64}
-                  alt={selectedDoc.fileName}
-                  className="max-h-64 object-contain rounded"
-                />
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {selectedDoc.tableHeaders.length > 0 && (
             <div className="flex flex-col gap-1.5">
@@ -477,60 +491,59 @@ export const WorkLoungeDocListAndSidePeek: React.FC<WorkLoungeDocListAndSidePeek
             {myRoomRole !== 'viewer' && (
               <button
                 type="button"
-                onClick={async () => {
-                  const targetDoc = selectedDoc;
-                  const targetRel = targetDoc.relPath;
-                  const targetName = targetDoc.fileName;
-                  const nowIso = new Date().toISOString();
-                  inFlightDeletesRef.current.add(targetRel);
-                  try {
-                    mergeAndPersistTombstones({
-                      [targetRel.toLowerCase()]: {
+                  onClick={async () => {
+                    const targetDoc = selectedDoc;
+                    const targetRel = targetDoc.relPath;
+                    const targetName = targetDoc.fileName;
+                    if (inFlightDeletesRef.current.has(targetRel)) return;
+                    const nowIso = new Date().toISOString();
+                    inFlightDeletesRef.current.add(targetRel);
+                    try {
+                      const delRes = await deleteWorkFileShared({
+                        roomId:
+                          activeWorkRoomId ||
+                          readCachedMyWorkRoomMeta(merlinAuth?.email || undefined)?.roomId ||
+                          '',
                         relPath: targetRel,
+                        actorNickname,
                         deletedAt: nowIso,
-                        deletedBy: actorNickname,
-                      },
-                    });
-                    const nextRemote = remoteDocsRef.current.filter((d) => d.relPath !== targetRel);
-                    const nextLocal = localDocsRef.current.filter((d) => d.relPath !== targetRel);
-                    localDocsRef.current = nextLocal;
-                    setRemoteDocs(nextRemote);
-                    setLocalDocs(nextLocal);
-                    setLastDeletedUndoItem({ doc: targetDoc, deletedAt: nowIso });
-                    if (activeWorkRoomId) {
-                      void cacheWorkRoomPreviewLocally(
-                        activeWorkRoomId,
-                        nextRemote,
-                        merlinAuth?.email || undefined
-                      );
-                    }
-                    realtimeRef.current?.broadcastFileDeleted(targetRel, nowIso);
-                    const delRes = await deleteWorkFileShared({
-                      roomId:
-                        activeWorkRoomId ||
-                        readCachedMyWorkRoomMeta(merlinAuth?.email || undefined)?.roomId ||
-                        '',
-                      relPath: targetRel,
-                      actorNickname,
-                      deletedAt: nowIso,
-                    });
-                    if (delRes.deletedTombstones) {
-                      mergeAndPersistTombstones(delRes.deletedTombstones);
-                    }
-                    if (!delRes.ok) {
-                      showToast(
-                        delRes.message ||
-                          `'${targetName}' 파일을 휴지통으로 옮기지 못해 원래 상태로 유지했습니다.`
-                      );
-                    } else {
+                      });
+                      if (!delRes.ok) {
+                        showToast(
+                          delRes.message ||
+                            `'${targetName}' 파일을 휴지통으로 옮기지 못해 원래 상태로 유지했습니다.`
+                        );
+                        return;
+                      }
+                      mergeAndPersistTombstones({
+                        [targetRel.toLowerCase()]: {
+                          relPath: targetRel,
+                          deletedAt: nowIso,
+                          deletedBy: actorNickname,
+                        },
+                        ...(delRes.deletedTombstones || {}),
+                      });
+                      const nextRemote = remoteDocsRef.current.filter((d) => d.relPath !== targetRel);
+                      const nextLocal = localDocsRef.current.filter((d) => d.relPath !== targetRel);
+                      localDocsRef.current = nextLocal;
+                      setRemoteDocs(nextRemote);
+                      setLocalDocs(nextLocal);
+                      setLastDeletedUndoItem({ doc: targetDoc, deletedAt: nowIso });
+                      if (activeWorkRoomId) {
+                        void cacheWorkRoomPreviewLocally(
+                          activeWorkRoomId,
+                          nextRemote,
+                          merlinAuth?.email || undefined
+                        );
+                      }
+                      realtimeRef.current?.broadcastFileDeleted(targetRel, nowIso);
                       showToast(
                         `'${targetName}' 파일이 휴지통으로 이동되었습니다. 상단 실행 취소 버튼으로 되돌릴 수 있습니다.`
                       );
+                    } finally {
+                      inFlightDeletesRef.current.delete(targetRel);
                     }
-                  } finally {
-                    inFlightDeletesRef.current.delete(targetRel);
-                  }
-                }}
+                  }}
                 className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-[12px] font-medium cursor-pointer transition-colors"
               >
                 휴지통으로 이동

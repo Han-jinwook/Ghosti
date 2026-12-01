@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.82"
+CORE_VERSION = "2.14.83"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -533,6 +533,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 return (True, None)
             if (
                 req_path in (
+                    "/__work/download",
+                    "/api/work/download",
                     "/__photos/file",
                     "/api/ghosti/photos/file",
                     "/__videos/thumb",
@@ -561,6 +563,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             req_path = urllib.parse.urlparse(getattr(self, "path", "") or "").path.rstrip("/")
             if (
                 req_path in (
+                    "/__work/download",
+                    "/api/work/download",
                     "/__photos/file",
                     "/api/ghosti/photos/file",
                     "/__videos/thumb",
@@ -1581,17 +1585,22 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             try:
                 import seq_paste_daemon as spd
 
-                txt_v = str((body or {}).get("text") or "")
+                txt_v = str((body or {}).get("text") or (body or {}).get("textFallback") or "")
                 fp_v = str((body or {}).get("filePath") or (body or {}).get("p") or "").strip()
                 if fp_v:
                     real_fp = plugin_ghosti_os.resolve_any_local_file_for_share(fp_v) or fp_v
-                    # 🚨 카카오톡 RICHEDIT50W는 CF_UNICODETEXT와 CF_HDROP이 동시 존재하면 텍스트만 붙여넣고 파일을 무시하므로 순수 CF_HDROP만 장전!
-                    ok_cp = bool(spd.set_clipboard_hdrop_files([real_fp], label_text=None)) if Path(real_fp).exists() else False
-                    if not ok_cp and txt_v:
+                    # 🚨 카카오톡 RICHEDIT50W는 CF_UNICODETEXT와 CF_HDROP이 동시 존재하면 텍스트만 붙여넣고 파일을 무시하므로
+                    #    실물 파일이 존재할 때는 탐색기 복사 포맷(CF_HDROP + Shell IDList Array + Preferred DropEffect + FileNameW)만 단독 장전하고,
+                    #    실물 파일 경로를 찾지 못했을 때만 textFallback을 클립보드에 넣어 빈 클립보드 사고를 원천 차단합니다!
+                    ok_cp = bool(spd.set_clipboard_hdrop_files([real_fp], label_text=None)) if Path(real_fp).is_file() else False
+                    if ok_cp:
+                        self._send_json({"ok": True, "mode": "file", "filePath": str(Path(real_fp).resolve())})
+                        return
+                    if txt_v:
                         spd.set_clipboard_text(txt_v)
                         self._send_json({"ok": True, "mode": "text_fallback", "length": len(txt_v)})
                         return
-                    self._send_json({"ok": ok_cp, "mode": "file", "filePath": real_fp})
+                    self._send_json({"ok": False, "mode": "missing_file", "filePath": real_fp})
                     return
                 if txt_v:
                     spd.set_clipboard_text(txt_v)
@@ -1722,6 +1731,15 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         if path in ("/__work/peer-locks", "/api/work/peer-locks"):
             self._send_json(plugin_paid_work_sdrive.sync_peer_work_locks(body))
+            return
+
+        if path in ("/__work/check-open-conflict", "/api/work/check-open-conflict"):
+            if self._is_external_tunnel_request():
+                self._send_json({"ok": False, "error": "LOCAL_ONLY"}, status=403)
+                return
+            t_path = str(body.get("path") or body.get("targetPath") or "").strip()
+            handled = plugin_paid_work_sdrive.check_and_handle_work_file_open_conflict(t_path)
+            self._send_json({"ok": True, "conflictHandled": bool(handled)})
             return
 
         # [5. 내 기기 통합 네이티브 클립보드 주입 · 0.2초 직통 E2EE 컨텍스트 & 원본 미러링 저장 API]
