@@ -998,6 +998,30 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     정돈 후보 확인하기
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent('ghosti_toss_to_monster_chat', {
+                        detail: { query: '안 쓰는 프로그램이나 백신 심층 제거 점검해줘' },
+                      })
+                    )
+                  }
+                  className="text-left p-4 rounded-xl bg-rose-50/45 hover:bg-rose-50/80 border border-rose-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors md:col-span-2"
+                >
+                  <div className="flex flex-col gap-1">
+                    <span className="font-bold text-rose-950 text-[13.5px]">
+                      🧹 안 쓰는 프로그램 · 백신 심층 제거
+                    </span>
+                    <span className="text-slate-600 leading-relaxed text-[12px]">
+                      V3·알약 등 안 쓰는 백신이나 묵은 프로그램을 공식 제거창과 잔여 파일 점검으로 안전하게 정리합니다.
+                    </span>
+                  </div>
+                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-rose-200 text-rose-800 font-semibold text-[11.5px]">
+                    프로그램 정리 확인하기
+                  </span>
+                </button>
               </div>
             </section>
           )}
