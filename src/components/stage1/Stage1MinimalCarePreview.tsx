@@ -1454,8 +1454,6 @@ export const Stage1MinimalCarePreview: React.FC = () => {
             )}
           </section>
 
-          <SilentIndexingStatusBar variant="search-bar" />
-
           {activeSubTab === 'face_keys' && (
             <SecretarySubPanelErrorBoundary>
               <PassportRegistrationPanel embedded />
@@ -2530,6 +2528,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
               )}
             </section>
           )}
+          <SilentIndexingStatusBar variant="search-bar" />
         </GhostSecretaryFirstGuard>
 
         {/* 우측: 귀신비서 대화창 */}
