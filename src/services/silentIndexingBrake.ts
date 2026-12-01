@@ -101,6 +101,8 @@ export interface SilentIndexingBrakeSnapshot {
   excludedUsbDrives: string[];
   /** 감지된 클라우드 가상 드라이브 목록 (예: ['G: Google Drive', 'N: MYBOX']) */
   cloudDrives: string[];
+  /** 개발 프로젝트 폴더(.git/package.json 등)로 사진 스캔에서 자동 제외된 폴더명 목록 */
+  excludedDevFolders: string[];
   /** 현재 분석 중인 미디어 유형 */
   currentMediaKind: 'photo' | 'video' | 'doc' | null;
   /** 현재 분석 중인 1차 폴더 경로 (파일명 제외, 예: D:\여행사진) */
@@ -148,6 +150,7 @@ class SilentIndexingBrakeManager {
     driveProgress: [],
     excludedUsbDrives: [],
     cloudDrives: [],
+    excludedDevFolders: [],
     currentMediaKind: null,
     currentTopFolder: '',
     allMetadataInstantReady: true,
@@ -436,6 +439,16 @@ class SilentIndexingBrakeManager {
     }
     this.state.excludedUsbDrives = normUsb;
     this.state.cloudDrives = normCloud;
+    this.emit();
+  }
+
+  public setExcludedDevFolders(folders: string[]): void {
+    const norm = Array.from(
+      new Set((folders || []).map((f) => String(f || '').trim()).filter(Boolean))
+    ).sort();
+    const prev = this.state.excludedDevFolders;
+    if (prev.length === norm.length && prev.every((v, i) => v === norm[i])) return;
+    this.state.excludedDevFolders = norm;
     this.emit();
   }
 

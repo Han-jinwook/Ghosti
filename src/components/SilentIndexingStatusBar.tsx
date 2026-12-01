@@ -99,6 +99,20 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
           }
         }
         silentIndexingBrake.setDriveClassification(usbList, cloudList);
+        try {
+          const extRes = await fetch('http://127.0.0.1:5199/__zcore/external-drives', {
+            method: 'GET',
+            cache: 'no-store',
+          });
+          if (!cancelled && extRes.ok) {
+            const extJson = (await extRes.json()) as { excludedDevFolders?: string[] };
+            if (Array.isArray(extJson?.excludedDevFolders)) {
+              silentIndexingBrake.setExcludedDevFolders(extJson.excludedDevFolders);
+            }
+          }
+        } catch {
+          // ignore
+        }
       } catch {
         // Z-코어 조회 실패 시 무시
       }
@@ -340,6 +354,16 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                 — {includeLocalDocs ? '분석된 파일부터 바로 검색' : '분석된 사진부터 바로 검색'}
               </span>
             </div>
+            {snap.excludedDevFolders.length > 0 && (
+              <div className="text-[11px] text-slate-500 truncate leading-tight">
+                💻 개발 프로젝트 폴더 {snap.excludedDevFolders.length}개 사진 스캔 자동 제외 (
+                {snap.excludedDevFolders.slice(0, 3).join(', ')}
+                {snap.excludedDevFolders.length > 3
+                  ? ` 외 ${snap.excludedDevFolders.length - 3}개`
+                  : ''}
+                )
+              </div>
+            )}
           </div>
           );
         })()}

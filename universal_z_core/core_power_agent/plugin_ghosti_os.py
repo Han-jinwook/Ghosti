@@ -1094,6 +1094,9 @@ def _get_user_scan_roots(extra_path: str = "") -> List[Path]:
     return roots
 
 
+_EXCLUDED_CODE_REPO_DIRS: set[str] = set()
+
+
 def _is_code_repo_dir(d: Path) -> bool:
     name_low = d.name.lower()
     if name_low in _ALLOW_CORPUS_DIRS:
@@ -1401,9 +1404,10 @@ def get_external_drives_status() -> dict:
             first_prompt = meta
 
     _WEB_EXT_DRIVE_STATE["connected_map"] = connected_map
+    excl_dev = sorted(_EXCLUDED_CODE_REPO_DIRS)
     if first_prompt:
-        return {"ok": True, "banner": {"status": "prompt", **first_prompt}}
-    return {"ok": True, "banner": None}
+        return {"ok": True, "banner": {"status": "prompt", **first_prompt}, "excludedDevFolders": excl_dev}
+    return {"ok": True, "banner": None, "excludedDevFolders": excl_dev}
 
 
 def decide_external_drive_web(payload: dict) -> dict:
@@ -1664,7 +1668,8 @@ def _start_bg_full_drive_scan_once() -> None:
                                         and not _is_skip_subdir_name(nm_t_low)
                                     ):
                                         p_top = Path(dent_t.path)
-                                        if letter == "C" and _is_code_repo_dir(p_top):
+                                        if _is_code_repo_dir(p_top):
+                                            _EXCLUDED_CODE_REPO_DIRS.add(p_top.name)
                                             continue
                                         sub_queues.append([(p_top, 1)])
                                 elif not root_has_media and dent_t.is_file(follow_symlinks=False):
@@ -1727,7 +1732,8 @@ def _start_bg_full_drive_scan_once() -> None:
                                             and not _is_skip_subdir_name(nm_low)
                                         ):
                                             p_sub = Path(dent.path)
-                                            if letter == "C" and _is_code_repo_dir(p_sub):
+                                            if _is_code_repo_dir(p_sub):
+                                                _EXCLUDED_CODE_REPO_DIRS.add(p_sub.name)
                                                 continue
                                             sub_cands.append(p_sub)
                                     elif not has_media and dent.is_file(follow_symlinks=False):
@@ -1893,8 +1899,9 @@ def _iter_scan_dirs(roots: List[Path], max_depth: int = 3, _force_sync_rebuild: 
                                 continue
                             if _is_other_account_phone_backup_dir(p_sub, active_backup_sub):
                                 continue
-                            cur_drv = str(p_sub)[:2].upper()
-                            if cur_drv != "C:" or not _is_code_repo_dir(p_sub):
+                            if _is_code_repo_dir(p_sub):
+                                _EXCLUDED_CODE_REPO_DIRS.add(p_sub.name)
+                            else:
                                 sub_dirs.append(p_sub)
                         except Exception:
                             pass
