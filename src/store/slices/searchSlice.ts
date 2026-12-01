@@ -794,6 +794,32 @@ export const createSearchSlice: StateCreator<
       }
     }
 
+    const prevPersonalCount = isolatePersonalPhotos(cur.photos).length;
+    const removedPhotoCount = photoFetchOk
+      ? Math.max(0, prevPersonalCount - (mergedPersonalPhotos.length - newlyAddedPhotos.length))
+      : 0;
+    const prevDocKeySig = cur.localDocuments.map((d) => `${d.id}::${d.extractedText?.length || 0}`).join('|');
+    const nextDocKeySig = effectiveDocs.map((d) => `${d.id}::${d.extractedText?.length || 0}`).join('|');
+    const docsChanged = docsFetchOk && prevDocKeySig !== nextDocKeySig;
+    const removedVideoCount =
+      videosRes && videosRes.ok && Array.isArray(videosRes.videos)
+        ? Math.max(0, cur.videoSceneItems.length - (nextVideos.length - newlyAddedVideos.length))
+        : 0;
+
+    const hasAnyFileDelta =
+      newlyAddedPhotos.length > 0 ||
+      removedPhotoCount > 0 ||
+      newlyAddedVideos.length > 0 ||
+      removedVideoCount > 0 ||
+      docsChanged ||
+      shouldCloseStaleDocModal ||
+      shouldCloseStalePhotoModal ||
+      shouldCloseStaleVideoModal;
+
+    if (!hasAnyFileDelta) {
+      return true;
+    }
+
     const effectiveToast = deletedOpenFileToast || deletedVideoToast;
     set({
       photos: nextPhotos,
@@ -840,8 +866,8 @@ export const createSearchSlice: StateCreator<
 
     if (newlyAddedPhotos.length > 0 || newlyAddedVideos.length > 0) {
       void startSilentRealMediaVisionIndexing({
-        photos: newlyAddedPhotos,
-        videos: newlyAddedVideos,
+        photos: mergedPersonalPhotos,
+        videos: nextVideos,
         onPhotoVisionHydrated: (photoId, patch) => {
           set((s) => ({
             photos: s.photos.map((p) => (p.id === photoId ? { ...p, ...patch } : p)),

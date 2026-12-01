@@ -3167,6 +3167,9 @@ export async function hydrateCachedPhotoVectorsLightweight(
   return matched;
 }
 
+let queuedFollowupIndexingParams: Parameters<typeof startSilentRealMediaVisionIndexing>[0] | null =
+  null;
+
 export async function startSilentRealMediaVisionIndexing(params: {
   photos: PhotoItem[];
   videos: VideoSceneItem[];
@@ -3182,7 +3185,10 @@ export async function startSilentRealMediaVisionIndexing(params: {
   ) => void;
   onPhotoVisionHydrated?: (photoId: string, patch: Partial<PhotoItem>) => void;
 }): Promise<void> {
-  if (aiRuntimeFlags.silentMediaIndexingRunning) return;
+  if (aiRuntimeFlags.silentMediaIndexingRunning) {
+    queuedFollowupIndexingParams = params;
+    return;
+  }
   if (params.photos.length === 0 && params.videos.length === 0) return;
 
   const saveData =
@@ -3307,6 +3313,15 @@ export async function startSilentRealMediaVisionIndexing(params: {
     let completedWorkItems = alreadyDonePhotos + alreadyDoneVids;
     let progressBarActivated = false;
 
+    if (unindexedPhotos.length > 0) {
+      progressBarActivated = true;
+      silentIndexingBrake.reportRealIndexingProgress({
+        active: true,
+        processedCount: Math.min(totalTrackCount - 1, completedWorkItems),
+        totalCount: totalTrackCount,
+      });
+    }
+
     let visionEncoderReady = false;
     let conceptVecMap: Map<string, Float32Array> | null = null;
     const ensureVisionAndConceptsReady = async (): Promise<Map<string, Float32Array> | null> => {
@@ -3323,7 +3338,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
         progressBarActivated = true;
         silentIndexingBrake.reportRealIndexingProgress({
           active: true,
-          processedCount: completedWorkItems,
+          processedCount: Math.min(totalTrackCount - 1, completedWorkItems),
           totalCount: totalTrackCount,
         });
       }
@@ -3527,7 +3542,8 @@ export async function startSilentRealMediaVisionIndexing(params: {
         await disposeSharedVisionEncoderNow();
         await new Promise((r) => setTimeout(r, 150));
       }
-      for (const ocrJob of pendingOcrQueue) {
+      for (let ocrIdx = 0; ocrIdx < pendingOcrQueue.length; ocrIdx++) {
+        const ocrJob = pendingOcrQueue[ocrIdx];
         if (isMobileEnv && !(await waitForMobileUserIdleIfNeeded(true))) break;
         await waitForUserTypingAndModalQuiet();
         let savedSnippet: string | undefined;
@@ -3564,6 +3580,16 @@ export async function startSilentRealMediaVisionIndexing(params: {
         };
         hydratedPhotoMetaMap.set(ocrJob.pKey, ocrDoneMeta);
         await persistMediaCacheEntry(ocrJob.pKey, ocrJob.vec, undefined, ocrDoneMeta);
+        if (progressBarActivated) {
+          silentIndexingBrake.reportRealIndexingProgress({
+            active: true,
+            processedCount: Math.min(
+              totalTrackCount - 1,
+              alreadyDonePhotos + alreadyDoneVids + ocrIdx + 1
+            ),
+            totalCount: totalTrackCount,
+          });
+        }
         await new Promise((r) => setTimeout(r, isMobileEnv ? 90 : 150));
       }
 
@@ -3599,12 +3625,16 @@ export async function startSilentRealMediaVisionIndexing(params: {
     }
   } finally {
     aiRuntimeFlags.silentMediaIndexingRunning = false;
-    const snapDone = silentIndexingBrake.getSnapshot();
-    silentIndexingBrake.reportRealIndexingProgress({
-      active: false,
-      processedCount: Math.max(1, snapDone.archiveTotalCount),
-      totalCount: Math.max(1, snapDone.archiveTotalCount),
-    });
+    const nextQueued = queuedFollowupIndexingParams;
+    queuedFollowupIndexingParams = null;
+    if (!nextQueued) {
+      const snapDone = silentIndexingBrake.getSnapshot();
+      silentIndexingBrake.reportRealIndexingProgress({
+        active: false,
+        processedCount: Math.max(1, snapDone.archiveTotalCount),
+        totalCount: Math.max(1, snapDone.archiveTotalCount),
+      });
+    }
     if (isMobileEnv) {
       await disposeSharedVisionEncoderNow();
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
@@ -3612,6 +3642,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
       }
     } else {
       bumpSharedVisionIdleDispose(10000);
+    }
+    if (nextQueued) {
+      void startSilentRealMediaVisionIndexing(nextQueued);
     }
   }
 }

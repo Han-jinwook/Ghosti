@@ -1380,6 +1380,53 @@ export const createAssistantOnboardingSlice: StateCreator<
                     searchResults: nextSearchResults,
                   };
                 });
+
+                // 캐시에 아직 없는 초기 미색인·신규 사진·영상이 있으면 귀신검색창에서도 1줄 슬림 진행 바(1~99%)를 띄워 읽고 100% 완료 시 자동 숨김
+                await new Promise<void>((r) => window.setTimeout(r, 450));
+                await startSilentRealMediaVisionIndexing({
+                  photos: get().photos,
+                  videos: get().videoSceneItems,
+                  onVideoThumbHydrated: (videoFileName, thumbUrl) => {
+                    set((st) => ({
+                      videoSceneItems: st.videoSceneItems.map((v) =>
+                        v.videoFileName === videoFileName ? { ...v, thumbUrl: v.thumbUrl || thumbUrl } : v
+                      ),
+                      matchedVideoScenes: st.matchedVideoScenes.map((v) =>
+                        v.videoFileName === videoFileName ? { ...v, thumbUrl: v.thumbUrl || thumbUrl } : v
+                      ),
+                    }));
+                  },
+                  onVideoOcrHydrated: (videoFileName, ocrMeta) => {
+                    set((st) => ({
+                      videoSceneItems: st.videoSceneItems.map((v) =>
+                        v.videoFileName === videoFileName ? { ...v, ...ocrMeta } : v
+                      ),
+                      matchedVideoScenes: st.matchedVideoScenes.map((v) =>
+                        v.videoFileName === videoFileName ? { ...v, ...ocrMeta } : v
+                      ),
+                    }));
+                  },
+                  onPhotoVisionHydrated: (photoId, patch) => {
+                    set((st) => {
+                      const {
+                        trashCategory: _ignoreTc,
+                        intrinsicTrashCategory: _ignoreItc,
+                        isVaultDocument: _ignoreVd,
+                        ...safeSearchPatch
+                      } = patch;
+                      return {
+                        photos: st.photos.map((p) =>
+                          p.id === photoId ? { ...p, ...safeSearchPatch } : p
+                        ),
+                        searchResults: st.searchResults.map((sr) =>
+                          sr.photo.id === photoId
+                            ? { ...sr, photo: { ...sr.photo, ...safeSearchPatch } }
+                            : sr
+                        ),
+                      };
+                    });
+                  },
+                });
               } catch {
                 /* ignore */
               }
@@ -1445,7 +1492,7 @@ export const createAssistantOnboardingSlice: StateCreator<
               await runFacePassportStage();
 
               // Stage 3: 검색용 비전 벡터 768D 저부하 인덱싱
-              await new Promise<void>((r) => window.setTimeout(r, 2500));
+              await new Promise<void>((r) => window.setTimeout(r, 500));
               if (myStageEpoch !== pcBackgroundStageEpoch) return;
               const pendingPhotoPatches = new Map<string, Partial<PhotoItem>>();
               let flushTimer = 0;

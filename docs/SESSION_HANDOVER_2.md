@@ -1,6 +1,6 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 14:07 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:20 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -9,7 +9,11 @@
   - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-80bd` 재테스트 (`'공'·'문'·'해'·'꽃' 및 '1글자+사진' 입력 시 초반 무관 사진 대량 점멸 후 본 결과로 바뀌는 오류`) 근본 해결**
+1. **노션 카드 `427f9ffd-813a` (`파일 읽기 진행 중(1~99%) 1줄 슬림 진행 바 & 100% 완료 시 자동 숨김 검증` — 새 사진 추가 무반응·검색 직후 일시 0건 표시·1줄 바 미점등) 근본 해결**
+   - **원인**: ① `refreshLiveLocalFilesInSearchWindow`가 `REUSE_WINDOW` 채널에서만 호출되고 창 포커스(`focus`/`visibilitychange`)나 열려 있는 귀신검색창 포그라운드 감시에 연결되지 않아 탐색기에서 새 사진·문서를 추가해도 무반응이었고, 독립 귀신검색창(`isStandaloneSearchWin`) 초기 부팅 분기에 `startSilentRealMediaVisionIndexing` 호출이 누락됨, ② `startSilentRealMediaVisionIndexing` 실행 중 신규 파일 추가 시 후속 큐잉 없이 조기 반환되고 모델 준비 전까지 1줄 진행 바가 켜지지 않음, ③ 검색 실행 중(`isSearchPending`) 3대 탭 카운트가 일시적으로 `0`으로 찍혔다가 본 결과로 바뀌는 착시 발생.
+   - **해결**: ① `Stage1MinimalSearchPreview.tsx`에 창 포커스·가시성 복귀 및 무변동 무부하 포그라운드 실시간 감지(`refreshLiveLocalFilesInSearchWindow` 델타 비교)와 초기 유휴 인코더 선로딩 연결 + `assistantOnboardingSlice.ts` 독립 귀신검색창에서도 미색인 파일 존재 시 `startSilentRealMediaVisionIndexing` 자동 기동(평상시 100% 완료 상태는 1ms 즉시 종료·0px 완전 숨김 유지), ② `aiPhotoFaceEngine.ts` 미색인 사진 발견 즉시 `1~99%` 1줄 바 점등·OCR 단계 진행 반영·실행 중 추가분 후속 큐잉·`finally` 100% 자동 숨김 보장, ③ `isSearchPending` 동안 탭 배지 가짜 `0` 노출 차단(`…`) 및 `1~99%` 진행 중 0건 검색 시 `'⏳ 아직 내 파일을 N%까지 읽었어요!'` 안심 안내 노출 후 완료 즉시 자동 소거.
+
+2. **노션 카드 `429f9ffd-80bd` 재테스트 (`'공'·'문'·'해'·'꽃' 및 '1글자+사진' 입력 시 초반 무관 사진 대량 점멸 후 본 결과로 바뀌는 오류`) 근본 해결**
    - **원인**: ① `searchSlice.ts`의 `0.001초` 1차 즉시 프리뷰(`instantPhotoResults` · `instantVaultMap`)와 `Stage1MinimalSearchPreview.tsx` `scoreSampleItems`가 어간 경계 매칭 대신 단순 부분 문자열 `.includes(v)`를 사용해, `'공 사진'` 입력 즉시 `#공원` 36장이 먼저 뜨고 `'문'` 입력 즉시 `문제3`·`틀린문`·`#창밖·풍경`·`#문서·설명서`가 먼저 뜬 뒤 ONNX 텍스트 인코더 콜드 로딩(약 1.5~2.2초) 완료 후 `executeTextSearch` 정밀 결과로 뒤늦게 교체됨, ② `extractKoStems`에서 `KO_PARTICLE_RX` 용언 어미(`다/한/할/된`) 절단이 1음절 어간(`산다→산`, `차다→차`)까지 허용됨.
    - **해결**: ① `searchSlice.ts`(`instantPhotoResults`·`instantVaultMap`) 및 `Stage1MinimalSearchPreview.tsx`에서도 본 검색과 100% 동일한 `extractKoStems` + `matchKoTokenInStems` 경계 매칭으로 일원화해 1글자 부분 문자열 오탐 점멸을 `0건`으로 원천 차단, ② 검색창 포커스(`onFocus`) 시점 `ensureTextQueryEncoderLoaded()` 선로딩 + `isSearchPending` 전환 가드로 체감 지연을 제거, ③ `aiSharedRuntime.ts` 1음절 어간 분리를 순수 격조사(`KO_MONOSYLLABLE_SAFE_PARTICLE_RX`)로 제한하고 `'문'→출입문/현관문/대문`·`'해'→태양/햇빛` 동의어 및 시각 프롬프트·1음절 비전 임계치 보강.
 

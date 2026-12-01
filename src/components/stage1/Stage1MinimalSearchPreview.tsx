@@ -801,6 +801,48 @@ export const Stage1MinimalSearchPreview: React.FC<{
     return Boolean(new URLSearchParams(window.location.search).get('ghostSearchWindow'));
   }, []);
 
+  // [실시간 새 사진·문서·영상 추가 자동 감지 & 쿼리 인코더 선로딩]:
+  // 1) 귀신검색창 오픈 후 유휴 시점에 텍스트 쿼리 인코더를 미리 워밍업하여 첫 검색 시 '0건으로 보였다가 뒤늦게 뜨는' 지연을 제거합니다.
+  // 2) 탐색기에서 새 사진·문서를 추가한 뒤 검색창을 보거나 창에 포커스가 돌아오면 새로고침 없이 자동으로 새 파일을 감지하고 1줄 읽기 진행 바(1~99%)를 가동합니다.
+  useEffect(() => {
+    if (forceSampleOnly || typeof window === 'undefined') return;
+    const prewarmTimer = window.setTimeout(() => {
+      void ensureTextQueryEncoderLoaded();
+    }, 650);
+    return () => window.clearTimeout(prewarmTimer);
+  }, [forceSampleOnly]);
+
+  useEffect(() => {
+    if (forceSampleOnly || typeof window === 'undefined') return;
+    if (!isZCoreConnected && !isGhostSearchWindowMode) return;
+    let lastCheckAt = 0;
+    let inflight = false;
+    const triggerLiveRefresh = () => {
+      if (inflight) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastCheckAt < 2500) return;
+      const st = useSaySeeStore.getState();
+      if (!st.initialized || st.initializing) return;
+      lastCheckAt = now;
+      inflight = true;
+      void st.refreshLiveLocalFilesInSearchWindow().finally(() => {
+        inflight = false;
+      });
+    };
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') triggerLiveRefresh();
+    };
+    window.addEventListener('focus', triggerLiveRefresh);
+    document.addEventListener('visibilitychange', onVisChange);
+    const pollId = window.setInterval(triggerLiveRefresh, 6000);
+    return () => {
+      window.removeEventListener('focus', triggerLiveRefresh);
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.clearInterval(pollId);
+    };
+  }, [forceSampleOnly, isZCoreConnected, isGhostSearchWindowMode]);
+
   // 실제 내 컴퓨터 파일이 이미 로드되었거나(사진·영상·문서 중 로컬 경로 존재 또는 샘플 상한 초과),
   // 엔진이 띄워준 귀신검색창(?ghostSearchWindow=1) 모드라면 '샘플 미리보기' 거짓 배너를 절대 노출하지 않음!
   const hasRealLocalFiles = useMemo(() => {
@@ -1140,7 +1182,11 @@ export const Stage1MinimalSearchPreview: React.FC<{
               >
                 <span>사진</span>
                 <span className={`text-[11.5px] tabular-nums ${searchSpace === 'gallery' ? 'text-slate-300' : 'text-slate-400'}`}>
-                  {!initialized ? '…' : hasExecutedUserSearch ? searchResults.length : gallerySceneCount}
+                  {!initialized || (isSearchPending && searchResults.length === 0)
+                    ? '…'
+                    : hasExecutedUserSearch
+                    ? searchResults.length
+                    : gallerySceneCount}
                 </span>
               </button>
 
@@ -1155,7 +1201,11 @@ export const Stage1MinimalSearchPreview: React.FC<{
               >
                 <span>동영상</span>
                 <span className={`text-[11.5px] tabular-nums ${searchSpace === 'video' ? 'text-slate-300' : 'text-slate-400'}`}>
-                  {!initialized ? '…' : hasExecutedUserSearch ? matchedVideoScenes.length : videoSceneItems.length}
+                  {!initialized || (isSearchPending && matchedVideoScenes.length === 0)
+                    ? '…'
+                    : hasExecutedUserSearch
+                    ? matchedVideoScenes.length
+                    : videoSceneItems.length}
                 </span>
               </button>
 
@@ -1170,7 +1220,11 @@ export const Stage1MinimalSearchPreview: React.FC<{
               >
                 <span>문서</span>
                 <span className={`text-[11.5px] tabular-nums ${searchSpace === 'vault' ? 'text-slate-300' : 'text-slate-400'}`}>
-                  {!initialized ? '…' : hasExecutedUserSearch ? matchedTotalDocsCount : totalIndexedDocs}
+                  {!initialized || (isSearchPending && matchedTotalDocsCount === 0)
+                    ? '…'
+                    : hasExecutedUserSearch
+                    ? matchedTotalDocsCount
+                    : totalIndexedDocs}
                 </span>
               </button>
 
@@ -1309,21 +1363,23 @@ export const Stage1MinimalSearchPreview: React.FC<{
             {matchedVideoScenes.length === 0 ? (
               <div className="w-full py-12 px-6 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center gap-2">
                 <span className="material-symbols-outlined text-3xl text-slate-400">
-                  {isInitialCorpusLoading ? 'hourglass_top' : 'videocam_off'}
+                  {isInitialCorpusLoading || isSearchPending ? 'hourglass_top' : 'videocam_off'}
                 </span>
                 <p className="text-[14.5px] font-semibold text-slate-700">
                   {isInitialCorpusLoading
                     ? '내 기기의 동영상 파일을 불러오는 중입니다…'
+                    : isSearchPending
+                    ? '검색 결과를 확인하는 중입니다…'
                     : hasExecutedUserSearch && activeQuery
                     ? `“${activeQuery}”와 일치하는 동영상이 없습니다.`
                     : '표시할 동영상이 없습니다.'}
                 </p>
-                {hasExecutedUserSearch &&
+                {!isSearchPending &&
+                  hasExecutedUserSearch &&
                   activeQuery &&
-                  isIndexingInProgress &&
-                  indexingSnap.archiveProcessedCount > 0 && (
-                    <p className="text-[12.5px] text-teal-700 font-medium">
-                      새 파일 글자를 백그라운드에서 추가로 읽는 중({indexingPct}%)이며, 일치 영상 발견 시 자동으로 표시됩니다.
+                  isIndexingInProgress && (
+                    <p className="px-3.5 py-1.5 rounded-lg bg-teal-50 border border-teal-200 text-[12.5px] text-teal-800 font-semibold">
+                      ⏳ 아직 내 파일을 {indexingPct}%까지 읽었어요! 나머지 파일도 읽는 중이며, 완료되면 일치 영상이 자동으로 표시됩니다.
                     </p>
                   )}
                 {videoSceneItems.length > 0 && (
@@ -1449,8 +1505,8 @@ export const Stage1MinimalSearchPreview: React.FC<{
                     : '문서'}
                 </h2>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[12px] font-medium">
-                  {isInitialCorpusLoading && matchedTotalDocsCount === 0
-                    ? '불러오는 중…'
+                  {(isInitialCorpusLoading || isSearchPending) && matchedTotalDocsCount === 0
+                    ? '확인 중…'
                     : `${matchedTotalDocsCount}건`}
                 </span>
                 {!forceSampleOnly && (
@@ -1474,21 +1530,23 @@ export const Stage1MinimalSearchPreview: React.FC<{
             {matchedLocalDocs.length === 0 && matchedVaultPhotos.length === 0 ? (
               <div className="w-full py-12 px-6 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center gap-2">
                 <span className="material-symbols-outlined text-3xl text-slate-400">
-                  {isInitialCorpusLoading ? 'hourglass_top' : 'description'}
+                  {isInitialCorpusLoading || isSearchPending ? 'hourglass_top' : 'description'}
                 </span>
                 <p className="text-[14.5px] font-semibold text-slate-700">
                   {isInitialCorpusLoading
                     ? '내 기기의 문서 파일을 불러오는 중입니다…'
+                    : isSearchPending
+                    ? '검색 결과를 확인하는 중입니다…'
                     : hasExecutedUserSearch && activeQuery
                     ? `“${activeQuery}”와 일치하는 문서가 없습니다.`
                     : '표시할 문서가 없습니다.'}
                 </p>
-                {hasExecutedUserSearch &&
+                {!isSearchPending &&
+                  hasExecutedUserSearch &&
                   activeQuery &&
-                  isIndexingInProgress &&
-                  indexingSnap.archiveProcessedCount > 0 && (
-                    <p className="text-[12.5px] text-teal-700 font-medium">
-                      새 파일 글자를 백그라운드에서 추가로 읽는 중({indexingPct}%)이며, 일치 문서 발견 시 자동으로 표시됩니다.
+                  isIndexingInProgress && (
+                    <p className="px-3.5 py-1.5 rounded-lg bg-teal-50 border border-teal-200 text-[12.5px] text-teal-800 font-semibold">
+                      ⏳ 아직 내 파일을 {indexingPct}%까지 읽었어요! 나머지 파일도 읽는 중이며, 완료되면 일치 문서가 자동으로 표시됩니다.
                     </p>
                   )}
                 {totalIndexedDocs > 0 && hasExecutedUserSearch && (
@@ -1696,8 +1754,8 @@ export const Stage1MinimalSearchPreview: React.FC<{
                     : '사진'}
                 </h2>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[12px] font-medium">
-                  {isInitialCorpusLoading && groupedResults.length === 0
-                    ? '불러오는 중…'
+                  {(isInitialCorpusLoading || isSearchPending) && groupedResults.length === 0
+                    ? '확인 중…'
                     : `${hasExecutedUserSearch ? searchResults.length : gallerySceneCount}장`}
                 </span>
                 {hasExecutedUserSearch &&
@@ -1919,12 +1977,12 @@ export const Stage1MinimalSearchPreview: React.FC<{
                     ? '일치하는 사진을 찾지 못했습니다. 다른 단어로 검색해 보세요.'
                     : '표시할 사진이 없습니다.'}
                 </p>
-                {hasExecutedUserSearch &&
+                {!isSearchPending &&
+                  hasExecutedUserSearch &&
                   activeQuery &&
-                  isIndexingInProgress &&
-                  indexingSnap.archiveProcessedCount > 0 && (
-                    <p className="text-[12.5px] text-teal-700 font-medium">
-                      새 파일 글자를 백그라운드에서 추가로 읽는 중({indexingPct}%)이며, 일치 사진 발견 시 자동으로 표시됩니다.
+                  isIndexingInProgress && (
+                    <p className="px-3.5 py-1.5 rounded-lg bg-teal-50 border border-teal-200 text-[12.5px] text-teal-800 font-semibold">
+                      ⏳ 아직 내 파일을 {indexingPct}%까지 읽었어요! 나머지 새 파일도 읽는 중이며, 완료되면 일치 사진이 자동으로 표시됩니다.
                     </p>
                   )}
               </div>
