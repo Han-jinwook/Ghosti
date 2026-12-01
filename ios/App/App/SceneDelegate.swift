@@ -246,68 +246,19 @@ public class GhostiMobileCarePlugin: CAPPlugin, CAPBridgedPlugin {
     private var lastObservedChangeCount: Int = -1
 
     @objc func readClipboardText(_ call: CAPPluginCall) {
-        let force = call.getBool("force") ?? false
-        let baselineOnly = call.getBool("baselineOnly") ?? false
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else {
-                call.resolve(["ok": false, "text": "", "isSelfInjected": false, "unchanged": true])
-                return
-            }
-            let pb = UIPasteboard.general
-            let cc = pb.changeCount
-            if baselineOnly && !force {
-                self.lastObservedChangeCount = cc
-                call.resolve([
-                    "ok": true,
-                    "text": "",
-                    "isSelfInjected": false,
-                    "unchanged": true,
-                    "changeCount": cc
-                ])
-                return
-            }
-            if !force && self.lastInjectedChangeCount >= 0 && cc == self.lastInjectedChangeCount {
-                call.resolve([
-                    "ok": true,
-                    "text": "",
-                    "isSelfInjected": true,
-                    "unchanged": true,
-                    "changeCount": cc
-                ])
-                return
-            }
-            if !pb.hasStrings {
-                self.lastObservedChangeCount = cc
-                call.resolve([
-                    "ok": true,
-                    "text": "",
-                    "isSelfInjected": false,
-                    "unchanged": true,
-                    "changeCount": cc
-                ])
-                return
-            }
-            if !force && self.lastObservedChangeCount >= 0 && cc == self.lastObservedChangeCount {
-                call.resolve([
-                    "ok": true,
-                    "text": "",
-                    "isSelfInjected": false,
-                    "unchanged": true,
-                    "changeCount": cc
-                ])
-                return
-            }
-            let raw = (pb.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let limited = raw.count > 32000 ? String(raw.prefix(32000)) : raw
-            self.lastObservedChangeCount = cc
-            call.resolve([
-                "ok": true,
-                "text": limited,
-                "isSelfInjected": (self.lastInjectedChangeCount >= 0 && cc == self.lastInjectedChangeCount),
-                "unchanged": false,
-                "changeCount": cc
-            ])
-        }
+        // [iOS 붙여넣기 권한 팝업 영구 박멸]:
+        // iOS 16+에서는 UIPasteboard.general.string을 프로그래밍 방식으로 읽는 순간 OS가
+        // "'귀신같이'이(가) '메모'에서 붙여넣으려고 함" 시스템 경고를 띄웁니다.
+        // 앱 내부 자동·수동 읽기 경로에서는 UIPasteboard.general.string을 절대 읽지 않도록 영구 차단합니다.
+        // (iOS ➔ PC 전송은 [공유... ➔ 귀신같이] Share Extension 전용)
+        let cc = UIPasteboard.general.changeCount
+        call.resolve([
+            "ok": true,
+            "text": "",
+            "isSelfInjected": false,
+            "unchanged": true,
+            "changeCount": cc
+        ])
     }
 
     @objc func writeClipboardText(_ call: CAPPluginCall) {

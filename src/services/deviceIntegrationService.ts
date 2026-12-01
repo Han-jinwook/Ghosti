@@ -2440,6 +2440,11 @@ export async function readCurrentOsClipboardForDevice(opts?: {
   }
 
   // 모바일(안드로이드·아이폰 네이티브 래퍼 우선 ➔ 모바일 웹 폴백)
+  // iOS는 UIPasteboard.general.string / navigator.clipboard.readText() 호출 시
+  // OS가 "'귀신같이'이(가) 다른 앱에서 붙여넣으려고 함" 권한 팝업을 띄우므로 iOS에서는 자동 클립보드 읽기를 영구 차단합니다.
+  if (ident.platform === 'ios') {
+    return { text: '', source: 'none' };
+  }
   if (isCapacitorNativeMobileRuntime()) {
     const nat = await readNativeMobileClipboardText(
       Boolean(opts?.isUserGesture),

@@ -352,7 +352,9 @@ struct PullPcClipboardIntent: AppIntent {
             let beforeCount = UIPasteboard.general.changeCount
             UIPasteboard.general.string = clean
             UserDefaults.standard.set(clean, forKey: "ghosti_pending_push_copy_text")
-            let copiedDirectly = UIPasteboard.general.changeCount != beforeCount || UIPasteboard.general.string == clean
+            // 주의: UIPasteboard.general.string 을 읽으면(== clean 비교 포함) iOS 16+가
+            // "'귀신같이'이(가) 다른 앱에서 붙여넣으려고 함" 권한 팝업을 띄우므로 changeCount 증가로만 판정!
+            let copiedDirectly = UIPasteboard.general.changeCount != beforeCount
             if !copiedDirectly {
                 let pullPushId = "pull_intent_\(GhostKeySharedClipboardStore.sha256Hex(clean).prefix(16))_\(Int(Date().timeIntervalSince1970))"
                 AppDelegate.scheduleLocalPcClipNotification(
@@ -389,16 +391,11 @@ struct SendToPcClipboardIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        var clipText = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if clipText.isEmpty {
-            clipText = await MainActor.run {
-                (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
+        let clipText = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clipText.isEmpty else {
             return .result(
                 value: "",
-                dialog: IntentDialog("보낼 글자가 비어 있습니다. 먼저 글자를 복사해 주세요.")
+                dialog: IntentDialog("보낼 글자가 비어 있습니다. 먼저 글자를 입력해 주세요.")
             )
         }
         let nowIso = GhostKeySharedClipboardStore.formatIsoUtcNow()
