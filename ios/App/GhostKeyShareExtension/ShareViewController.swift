@@ -39,8 +39,7 @@ class ShareViewController: UIViewController {
         ])
 
         applyCompactSheetDetentIfPossible()
-        // 모달 애니메이션이 끝나길 기다리지 않고(viewDidAppear 약 0.55초 지연 제거) 0ms에 TLS 연결 예열 및 전송 즉시 착수!
-        GhostKeySharedClipboardStore.prewarmBridgeConnection()
+        // 직렬 ioQueue 경합을 유발하는 사전 OPTIONS 호출 없이 0ms에 곧바로 추출·전송 착수!
         didStart = true
         extractAndDispatchSharedItems()
     }
@@ -127,21 +126,35 @@ class ShareViewController: UIViewController {
         }
         let imageType = UTType.image.identifier
         let plainType = UTType.plainText.identifier
+        let utf8PlainType = UTType.utf8PlainText.identifier
+        let genericTextType = UTType.text.identifier
         let urlType = UTType.url.identifier
 
         var imageProviders: [NSItemProvider] = []
-        var textProvider: NSItemProvider?
+        var textProvider: (provider: NSItemProvider, typeId: String)?
         var urlProvider: NSItemProvider?
+        var fallbackItemText = ""
 
         for item in items {
+            if fallbackItemText.isEmpty {
+                let candidate = (item.attributedContentText?.string ?? item.attributedTitle?.string ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !candidate.isEmpty {
+                    fallbackItemText = candidate
+                }
+            }
             guard let providers = item.attachments else { continue }
             for provider in providers {
                 if provider.hasItemConformingToTypeIdentifier(imageType) {
                     if imageProviders.count < 5 {
                         imageProviders.append(provider)
                     }
+                } else if textProvider == nil && provider.hasItemConformingToTypeIdentifier(utf8PlainType) {
+                    textProvider = (provider, utf8PlainType)
                 } else if textProvider == nil && provider.hasItemConformingToTypeIdentifier(plainType) {
-                    textProvider = provider
+                    textProvider = (provider, plainType)
+                } else if textProvider == nil && provider.hasItemConformingToTypeIdentifier(genericTextType) {
+                    textProvider = (provider, genericTextType)
                 } else if urlProvider == nil && provider.hasItemConformingToTypeIdentifier(urlType) {
                     urlProvider = provider
                 }
@@ -164,52 +177,83 @@ class ShareViewController: UIViewController {
             }
             group.notify(queue: .main) { [weak self] in
                 self?.statusLabel.text = anyOk ? "✅ PC 전송 완료!" : "⚠️ 앱 로그인 확인 필요"
-                self?.finishNow()
+                DispatchQueue.main.asyncAfter(deadline: .now() + (anyOk ? 0.18 : 0.85)) {
+                    self?.finishNow()
+                }
             }
             return
         }
 
-        // 2순위: 드래그한 글자(텍스트) 무화면 초고속 직송 (인공 지연 0ms 즉시 종료)
-        if let tp = textProvider {
-            tp.loadItem(forTypeIdentifier: plainType, options: nil) { [weak self] data, _ in
-                let rawExtracted: String = {
-                    if let s = data as? String { return s }
-                    if let u = data as? URL { return u.absoluteString }
-                    if let d = data as? Data, let s = String(data: d, encoding: .utf8) { return s }
-                    return ""
-                }()
-                let extracted = ShareViewController.sanitizeWebSelectionText(rawExtracted)
-                guard !extracted.isEmpty else {
-                    DispatchQueue.main.async { self?.finishNow() }
-                    return
-                }
-                GhostKeySharedClipboardStore.pushClipDirect(extracted, senderName: "내 아이폰 (PC로 보내기)") { _ in
-                    DispatchQueue.main.async {
+        let dispatchTextAndClose: (String, String) -> Void = { [weak self] textToSend, senderLabel in
+            let cleaned = ShareViewController.sanitizeWebSelectionText(textToSend)
+            guard !cleaned.isEmpty else {
+                DispatchQueue.main.async { self?.finishNow() }
+                return
+            }
+            GhostKeySharedClipboardStore.pushClipDirect(cleaned, senderName: senderLabel) { ok in
+                DispatchQueue.main.async {
+                    self?.statusLabel.text = ok ? "✅ PC로 전송 완료!" : "⚠️ 전송 실패 (앱 로그인 확인)"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + (ok ? 0.18 : 0.85)) {
                         self?.finishNow()
                     }
                 }
             }
+        }
+
+        let decodeLoadedText: (NSSecureCoding?) -> String = { data in
+            if let s = data as? String { return s }
+            if let a = data as? NSAttributedString { return a.string }
+            if let u = data as? URL {
+                if u.isFileURL, let fileData = try? Data(contentsOf: u) {
+                    if let s = String(data: fileData, encoding: .utf8) { return s }
+                    if let s = String(data: fileData, encoding: .utf16) { return s }
+                }
+                return u.absoluteString
+            }
+            if let d = data as? Data {
+                if let s = String(data: d, encoding: .utf8) { return s }
+                if let s = String(data: d, encoding: .utf16) { return s }
+                if let attr = try? NSAttributedString(data: d, options: [:], documentAttributes: nil) {
+                    return attr.string
+                }
+            }
+            return ""
+        }
+
+        // 2순위: 드래그한 글자(텍스트) 무화면 초고속 직송 (사파리·메모·카톡·메일 모든 텍스트 형식 포괄)
+        if let tp = textProvider {
+            tp.provider.loadItem(forTypeIdentifier: tp.typeId, options: nil) { [weak self] data, _ in
+                var rawExtracted = decodeLoadedText(data)
+                if rawExtracted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !fallbackItemText.isEmpty {
+                    rawExtracted = fallbackItemText
+                }
+                if !rawExtracted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    dispatchTextAndClose(rawExtracted, "내 아이폰 (PC로 보내기)")
+                    return
+                }
+                if let up = urlProvider {
+                    up.loadItem(forTypeIdentifier: urlType, options: nil) { uData, _ in
+                        let urlStr = decodeLoadedText(uData)
+                        dispatchTextAndClose(urlStr, "내 아이폰 (링크 직송)")
+                    }
+                    return
+                }
+                DispatchQueue.main.async { self?.finishNow() }
+            }
+            return
+        }
+
+        // 2.5순위: 첨부 provider 없이 NSExtensionItem 본문 텍스트(attributedContentText)만 전달된 경우
+        if !fallbackItemText.isEmpty {
+            dispatchTextAndClose(fallbackItemText, "내 아이폰 (PC로 보내기)")
             return
         }
 
         // 3순위: 웹/사파리 URL 단독 무화면 직송
         if let up = urlProvider {
-            up.loadItem(forTypeIdentifier: urlType, options: nil) { [weak self] data, _ in
-                let urlStr: String = {
-                    if let u = data as? URL { return u.absoluteString }
-                    if let s = data as? String { return s }
-                    return ""
-                }().trimmingCharacters(in: .whitespacesAndNewlines)
-
-                guard !urlStr.isEmpty else {
-                    DispatchQueue.main.async { self?.finishNow() }
-                    return
-                }
-                GhostKeySharedClipboardStore.pushClipDirect(urlStr, senderName: "내 아이폰 (링크 직송)") { _ in
-                    DispatchQueue.main.async {
-                        self?.finishNow()
-                    }
-                }
+            up.loadItem(forTypeIdentifier: urlType, options: nil) { data, _ in
+                let urlStr = decodeLoadedText(data)
+                dispatchTextAndClose(urlStr, "내 아이폰 (링크 직송)")
             }
             return
         }

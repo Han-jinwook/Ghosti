@@ -312,26 +312,29 @@ final class GhostKeySharedClipboardStore {
             finished = true
             completion(ok)
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2.8) {
+        // Netlify 콜드스타트 + Supabase 저장 + Realtime 브로드캐스트 + 1회 재시도까지
+        // 중간 강제 종료(구 2.8초 컷오프 버그) 없이 100% 완주하도록 안전 타임아웃을 9.5초로 확장합니다.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 9.5) {
             completeOnce(false)
         }
 
         // 1순위(0ms): 네트워크 전송부터 최우선 비동기 발사!
         pushEntryAsync(entry) { ok in
             completeOnce(ok)
-        }
-
-        // 2순위(병렬 백그라운드): 로컬 Keychain 7일 보관함 기록은 네트워크 대기와 겹쳐서 비차단 처리
-        DispatchQueue.global(qos: .utility).async {
-            let existing = loadHistory()
-            var merged = [entry] + existing.filter { $0.clipHash != hash }
-            if merged.count > maxKeychainItems { merged = Array(merged.prefix(maxKeychainItems)) }
-            saveHistory(merged)
-            var pending = loadPendingOutbound().filter { $0.clipHash != hash }
-            pending.insert(entry, at: 0)
-            if pending.count > 40 { pending = Array(pending.prefix(40)) }
-            if let pEnc = try? JSONEncoder().encode(pending) {
-                writeSharedData(pEnc, forAccount: keyPendingOutbound)
+            // 네트워크 결과 확정 후 로컬 7일 보관함 기록 및 실패 시에만 미전송 큐 적재(경합 원천 차단)
+            DispatchQueue.global(qos: .utility).async {
+                let existing = loadHistory()
+                var merged = [entry] + existing.filter { $0.clipHash != hash }
+                if merged.count > maxKeychainItems { merged = Array(merged.prefix(maxKeychainItems)) }
+                saveHistory(merged)
+                if !ok {
+                    var pending = loadPendingOutbound().filter { $0.clipHash != hash }
+                    pending.insert(entry, at: 0)
+                    if pending.count > 40 { pending = Array(pending.prefix(40)) }
+                    if let pEnc = try? JSONEncoder().encode(pending) {
+                        writeSharedData(pEnc, forAccount: keyPendingOutbound)
+                    }
+                }
             }
         }
     }
