@@ -448,23 +448,6 @@ export const PhotoShareInfographicBriefing: React.FC<{
                 </div>
               </div>
             </div>
-
-            {/* 바로 해보기 액션 안내 */}
-            <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-3">
-              <span className="text-[12.5px] font-bold text-slate-700 break-keep">
-                복잡한 설정 없이, 아래 [방 만들기] 버튼으로 10장만 골라 바로 시작해보세요!
-              </span>
-              <button
-                type="button"
-                onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                className="ghosti-signature-orange-cta px-4 py-2 rounded-xl text-[12.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-md transition-all"
-              >
-                <span>지금 10장 골라 바로 실전 테스트해보기</span>
-                <span className="ghosti-cta-arrow" aria-hidden="true">
-                  →
-                </span>
-              </button>
-            </div>
           </div>
         )}
         </div>
@@ -709,10 +692,10 @@ export const SampleSharedRoomExperienceCard: React.FC<{
             <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-0.5">
                 <span className="text-[13px] font-bold text-slate-800 break-keep">
-                  💡 처음엔 부담 없이 일상 사진 10장만 골라 가볍게 공유해 보세요!
+                  💡 복잡한 설정 없이 사진 10장만 골라 지금 바로 {dedicatedRoomLabel}을 시작해 보세요!
                 </span>
                 <span className="text-[12px] text-slate-500 break-keep">
-                  폰 용량 걱정 없이 얼마나 가볍고 편리하게 우리 {dedicatedRoomLabel}이 완성되는지 바로 감이 옵니다.
+                  폰 용량 차지 0% — 얼마나 가볍고 편리하게 완성되는지 단 10초 만에 바로 감이 옵니다.
                 </span>
               </div>
               <button
