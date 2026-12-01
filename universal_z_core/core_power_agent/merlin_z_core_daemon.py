@@ -434,6 +434,40 @@ def is_trusted_origin(origin: str | None) -> bool:
 
 _TRAY_HWND: int = 0
 _ACTIVE_HTTP_SERVER: ThreadingHTTPServer | None = None
+_LAST_USER_API_ACTIVITY_MONO: float = 0.0
+
+
+def _mark_user_api_activity() -> None:
+    global _LAST_USER_API_ACTIVITY_MONO
+    _LAST_USER_API_ACTIVITY_MONO = time.monotonic()
+
+
+def _get_user_idle_seconds() -> float:
+    """Windows GetLastInputInfo로 마지막 키보드·마우스 입력 이후 유휴 경과 시간(초)을 반환합니다."""
+    if sys.platform != "win32":
+        return 9999.0
+    try:
+        import ctypes as _ct_idle
+        from ctypes import wintypes as _wt_idle
+
+        class _LASTINPUTINFO(_ct_idle.Structure):
+            _fields_ = [("cbSize", _wt_idle.UINT), ("dwTime", _wt_idle.DWORD)]
+
+        lii = _LASTINPUTINFO()
+        lii.cbSize = _ct_idle.sizeof(_LASTINPUTINFO)
+        if _ct_idle.windll.user32.GetLastInputInfo(_ct_idle.byref(lii)):
+            tick_now = _ct_idle.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+            elapsed_ms = (tick_now - (lii.dwTime & 0xFFFFFFFF)) & 0xFFFFFFFF
+            return float(elapsed_ms) / 1000.0
+    except Exception:
+        pass
+    return 9999.0
+
+
+def _is_zcore_busy_with_user_activity(quiet_window_sec: float = 30.0) -> bool:
+    if _LAST_USER_API_ACTIVITY_MONO <= 0.0:
+        return False
+    return (time.monotonic() - _LAST_USER_API_ACTIVITY_MONO) < quiet_window_sec
 
 
 def _self_update_diag_log(msg: str) -> None:
@@ -1079,6 +1113,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(get_unified_health())
             return
 
+        _mark_user_api_activity()
+
         if path in ("/__merlin/shutdown", "/__zcore/shutdown"):
             if self._reject_untrusted():
                 return
@@ -1484,6 +1520,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(trigger_silent_self_update(body))
             return
+
+        _mark_user_api_activity()
 
         if path in ("/__photos/thumbs-batch", "/api/ghosti/photos/thumbs-batch"):
             if self._reject_untrusted():
@@ -1982,6 +2020,17 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             "message": "개발용 Python 스크립트 모드에서는 바이너리 자가 교체를 건너뜁니다.",
         }
 
+    force_immediate = bool(data.get("forceImmediate"))
+    wait_for_idle = (
+        False
+        if force_immediate
+        else bool(data.get("waitForIdle", not _is_internal_dev_or_qa_machine()))
+    )
+    try:
+        min_idle_sec = max(30.0, float(data.get("minIdleSec") or 180.0))
+    except Exception:
+        min_idle_sec = 180.0
+
     _SELF_UPDATE_IN_PROGRESS = True
 
     def _bg_swap_worker() -> None:
@@ -2144,6 +2193,25 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 _self_update_diag_log(f"ABORT_SELFTEST_EXC err={type(st_err).__name__}: {st_err}")
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
+
+            # [실유저 PC 유휴 감지 무소음 교체 게이트]:
+            # 사내 1~6호컴은 즉시 교체(wait_for_idle=False), 일반 실유저 PC는 71MB 다운로드·검증을
+            # 백그라운드에서 미리 끝내둔 뒤 키보드·마우스 무입력(기본 3분) 및 최근 30초 내 작업 없음이
+            # 확인된 유휴 시점에만 1초 무소음 교체를 실행합니다.
+            if wait_for_idle:
+                _self_update_diag_log(
+                    f"IDLE_WAIT_BEGIN target={extracted_ver} min_idle_sec={min_idle_sec:.0f}"
+                )
+                idle_wait_started = time.monotonic()
+                while True:
+                    idle_s = _get_user_idle_seconds()
+                    busy = _is_zcore_busy_with_user_activity(30.0)
+                    if idle_s >= min_idle_sec and not busy:
+                        _self_update_diag_log(
+                            f"IDLE_WAIT_READY idle_sec={idle_s:.1f} waited={time.monotonic() - idle_wait_started:.1f}s"
+                        )
+                        break
+                    time.sleep(5.0)
 
             # [Zero-Batch Direct Signed-Exe Handoff]:
             # 서명 없는 임시 배치파일(updater.bat / cmd.exe / taskkill)은 Windows Defender 오탐(0 Byte 비움)을 유발하므로 완전 폐지하고,
@@ -2553,7 +2621,15 @@ def start_periodic_remote_version_watcher() -> None:
                         except Exception:
                             continue
                     if remote_ver and _is_remote_version_newer(remote_ver, CORE_VERSION):
-                        trigger_silent_self_update({"targetVersion": remote_ver, "downloadUrl": zip_url})
+                        is_internal = _is_internal_dev_or_qa_machine()
+                        trigger_silent_self_update(
+                            {
+                                "targetVersion": remote_ver,
+                                "downloadUrl": zip_url,
+                                "waitForIdle": not is_internal,
+                                "minIdleSec": 180,
+                            }
+                        )
             except Exception:
                 pass
             time.sleep(poll_interval_sec)
