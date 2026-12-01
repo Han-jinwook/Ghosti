@@ -1105,11 +1105,42 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const [displayNameDraft, setDisplayNameDraft] = useState<string>('');
 
   const actorNickname = useMemo(() => {
+    const serverProfileName =
+      myServerMemberRow?.realName && myServerMemberRow?.jobTitle
+        ? `${myServerMemberRow.realName.trim()} ${myServerMemberRow.jobTitle.trim()}`
+        : '';
+    if (serverProfileName) return serverProfileName;
     if (workDisplayName.trim()) return workDisplayName.trim();
+    if (myServerMemberRow?.nickname && !isGenericWorkPlaceholderNickname(myServerMemberRow.nickname)) {
+      return myServerMemberRow.nickname.trim();
+    }
     const clean = resolveCleanWorkClientNickname(undefined, merlinAuth?.email || undefined);
     if (clean) return clean;
     return inviteMeta.hasWorkInvite ? '팀원' : '방장';
-  }, [workDisplayName, merlinAuth?.email, authSyncTick, inviteMeta.hasWorkInvite]);
+  }, [
+    myServerMemberRow?.realName,
+    myServerMemberRow?.jobTitle,
+    myServerMemberRow?.nickname,
+    workDisplayName,
+    merlinAuth?.email,
+    authSyncTick,
+    inviteMeta.hasWorkInvite,
+  ]);
+
+  useEffect(() => {
+    const serverComposed =
+      myServerMemberRow?.realName && myServerMemberRow?.jobTitle
+        ? `${myServerMemberRow.realName.trim()} ${myServerMemberRow.jobTitle.trim()}`
+        : '';
+    if (serverComposed && serverComposed !== workDisplayName) {
+      setWorkDisplayName(serverComposed);
+      try {
+        localStorage.setItem('ghosti_work_display_name_v1', serverComposed);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [myServerMemberRow?.realName, myServerMemberRow?.jobTitle, workDisplayName]);
 
   const handleSaveWorkDisplayName = () => {
     const trimmed = displayNameDraft.trim().slice(0, 24);
@@ -3011,13 +3042,26 @@ export const WorkLoungeB2BHub: React.FC = () => {
       const nickCountMap = new Map<string, number>();
       for (const m of validServerMembers) {
         const isMeRow = Boolean(cleanMyEmail && m.email.toLowerCase() === cleanMyEmail);
-        const effNick = (isMeRow && actorNickname ? actorNickname : m.nickname).trim().toLowerCase();
+        const serverComposed =
+          m.realName && m.jobTitle ? `${m.realName.trim()} ${m.jobTitle.trim()}` : '';
+        const effNick = (
+          serverComposed ||
+          m.nickname ||
+          (isMeRow && actorNickname ? actorNickname : '')
+        )
+          .trim()
+          .toLowerCase();
         nickCountMap.set(effNick, (nickCountMap.get(effNick) || 0) + 1);
       }
       return validServerMembers.map((m) => {
         const isHost = m.role === 'master';
         const isMe = Boolean(cleanMyEmail && m.email.toLowerCase() === cleanMyEmail);
-        const baseNick = isMe && actorNickname ? actorNickname : m.nickname;
+        const serverComposed =
+          m.realName && m.jobTitle ? `${m.realName.trim()} ${m.jobTitle.trim()}` : '';
+        const baseNick =
+          serverComposed ||
+          (!isGenericWorkPlaceholderNickname(m.nickname) ? m.nickname : '') ||
+          (isMe && actorNickname ? actorNickname : m.nickname);
         const isDuplicateNick = (nickCountMap.get(baseNick.trim().toLowerCase()) || 0) > 1;
         const emailPrefix = m.email.split('@')[0] || m.email;
         const disambiguatedNick =

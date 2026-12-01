@@ -314,7 +314,7 @@ export const PassportRegistrationPanel: React.FC = () => {
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
           <p className="text-[12.5px] text-slate-700 leading-relaxed break-keep">
             아직 내 기기에서 자동으로 묶인 인물 후보(3장 이상)가 없어요.{' '}
-            <strong>내 얼굴이 나온 사진 1장</strong>만 직접 골라 주시면 바로 내 얼굴 인식키를 만들고, 기기에 있던 1~2장짜리 내 사진도 함께 찾아 연결해 드릴게요.
+            <strong>내 얼굴만 단독으로 나온 독사진 1장</strong>을 직접 골라 주시면 바로 내 얼굴 인식키를 만들고, 기기에 있던 1~2장짜리 내 사진도 함께 찾아 연결해 드릴게요.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {!savedRealName && (
@@ -343,8 +343,8 @@ export const PassportRegistrationPanel: React.FC = () => {
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
           <p className="text-[12.5px] text-slate-700 leading-relaxed break-keep">
             {people.length === 0
-              ? '아직 내 기기에서 자동으로 묶인 새 가족 얼굴 후보(3장 이상)가 없어요. 등록할 가족의 이름을 입력하고 얼굴이 나온 사진 1장을 직접 골라 바로 가족 얼굴 인식키로 등록할 수 있어요!'
-              : '아래 자동 묶인 가족 후보에 이름을 적어 등록하거나, 목록에 없는 가족은 아래에서 이름을 입력하고 사진 1장을 직접 골라 추가할 수 있어요.'}
+              ? '아직 내 기기에서 자동으로 묶인 새 가족 얼굴 후보(3장 이상)가 없어요. 등록할 가족의 이름을 입력하고 그분 1명만 단독으로 나온 독사진 1장을 직접 골라 바로 가족 얼굴 인식키로 등록할 수 있어요!'
+              : '아래 자동 묶인 가족 후보에 이름을 적어 등록하거나, 목록에 없는 가족은 아래에서 이름을 입력하고 1명만 나온 독사진 1장을 직접 골라 추가할 수 있어요.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input

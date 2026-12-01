@@ -807,35 +807,49 @@ export async function registerManualSelfPassportPhotoFile(
 
   dispatchStatus({ phase: 'busy' });
 
-  const extracted = await extractSingleFaceFromFileForPassport(file);
+  let extracted: Awaited<ReturnType<typeof extractSingleFaceFromFileForPassport>>;
+  try {
+    extracted = await extractSingleFaceFromFileForPassport(file);
+  } catch {
+    const fatalMsg = '사진을 확인하는 중 문제가 발생했어요. 1명만 단독으로 나온 다른 사진을 골라 주세요.';
+    dispatchStatus({ phase: 'error', ok: false, message: fatalMsg });
+    return { ok: false, matchedHiddenPhotoCount: 0, message: fatalMsg };
+  }
   if (!extracted.ok) {
     const errMsg =
       extracted.reason === 'NOT_IMAGE'
         ? '이미지 파일(JPG, PNG, WEBP 등)을 선택해 주세요.'
-        : '선택하신 사진에서 선명한 인물 얼굴을 찾지 못했어요. 얼굴이 잘 보이는 다른 사진 1장을 골라 주세요.';
+        : extracted.reason === 'MULTIPLE_FACES'
+        ? `선택하신 사진에 ${extracted.faceCount || 2}명의 얼굴이 함께 나와 있어요! 정확한 얼굴 인식을 위해 등록할 분 1명만 단독으로 나온 사진(독사진)을 골라 주세요.`
+        : '선택하신 사진에서 선명한 인물 얼굴을 찾지 못했어요. 얼굴이 잘 보이는 독사진 1장을 골라 주세요.';
     dispatchStatus({ phase: 'error', ok: false, message: errMsg });
     return { ok: false, matchedHiddenPhotoCount: 0, message: errMsg };
   }
 
-  let curStore = useSaySeeStore.getState();
-  // 로컬 사진이 있는데 아직 얼굴 스캔 전이면 즉시 스캔해 숨은 1~2장 내 사진도 함께 매칭
+  const curStore = useSaySeeStore.getState();
+  // 🚨 로컬 사진이 수백~수천 장일 때 여기서 동기 await로 전체 스캔을 기다리면 수 분간 '얼굴 확인 중...'에 멈추므로,
+  //    선택한 독사진 1장은 0.3초 만에 즉시 등록하고 전체 사진 스캔은 백그라운드 비블로킹으로만 조용히 기동합니다!
   if (
     (curStore.photos || []).length > 0 &&
     (curStore.faceClusters || []).length === 0 &&
     !isOnDeviceFaceScanRunning()
   ) {
-    try {
-      const scanned = await runOnDeviceFacePassportScan(curStore.photos, [], true);
-      if (scanned.clusters.length > 0) {
-        useSaySeeStore.setState({
-          faceClusters: buildAutoMultiConditionSeedClusters(scanned.clusters),
-          latestCorpusYear: scanned.latestCorpusYear,
-        });
-      }
-    } catch {
-      /* ignore */
-    }
-    curStore = useSaySeeStore.getState();
+    void runOnDeviceFacePassportScan(curStore.photos, [], true)
+      .then((scanned) => {
+        if (scanned.clusters.length > 0) {
+          const latestSt = useSaySeeStore.getState();
+          const existingIds = new Set((latestSt.faceClusters || []).map((c) => c.clusterId));
+          const merged = [
+            ...(latestSt.faceClusters || []),
+            ...buildAutoMultiConditionSeedClusters(scanned.clusters).filter((c) => !existingIds.has(c.clusterId)),
+          ];
+          useSaySeeStore.setState({
+            faceClusters: merged,
+            latestCorpusYear: scanned.latestCorpusYear,
+          });
+        }
+      })
+      .catch(() => {});
   }
 
   const st = loadPassportRegState();

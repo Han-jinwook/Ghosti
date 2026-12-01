@@ -1566,7 +1566,32 @@ export async function handleAuthedWorkAndDeviceAction({
       if (isHost && !ownerGate.ok) {
         continue;
       }
-      const p2p = p2pByRoomId.get(rId);
+    const p2p = p2pByRoomId.get(rId);
+      const myProfInRoom = p2p?.state?.memberProfiles?.[email];
+      const hasMyRealAndJob = Boolean(
+        myProfInRoom?.realName && myProfInRoom?.jobTitle
+      );
+      if (hasMyRealAndJob) {
+        const myArr = membersByRoomId.get(rId) || [];
+        const myRowInArr = myArr.find(
+          (rm) => String(rm?.member_email || '').trim().toLowerCase() === email
+        );
+        const expectedNick = `${String(myProfInRoom.realName).trim()} ${String(myProfInRoom.jobTitle).trim()}`;
+        if (myRowInArr && myRowInArr.room_persona_nickname !== expectedNick) {
+          myRowInArr.room_persona_nickname = expectedNick;
+          fetch(
+            `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(rId)}&member_email=ilike.${encodeURIComponent(email)}`,
+            {
+              method: 'PATCH',
+              headers: srvHeaders(serviceKey, {
+                'Content-Type': 'application/json',
+                Prefer: 'return=minimal',
+              }),
+              body: JSON.stringify({ room_persona_nickname: expectedNick }),
+            }
+          ).catch(() => null);
+        }
+      }
       const sortedMembers = sortAndMapWorkMembers(
         membersByRoomId.get(rId) || [],
         masterEmail,
@@ -1808,13 +1833,19 @@ export async function handleAuthedWorkAndDeviceAction({
     const myMemberRow = Array.isArray(ctx.members)
       ? ctx.members.find((r) => String(r.member_email || '').toLowerCase() === email)
       : null;
+    const mySavedProf = state.memberProfiles && state.memberProfiles[email];
+    const myExpectedProfileNick =
+      mySavedProf?.realName && mySavedProf?.jobTitle
+        ? `${String(mySavedProf.realName).trim()} ${String(mySavedProf.jobTitle).trim()}`
+        : '';
+    const targetPersonaNick = myExpectedProfileNick || actorNick;
     if (
       myMemberRow &&
-      actorNick &&
-      !isGenericPlaceholderWorkNick(actorNick) &&
-      myMemberRow.room_persona_nickname !== actorNick
+      targetPersonaNick &&
+      !isGenericPlaceholderWorkNick(targetPersonaNick) &&
+      myMemberRow.room_persona_nickname !== targetPersonaNick
     ) {
-      myMemberRow.room_persona_nickname = actorNick;
+      myMemberRow.room_persona_nickname = targetPersonaNick;
       fetch(
         `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&member_email=eq.${encodeURIComponent(email)}`,
         {
@@ -1823,7 +1854,7 @@ export async function handleAuthedWorkAndDeviceAction({
             'Content-Type': 'application/json',
             Prefer: 'return=minimal',
           }),
-          body: JSON.stringify({ room_persona_nickname: actorNick }),
+          body: JSON.stringify({ room_persona_nickname: targetPersonaNick }),
         }
       ).catch(() => null);
     }

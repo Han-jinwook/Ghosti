@@ -1419,7 +1419,7 @@ export const PassportDoorplateStyleModal: React.FC = () => {
             </div>
           ) : (
             <p className="text-[12.5px] text-zinc-500 leading-relaxed break-keep">
-              아직 등록된 사진이 없어요. 위 <strong>[+ 내 기기에서 사진 1장 추가·변경]</strong>을 눌러 내 얼굴 사진 1장을 직접 골라 등록하거나, 사진 불러오기가 끝난 뒤 귀신비서 안내로 등록하실 수 있어요.
+              아직 등록된 사진이 없어요. 위 <strong>[+ 내 기기에서 사진 1장 추가·변경]</strong>을 눌러 <strong>내 얼굴만 단독으로 나온 독사진 1장</strong>을 직접 골라 등록하거나, 사진 불러오기가 끝난 뒤 귀신비서 안내로 등록하실 수 있어요.
             </p>
           )}
         </div>

@@ -1354,7 +1354,8 @@ export type SinglePassportFaceExtractResult =
     }
   | {
       ok: false;
-      reason: 'NOT_IMAGE' | 'NO_FACE' | 'WORKER_UNAVAILABLE';
+      reason: 'NOT_IMAGE' | 'NO_FACE' | 'MULTIPLE_FACES' | 'WORKER_UNAVAILABLE';
+      faceCount?: number;
     };
 
 /**
@@ -1394,6 +1395,14 @@ export async function extractSingleFaceFromFileForPassport(
     window.clearTimeout(entry.timer);
     pending.delete(msg.id);
     entry.resolve(msg);
+  };
+
+  worker.onerror = () => {
+    for (const [id, entry] of pending.entries()) {
+      window.clearTimeout(entry.timer);
+      pending.delete(id);
+      entry.resolve({ ok: false, faces: [] });
+    }
   };
 
   const detectInWorker = (
@@ -1492,12 +1501,17 @@ export async function extractSingleFaceFromFileForPassport(
       return { ok: false, reason: 'NO_FACE' };
     }
 
-    // 단체 사진일 경우 가장 크고 정면인 주인공 얼굴을 우선 선별
+    // 얼굴 인식키 수동 등록 원칙: 오인식·타인 혼입을 원천 차단하기 위해 반드시 1명만 단독으로 나온 독사진만 허용!
     const rankedFaces = faces.slice().sort((a, b) => {
       const areaA = Math.max(1e-5, (a.y2 - a.y1) * (a.x2 - a.x1));
       const areaB = Math.max(1e-5, (b.y2 - b.y1) * (b.x2 - b.x1));
       return areaB * b.frontalScore - areaA * a.frontalScore;
     });
+
+    const validHumanCandidates: Array<{
+      face: WorkerDetectedFace;
+      cropped: ReturnType<typeof prepareFaceCropAndBgr112>;
+    }> = [];
 
     for (const f of rankedFaces) {
       const cropped = prepareFaceCropAndBgr112(
@@ -1510,38 +1524,49 @@ export async function extractSingleFaceFromFileForPassport(
       );
       // 유저가 직접 고른 사진(흑백 증명사진·스튜디오 조명 포함)은 고신뢰 YuNet 검출(>= 0.85) 시 허용
       if (!cropped.isRealHumanFace && f.score < 0.85) continue;
-      const emb = await embedInWorker(cropped.faceBgr112);
-      if (!emb || emb.length < 64) continue;
-
-      const lastModDate = file.lastModified ? new Date(file.lastModified) : new Date();
-      const fallbackDateStr = `${lastModDate.getFullYear()}-${String(lastModDate.getMonth() + 1).padStart(2, '0')}-${String(lastModDate.getDate()).padStart(2, '0')}`;
-      const pseudoPhoto = {
-        name: file.name || 'manual_passport.jpg',
-        date: fallbackDateStr,
-      } as PhotoItem;
-      const { year, dateStr } = parsePhotoYearAndDate(pseudoPhoto);
-
-      return {
-        ok: true,
-        fileName: file.name || 'manual_passport.jpg',
-        avatarDataUrl: cropped.avatarDataUrl,
-        embedding128: Array.from(emb).map((v) => +v.toFixed(5)),
-        boundingBox: [
-          Math.round(f.y1 * 1000),
-          Math.round(f.x1 * 1000),
-          Math.round(f.y2 * 1000),
-          Math.round(f.x2 * 1000),
-        ],
-        sharpness: cropped.sharpness,
-        frontalScore: f.frontalScore,
-        styleSlot: cropped.styleSlot,
-        styleShortKo: cropped.styleShortKo,
-        year,
-        dateStr,
-      };
+      validHumanCandidates.push({ face: f, cropped });
     }
 
-    return { ok: false, reason: 'NO_FACE' };
+    if (validHumanCandidates.length === 0) {
+      return { ok: false, reason: 'NO_FACE' };
+    }
+
+    if (validHumanCandidates.length >= 2) {
+      return { ok: false, reason: 'MULTIPLE_FACES', faceCount: validHumanCandidates.length };
+    }
+
+    const { face: f, cropped } = validHumanCandidates[0];
+    const emb = await embedInWorker(cropped.faceBgr112);
+    if (!emb || emb.length < 64) {
+      return { ok: false, reason: 'NO_FACE' };
+    }
+
+    const lastModDate = file.lastModified ? new Date(file.lastModified) : new Date();
+    const fallbackDateStr = `${lastModDate.getFullYear()}-${String(lastModDate.getMonth() + 1).padStart(2, '0')}-${String(lastModDate.getDate()).padStart(2, '0')}`;
+    const pseudoPhoto = {
+      name: file.name || 'manual_passport.jpg',
+      date: fallbackDateStr,
+    } as PhotoItem;
+    const { year, dateStr } = parsePhotoYearAndDate(pseudoPhoto);
+
+    return {
+      ok: true,
+      fileName: file.name || 'manual_passport.jpg',
+      avatarDataUrl: cropped.avatarDataUrl,
+      embedding128: Array.from(emb).map((v) => +v.toFixed(5)),
+      boundingBox: [
+        Math.round(f.y1 * 1000),
+        Math.round(f.x1 * 1000),
+        Math.round(f.y2 * 1000),
+        Math.round(f.x2 * 1000),
+      ],
+      sharpness: cropped.sharpness,
+      frontalScore: f.frontalScore,
+      styleSlot: cropped.styleSlot,
+      styleShortKo: cropped.styleShortKo,
+      year,
+      dateStr,
+    };
   } catch {
     return { ok: false, reason: 'NOT_IMAGE' };
   } finally {
