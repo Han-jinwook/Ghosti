@@ -1247,39 +1247,58 @@ def build_ui2_search_window(
             is_hovered[0] = True
             opened_at[0] = time.time()
 
-            menu_items: list[tuple[str, str, Any, str]] = []
-            # tuple: (label, badge_text, callback_or_None_for_sep, accent_fg)
+            menu_items: list[tuple[str, str, Any, str, bool]] = []
+            # tuple: (label, badge_text, callback_or_None_for_sep, accent_fg, is_disabled)
             if rec is not None:
                 fpath = str(rec.get("file_path") or rec.get("img_path") or "").strip()
                 r_kind = str(rec.get("kind") or "doc")
                 is_arch = bool(fpath and fpath.lower().endswith(_UI2_ARCHIVE_EXTS))
+                norm_fp_chk = fpath.replace("\\", "/").lower()
+                is_s_drv_fp = (len(fpath) >= 2 and fpath[0].upper() == "S" and fpath[1] == ":") or ("/s:/" in norm_fp_chk)
+                ocr_ok = True
+                lbl_ok = True
+                if callable(check_feature_quota_allowed):
+                    try:
+                        ocr_ok = bool(check_feature_quota_allowed("ui3_photo_ocr", interactive_opt_in=False)[0])
+                    except Exception:
+                        ocr_ok = False
+                    try:
+                        lbl_ok = True if is_s_drv_fp else bool(check_feature_quota_allowed("feat_ghost_labeler", interactive_opt_in=False)[0])
+                    except Exception:
+                        lbl_ok = False
                 if fpath:
-                    menu_items.append(("▶   원본 파일 열기", "Enter", lambda p=fpath: _open_file_in_os(p), "#F8FAFC"))
-                    menu_items.append(("📁  폴더에서 위치 보기", "", lambda p=fpath: _open_folder_in_explorer(p), "#E2E8F0"))
-                    menu_items.append(("📋  파일 복사 (카톡·메일 붙여넣기)", "", lambda r=rec, p=fpath: _copy_item_to_clipboard(r.get("text", ""), p), "#E2E8F0"))
-                    menu_items.append(("🔗  파일 경로 복사", "", lambda p=fpath: _copy_item_to_clipboard(p, ""), "#CBD5E1"))
-                    menu_items.append(("---", "", None, ""))
+                    menu_items.append(("▶   원본 파일 열기", "Enter", lambda p=fpath: _open_file_in_os(p), "#F8FAFC", False))
+                    menu_items.append(("📁  폴더에서 위치 보기", "", lambda p=fpath: _open_folder_in_explorer(p), "#E2E8F0", False))
+                    menu_items.append(("📋  파일 복사 (카톡·메일 붙여넣기)", "", lambda r=rec, p=fpath: _copy_item_to_clipboard(r.get("text", ""), p), "#E2E8F0", False))
+                    menu_items.append(("🔗  파일 경로 복사", "", lambda p=fpath: _copy_item_to_clipboard(p, ""), "#CBD5E1", False))
+                    menu_items.append(("---", "", None, "", False))
                     if r_kind == "image":
-                        menu_items.append(("📝  사진·표 글자 뽑기 (OCR)", "Pro 🔒", lambda p=fpath: toast_queue.put((f"__UI3_OCR__|{p}", 8000)), "#FDE047"))
+                        if ocr_ok:
+                            menu_items.append(("📝  사진·표 글자 뽑기 (OCR)", "", lambda p=fpath: toast_queue.put((f"__UI3_OCR__|{p}", 8000)), "#FDE047", False))
+                        else:
+                            menu_items.append(("📝  사진·표 글자 뽑기 (OCR)", "(Pro)", lambda: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)), "#475569", True))
                     elif r_kind == "video":
-                        menu_items.append(("✨  영상 속 화면 글자 뽑기", "", lambda r=rec: _open_video_ocr_extractor(r), "#FDE047"))
+                        menu_items.append(("✨  영상 속 화면 글자 뽑기", "", lambda r=rec: _open_video_ocr_extractor(r), "#FDE047", False))
                     if is_arch:
-                        menu_items.append(("📦  1초 안전 압축 풀기", "", lambda p=fpath: _trigger_ui2_smart_unzip(p), "#FBBF24"))
-                    menu_items.append(("🏷️  AI 파일명 정리 (귀신라벨링)", "Pro 🔒", lambda p=fpath: (_close_win_with_menu(), clicked_superpower_queue.put(("labeler", p))), "#5EEAD4"))
-                    menu_items.append(("---", "", None, ""))
+                        menu_items.append(("📦  1초 안전 압축 풀기", "", lambda p=fpath: _trigger_ui2_smart_unzip(p), "#FBBF24", False))
+                    if lbl_ok:
+                        menu_items.append(("🏷️  AI 파일명 정리 (귀신라벨링)", "", lambda p=fpath: (_close_win_with_menu(), clicked_superpower_queue.put(("labeler", p))), "#5EEAD4", False))
+                    else:
+                        menu_items.append(("🏷️  AI 파일명 정리 (귀신라벨링)", "(Pro)", lambda: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)), "#475569", True))
+                    menu_items.append(("---", "", None, "", False))
             else:
-                menu_items.append(("문서만 모아보기", "", lambda: _switch_filter("doc"), "#E2E8F0"))
-                menu_items.append(("사진만 모아보기", "", lambda: _switch_filter("image"), "#E2E8F0"))
-                menu_items.append(("영상만 모아보기", "", lambda: _switch_filter("video"), "#E2E8F0"))
-                menu_items.append(("---", "", None, ""))
+                menu_items.append(("문서만 모아보기", "", lambda: _switch_filter("doc"), "#E2E8F0", False))
+                menu_items.append(("사진만 모아보기", "", lambda: _switch_filter("image"), "#E2E8F0", False))
+                menu_items.append(("영상만 모아보기", "", lambda: _switch_filter("video"), "#E2E8F0", False))
+                menu_items.append(("---", "", None, "", False))
 
             is_lg = st_state["mode"] == "large"
-            menu_items.append(("⤡   작게 보기" if is_lg else "⤢   갤러리 크게 보기", "", _toggle_window_mode, "#CBD5E1"))
+            menu_items.append(("⤡   작게 보기" if is_lg else "⤢   갤러리 크게 보기", "", _toggle_window_mode, "#CBD5E1", False))
             cur_snd = bool(get_superpower_settings().get("sound_enabled", True))
-            menu_items.append(("🔇  효과음 끄기" if cur_snd else "🔊  효과음 켜기", "", _toggle_sound_setting, "#94A3B8"))
+            menu_items.append(("🔇  효과음 끄기" if cur_snd else "🔊  효과음 켜기", "", _toggle_sound_setting, "#94A3B8", False))
             if rec is None:
-                menu_items.append(("---", "", None, ""))
-                menu_items.append(("✕   귀신검색창 닫기", "Esc", _close_win_with_menu, "#94A3B8"))
+                menu_items.append(("---", "", None, "", False))
+                menu_items.append(("✕   귀신검색창 닫기", "Esc", _close_win_with_menu, "#94A3B8", False))
 
             cm = tk.Toplevel(win)
             cm.withdraw()
@@ -1291,27 +1310,31 @@ def build_ui2_search_window(
             m_outer = tk.Frame(cm, bg="#111827", highlightbackground="#2DD4BF", highlightthickness=1, padx=4, pady=4)
             m_outer.pack(fill="both", expand=True)
 
-            for lbl_txt, bdg_txt, cb_fn, fg_c in menu_items:
+            for lbl_txt, bdg_txt, cb_fn, fg_c, is_dis in menu_items:
                 if lbl_txt == "---":
                     tk.Frame(m_outer, bg="#1E293B", height=1).pack(fill="x", padx=6, pady=4)
                     continue
-                row_f = tk.Frame(m_outer, bg="#111827", padx=8, pady=5, cursor="hand2")
+                row_f = tk.Frame(m_outer, bg="#111827", padx=8, pady=5, cursor="arrow" if is_dis else "hand2")
                 row_f.pack(fill="x")
                 l_main = tk.Label(row_f, text=lbl_txt, fg=fg_c, bg="#111827", font=("Malgun Gothic", 9), anchor="w")
                 l_main.pack(side="left", fill="x", expand=True)
                 l_bdg = None
                 if bdg_txt:
-                    bdg_fg = "#FDE047" if "Pro" in bdg_txt else "#64748B"
-                    l_bdg = tk.Label(row_f, text=bdg_txt, fg=bdg_fg, bg="#111827", font=("Malgun Gothic", 8, "bold"))
+                    bdg_fg = "#64748B"
+                    l_bdg = tk.Label(row_f, text=bdg_txt, fg=bdg_fg, bg="#111827", font=("Malgun Gothic", 8))
                     l_bdg.pack(side="right", padx=(12, 0))
 
-                def _hover_in(_e, rf=row_f, lm=l_main, lb=l_bdg):
+                def _hover_in(_e, rf=row_f, lm=l_main, lb=l_bdg, dis=is_dis):
+                    if dis:
+                        return
                     rf.config(bg="#1E293B")
                     lm.config(bg="#1E293B")
                     if lb is not None:
                         lb.config(bg="#1E293B")
 
-                def _hover_out(_e, rf=row_f, lm=l_main, lb=l_bdg):
+                def _hover_out(_e, rf=row_f, lm=l_main, lb=l_bdg, dis=is_dis):
+                    if dis:
+                        return
                     rf.config(bg="#111827")
                     lm.config(bg="#111827")
                     if lb is not None:
