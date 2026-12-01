@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.15.49"
+CORE_VERSION = "2.15.69"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -340,6 +340,9 @@ def get_unified_health() -> Dict[str, Any]:
         "extraInstallRequired": False,
         "chromeExtensionRequired": False,
         "autostartEnabled": w32.is_autostart_enabled(),
+        "isTesterManualUpdateMachine": _is_tester_manual_update_machine(),
+        "stagedUpdateVersion": str(_get_staged_update_meta().get("version") or ""),
+        "selfUpdateInProgress": bool(_SELF_UPDATE_IN_PROGRESS),
         "builtinPlugins": builtin_plugins,
     }
 
@@ -1970,10 +1973,42 @@ def _normalize_self_update_download_url(raw_url: str) -> str:
     return url
 
 
+def _get_self_update_staging_dir() -> Path:
+    return (
+        Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+        / "Ghosti"
+        / "data"
+        / "self_update_staging"
+    )
+
+
+def _get_staged_update_meta() -> Dict[str, Any]:
+    """사전 다운로드·압축해제·--selftest 검증이 완료되어 즉시 1초 교체 가능한 스테이징 메타를 반환합니다."""
+    try:
+        meta_path = _get_self_update_staging_dir() / "staged_meta.json"
+        if not meta_path.exists():
+            return {}
+        meta = json.loads(meta_path.read_text(encoding="utf-8", errors="replace"))
+        if not isinstance(meta, dict):
+            return {}
+        staged_ver = str(meta.get("version") or "").strip()
+        staged_exe = Path(str(meta.get("extractedExe") or ""))
+        if not staged_ver or not _is_remote_version_newer(staged_ver, CORE_VERSION):
+            return {}
+        if not staged_exe.exists():
+            return {}
+        if bool(meta.get("isOnedir")) and not (staged_exe.parent / "_internal").is_dir():
+            return {}
+        return meta
+    except Exception:
+        return {}
+
+
 def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """[화면 꺼짐 없는 3초 무소음 자동 업데이트 (Silent Self-Update)]
-    - 웹앱(PWA)이 버전 차이를 감지해 호출하면, 유저에게 다운로드/압축해제를 시키지 않고
-      백그라운드에서 최신 패키지를 받아 1줄짜리 updater.bat 스왑으로 3초 내에 자동 교체·재기동합니다."""
+    """[화면 꺼짐 없는 무소음 업데이트 (Pre-stage + 1초 교체)]
+    - 1~4호컴(사내 테스터 PC): 5분 주기 stageOnly=True 사전 다운로드·검증까지만 수행(절대 자동 재기동 금지),
+      웹 헤더 [🔄 엔진 업데이트] 수동 클릭(manualClick=True) 시에만 1~2초 즉시 교체.
+    - 5·6호컴 및 일반 외부 유저 PC: 1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 자동 교체."""
     global _SELF_UPDATE_IN_PROGRESS
     data = body or {}
     target_version = str(data.get("targetVersion") or "").strip()
@@ -2024,11 +2059,29 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             "message": "개발용 Python 스크립트 모드에서는 바이너리 자가 교체를 건너뜁니다.",
         }
 
-    force_immediate = bool(data.get("forceImmediate"))
+    manual_click = bool(data.get("manualClick") or data.get("forceImmediate"))
+    stage_only = bool(data.get("stageOnly") or data.get("prestageOnly"))
+    # [1~4호컴 자동 재기동 100% 차단 가드]:
+    # 테스터 PC(1~4호컴)에서는 manualClick=True(헤더 버튼 수동 클릭)가 아닌 모든 자동 호출을 stageOnly=True로 강제 격하합니다.
+    if _is_tester_manual_update_machine() and not manual_click:
+        stage_only = True
+
+    # 이미 target_version 이상이 사전 스테이징 완료되어 있고 stage_only 요청이면 중복 다운로드 없이 즉시 반환
+    pre_meta = _get_staged_update_meta()
+    pre_ver = str(pre_meta.get("version") or "").strip()
+    if stage_only and pre_ver and not _is_remote_version_newer(target_version, pre_ver):
+        return {
+            "ok": True,
+            "status": "ALREADY_STAGED",
+            "version": CORE_VERSION,
+            "stagedVersion": pre_ver,
+            "targetVersion": target_version,
+        }
+
     wait_for_idle = (
         False
-        if force_immediate
-        else bool(data.get("waitForIdle", not _is_internal_dev_or_qa_machine()))
+        if (manual_click or stage_only)
+        else bool(data.get("waitForIdle", True))
     )
     try:
         min_idle_sec = max(30.0, float(data.get("minIdleSec") or 180.0))
@@ -2051,157 +2104,201 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 except Exception:
                     sess_id = -1
             _self_update_diag_log(
-                f"START target={target_version} current_exe={current_exe} frozen={is_frozen_exe} session={sess_id} url={download_url}"
+                f"START target={target_version} stage_only={stage_only} manual={manual_click} wait_idle={wait_for_idle} current_exe={current_exe} frozen={is_frozen_exe} session={sess_id} url={download_url}"
             )
-            update_dir = (
-                Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
-                / "Ghosti"
-                / "data"
-                / "self_update_staging"
-            )
+            update_dir = _get_self_update_staging_dir()
             update_dir.mkdir(parents=True, exist_ok=True)
+            meta_path = update_dir / "staged_meta.json"
             zip_path = update_dir / "Merlin_Z_Core_latest.zip"
             part_path = update_dir / "Merlin_Z_Core_latest.zip.part"
 
-            sep = "&" if "?" in download_url else "?"
-            downloaded_ok = False
-            for dl_attempt in range(2):
-                if dl_attempt > 0:
-                    time.sleep(2.5)
-                update_dir.mkdir(parents=True, exist_ok=True)
-                bust_url = f"{download_url}{sep}v={target_version}&ts={int(time.time())}"
-                req = urllib.request.Request(
-                    bust_url,
-                    headers={
-                        "User-Agent": f"Merlin_Z_Core_Updater/{CORE_VERSION}",
-                        "Cache-Control": "no-cache",
-                    },
-                )
-                try:
-                    if part_path.exists():
-                        part_path.unlink(missing_ok=True)
-                    dl_started_mono = time.monotonic()
-                    bytes_written = 0
-                    expected_len = 0
-                    _self_update_diag_log(f"DOWNLOAD_BEGIN attempt={dl_attempt + 1} url={bust_url}")
-                    with urllib.request.urlopen(req, timeout=180) as resp:
-                        try:
-                            expected_len = int(resp.headers.get("Content-Length") or 0)
-                        except Exception:
-                            expected_len = 0
-                        with part_path.open("wb") as out_fp:
-                            while True:
-                                if (time.monotonic() - dl_started_mono) > 180.0:
-                                    raise TimeoutError("ZCORE_ZIP_STREAM_TIMEOUT_180S")
-                                chunk = resp.read(262144)  # 256KB 스트리밍 청크 기록 (RAM 71MB 피크 제거)
-                                if not chunk:
-                                    break
-                                out_fp.write(chunk)
-                                bytes_written += len(chunk)
-                    if expected_len > 0 and bytes_written != expected_len:
-                        raise IOError(f"INCOMPLETE_ZIP_DOWNLOAD:{bytes_written}/{expected_len}")
-                    if bytes_written < 1024 or not zipfile.is_zipfile(part_path):
-                        raise IOError("INVALID_ZIP_PAYLOAD")
-                    os.replace(part_path, zip_path)
-                    downloaded_ok = True
-                    _self_update_diag_log(
-                        f"DOWNLOAD_OK attempt={dl_attempt + 1} bytes={bytes_written} expected={expected_len} elapsed={time.monotonic() - dl_started_mono:.2f}s"
-                    )
-                    break
-                except Exception as dl_err:
-                    _self_update_diag_log(f"DOWNLOAD_FAIL attempt={dl_attempt + 1} err={type(dl_err).__name__}: {dl_err}")
-                    try:
-                        part_path.unlink(missing_ok=True)
-                    except Exception:
-                        pass
-            if not downloaded_ok:
-                _self_update_diag_log("ABORT_DOWNLOAD_FAILED")
-                _SELF_UPDATE_IN_PROGRESS = False
-                return
-
             import shutil as _shutil_u
 
-            extract_root = update_dir / "extracted"
-            if extract_root.exists():
-                _shutil_u.rmtree(extract_root, ignore_errors=True)
-            extract_root.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(extract_root)
-
-            extracted_exe: Path | None = None
-            direct_cand = extract_root / "Merlin_Z_Core_Setup.exe"
-            if direct_cand.exists():
-                extracted_exe = direct_cand.resolve()
-            else:
-                for _cand in extract_root.rglob("*.exe"):
-                    if _cand.name.lower() == "merlin_z_core_setup.exe":
-                        extracted_exe = _cand.resolve()
-                        break
-
-            if not extracted_exe or not extracted_exe.exists():
-                _self_update_diag_log("ABORT_EXTRACTED_EXE_NOT_FOUND")
-                _SELF_UPDATE_IN_PROGRESS = False
-                return
-
-            extracted_internal = extracted_exe.parent / "_internal"
-            is_onedir_update = extracted_internal.is_dir()
-
-            # [무한 자살 루프 방어 1]: 구형 단일 exe 모드일 때 동일 바이트면 즉시 중단
-            if not is_onedir_update:
-                try:
-                    import hashlib
-
-                    if (
-                        current_exe.exists()
-                        and hashlib.sha256(extracted_exe.read_bytes()).hexdigest()
-                        == hashlib.sha256(current_exe.read_bytes()).hexdigest()
-                    ):
-                        _self_update_diag_log("ABORT_IDENTICAL_EXE_SHA256")
-                        _SELF_UPDATE_IN_PROGRESS = False
-                        return
-                except Exception as hash_err:
-                    _self_update_diag_log(f"HASH_CHECK_WARN err={type(hash_err).__name__}: {hash_err}")
-
-            # [무한 자살 & 깨진 바이너리 방어 2]: 교체 전 extracted_exe --selftest를 실행하여
-            # 1) NameError 등 크래시 없이 정상 실행되는지 확인하고,
-            # 2) CDN 캐시로 구버전 ZIP이 내려왔을 때 다운그레이드되지 않도록 실제 내장 버전이 현재 버전보다 높을 때만 교체 허용!
             clean_child_env = {
                 k: v for k, v in os.environ.items() if k not in ("_MEIPASS2", "_MEIPASS")
             }
-            try:
-                st_res = subprocess.run(
-                    [str(extracted_exe), "--selftest"],
-                    cwd=str(extracted_exe.parent),
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=12,
-                    env=clean_child_env,
-                    creationflags=0x08000000 if sys.platform == "win32" else 0,
-                )
-                if st_res.returncode != 0:
+
+            extracted_exe: Path | None = None
+            extracted_internal: Path = update_dir / "extracted" / "_internal"
+            is_onedir_update = False
+            extracted_ver = ""
+
+            # [사전 스테이징 재사용 (1~2초 즉시 교체)]:
+            # 이미 다운로드·압축해제·--selftest까지 마친 최신 버전이 staging에 있으면 다운로드를 건너뜁니다.
+            cached_meta = _get_staged_update_meta()
+            cached_ver = str(cached_meta.get("version") or "").strip()
+            if cached_ver and not _is_remote_version_newer(target_version, cached_ver):
+                cand_staged_exe = Path(str(cached_meta.get("extractedExe") or ""))
+                if cand_staged_exe.exists():
+                    extracted_exe = cand_staged_exe.resolve()
+                    extracted_internal = extracted_exe.parent / "_internal"
+                    is_onedir_update = extracted_internal.is_dir()
+                    extracted_ver = cached_ver
                     _self_update_diag_log(
-                        f"ABORT_SELFTEST_NONZERO rc={st_res.returncode} stderr={(st_res.stderr or '')[:240]}"
+                        f"REUSE_PRESTAGED_OK version={extracted_ver} onedir={is_onedir_update} exe={extracted_exe}"
                     )
+
+            if not extracted_exe:
+                sep = "&" if "?" in download_url else "?"
+                downloaded_ok = False
+                for dl_attempt in range(2):
+                    if dl_attempt > 0:
+                        time.sleep(2.5)
+                    update_dir.mkdir(parents=True, exist_ok=True)
+                    bust_url = f"{download_url}{sep}v={target_version}&ts={int(time.time())}"
+                    req = urllib.request.Request(
+                        bust_url,
+                        headers={
+                            "User-Agent": f"Merlin_Z_Core_Updater/{CORE_VERSION}",
+                            "Cache-Control": "no-cache",
+                        },
+                    )
+                    try:
+                        if part_path.exists():
+                            part_path.unlink(missing_ok=True)
+                        dl_started_mono = time.monotonic()
+                        bytes_written = 0
+                        expected_len = 0
+                        _self_update_diag_log(f"DOWNLOAD_BEGIN attempt={dl_attempt + 1} url={bust_url}")
+                        with urllib.request.urlopen(req, timeout=180) as resp:
+                            try:
+                                expected_len = int(resp.headers.get("Content-Length") or 0)
+                            except Exception:
+                                expected_len = 0
+                            with part_path.open("wb") as out_fp:
+                                while True:
+                                    if (time.monotonic() - dl_started_mono) > 180.0:
+                                        raise TimeoutError("ZCORE_ZIP_STREAM_TIMEOUT_180S")
+                                    chunk = resp.read(262144)  # 256KB 스트리밍 청크 기록 (RAM 71MB 피크 제거)
+                                    if not chunk:
+                                        break
+                                    out_fp.write(chunk)
+                                    bytes_written += len(chunk)
+                        if expected_len > 0 and bytes_written != expected_len:
+                            raise IOError(f"INCOMPLETE_ZIP_DOWNLOAD:{bytes_written}/{expected_len}")
+                        if bytes_written < 1024 or not zipfile.is_zipfile(part_path):
+                            raise IOError("INVALID_ZIP_PAYLOAD")
+                        os.replace(part_path, zip_path)
+                        downloaded_ok = True
+                        _self_update_diag_log(
+                            f"DOWNLOAD_OK attempt={dl_attempt + 1} bytes={bytes_written} expected={expected_len} elapsed={time.monotonic() - dl_started_mono:.2f}s"
+                        )
+                        break
+                    except Exception as dl_err:
+                        _self_update_diag_log(f"DOWNLOAD_FAIL attempt={dl_attempt + 1} err={type(dl_err).__name__}: {dl_err}")
+                        try:
+                            part_path.unlink(missing_ok=True)
+                        except Exception:
+                            pass
+                if not downloaded_ok:
+                    _self_update_diag_log("ABORT_DOWNLOAD_FAILED")
                     _SELF_UPDATE_IN_PROGRESS = False
                     return
-                st_json = json.loads(st_res.stdout or "{}")
-                extracted_ver = str((st_json.get("unifiedHealth") or {}).get("version") or "").strip()
-                _self_update_diag_log(f"SELFTEST_OK rc=0 extracted_ver={extracted_ver} onedir={is_onedir_update}")
-                if not extracted_ver or not _is_remote_version_newer(extracted_ver, CORE_VERSION):
-                    _self_update_diag_log(f"ABORT_NOT_NEWER extracted={extracted_ver} current={CORE_VERSION}")
+
+                try:
+                    meta_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                extract_root = update_dir / "extracted"
+                if extract_root.exists():
+                    _shutil_u.rmtree(extract_root, ignore_errors=True)
+                extract_root.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(zip_path, "r") as zf:
+                    zf.extractall(extract_root)
+
+                direct_cand = extract_root / "Merlin_Z_Core_Setup.exe"
+                if direct_cand.exists():
+                    extracted_exe = direct_cand.resolve()
+                else:
+                    for _cand in extract_root.rglob("*.exe"):
+                        if _cand.name.lower() == "merlin_z_core_setup.exe":
+                            extracted_exe = _cand.resolve()
+                            break
+
+                if not extracted_exe or not extracted_exe.exists():
+                    _self_update_diag_log("ABORT_EXTRACTED_EXE_NOT_FOUND")
                     _SELF_UPDATE_IN_PROGRESS = False
                     return
-            except Exception as st_err:
-                _self_update_diag_log(f"ABORT_SELFTEST_EXC err={type(st_err).__name__}: {st_err}")
+
+                extracted_internal = extracted_exe.parent / "_internal"
+                is_onedir_update = extracted_internal.is_dir()
+
+                # [무한 자살 루프 방어 1]: 구형 단일 exe 모드일 때 동일 바이트면 즉시 중단
+                if not is_onedir_update:
+                    try:
+                        import hashlib
+
+                        if (
+                            current_exe.exists()
+                            and hashlib.sha256(extracted_exe.read_bytes()).hexdigest()
+                            == hashlib.sha256(current_exe.read_bytes()).hexdigest()
+                        ):
+                            _self_update_diag_log("ABORT_IDENTICAL_EXE_SHA256")
+                            _SELF_UPDATE_IN_PROGRESS = False
+                            return
+                    except Exception as hash_err:
+                        _self_update_diag_log(f"HASH_CHECK_WARN err={type(hash_err).__name__}: {hash_err}")
+
+                # [무한 자살 & 깨진 바이너리 방어 2]: 교체 전 extracted_exe --selftest를 실행하여
+                # 1) NameError 등 크래시 없이 정상 실행되는지 확인하고,
+                # 2) CDN 캐시로 구버전 ZIP이 내려왔을 때 다운그레이드되지 않도록 실제 내장 버전이 현재 버전보다 높을 때만 교체 허용!
+                try:
+                    st_res = subprocess.run(
+                        [str(extracted_exe), "--selftest"],
+                        cwd=str(extracted_exe.parent),
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=12,
+                        env=clean_child_env,
+                        creationflags=0x08000000 if sys.platform == "win32" else 0,
+                    )
+                    if st_res.returncode != 0:
+                        _self_update_diag_log(
+                            f"ABORT_SELFTEST_NONZERO rc={st_res.returncode} stderr={(st_res.stderr or '')[:240]}"
+                        )
+                        _SELF_UPDATE_IN_PROGRESS = False
+                        return
+                    st_json = json.loads(st_res.stdout or "{}")
+                    extracted_ver = str((st_json.get("unifiedHealth") or {}).get("version") or "").strip()
+                    _self_update_diag_log(f"SELFTEST_OK rc=0 extracted_ver={extracted_ver} onedir={is_onedir_update}")
+                    if not extracted_ver or not _is_remote_version_newer(extracted_ver, CORE_VERSION):
+                        _self_update_diag_log(f"ABORT_NOT_NEWER extracted={extracted_ver} current={CORE_VERSION}")
+                        _SELF_UPDATE_IN_PROGRESS = False
+                        return
+                except Exception as st_err:
+                    _self_update_diag_log(f"ABORT_SELFTEST_EXC err={type(st_err).__name__}: {st_err}")
+                    _SELF_UPDATE_IN_PROGRESS = False
+                    return
+
+                # 사전 스테이징 메타 저장 (1~4호컴 수동 클릭 시 다운로드·검증 생략하고 1~2초 즉시 교체)
+                try:
+                    meta_path.write_text(
+                        json.dumps(
+                            {
+                                "version": extracted_ver,
+                                "extractedExe": str(extracted_exe),
+                                "isOnedir": bool(is_onedir_update),
+                                "stagedAt": time.strftime("%Y-%m-%d %H:%M:%S"),
+                            },
+                            ensure_ascii=False,
+                        ),
+                        encoding="utf-8",
+                    )
+                except Exception as meta_err:
+                    _self_update_diag_log(f"STAGED_META_WRITE_WARN err={type(meta_err).__name__}: {meta_err}")
+
+            # [1~4호컴 사전 다운로드(Pre-stage) 전용 종료 지점]:
+            # ZIP 다운로드·압축해제·--selftest 검증까지만 마치고 절대 스스로 재기동하지 않습니다.
+            if stage_only:
+                _self_update_diag_log(f"PRESTAGE_READY_WAIT_MANUAL version={extracted_ver}")
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
 
-            # [실유저 PC 유휴 감지 무소음 교체 게이트]:
-            # 사내 1~6호컴은 즉시 교체(wait_for_idle=False), 일반 실유저 PC는 71MB 다운로드·검증을
-            # 백그라운드에서 미리 끝내둔 뒤 키보드·마우스 무입력(기본 3분) 및 최근 30초 내 작업 없음이
-            # 확인된 유휴 시점에만 1초 무소음 교체를 실행합니다.
+            # [실유저 PC (5·6호컴 및 외부 유저) 유휴 감지 무소음 교체 게이트]:
+            # 71MB 다운로드·검증을 백그라운드에서 미리 끝내둔 뒤 키보드·마우스 무입력(기본 3분) 및
+            # 최근 30초 내 작업 없음이 확인된 유휴 시점에만 1초 무소음 교체를 실행합니다.
             if wait_for_idle:
                 _self_update_diag_log(
                     f"IDLE_WAIT_BEGIN target={extracted_ver} min_idle_sec={min_idle_sec:.0f}"
@@ -2216,6 +2313,11 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                         )
                         break
                     time.sleep(5.0)
+
+            try:
+                meta_path.unlink(missing_ok=True)
+            except Exception:
+                pass
 
             # [Zero-Batch Direct Signed-Exe Handoff]:
             # 서명 없는 임시 배치파일(updater.bat / cmd.exe / taskkill)은 Windows Defender 오탐(0 Byte 비움)을 유발하므로 완전 폐지하고,
@@ -2342,7 +2444,8 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
     threading.Thread(target=_bg_swap_worker, name="zcore-self-update-worker", daemon=False).start()
     return {
         "ok": True,
-        "status": "SILENT_SELF_UPDATE_STARTED",
+        "status": "PRESTAGE_STARTED" if stage_only else "SILENT_SELF_UPDATE_STARTED",
+        "stageOnly": bool(stage_only),
         "currentVersion": CORE_VERSION,
         "targetVersion": target_version or "latest",
     }
@@ -2559,21 +2662,33 @@ def _is_remote_version_newer(remote_ver: str, local_ver: str) -> bool:
     return False
 
 
-def _is_internal_dev_or_qa_machine() -> bool:
-    """사내 개발·QA 테스트용 1~6호컴인지 판별합니다.
-    - 사내 PC: 5분(300초) 주기 버전 감지 (Windows Defender 오탐 0% + 웹 활성 탭 1분 주기 병행)
-    - 일반 유저 PC: 1시간(3600초) 주기 백그라운드 감지 (웹 접속 시 즉시 / 웹 활성 탭 1분 주기 감지)
+def _is_tester_manual_update_machine() -> bool:
+    """사내 테스터 전용 수동 업데이트 PC(1·2·3·4호컴)인지 판별합니다.
+    - 1~4호컴: 5분 주기 사전 다운로드(stageOnly=True)만 수행, 자동 재기동 100% 금지 (웹 헤더 버튼 수동 클릭 시 1~2초 교체).
+    - 5·6호컴(home-merlin, OFFICE-MERLINCO 등) 및 일반 외부 유저 PC: False (1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 교체).
     """
     try:
         comp = (os.environ.get("COMPUTERNAME") or "").strip().upper()
-        user = (os.environ.get("USERNAME") or "").strip().lower()
         if comp in (
-            "DESKTOP-TRRSPRP",
-            "DESKTOP-F8LTVPR",
-            "DESKTOP-IEJJ5OL",
-            "DESKTOP-BPS5LKU",
-            "OFFICE-MERLINCO",
-        ) or user in ("merlincode", "chichi", "sun-multi", "chiuk", "wd", "user"):
+            "DESKTOP-TRRSPRP",  # 1호컴
+            "DESKTOP-F8LTVPR",  # 2호컴
+            "DESKTOP-IEJJ5OL",  # 3호컴
+            "DESKTOP-BPS5LKU",  # 4호컴
+        ):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _is_internal_dev_or_qa_machine() -> bool:
+    """사내 개발·QA PC(1~6호컴) 판별 (하위 호환용)."""
+    if _is_tester_manual_update_machine():
+        return True
+    try:
+        comp = (os.environ.get("COMPUTERNAME") or "").strip().upper()
+        user = (os.environ.get("USERNAME") or "").strip().lower()
+        if comp in ("OFFICE-MERLINCO",) or user in ("merlincode", "chichi", "sun-multi", "chiuk", "wd", "user"):
             return True
         if Path(r"D:\Ghosti").is_dir() or Path(r"D:\Secretary").is_dir():
             return True
@@ -2583,16 +2698,16 @@ def _is_internal_dev_or_qa_machine() -> bool:
 
 
 def start_periodic_remote_version_watcher() -> None:
-    """브라우저를 열지 않은 상태에서도 설치된 상주 Z-코어(.exe)가 스스로 원격 최신 버전을 주기 감지해
-    누구의 개입 없이도 GitHub Releases에서 즉시 무소음 자동 업데이트합니다.
-    - 사내 개발·QA PC (1~6호컴): 5분(300초) 주기
-    - 일반 외부 유저 PC: 1시간(3600초) 주기
+    """설치된 상주 Z-코어(.exe)가 원격 최신 버전을 주기 감지합니다.
+    - 사내 테스터 PC (1~4호컴): 5분(300초) 주기 사전 다운로드·--selftest 검증까지만(stageOnly=True), 절대 자동 재기동 금지.
+    - 5·6호컴 및 일반 외부 실유저 PC: 1시간(3600초) 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 자동 교체.
     """
     if not getattr(sys, "frozen", False):
         return
 
     def _poll_loop() -> None:
-        poll_interval_sec = 300.0 if _is_internal_dev_or_qa_machine() else 3600.0
+        is_tester_manual = _is_tester_manual_update_machine()
+        poll_interval_sec = 300.0 if is_tester_manual else 3600.0
         time.sleep(15.0)
         gh_zip_url = "https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip"
         version_check_urls = (
@@ -2625,15 +2740,24 @@ def start_periodic_remote_version_watcher() -> None:
                         except Exception:
                             continue
                     if remote_ver and _is_remote_version_newer(remote_ver, CORE_VERSION):
-                        is_internal = _is_internal_dev_or_qa_machine()
-                        trigger_silent_self_update(
-                            {
-                                "targetVersion": remote_ver,
-                                "downloadUrl": zip_url,
-                                "waitForIdle": not is_internal,
-                                "minIdleSec": 180,
-                            }
-                        )
+                        if _is_tester_manual_update_machine():
+                            trigger_silent_self_update(
+                                {
+                                    "targetVersion": remote_ver,
+                                    "downloadUrl": zip_url,
+                                    "stageOnly": True,
+                                }
+                            )
+                        else:
+                            trigger_silent_self_update(
+                                {
+                                    "targetVersion": remote_ver,
+                                    "downloadUrl": zip_url,
+                                    "stageOnly": False,
+                                    "waitForIdle": True,
+                                    "minIdleSec": 180,
+                                }
+                            )
             except Exception:
                 pass
             time.sleep(poll_interval_sec)

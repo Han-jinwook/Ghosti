@@ -24,6 +24,130 @@ import {
   AddFamilyRoomModal,
   useCustomFamilyRoomSlots,
 } from '../free_photo_share/customFamilyRoomSlots';
+import {
+  getEffectiveLatestZCoreVersion,
+  isZCoreOutdated,
+  zCoreBridge,
+} from '../../services/zCoreBridge';
+
+const TESTER_ACCOUNT_TOKENS = [
+  '해나라',
+  '달나라',
+  '마법사멀린',
+  '멀린',
+  'merlin',
+  'chichi',
+  'chiuk',
+  'sundream',
+];
+
+const ZCoreManualUpdateHeaderButton: React.FC = () => {
+  const merlinAuth = useSaySeeStore((s) => s.merlinAuth);
+  const [snap, setSnap] = useState(() => ({
+    connected: zCoreBridge.isConnected,
+    version: zCoreBridge.version,
+    isTesterMachine: zCoreBridge.isTesterManualUpdateMachine,
+    stagedVersion: zCoreBridge.stagedUpdateVersion,
+    latestVersion: getEffectiveLatestZCoreVersion(),
+  }));
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  useEffect(() => {
+    const syncSnap = () => {
+      setSnap({
+        connected: zCoreBridge.isConnected,
+        version: zCoreBridge.version,
+        isTesterMachine: zCoreBridge.isTesterManualUpdateMachine,
+        stagedVersion: zCoreBridge.stagedUpdateVersion,
+        latestVersion: getEffectiveLatestZCoreVersion(),
+      });
+    };
+    syncSnap();
+    const unsub = zCoreBridge.subscribe(() => syncSnap());
+    return unsub;
+  }, []);
+
+  const isEligibleAudience = useMemo(() => {
+    if (snap.isTesterMachine) return true;
+    if (typeof window !== 'undefined') {
+      try {
+        if (new URLSearchParams(window.location.search).get('dev') === 'true') {
+          return true;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    const email = String(merlinAuth?.email || '').toLowerCase();
+    let storedNick = '';
+    if (typeof window !== 'undefined') {
+      try {
+        for (const k of ['merlin_hub_user', 'merlin_cached_user']) {
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          const cand = String(parsed?.nickname || parsed?.name || parsed?.email || '').toLowerCase();
+          if (cand) storedNick += ` ${cand}`;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    return TESTER_ACCOUNT_TOKENS.some(
+      (tok) => email.includes(tok.toLowerCase()) || storedNick.includes(tok.toLowerCase())
+    );
+  }, [snap.isTesterMachine, merlinAuth?.email]);
+
+  if (!isEligibleAudience || !snap.connected || !isZCoreOutdated(snap.version)) {
+    return null;
+  }
+
+  const handleManualUpdateClick = async () => {
+    if (isUpdating) return;
+    setIsUpdating(true);
+    try {
+      const res = await zCoreBridge.triggerManualSelfUpdate();
+      if (res.ok) {
+        useSaySeeStore
+          .getState()
+          .showToast(`엔진이 v${res.newVersion || snap.latestVersion}로 업데이트되었습니다!`);
+      } else {
+        useSaySeeStore
+          .getState()
+          .showToast('엔진 업데이트 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.');
+      }
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const isPreStaged = Boolean(
+    snap.stagedVersion && !isZCoreOutdated(snap.stagedVersion)
+  );
+
+  return (
+    <button
+      type="button"
+      disabled={isUpdating}
+      onClick={() => void handleManualUpdateClick()}
+      title={
+        isPreStaged
+          ? `현재 v${snap.version || '?'} → v${snap.latestVersion} (사전 다운로드 완료 · 클릭 시 1~2초 즉시 교체)`
+          : `현재 v${snap.version || '?'} → 최신 v${snap.latestVersion} 수동 업데이트`
+      }
+      className={`px-2.5 py-1 rounded-lg text-[12px] font-bold whitespace-nowrap transition-all shrink-0 inline-flex items-center gap-1.5 border shadow-xs ${
+        isUpdating
+          ? 'bg-amber-100 border-amber-300 text-amber-800 cursor-wait'
+          : 'bg-gradient-to-r from-[#EA580C] to-[#F59E0B] hover:from-[#C2410C] hover:to-[#D97706] border-orange-600/30 text-white cursor-pointer'
+      }`}
+    >
+      <span className={isUpdating ? 'inline-block animate-spin' : ''}>🔄</span>
+      <span>
+        {isUpdating ? '업데이트 중...' : `엔진 업데이트 v${snap.latestVersion}`}
+      </span>
+    </button>
+  );
+};
 
 const SidebarLineIcon: React.FC<{
   kind: 'secretary' | 'search' | 'photo' | 'sync' | 'work';
@@ -696,6 +820,8 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
 
             {/* 우측 */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto" aria-label="상단 도구 영역">
+              <ZCoreManualUpdateHeaderButton />
+
               {activeLoungeType === 'personal' && desktopTab === 'trash' && (
                 <button
                   type="button"

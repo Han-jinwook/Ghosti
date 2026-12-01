@@ -12,7 +12,7 @@ export const Z_CORE_PORT = 5199;
 export const Z_CORE_ORIGIN = `http://127.0.0.1:${Z_CORE_PORT}`;
 export const Z_CORE_ZIP_URL = 'https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip';
 /** 현재 배포 중인 최신 Z-코어 버전 (Merlin_Z_Core.zip 안의 Merlin_Z_Core_Setup.exe 버전과 반드시 일치시킬 것 — 불일치 시 self-update 루프 발생) */
-export const LATEST_Z_CORE_VERSION = '2.15.49';
+export const LATEST_Z_CORE_VERSION = '2.15.69';
 
 /**
  * 현재 브라우저 세션이 로그인된 실사용자인지, 아니면 비로그인(크롬 게스트 모드 / 시크릿 창 / 첫 방문자)인지 판별합니다.
@@ -104,6 +104,9 @@ export interface ZCoreHealthResponse {
   version?: string;
   standardPort?: number;
   autostartEnabled?: boolean;
+  isTesterManualUpdateMachine?: boolean;
+  stagedUpdateVersion?: string;
+  selfUpdateInProgress?: boolean;
   builtinPlugins?: Record<string, any>;
   photoDir?: string;
   photoCount?: number;
@@ -116,6 +119,8 @@ class ZCoreBridgeManager {
   private static instance: ZCoreBridgeManager;
   public isConnected: boolean = false;
   public version: string | null = null;
+  public isTesterManualUpdateMachine: boolean = false;
+  public stagedUpdateVersion: string | null = null;
   public photoDir: string | null = null;
   public photoCount: number = 0;
   private listeners: Set<(connected: boolean) => void> = new Set();
@@ -198,6 +203,7 @@ class ZCoreBridgeManager {
           runtimeLatestZCoreVersion = candVer;
           // 새 버전이 발견되었을 때 이전 쿨다운에 묶이지 않도록 즉시 해제하여 곧바로 업데이트 시작
           this.selfUpdateCooldownUntil = 0;
+          this.notify();
         }
       } catch {
         /* ignore network error */
@@ -207,11 +213,12 @@ class ZCoreBridgeManager {
 
   /**
    * [3초 무소음 자동 업데이트 (Silent Self-Update)]
-   * - 최초 1회 설치 이후 버전업이 감지되면 유저에게 다운로드/압축해제 창을 띄우지 않고,
-   *   백그라운드에서 로컬 데몬(`/__merlin/self-update`)에 자가 교체(`updater.bat` 스왑)를 지시합니다.
+   * - 1~4호컴(사내 테스터 PC)에서는 자동 호출을 전면 차단하고, 헤더 버튼 수동 클릭(triggerManualSelfUpdate) 시에만 교체합니다.
+   * - 5·6호컴 및 일반 외부 유저 PC에서는 백그라운드 사전 다운로드 + 3분 유휴 시 1초 무소음 자동 교체를 수행합니다.
    */
   public async triggerSilentSelfUpdate(): Promise<void> {
     if (typeof window === 'undefined') return;
+    if (this.isTesterManualUpdateMachine) return;
     const now = Date.now();
     if (now < this.selfUpdateCooldownUntil) return;
     this.selfUpdateRequested = true;
@@ -231,11 +238,100 @@ class ZCoreBridgeManager {
         body: JSON.stringify({
           targetVersion: getEffectiveLatestZCoreVersion(),
           downloadUrl: originUrl,
+          waitForIdle: true,
+          minIdleSec: 180,
         }),
       });
     } catch {
       /* 구버전 데몬이거나 네트워크 일시 오류 시 조용히 무시 (유저 작업 방해 금지) */
     }
+  }
+
+  /**
+   * [헤더 버튼 수동 1~2초 즉시 교체 (Manual Self-Update)]
+   * - 1~4호컴·테스터가 헤더 [🔄 엔진 업데이트] 버튼을 클릭할 때만 호출합니다.
+   * - 백그라운드에 사전 스테이징(Pre-stage)된 패키지가 있으면 다운로드를 건너뛰고 1~2초 내에 즉시 교체됩니다.
+   */
+  public async triggerManualSelfUpdate(): Promise<{ ok: boolean; newVersion?: string; error?: string }> {
+    if (typeof window === 'undefined') return { ok: false, error: 'NO_WINDOW' };
+    const targetVersion = getEffectiveLatestZCoreVersion();
+    const prevVersion = this.version;
+    this.selfUpdateRequested = true;
+    this.selfUpdateGraceUntil = Date.now() + 60 * 1000;
+    try {
+      const originUrl = Z_CORE_ZIP_URL.startsWith('http')
+        ? Z_CORE_ZIP_URL
+        : window.location.origin.startsWith('http')
+        ? `${window.location.origin}${Z_CORE_ZIP_URL}`
+        : `https://ghosti.sundreamer.app${Z_CORE_ZIP_URL}`;
+      const res = await fetch(`${Z_CORE_ORIGIN}/__merlin/self-update`, {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetVersion,
+          downloadUrl: originUrl,
+          manualClick: true,
+          forceImmediate: true,
+          stageOnly: false,
+        }),
+      });
+      if (!res.ok) {
+        return { ok: false, error: `HTTP_${res.status}` };
+      }
+      const resData = await res.json().catch(() => ({}));
+      if (resData?.status === 'ALREADY_UP_TO_DATE') {
+        this.version = resData.version || targetVersion;
+        this.stagedUpdateVersion = null;
+        this.notify();
+        return { ok: true, newVersion: this.version || targetVersion };
+      }
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'FETCH_FAILED' };
+    }
+
+    // 새 버전 핸드오버 확인 폴링 (사전 스테이징 완료 시 1~2초 내 통과, 미스테이징 시 다운로드 포함 최대 45초 대기)
+    const deadline = Date.now() + 45 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 600));
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 2500);
+        const hRes = await fetch(`${Z_CORE_ORIGIN}/__merlin/health`, {
+          method: 'GET',
+          mode: 'cors',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        clearTimeout(tid);
+        if (hRes.ok) {
+          const hData: ZCoreHealthResponse = await hRes.json();
+          const curVer = typeof hData?.version === 'string' ? hData.version.trim() : '';
+          if (
+            hData?.ok &&
+            curVer &&
+            (!compareSemverIsLower(curVer, targetVersion) ||
+              (prevVersion && compareSemverIsLower(prevVersion, curVer)))
+          ) {
+            this.isConnected = true;
+            this.version = curVer;
+            this.isTesterManualUpdateMachine = Boolean(hData.isTesterManualUpdateMachine);
+            this.stagedUpdateVersion = null;
+            this.selfUpdateRequested = false;
+            try {
+              sessionStorage.setItem(ZCORE_VERSION_SESSION_KEY, curVer);
+            } catch {
+              /* ignore */
+            }
+            this.notify();
+            return { ok: true, newVersion: curVer };
+          }
+        }
+      } catch {
+        /* 핸드오버 1초간 소켓 전환 중일 수 있음 - 계속 폴링 */
+      }
+    }
+    return { ok: false, error: 'TIMEOUT' };
   }
 
   public async checkHealth(forceProbe: boolean = false): Promise<boolean> {
@@ -261,8 +357,19 @@ class ZCoreBridgeManager {
       this.consecutiveFailures = 0;
       const wasConnected = this.isConnected;
       const prevVersion = this.version;
+      const prevTesterFlag = this.isTesterManualUpdateMachine;
+      const prevStaged = this.stagedUpdateVersion;
       this.isConnected = true;
       this.version = data.version !== undefined ? (data.version || null) : (this.version ?? null);
+      if (data.isTesterManualUpdateMachine !== undefined) {
+        this.isTesterManualUpdateMachine = Boolean(data.isTesterManualUpdateMachine);
+      }
+      if (data.stagedUpdateVersion !== undefined) {
+        this.stagedUpdateVersion =
+          typeof data.stagedUpdateVersion === 'string' && data.stagedUpdateVersion.trim()
+            ? data.stagedUpdateVersion.trim()
+            : null;
+      }
       try {
         sessionStorage.setItem('ghosti_one_stop_agreed', '1');
         sessionStorage.setItem(ZCORE_CONNECTED_SESSION_KEY, '1');
@@ -273,7 +380,9 @@ class ZCoreBridgeManager {
         /* ignore storage error */
       }
       if (isZCoreOutdated(this.version)) {
-        void this.triggerSilentSelfUpdate();
+        if (!this.isTesterManualUpdateMachine) {
+          void this.triggerSilentSelfUpdate();
+        }
       } else {
         this.selfUpdateRequested = false;
       }
@@ -282,7 +391,11 @@ class ZCoreBridgeManager {
         window.dispatchEvent(
           new CustomEvent('zCoreConnected', { detail: { ok: true, ...data } })
         );
-      } else if (prevVersion !== this.version) {
+      } else if (
+        prevVersion !== this.version ||
+        prevTesterFlag !== this.isTesterManualUpdateMachine ||
+        prevStaged !== this.stagedUpdateVersion
+      ) {
         this.notify();
       }
       return true;
@@ -507,7 +620,7 @@ export function ensureLoginAndZCoreReady(_actionName = '실행'): boolean {
   if (!isMobileViewportOrUA && !isCapacitorNative) {
     // 이미 Z-코어가 설치·실행되어 있으면 버전과 무관하게 0.1초 무소음 통과 (버전업은 백그라운드 Silent Self-Update로 자동 처리)
     if (zCoreBridge.isConnected) {
-      if (isZCoreOutdated(zCoreBridge.version)) {
+      if (isZCoreOutdated(zCoreBridge.version) && !zCoreBridge.isTesterManualUpdateMachine) {
         void zCoreBridge.triggerSilentSelfUpdate();
       }
       return true;
