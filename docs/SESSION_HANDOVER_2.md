@@ -1,6 +1,6 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 13:34 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 13:50 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -9,7 +9,11 @@
   - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-806a` (`귀신검색창 검색어 외의 파일들도 뜨는 오류 2` — `"웃는 사진"`·`"주차장 기둥 번호..."`·`"안경 vs 썬글라스"` 구분·허위 연사 배지) 근본 해결**
+1. **노션 카드 `429f9ffd-809c` (`귀신검색창의 연사, 전후 촬영 사진 관련` — 단독·캡처 파일 허위 연사 배지 및 전후 촬영 날짜 역순·점프 정렬 오류) 근본 해결**
+   - **원인**: ① `searchSlice.ts` `setSelectedPhoto`의 `selectedBurstGroup ?? get().selectedBurstGroup` Nullish 병합 버그로 인해 `null` 전달 시(화살표 이동·하단 스트립 클릭·단독 사진 열람) 이전 사진의 연사 그룹이 그대로 잔류해 PC에 1장뿐인 사진에도 `[연사 2장]`이 표시되고, `groupBurstSearchResults`가 화면 캡처(`캡처*.JPG`·`Screenshot_*`) 및 타 폴더 압축 해제 사본(`Downloads` ↔ 하위폴더)까지 연사로 병합, ② `PhotoDetailModal.tsx` `sameDayPhotos`(`전후 촬영 사진`)가 `[당일, 같은달, 전체 최신순 폴백]`을 단순 이어 붙여 `10-14 ➔ 10-11 ➔ 10-07 ➔ 12-01 ➔ 11-30`처럼 날짜 순서가 뒤죽박죽 섞임.
+   - **해결**: ① `searchSlice.ts` `setSelectedPhoto`에서 `selectedPhoto`가 실제 포함된 유효 연사 묶음이 아니면 즉시 `null` 초기화 + `aiPhotoFaceEngine.ts`(`isEligibleCameraBurstPhoto`·`areValidCameraBurstPair`·`groupBurstSearchResults`) 및 `PhotoDetailModal.tsx`(`resolvedBurstPhotos`)에서 오직 **같은 폴더 내 60초 이내 연속 촬영된 서로 다른 실사 사진(2장 이상)**만 연사 배지를 부여하도록 엄격 격리(화면 캡처·문서·타 폴더 복사본·단독 파일 원천 제외), ② `PhotoDetailModal.tsx` `전후 촬영 사진`을 **선택 사진의 촬영 일시 중심점 기준 당일 우선 + 직전·직후 최근접 사진 균형 선발 후 `이전 ➔ 기준일(당일) ➔ 이후` 시간 오름차순 100% 정렬**(`getPhotoCaptureSortMs`)로 개편하고 기준 안내 문구(`촬영 일시 기준 이전 ➔ 이후 시간순`) 명시.
+
+2. **노션 카드 `429f9ffd-806a` (`귀신검색창 검색어 외의 파일들도 뜨는 오류 2` — `"웃는 사진"`·`"주차장 기둥 번호..."`·`"안경 vs 썬글라스"` 구분·허위 연사 배지) 근본 해결**
    - **원인**: ① 2025 합성 샘플(`PET_20250610_1091.jpg`)과 2024 실코퍼스(`1721441387545.jpg` 노을 바다 실루엣) 간 `clusterId: 201` 네임스페이스 충돌 + `PhotoDetailModal.tsx` `resolvedBurstPhotos`의 무조건적 `clusterId` 묶음 폴백으로 무관한 강아지·바다 사진이 `연사 2장`으로 병합, ② `"웃는 사진"`에서 입 다문 은은한/무표정성 미소 캡션·반려견 사진·바다 실루엣이 허용됨, ③ `koreanPhotoOntology.json` `place.parking_pillar` 및 `CONCEPT_SIBLING_BUCKETS`가 `'주차장'`과 `'기둥'`을 동의어로 뭉개고 정적 코퍼스의 구 `ontologyCaptionTags`에 `'주차장'`이 역상속된 데다 다중 절 질의에서 `isStaticCap` 벡터 우회가 열려 리조트 석조 기둥(`20240721_123014.jpg`) 혼입, ④ `clothing.eyewear` 단일 노드가 `'안경'`(투명 알)·`'선글라스'`(색 알)·`'물안경'`을 하나로 묶어 구분 불가.
    - **해결**: ① `PhotoDetailModal.tsx` 허위 `clusterId` 연사 폴백 제거(실제 `selectedBurstGroup`·`duplicateGroups`만 연사 표시) + `aiPhotoFaceEngine.ts` 합성 샘플 `clusterId` 네임스페이스 분리(`100000+`) 및 동일 촬영일 조건 추가, ② `"웃는 사진"`에서 비동물 질의 시 반려견 제외·입 다문 은은한/무표정성 미소 캡션 배제·해변/풍경 대조 비전 마진 상향(`getContrastiveNonSmileAnchorVecs`), ③ 온톨로지 `place.parking_pillar`에서 단독 `'기둥'` 분리 + `sanitizeStaticCorpusOntologyTags` 오염 태그 정화 + 다중 절/정식 적중 존재 시 정적 코퍼스 무적중 벡터 우회 차단으로 실제 주차장 기둥·영수증만 100% 반환, ④ 온톨로지 `clothing.sunglasses`·`clothing.eyeglasses`·`clothing.goggles` 3분할 + `'안경'` 부분문자열 착시 차단(`물안경/보안경/망원경`) + `getContrastiveEyewearAnchorVecs` 대조 검증으로 투명 알 `'안경'`과 색이 들어간 `'선글라스/썬글라스'` 정밀 분리 완료.
 

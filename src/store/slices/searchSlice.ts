@@ -2263,7 +2263,13 @@ export const createSearchSlice: StateCreator<
     const sharedMode = isSharedPhotoLounge(get().activeLoungeType);
     const safePhoto =
       selectedPhoto && sharedMode ? sanitizeSharedPhotoPrivacy(selectedPhoto) : selectedPhoto;
-    const rawBurst = selectedPhoto ? selectedBurstGroup ?? get().selectedBurstGroup : null;
+    const rawBurst =
+      selectedPhoto &&
+      Array.isArray(selectedBurstGroup) &&
+      selectedBurstGroup.length >= 2 &&
+      selectedBurstGroup.some((p) => p.id === selectedPhoto.id)
+        ? selectedBurstGroup
+        : null;
     const safeBurst =
       rawBurst && sharedMode ? rawBurst.map(sanitizeSharedPhotoPrivacy) : rawBurst;
     set({

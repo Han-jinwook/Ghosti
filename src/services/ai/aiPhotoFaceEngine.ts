@@ -236,9 +236,82 @@ function parseFilenameTimestampSec(name: string, fallbackMs: number): number {
   return fallbackMs ? fallbackMs / 1000 : 0;
 }
 
+const SYNTHETIC_SAMPLE_PREFIX_RX =
+  /^(IMG_2025|PET_2025|TRV_2025|DOC_2025|MEMO_2025|Screenshot_2025|BLUR_2025)/;
+const INTENTIONAL_SYNTHETIC_BURST_NAMES = new Set([
+  'IMG_20250510_1001.jpg',
+  'IMG_20250510_1002.jpg',
+  'IMG_20250510_1003.jpg',
+]);
+
+export function isEligibleCameraBurstPhoto(p: PhotoItem | null | undefined): boolean {
+  if (!p || p.quarantined) return false;
+  if (
+    p.trashCategory === 'screenshot' ||
+    p.trashCategory === 'memo' ||
+    p.trashCategory === 'blurry' ||
+    p.isVaultDocument
+  ) {
+    return false;
+  }
+  const rawBase = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
+  const cleanBase = stripCollisionKeySuffix(String(rawBase || '').trim());
+  if (!cleanBase) return false;
+  if (
+    SYNTHETIC_SAMPLE_PREFIX_RX.test(cleanBase) &&
+    !INTENTIONAL_SYNTHETIC_BURST_NAMES.has(cleanBase)
+  ) {
+    return false;
+  }
+  if (
+    /(?:^|[_\-\s])(?:screenshot|capture|screen_|화면\s*캡처|화면캡처|스크린샷|캡처\d*|녹화_|ocam)/i.test(
+      cleanBase
+    ) ||
+    /(?:\s-\s*복사본|\bcopy\b)/i.test(cleanBase)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function areValidCameraBurstPair(a: PhotoItem, b: PhotoItem): boolean {
+  if (!isEligibleCameraBurstPhoto(a) || !isEligibleCameraBurstPhoto(b)) return false;
+  if (a.id === b.id) return false;
+
+  const fpA = String(a.fullPath || '').trim().toLowerCase().replace(/\//g, '\\');
+  const fpB = String(b.fullPath || '').trim().toLowerCase().replace(/\//g, '\\');
+  if (fpA && fpB) {
+    if (fpA === fpB) return false;
+    const dirA = fpA.replace(/\\[^\\]+$/, '');
+    const dirB = fpB.replace(/\\[^\\]+$/, '');
+    if (dirA !== dirB) return false;
+  } else if (Boolean(fpA) !== Boolean(fpB)) {
+    return false;
+  }
+
+  const rawBaseA = a.fullPath ? a.fullPath.split(/[\\/]/).pop() || a.name : a.name;
+  const rawBaseB = b.fullPath ? b.fullPath.split(/[\\/]/).pop() || b.name : b.name;
+  const cleanBaseA = stripCollisionKeySuffix(rawBaseA).trim().toLowerCase();
+  const cleanBaseB = stripCollisionKeySuffix(rawBaseB).trim().toLowerCase();
+  if (cleanBaseA && cleanBaseB && cleanBaseA === cleanBaseB) {
+    return false;
+  }
+
+  const dateA = (a.date || '').split(' ')[0].trim();
+  const dateB = (b.date || '').split(' ')[0].trim();
+  if (dateA && dateB && dateA !== dateB) return false;
+
+  const tsA = parseFilenameTimestampSec(rawBaseA, a.mtimeMs);
+  const tsB = parseFilenameTimestampSec(rawBaseB, b.mtimeMs);
+  if (tsA > 0 && tsB > 0 && Math.abs(tsA - tsB) > 60) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * [지침 #3] 검색 결과에서 동일 연사(Burst) 사진이 나란히 도배되지 않도록
- * dHash 및 촬영 시각(Δt ≤ 4초)·시맨틱 클러스터 기준으로 1장의 대표 카드로 묶고 [❐ N장 연사] 배지 정보를 생성합니다.
+ * 실제 카메라 연속 촬영본(같은 폴더 · 비캡처 실사진 · 촬영 간격 ≤ 60초)만 1장의 대표 카드로 묶고 [❐ N장 연사] 배지 정보를 생성합니다.
  */
 export function groupBurstSearchResults(
   results: SearchResultItem[],
@@ -247,7 +320,7 @@ export function groupBurstSearchResults(
   const dupMembersByGroupId = new Map<string, PhotoItem[]>();
   if (Array.isArray(allPhotos) && allPhotos.length > 0) {
     for (const p of allPhotos) {
-      if (!p || p.quarantined || !p.duplicateGroupId) continue;
+      if (!p || p.quarantined || !p.duplicateGroupId || !isEligibleCameraBurstPhoto(p)) continue;
       const arr = dupMembersByGroupId.get(p.duplicateGroupId);
       if (arr) {
         arr.push(p);
@@ -259,18 +332,26 @@ export function groupBurstSearchResults(
 
   const expandBurstMembers = (clusterPhotos: PhotoItem[]): PhotoItem[] => {
     const merged: PhotoItem[] = [];
-    const seenIds = new Set<string>();
-    const addPhoto = (ph: PhotoItem) => {
-      if (!ph || ph.quarantined || seenIds.has(ph.id)) return;
-      seenIds.add(ph.id);
+    const seenKeys = new Set<string>();
+    const getPhysicalKey = (ph: PhotoItem) =>
+      ph.fullPath ? ph.fullPath.trim().toLowerCase().replace(/\//g, '\\') : ph.id;
+    const anchor = clusterPhotos[0];
+    const addPhoto = (ph: PhotoItem, checkPairWithAnchor: boolean) => {
+      if (!ph || ph.quarantined) return;
+      const key = getPhysicalKey(ph);
+      if (seenKeys.has(key)) return;
+      if (checkPairWithAnchor && anchor && ph.id !== anchor.id && !areValidCameraBurstPair(anchor, ph)) {
+        return;
+      }
+      seenKeys.add(key);
       merged.push(ph);
     };
     for (const ph of clusterPhotos) {
-      addPhoto(ph);
-      if (ph.duplicateGroupId) {
+      addPhoto(ph, ph !== anchor);
+      if (ph.duplicateGroupId && isEligibleCameraBurstPhoto(ph)) {
         const siblings = dupMembersByGroupId.get(ph.duplicateGroupId);
         if (siblings) {
-          for (const sib of siblings) addPhoto(sib);
+          for (const sib of siblings) addPhoto(sib, true);
         }
       }
     }
@@ -279,7 +360,9 @@ export function groupBurstSearchResults(
 
   if (results.length <= 1) {
     return results.map((r) => {
-      const burstPhotos = expandBurstMembers([r.photo]);
+      const burstPhotos = isEligibleCameraBurstPhoto(r.photo)
+        ? expandBurstMembers([r.photo])
+        : [r.photo];
       return {
         representative: r,
         burstPhotos,
@@ -288,7 +371,7 @@ export function groupBurstSearchResults(
     });
   }
 
-  // Union-Find(서로소 집합)으로 연사·중복·동일 사진 묶음을 전역 무결성으로 병합
+  // Union-Find(서로소 집합)으로 실제 연속 촬영 연사 묶음만 무결성 병합
   const n = results.length;
   const parent = Array.from({ length: n }, (_, i) => i);
   const find = (x: number): number => {
@@ -299,7 +382,9 @@ export function groupBurstSearchResults(
     }
     return cur;
   };
-  const union = (a: number, b: number) => {
+  const unionIfValidBurst = (a: number, b: number) => {
+    if (a === b) return;
+    if (!areValidCameraBurstPair(results[a].photo, results[b].photo)) return;
     const ra = find(a);
     const rb = find(b);
     if (ra !== rb) parent[rb] = ra;
@@ -308,38 +393,23 @@ export function groupBurstSearchResults(
   const withTs = results.map((r, origIdx) => ({
     item: r,
     origIdx,
+    eligible: isEligibleCameraBurstPhoto(r.photo),
     tsSec: parseFilenameTimestampSec(r.photo.name, r.photo.mtimeMs),
     dateKey: (r.photo.date || '').split(' ')[0].trim(),
-    normName: (r.photo.name || '').trim().toLowerCase(),
     validDhash: r.photo.dhash && !/^0+$/.test(r.photo.dhash) ? r.photo.dhash : '',
   }));
 
-  // 1) 동일 duplicateGroupId 전역 병합
+  // 1) 동일 duplicateGroupId 병합 (단, 실제 연사 조건 충족 쌍만 허용)
   const dupGroupFirstIdx = new Map<string, number>();
-  // 2) 동일 파일명+용량 또는 완전 동일 dHash 전역 병합
-  const exactDhashFirstIdx = new Map<string, number>();
-  const nameSizeFirstIdx = new Map<string, number>();
   const byDateBuckets = new Map<string, typeof withTs>();
 
   for (const entry of withTs) {
+    if (!entry.eligible) continue;
     const dupId = entry.item.photo.duplicateGroupId;
     if (dupId) {
       const first = dupGroupFirstIdx.get(dupId);
-      if (first !== undefined) union(first, entry.origIdx);
+      if (first !== undefined) unionIfValidBurst(first, entry.origIdx);
       else dupGroupFirstIdx.set(dupId, entry.origIdx);
-    }
-
-    if (entry.validDhash) {
-      const first = exactDhashFirstIdx.get(entry.validDhash);
-      if (first !== undefined) union(first, entry.origIdx);
-      else exactDhashFirstIdx.set(entry.validDhash, entry.origIdx);
-    }
-
-    if (entry.normName && entry.item.photo.size > 0) {
-      const nsKey = `${entry.normName}::${entry.item.photo.size}`;
-      const first = nameSizeFirstIdx.get(nsKey);
-      if (first !== undefined) union(first, entry.origIdx);
-      else nameSizeFirstIdx.set(nsKey, entry.origIdx);
     }
 
     if (entry.dateKey && entry.validDhash) {
@@ -349,7 +419,7 @@ export function groupBurstSearchResults(
     }
   }
 
-  // 3) 같은 날짜 내 근접 동일 dHash(≤ 6) 전역 병합 (시간순 중간에 다른 사진이 끼어 있어도 누락 없음)
+  // 2) 같은 날짜·같은 폴더·60초 이내 근접 동일 dHash(≤ 6) 연사 병합
   for (const bucket of byDateBuckets.values()) {
     if (bucket.length < 2) continue;
     const maxCheck = Math.min(bucket.length, 160);
@@ -359,16 +429,16 @@ export function groupBurstSearchResults(
         const b = bucket[j];
         if (find(a.origIdx) === find(b.origIdx)) continue;
         if (hammingDistanceHex64(a.validDhash, b.validDhash) <= 6) {
-          union(a.origIdx, b.origIdx);
+          unionIfValidBurst(a.origIdx, b.origIdx);
         }
       }
     }
   }
 
-  // 4) 시간순 인접 연사 클러스터 병합 (같은 폴더 + 짧은 촬영 간격)
-  const sortedByTime = [...withTs].sort(
-    (a, b) => a.tsSec - b.tsSec || a.item.photo.name.localeCompare(b.item.photo.name)
-  );
+  // 3) 시간순 인접 연사 클러스터 병합 (같은 폴더 + 짧은 촬영 간격 ≤ 5초)
+  const sortedByTime = withTs
+    .filter((e) => e.eligible)
+    .sort((a, b) => a.tsSec - b.tsSec || a.item.photo.name.localeCompare(b.item.photo.name));
   for (let i = 1; i < sortedByTime.length; i++) {
     const prev = sortedByTime[i - 1];
     const curr = sortedByTime[i];
@@ -386,27 +456,24 @@ export function groupBurstSearchResults(
         pA.clusterId === pB.clusterId &&
         prev.dateKey === curr.dateKey) ||
       (Boolean(pA.tags[0]) && pA.tags[0] === pB.tags[0]);
-    const dirA = pA.fullPath ? pA.fullPath.replace(/[\\/][^\\/]+$/, '').toLowerCase() : '';
-    const dirB = pB.fullPath ? pB.fullPath.replace(/[\\/][^\\/]+$/, '').toLowerCase() : '';
-    const sameParentFolder = !dirA || !dirB || dirA === dirB;
 
     if (
-      sameParentFolder &&
       curr.tsSec > 0 &&
       ((dhashDist <= 8 && dt <= 5) || (sameSceneCluster && dhashDist <= 12 && dt <= 3))
     ) {
-      union(prev.origIdx, curr.origIdx);
+      unionIfValidBurst(prev.origIdx, curr.origIdx);
     }
   }
 
-  // 5) allPhotos의 duplicateGroupId 확장 멤버까지 교차 확인하여 겹치는 컴포넌트 최종 병합
+  // 4) allPhotos의 duplicateGroupId 확장 멤버까지 교차 확인하여 겹치는 실제 연사 컴포넌트 병합
   const photoIdToOwnerIdx = new Map<string, number>();
   for (const entry of withTs) {
+    if (!entry.eligible) continue;
     const expanded = expandBurstMembers([entry.item.photo]);
     for (const ep of expanded) {
       const existingOwner = photoIdToOwnerIdx.get(ep.id);
       if (existingOwner !== undefined) {
-        union(existingOwner, entry.origIdx);
+        unionIfValidBurst(existingOwner, entry.origIdx);
       } else {
         photoIdToOwnerIdx.set(ep.id, entry.origIdx);
       }

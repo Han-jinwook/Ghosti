@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import { resolveLoungePhotoCorpus } from '../store/slices/storeSharedRefs';
-import { cosineSimilarity } from '../services/aiEngine';
+import {
+  areValidCameraBurstPair,
+  cosineSimilarity,
+  isEligibleCameraBurstPhoto,
+  stripCollisionKeySuffix,
+} from '../services/aiEngine';
 import { dispatchGhostCastLiveCommand } from './GhostCastAndLiveSystem';
 import {
   pushCrossDeviceClipboardText,
@@ -67,11 +72,57 @@ export function resolvePhotoPreviewCandidates(
   return out;
 }
 
+function getPhotoCaptureSortMs(p: PhotoItem): number {
+  const dayStr = String(p.date || '').trim().split(' ')[0];
+  const dayMatch = dayStr.match(/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+  const rawMtime = Number(p.mtimeMs) || 0;
+
+  if (dayMatch) {
+    const y = Number(dayMatch[1]);
+    const m = Number(dayMatch[2]);
+    const d = Number(dayMatch[3]);
+    if (rawMtime > 631152000000) {
+      const dt = new Date(rawMtime);
+      if (
+        dt.getFullYear() === y &&
+        dt.getMonth() + 1 === m &&
+        dt.getDate() === d
+      ) {
+        return rawMtime;
+      }
+    }
+    const rawBase = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
+    const cleanBase = stripCollisionKeySuffix(rawBase);
+    const timeMatch = cleanBase.match(
+      /(?:19\d{2}|20\d{2})[-._]?(?:0[1-9]|1[0-2])[-._]?(?:0[1-9]|[12]\d|3[01])[-._\s]?([01]\d|2[0-3])([0-5]\d)([0-5]\d)/
+    );
+    if (timeMatch) {
+      return new Date(
+        y,
+        m - 1,
+        d,
+        Number(timeMatch[1]),
+        Number(timeMatch[2]),
+        Number(timeMatch[3])
+      ).getTime();
+    }
+    return new Date(y, m - 1, d, 12, 0, 0).getTime();
+  }
+
+  return rawMtime > 0 ? rawMtime : 0;
+}
+
 function dedupeByVisualScene(items: PhotoItem[], currentId?: string): PhotoItem[] {
   const out: PhotoItem[] = [];
   const seenKeys = new Set<string>();
+  const seenPhysicalPaths = new Set<string>();
   for (const p of items) {
     if (currentId && p.id === currentId) continue;
+    const normFp = p.fullPath ? p.fullPath.trim().toLowerCase().replace(/\//g, '\\') : '';
+    if (normFp) {
+      if (seenPhysicalPaths.has(normFp)) continue;
+      seenPhysicalPaths.add(normFp);
+    }
     const dayPrefix = (p.date || '').split(' ')[0];
     const key =
       p.clusterId !== undefined
@@ -569,49 +620,129 @@ export const PhotoDetailModal: React.FC = () => {
 
   const resolvedBurstPhotos = useMemo(() => {
     if (!selectedPhoto) return [];
-    if (selectedBurstGroup && selectedBurstGroup.length >= 2) {
-      return selectedBurstGroup.filter((p) => !p.quarantined);
+    if (!isEligibleCameraBurstPhoto(selectedPhoto)) {
+      return [selectedPhoto];
     }
-    if (selectedPhoto.duplicateGroupId) {
+
+    let rawCandidates: PhotoItem[] = [];
+    if (
+      selectedBurstGroup &&
+      selectedBurstGroup.length >= 2 &&
+      selectedBurstGroup.some((p) => p.id === selectedPhoto.id)
+    ) {
+      rawCandidates = selectedBurstGroup.filter((p) => !p.quarantined);
+    } else if (selectedPhoto.duplicateGroupId) {
       const grp = duplicateGroups.find((g) => g.groupId === selectedPhoto.duplicateGroupId);
-      if (grp) {
+      if (grp && grp.photoIds.includes(selectedPhoto.id)) {
         const map = new Map(photos.map((p) => [p.id, p]));
-        return grp.photoIds
+        rawCandidates = grp.photoIds
           .map((id) => map.get(id))
           .filter((p): p is PhotoItem => Boolean(p && !p.quarantined));
       }
     }
-    return [selectedPhoto];
+
+    if (rawCandidates.length < 2) {
+      return [selectedPhoto];
+    }
+
+    const validBurst: PhotoItem[] = [];
+    const seenPhys = new Set<string>();
+    for (const cand of rawCandidates) {
+      if (cand.id !== selectedPhoto.id && !areValidCameraBurstPair(selectedPhoto, cand)) {
+        continue;
+      }
+      const physKey = cand.fullPath
+        ? cand.fullPath.trim().toLowerCase().replace(/\//g, '\\')
+        : cand.id;
+      if (seenPhys.has(physKey)) continue;
+      seenPhys.add(physKey);
+      validBurst.push(cand);
+    }
+
+    if (validBurst.length < 2 || !validBurst.some((p) => p.id === selectedPhoto.id)) {
+      return [selectedPhoto];
+    }
+
+    return validBurst.sort(
+      (a, b) => getPhotoCaptureSortMs(a) - getPhotoCaptureSortMs(b) || a.name.localeCompare(b.name)
+    );
   }, [selectedPhoto, selectedBurstGroup, duplicateGroups, photos]);
 
   const sameDayPhotos = useMemo(() => {
     if (!selectedPhoto) return [];
-    const active = scopedPhotos.filter(
-      (p) =>
-        !p.quarantined &&
-        p.id !== selectedPhoto.id &&
-        p.trashCategory !== 'blurry' &&
-        p.trashCategory !== 'screenshot' &&
-        p.trashCategory !== 'memo'
-    );
-    const dayPrefix = selectedPhoto.date.split(' ')[0];
+    const selectedIsCameraPhoto = isEligibleCameraBurstPhoto(selectedPhoto);
+    const burstSiblingIds = new Set(resolvedBurstPhotos.map((p) => p.id));
+    const selectedFp = selectedPhoto.fullPath
+      ? selectedPhoto.fullPath.trim().toLowerCase().replace(/\//g, '\\')
+      : '';
+
+    const active = scopedPhotos.filter((p) => {
+      if (p.quarantined || p.id === selectedPhoto.id || burstSiblingIds.has(p.id)) return false;
+      if (p.trashCategory === 'blurry') return false;
+      if (selectedFp && p.fullPath) {
+        const fp = p.fullPath.trim().toLowerCase().replace(/\//g, '\\');
+        if (fp === selectedFp) return false;
+      }
+      if (selectedIsCameraPhoto && !isEligibleCameraBurstPhoto(p)) {
+        return false;
+      }
+      return true;
+    });
+
+    const dayPrefix = (selectedPhoto.date || '').split(' ')[0];
     const dedupedActive = dedupeByVisualScene(active, selectedPhoto.id).filter(
       (p) =>
         p.clusterId === undefined ||
         p.clusterId !== selectedPhoto.clusterId ||
-        p.date.split(' ')[0] !== dayPrefix
+        (p.date || '').split(' ')[0] !== dayPrefix
     );
-    const monthPrefix = dayPrefix.slice(0, 7);
-    const exactDay = dedupedActive.filter((p) => p.date.startsWith(dayPrefix));
-    if (exactDay.length >= 6) return exactDay.slice(0, 12);
-    const sameMonth = dedupedActive.filter(
-      (p) => !p.date.startsWith(dayPrefix) && p.date.startsWith(monthPrefix)
+
+    const targetMs = getPhotoCaptureSortMs(selectedPhoto);
+    const withSortMs = dedupedActive.map((p) => ({
+      photo: p,
+      sortMs: getPhotoCaptureSortMs(p),
+      day: (p.date || '').split(' ')[0],
+    }));
+
+    // 1순위: 같은 날(dayPrefix) 촬영 사진 중 촬영 시각이 가장 가까운 순서
+    const sameDay = withSortMs
+      .filter((x) => x.day === dayPrefix)
+      .sort(
+        (a, b) =>
+          Math.abs(a.sortMs - targetMs) - Math.abs(b.sortMs - targetMs) ||
+          a.sortMs - b.sortMs
+      );
+
+    // 2순위: 같은 날 사진이 6장 미만이면 기준 촬영 일시 직전(이전 촬영)과 직후(이후 촬영) 가장 가까운 사진을 균형 선발
+    const beforeDays = withSortMs
+      .filter((x) => x.day !== dayPrefix && x.sortMs <= targetMs)
+      .sort((a, b) => targetMs - a.sortMs - (targetMs - b.sortMs) || b.sortMs - a.sortMs);
+    const afterDays = withSortMs
+      .filter((x) => x.day !== dayPrefix && x.sortMs > targetMs)
+      .sort((a, b) => a.sortMs - targetMs - (b.sortMs - targetMs) || a.sortMs - b.sortMs);
+
+    const MAX_AROUND = 6;
+    const picked = sameDay.slice(0, MAX_AROUND);
+    let bIdx = 0;
+    let aIdx = 0;
+    while (picked.length < MAX_AROUND && (bIdx < beforeDays.length || aIdx < afterDays.length)) {
+      if (bIdx < beforeDays.length) {
+        picked.push(beforeDays[bIdx++]);
+      }
+      if (picked.length < MAX_AROUND && aIdx < afterDays.length) {
+        picked.push(afterDays[aIdx++]);
+      }
+    }
+
+    // 최종 노출 순서: 과거(이전 촬영) ➔ 기준일 ➔ 이후 촬영 순으로 100% 시간 오름차순 정렬
+    picked.sort(
+      (a, b) =>
+        a.sortMs - b.sortMs ||
+        a.day.localeCompare(b.day) ||
+        a.photo.name.localeCompare(b.photo.name)
     );
-    const combined = [...exactDay, ...sameMonth];
-    if (combined.length >= 6) return combined.slice(0, 12);
-    const fallback = dedupedActive.filter((p) => !combined.some((c) => c.id === p.id));
-    return [...combined, ...fallback].slice(0, 12);
-  }, [selectedPhoto, scopedPhotos]);
+    return picked.map((x) => x.photo);
+  }, [selectedPhoto, scopedPhotos, resolvedBurstPhotos]);
 
   const similarVisualWithScores = useMemo(() => {
     if (!selectedPhoto) return [];
@@ -1299,7 +1430,7 @@ export const PhotoDetailModal: React.FC = () => {
                     : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700 font-medium'
                 }`}
               >
-                <span>같은 날 찍은 사진 ({dayString})</span>
+                <span>전후 촬영 사진 ({dayString} 기준)</span>
                 <span className={`text-[12px] tabular-nums ${activeTab === 'same-day' ? 'text-slate-300' : 'text-slate-400'}`}>
                   {sameDayPhotos.length}장
                 </span>
@@ -1381,7 +1512,7 @@ export const PhotoDetailModal: React.FC = () => {
         <div className="flex flex-col gap-2.5 pt-3 border-t border-slate-100">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12.5px] text-slate-700 font-semibold">
-              {activeTab === 'same-day' && `${dayString} 전후 촬영 사진 (${sameDayPhotos.length}장)`}
+              {activeTab === 'same-day' && `${dayString} 기준 전후 촬영 사진 (${sameDayPhotos.length}장)`}
               {activeTab === 'similar-visual' && `비슷한 사진 (${similarVisualPhotos.length}장)`}
               {activeTab === 'drill-down' &&
                 (drillQuery.trim()
@@ -1389,22 +1520,28 @@ export const PhotoDetailModal: React.FC = () => {
                   : `연관 사진 (${drillDownPhotos.length}장)`)}
             </span>
             <span className="text-[11.5px] text-slate-400 shrink-0">
-              상위 {Math.min(6, currentStripPhotos.length)}장 표시
+              {activeTab === 'same-day'
+                ? '촬영 일시 기준 이전 ➔ 이후 시간순'
+                : `상위 ${Math.min(6, currentStripPhotos.length)}장 표시`}
             </span>
           </div>
 
           {currentStripPhotos.length === 0 ? (
             <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-center flex flex-col items-center gap-2">
               <span className="text-[13px] font-medium text-slate-600">
-                ‘{drillQuery}’ 조건과 일치하는 연관 사진이 없습니다.
+                {drillQuery.trim()
+                  ? `‘${drillQuery}’ 조건과 일치하는 연관 사진이 없습니다.`
+                  : '표시할 전후 촬영 또는 연관 사진이 없습니다.'}
               </span>
-              <button
-                type="button"
-                onClick={() => setDrillQuery('')}
-                className="px-3 py-1 rounded-md bg-teal-600 text-white text-[12px] font-medium cursor-pointer"
-              >
-                필터 초기화
-              </button>
+              {drillQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setDrillQuery('')}
+                  className="px-3 py-1 rounded-md bg-teal-600 text-white text-[12px] font-medium cursor-pointer"
+                >
+                  필터 초기화
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
@@ -1413,11 +1550,19 @@ export const PhotoDetailModal: React.FC = () => {
                   activeTab === 'similar-visual'
                     ? similarVisualWithScores[idx]?.simPct ?? 95 - idx * 2
                     : 95;
+                const itemDay = (item.date || '').split(' ')[0];
+                const sameYearAsSelected = itemDay.slice(0, 4) === dayString.slice(0, 4);
+                const sameDayBadgeText =
+                  itemDay === dayString
+                    ? `${itemDay.slice(5)} · 당일`
+                    : sameYearAsSelected
+                    ? itemDay.slice(5)
+                    : itemDay.slice(2);
                 return (
                   <div
                     key={`${activeTab}_${item.id}`}
                     data-keep-dark="true"
-                    onClick={() => setSelectedPhoto(item)}
+                    onClick={() => setSelectedPhoto(item, null)}
                     className="group cursor-pointer rounded-lg overflow-hidden bg-zinc-900 aspect-square relative border border-slate-200 hover:border-slate-400"
                   >
                     <img
@@ -1435,7 +1580,7 @@ export const PhotoDetailModal: React.FC = () => {
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     />
                     <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-medium">
-                      {activeTab === 'same-day' && item.date.split(' ')[0].slice(5)}
+                      {activeTab === 'same-day' && sameDayBadgeText}
                       {activeTab === 'similar-visual' && `유사 ${simPct}%`}
                       {activeTab === 'drill-down' &&
                         (drillQuery.trim() ? drillQuery.trim() : item.tags[0] || '연관')}
