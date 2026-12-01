@@ -457,13 +457,13 @@ export function rememberHostTunnelForRoom(
  */
 export async function resolveHostTunnelForRoom(
   roomId: string | undefined,
-  opts?: { forceRefresh?: boolean }
+  opts?: { forceRefresh?: boolean; preferServerFirst?: boolean }
 ): Promise<{ session: HostTunnelSession | null; source: string; reason?: string }> {
   const cleanRoom = (roomId || '').trim();
   if (!cleanRoom) {
     return { session: null, source: 'none', reason: 'ROOM_ID_MISSING' };
   }
-  if (!opts?.forceRefresh) {
+  if (!opts?.forceRefresh && !opts?.preferServerFirst) {
     const cur = getActiveHostTunnelSession();
     if (cur?.roomId === cleanRoom && cur.tunnelUrl) {
       return { session: cur, source: 'active' };
@@ -477,33 +477,55 @@ export async function resolveHostTunnelForRoom(
       }
     }
   }
-  if (!hasAuthenticatedHubAccountSession()) {
-    return { session: null, source: 'none', reason: 'NOT_AUTHENTICATED' };
-  }
-  try {
-    const fresh = await callGhostiServerBridge<{ hostTunnel?: WorkHostTunnelEndpointDto; reason?: string }>(
-      'work_get_room_state',
-      { roomId: cleanRoom }
-    );
-    if (fresh.ok && fresh.hostTunnel?.tunnelUrl) {
-      setActiveHostTunnelSession(cleanRoom, fresh.hostTunnel);
-      const afterServer = getActiveHostTunnelSession();
-      if (afterServer?.roomId === cleanRoom) {
-        return { session: afterServer, source: 'server' };
+  if (hasAuthenticatedHubAccountSession()) {
+    try {
+      const fresh = await callGhostiServerBridge<{ hostTunnel?: WorkHostTunnelEndpointDto; reason?: string }>(
+        'work_get_room_state',
+        { roomId: cleanRoom }
+      );
+      if (fresh.ok && fresh.hostTunnel?.tunnelUrl) {
+        setActiveHostTunnelSession(cleanRoom, fresh.hostTunnel);
+        const afterServer = getActiveHostTunnelSession();
+        if (afterServer?.roomId === cleanRoom) {
+          return { session: afterServer, source: 'server' };
+        }
+      }
+      if (!opts?.preferServerFirst) {
+        return {
+          session: null,
+          source: 'server',
+          reason: fresh.ok ? 'HOST_TUNNEL_NOT_REGISTERED' : fresh.reason || 'ROOM_STATE_FAILED',
+        };
+      }
+    } catch (err) {
+      if (!opts?.preferServerFirst) {
+        return {
+          session: null,
+          source: 'server',
+          reason: `ROOM_STATE_ERROR:${err instanceof Error ? err.message : String(err)}`.slice(0, 120),
+        };
       }
     }
-    return {
-      session: null,
-      source: 'server',
-      reason: fresh.ok ? 'HOST_TUNNEL_NOT_REGISTERED' : fresh.reason || 'ROOM_STATE_FAILED',
-    };
-  } catch (err) {
-    return {
-      session: null,
-      source: 'server',
-      reason: `ROOM_STATE_ERROR:${err instanceof Error ? err.message : String(err)}`.slice(0, 120),
-    };
   }
+  if (opts?.preferServerFirst && !opts?.forceRefresh) {
+    const cur = getActiveHostTunnelSession();
+    if (cur?.roomId === cleanRoom && cur.tunnelUrl) {
+      return { session: cur, source: 'active-fallback' };
+    }
+    const cachedEp = readCachedHostTunnelEndpointSync(cleanRoom);
+    if (cachedEp?.tunnelUrl) {
+      setActiveHostTunnelSession(cleanRoom, cachedEp);
+      const afterCache = getActiveHostTunnelSession();
+      if (afterCache?.roomId === cleanRoom) {
+        return { session: afterCache, source: 'cache-fallback' };
+      }
+    }
+  }
+  return {
+    session: null,
+    source: hasAuthenticatedHubAccountSession() ? 'server' : 'none',
+    reason: hasAuthenticatedHubAccountSession() ? 'HOST_TUNNEL_NOT_REGISTERED' : 'NOT_AUTHENTICATED',
+  };
 }
 
 /** 방장 PC Z-코어가 '자기 방 번호'와 대조할 수 있도록 모든 터널 요청 URL에 방 번호를 붙입니다(CORS 프리플라이트 영향 0). */
@@ -1782,6 +1804,68 @@ async function fetchWithTimeout(
   }
 }
 
+async function compressMobilePhotoForWorkUploadIfNeeded(file: File): Promise<File> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return file;
+  const isCompressibleImg = /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name) || /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type);
+  if (!isCompressibleImg || file.size <= 1.8 * 1024 * 1024) {
+    return file;
+  }
+  return new Promise<File>((resolve) => {
+    const timer = window.setTimeout(() => resolve(file), 3500);
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(objUrl);
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve(file);
+          return;
+        }
+        const maxSide = 2560;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        const targetW = Math.max(1, Math.round(w * scale));
+        const targetH = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const outMime = /\.png$/i.test(file.name) && file.size <= 3.5 * 1024 * 1024 ? 'image/png' : 'image/jpeg';
+        canvas.toBlob(
+          (blob) => {
+            if (!blob || blob.size >= file.size) {
+              resolve(file);
+              return;
+            }
+            const nextName =
+              outMime === 'image/jpeg' && /\.(heic|heif)$/i.test(file.name)
+                ? file.name.replace(/\.(heic|heif)$/i, '.jpg')
+                : file.name;
+            resolve(new File([blob], nextName, { type: outMime, lastModified: file.lastModified || Date.now() }));
+          },
+          outMime,
+          0.88
+        );
+      } catch {
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(objUrl);
+      resolve(file);
+    };
+    img.src = objUrl;
+  });
+}
+
 export async function uploadWorkFileToNativeSDrive(opts: {
   file: File;
   folderId?: string;
@@ -1809,28 +1893,35 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   };
 
   // 모바일 WebView(iOS WKFileUploadPanel · Android content://)에서 네트워크 await 도중 임시 파일 권한이 소멸되지 않도록
-  // 함수 진입 첫 틱에 즉시 FileReader 읽기를 시작해 터널 조회와 병렬로 완료합니다.
+  // 함수 진입 첫 틱에 즉시 FileReader 읽기를 시작하고, 터널 업로드 시에는 서버 최신 터널 주소(preferServerFirst)를 병렬 조회합니다.
   let fileReadErrName = '';
-  const base64Promise = new Promise<string>((resolve) => {
-    try {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-      reader.onerror = () => {
-        fileReadErrName = reader.error?.name || 'FileReaderError';
+  const readAsDataUrlImmediate = (targetFile: File) =>
+    new Promise<string>((resolve) => {
+      try {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => {
+          fileReadErrName = reader.error?.name || 'FileReaderError';
+          resolve('');
+        };
+        reader.readAsDataURL(targetFile);
+      } catch (err) {
+        fileReadErrName = err instanceof Error ? err.name : 'FileReaderThrow';
         resolve('');
-      };
-      reader.readAsDataURL(opts.file);
-    } catch (err) {
-      fileReadErrName = err instanceof Error ? err.name : 'FileReaderThrow';
-      resolve('');
-    }
-  });
+      }
+    });
+
+  const rawBase64Promise = readAsDataUrlImmediate(opts.file);
+  const preparedFilePromise = shouldUseTunnel
+    ? compressMobilePhotoForWorkUploadIfNeeded(opts.file)
+    : Promise.resolve(opts.file);
 
   let tunnel: HostTunnelSession | null = null;
   let tunnelSource = '';
   let tunnelReason = '';
   if (shouldUseTunnel) {
-    const resolved = await resolveHostTunnelForRoom(roomId);
+    // 첫 시도에서 구 캐시 터널 주소에 60초 동안 매달리는 현상을 원천 차단하기 위해 서버 최신 터널 주소를 최우선 조회
+    const resolved = await resolveHostTunnelForRoom(roomId, { preferServerFirst: true });
     tunnel = resolved.session;
     tunnelSource = resolved.source;
     tunnelReason = resolved.reason || '';
@@ -1840,7 +1931,11 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     reportWorkClientDiag({ ...diagBase, stage: 'resolve_tunnel', reason: tunnelReason || 'TUNNEL_NOT_FOUND' });
     return { ok: false, error: tunnelReason || 'PC_ENGINE_OR_TUNNEL_NOT_CONNECTED' };
   }
-  const base64Data = await base64Promise;
+  const effectiveFile = await preparedFilePromise;
+  const base64Data =
+    effectiveFile !== opts.file
+      ? (await readAsDataUrlImmediate(effectiveFile)) || (await rawBase64Promise)
+      : await rawBase64Promise;
   if (!base64Data) {
     reportWorkClientDiag({
       ...diagBase,
@@ -1851,7 +1946,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   }
 
   const rawFolderId = (opts.folderId || '').trim();
-  const safeFileName = opts.file.name.replace(/[\\/]+/g, '_').trim() || 'upload_file';
+  const safeFileName = effectiveFile.name.replace(/[\\/]+/g, '_').trim() || 'upload_file';
   const presetSubfolderMap: Record<string, string> = {
     contracts: '01_계약서_법무문서',
     quotes: '02_견적서_엑셀문서',
@@ -1899,10 +1994,26 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     }
   }
 
-  // 2) 이 방 번호의 방장 PC 직통 HTTPS 터널로 전송 (실패 시 서버에서 이 방의 최신 주소를 다시 받아 1회 재시도)
+  // 2) 이 방 번호의 방장 PC 직통 HTTPS 터널로 전송 (대용량 Payload 보내기 전 2.2초 핑으로 터널 생존을 먼저 확인하고, 실패 시 최대 3회 자동 재시도)
   if (shouldUseTunnel && tunnel) {
     const attempts: Array<Record<string, unknown>> = [];
-    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string) => {
+    const probeTunnelAliveFast = async (ep: HostTunnelSession): Promise<boolean> => {
+      try {
+        const pRes = await fetchWithTimeout(
+          withWorkRoomQuery(`${ep.tunnelUrl}/__work/locks`, ep.roomId),
+          {
+            method: 'GET',
+            headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
+          },
+          2200
+        );
+        return pRes.ok;
+      } catch {
+        return false;
+      }
+    };
+
+    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string, timeoutMs = 15000) => {
       const t0 = Date.now();
       let tunnelHost = '';
       try {
@@ -1921,7 +2032,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
             },
             body: bodyPayload,
           },
-          60000
+          timeoutMs
         );
         const text = await tRes.text().catch(() => '');
         let tj: { ok?: boolean; relPath?: string; sDrivePath?: string; error?: string } = {};
@@ -1956,19 +2067,35 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       }
     };
 
-    const pushed = await pushToTunnel(tunnel, `first:${tunnelSource}`);
-    if (pushed) {
-      return localResult?.ok ? localResult : pushed;
+    let activeEp: HostTunnelSession | null = tunnel;
+    const isFirstTunnelAlive = await probeTunnelAliveFast(activeEp);
+    if (!isFirstTunnelAlive) {
+      const refreshedPre = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
+      if (refreshedPre.session) {
+        activeEp = refreshedPre.session;
+      }
     }
 
-    const refreshed = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
-    if (refreshed.session) {
-      const retried = await pushToTunnel(refreshed.session, 'retry:server');
-      if (retried) {
-        return localResult?.ok ? localResult : retried;
+    if (activeEp) {
+      const pushed = await pushToTunnel(activeEp, `first:${tunnelSource}`, 14000);
+      if (pushed) {
+        return localResult?.ok ? localResult : pushed;
       }
-    } else {
-      attempts.push({ attempt: 'retry:resolve', reason: refreshed.reason || 'TUNNEL_NOT_FOUND' });
+    }
+
+    for (let retryIdx = 1; retryIdx <= 2; retryIdx += 1) {
+      await new Promise((r) => setTimeout(r, retryIdx * 450));
+      const refreshed = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
+      const retryEp = refreshed.session || activeEp;
+      if (retryEp) {
+        await probeTunnelAliveFast(retryEp);
+        const retried = await pushToTunnel(retryEp, `retry_${retryIdx}:server`, 22000);
+        if (retried) {
+          return localResult?.ok ? localResult : retried;
+        }
+      } else {
+        attempts.push({ attempt: `retry_${retryIdx}:resolve`, reason: refreshed.reason || 'TUNNEL_NOT_FOUND' });
+      }
     }
 
     const last = attempts[attempts.length - 1] || {};
