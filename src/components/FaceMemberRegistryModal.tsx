@@ -1292,8 +1292,13 @@ export const PassportDoorplateStyleModal: React.FC = () => {
     e.preventDefault();
     const clean = realNameInput.trim();
     if (!clean || clean === savedRealName) return;
+    if (isRelationshipOrRoleTerm(clean)) {
+      setManualUploadNotice(`⚠️ '${clean}' 같은 관계·호칭 대신 실제 이름(실명, 예: 홍길동)으로 입력해 주세요!`);
+      return;
+    }
     await updateSelfPassportRealName(clean);
     setSavedRealName(clean);
+    setManualUploadNotice(`✅ 인식키 이름('${clean}')이 저장되었어요.`);
   };
 
   return (

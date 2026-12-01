@@ -91,6 +91,7 @@ import {
   countFacePhotos,
   familyCandidates,
   findSelfCluster,
+  getConfirmedFamilyPassportViews,
   getConfirmedSelfPassportView,
   isPassportDirectPickFollowUp,
   loadPassportRegState,
@@ -111,6 +112,7 @@ import {
 /** 얼굴 인식키 등록 카드 선택지 (유저 화면 공식 용어: '얼굴 인식키') */
 const PASSPORT_CHIP_OPEN_SELF = '얼굴 인식키 확인하기';
 const PASSPORT_CHIP_OPEN_FAMILY = '가족 사진도 등록할래';
+const PASSPORT_CHIP_VIEW_FAMILY = '등록된 가족 얼굴 확인·추가';
 const PASSPORT_CHIP_LATER = '다음에 할게';
 
 /** [v1.3] 내 컴퓨터 연결 직후 자동 실행할 1단계 분석 문구 — 멋대로 삭제하지 않고 실측 사양 + 속도 저하 범인(상주 보안모듈·애드웨어) 분석표를 먼저 제시 */
@@ -434,7 +436,13 @@ function resolvePassportCommandReply(
   ) {
     mode = 'self';
   }
-  else if (text === PASSPORT_CHIP_OPEN_FAMILY || text === '👨‍👩‍👧 가족 사진도 등록할래') mode = 'family';
+  else if (
+    text === PASSPORT_CHIP_OPEN_FAMILY ||
+    text === PASSPORT_CHIP_VIEW_FAMILY ||
+    text === '👨‍👩‍👧 가족 사진도 등록할래'
+  ) {
+    mode = 'family';
+  }
   else mode = matchPassportRegCommand(text);
   if (!mode) return null;
 
@@ -445,11 +453,14 @@ function resolvePassportCommandReply(
 
   useSaySeeStore.getState().setDesktopTab('trash');
   const { selfCluster: self, cuts: confirmedSelfCuts, regState: regSt } = getConfirmedSelfPassportView();
+  const confirmedFamily = getConfirmedFamilyPassportViews(regSt);
   // 가족을 원해도 '나'를 아직 고르지 않았고 자동 3장 이상 후보가 있을 때는 내 얼굴부터 자연스럽게 고르게 하되,
   // 사용자가 명시적으로 가족 등록을 눌렀거나 내 얼굴이 이미 등록되어 있으면 가족 모드를 강제 오픈!
   const openMode: PassportRegMode = mode === 'family' && !self && confirmedSelfCuts.length === 0 ? 'self' : mode;
   const pending = summarizePassportPending(regSt);
   const qualifiedCandidates = rankFaceClusters(useSaySeeStore.getState().faceClusters || []);
+  const hasRegisteredFamilyOnly = confirmedFamily.length > 0 && pending.familyPersonCount === 0;
+  const familyFollowUpChip = hasRegisteredFamilyOnly ? PASSPORT_CHIP_VIEW_FAMILY : PASSPORT_CHIP_OPEN_FAMILY;
 
   // 1) 이미 내 얼굴 인식키가 등록된 상태에서 "얼굴 인식키 변경하고 싶어" / "얼굴 인식키 등록" 등을 말했을 때:
   //    단순히 "모두 등록되어 있습니다"로 닫지 않고 왼쪽 등록 패널을 강제 오픈 + 실제 사진 선택창 호출 버튼을 함께 제공!
@@ -459,13 +470,16 @@ function resolvePassportCommandReply(
     if (isExplicitChangeOrUploadAsk) {
       triggerGlobalPassportFileInputClick();
     }
+    const familyNamesSummary = confirmedFamily.map((f) => f.name).join('·');
     return {
       ...base,
       id: `secretary_passport_change_open_${Date.now()}`,
       text: isExplicitChangeOrUploadAsk
         ? `${nickPrefix}새 사진으로 얼굴 인식키를 추가·변경하실 수 있도록 **왼쪽 얼굴 인식키 화면**과 **사진 선택 창**을 열어 드렸습니다! 아래 버튼을 누르시면 언제든 내 폴더(갤러리)에서 사진 1장을 직접 고르실 수 있어요.`
-        : `${nickPrefix}왼쪽에 내 얼굴 인식키 화면을 띄워 드렸습니다. 새 사진 1장을 직접 골라 추가·변경하거나, **[가족 얼굴도 등록할래]**를 눌러 가족 얼굴 인식키를 등록하실 수 있어요.`,
-      followUpSuggestions: [PASSPORT_CHIP_PICK_FILE, PASSPORT_CHIP_OPEN_FAMILY],
+        : hasRegisteredFamilyOnly
+        ? `${nickPrefix}왼쪽에 내 얼굴 인식키 화면을 띄워 드렸습니다. 새 사진 1장을 직접 골라 추가·변경하거나, **[등록된 가족 얼굴 확인·추가]**를 눌러 등록해 둔 가족(${familyNamesSummary}) 얼굴 인식키를 확인하실 수 있어요.`
+        : `${nickPrefix}왼쪽에 내 얼굴 인식키 화면을 띄워 드렸습니다. 새 사진 1장을 직접 골라 추가·변경하거나, **[가족 사진도 등록할래]**를 눌러 가족 얼굴 인식키를 등록하실 수 있어요.`,
+      followUpSuggestions: [PASSPORT_CHIP_PICK_FILE, familyFollowUpChip],
     };
   }
 
@@ -477,7 +491,7 @@ function resolvePassportCommandReply(
       ...base,
       id: `secretary_passport_manual_first_${Date.now()}`,
       text: `${nickPrefix}현재 기기에서 3장 이상 자동으로 묶인 얼굴 후보가 없어, **내 얼굴 사진 1장을 직접 골라 등록**하실 수 있도록 왼쪽 화면을 열어 드렸습니다. 아래 버튼을 눌러 사진 1장을 선택해 주세요!`,
-      followUpSuggestions: [PASSPORT_CHIP_PICK_FILE, PASSPORT_CHIP_OPEN_FAMILY],
+      followUpSuggestions: [PASSPORT_CHIP_PICK_FILE, familyFollowUpChip],
     };
   }
 
@@ -489,13 +503,15 @@ function resolvePassportCommandReply(
         ? `가족 등록 전에 ${nickname ? `${nickname}님` : '내'} 얼굴부터 왼쪽 화면에서 선택해 주세요. (원하는 사진이 없으면 아래 버튼으로 사진 1장을 직접 고를 수 있어요.)`
         : `왼쪽 화면에 띄워 드렸습니다. ${nickname ? `${nickname}님` : '내'} 얼굴을 선택하거나, 아래 버튼으로 내 사진 1장을 직접 골라 등록해 주세요.`
       : openMode === 'family'
-      ? `왼쪽 화면에 가족 얼굴 인식키 등록 창을 띄워 드렸습니다. 자동 묶인 가족 얼굴에 이름을 적어 등록하거나, 이름을 입력하고 **[📁 사진 1장 직접 골라 가족 얼굴 인식키 등록]**을 눌러 바로 추가해 주세요!`
+      ? confirmedFamily.length > 0
+        ? `왼쪽 화면에 등록된 가족 얼굴 인식키(${confirmedFamily.map((f) => f.name).join('·')}) 목록과 추가 등록 창을 띄워 드렸습니다.`
+        : `왼쪽 화면에 가족 얼굴 인식키 등록 창을 띄워 드렸습니다. 자동 묶인 가족 얼굴에 이름을 적어 등록하거나, 이름을 입력하고 **[📁 사진 1장 직접 골라 가족 얼굴 인식키 등록]**을 눌러 바로 추가해 주세요!`
       : `왼쪽 화면에 띄워 드렸습니다. 아닌 사진만 제외하고 [등록]을 눌러주세요.`;
   return {
     ...base,
     id: `secretary_passport_open_${Date.now()}`,
     text: guide,
-    followUpSuggestions: openMode === 'self' ? [PASSPORT_CHIP_PICK_FILE, PASSPORT_CHIP_OPEN_FAMILY] : [PASSPORT_CHIP_OPEN_SELF],
+    followUpSuggestions: openMode === 'self' ? [PASSPORT_CHIP_PICK_FILE, familyFollowUpChip] : [PASSPORT_CHIP_OPEN_SELF],
   };
 }
 
@@ -968,8 +984,9 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         const names = detail.names || [];
         const mergedNames = detail.mergedNames || [];
         if (names[0]) {
+          const joinedNames = names.join('·');
           pushOnce('secretary_passport_done_', {
-            text: `등록이 완료되었습니다. 이제 귀신검색에서 "${names[0]} 웃는 사진"처럼 찾아보실 수 있습니다.`,
+            text: `가족 얼굴 인식키(${joinedNames}) 등록이 완료되었습니다. 이제 귀신검색창에서 "${names[0]}" 이름으로 바로 찾아보실 수 있습니다.`,
           });
         } else if ((detail.mergedCount || 0) > 0) {
           const targetLabel = mergedNames[0] ? `${mergedNames[0]}님 ` : '';

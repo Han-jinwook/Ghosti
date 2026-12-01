@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import { AutonomousCanvasFaceAvatar } from './FaceMemberRegistryModal';
-import { loadGhostPassportBook, loadGhostSecretaryState } from '../services/ghostSecretaryEngine';
+import {
+  isRelationTagOnly,
+  loadGhostPassportBook,
+  loadGhostSecretaryState,
+} from '../services/ghostSecretaryEngine';
 import type { FaceMemberCluster, YearlyFaceBestCut } from '../types/saysee';
 import {
   PASSPORT_MANUAL_UPLOAD_EVENT,
@@ -12,9 +16,11 @@ import {
   consumeForceManualPassportOpen,
   consumePendingPassportOpen,
   cutKey,
+  deletePassportCut,
   dismissFamilyCandidateImmediately,
   familyCandidates,
   findSelfCluster,
+  getConfirmedFamilyPassportViews,
   getConfirmedSelfPassportView,
   loadPassportRegState,
   mergeFamilyCandidateImmediately,
@@ -25,6 +31,7 @@ import {
   submitPassportRegistration,
   triggerGlobalPassportFileInputClick,
   undoDismissFamilyCandidate,
+  validateClusterMergeCompatibility,
   type PassportManualUploadEventDetail,
   type PassportRegMode,
 } from '../services/passportRegistrationFlow';
@@ -45,6 +52,7 @@ export const PassportRegistrationPanel: React.FC = () => {
   >({});
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
   const [inlineNotice, setInlineNotice] = useState<string | null>(null);
+  const [pendingDeleteCutKey, setPendingDeleteCutKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sectionRef = useRef<HTMLElement | null>(null);
 
@@ -72,6 +80,7 @@ export const PassportRegistrationPanel: React.FC = () => {
         setJustDismissed({});
         setMergeTargets({});
         setInlineNotice(null);
+        setPendingDeleteCutKey(null);
         setForceManualOpen(forced);
         setMode(m);
       }
@@ -107,6 +116,10 @@ export const PassportRegistrationPanel: React.FC = () => {
   const confirmedSelfView = useMemo(
     () => getConfirmedSelfPassportView(),
     [regTick, faceClusters, mode]
+  );
+  const confirmedFamilyViews = useMemo(
+    () => getConfirmedFamilyPassportViews(regState),
+    [regState, regTick, faceClusters, mode]
   );
   const nickname = (loadGhostSecretaryState().nickname || '').trim();
   const savedRealName = (loadGhostPassportBook().self?.realName || '').trim();
@@ -145,6 +158,7 @@ export const PassportRegistrationPanel: React.FC = () => {
       setJustDismissed({});
       setMergeTargets({});
       setInlineNotice(null);
+      setPendingDeleteCutKey(null);
       if (deferred && closingMode) {
         window.dispatchEvent(new CustomEvent(PASSPORT_REG_DEFERRED_EVENT, { detail: { mode: closingMode } }));
       }
@@ -153,7 +167,7 @@ export const PassportRegistrationPanel: React.FC = () => {
   );
 
   const allowSelfManualFallback =
-    (mode === 'self' && (forceManualOpen || (!selfCluster && pickCandidates.length === 0))) ||
+    (mode === 'self' && (forceManualOpen || confirmedSelfView.cuts.length > 0 || (!selfCluster && pickCandidates.length === 0))) ||
     mode === 'family';
   const hasSessionFeedback = dismissedList.length > 0 || Boolean(inlineNotice) || manualUploading;
   const nothingToShow =
@@ -192,7 +206,44 @@ export const PassportRegistrationPanel: React.FC = () => {
     Boolean(selfCluster) &&
     totalPendingCutCount === 0 &&
     Boolean((names[selfCluster!.clusterId] ?? '').trim());
-  const canSubmit = mode === 'self' ? selectedCutCount > 0 || nameOnlySelfUpdate : selectedCutCount > 0;
+  const familyReadyCardCount =
+    mode === 'family'
+      ? people.filter((c) => {
+          const cuts = pendingCutsFor(c, regState);
+          const checkedCount = cuts.filter((cut) => !unchecked.has(cutKey(c.clusterId, cut))).length;
+          if (checkedCount === 0) return false;
+          if (mergeTargets[c.clusterId]) return true;
+          const nm = (names[c.clusterId] ?? c.registeredName ?? '').trim();
+          return Boolean(nm) && !isRelationTagOnly(nm);
+        }).length
+      : 0;
+  const hasInvalidRelationInput = people.some((c) => {
+    if (mergeTargets[c.clusterId]) return false;
+    const nm = (names[c.clusterId] ?? '').trim();
+    return Boolean(nm) && isRelationTagOnly(nm);
+  });
+  const canSubmit =
+    !hasInvalidRelationInput &&
+    (mode === 'self' ? selectedCutCount > 0 || nameOnlySelfUpdate : selectedCutCount > 0 && familyReadyCardCount > 0);
+
+  const trySelectMergeTarget = (sourceCluster: FaceMemberCluster, targetId: string) => {
+    if (!targetId) return;
+    const targetObj = (faceClusters || []).find((fc) => fc.clusterId === targetId);
+    const meta = availableMergeTargets.find((t) => t.clusterId === targetId);
+    const compat = validateClusterMergeCompatibility(
+      sourceCluster,
+      targetObj,
+      Boolean(meta?.isSelf),
+      meta?.label || targetObj?.registeredName || '',
+      regState
+    );
+    if (!compat.ok) {
+      setInlineNotice(`⚠️ ${compat.message}`);
+      return;
+    }
+    setInlineNotice(null);
+    setMergeTargets((prev) => ({ ...prev, [sourceCluster.clusterId]: targetId }));
+  };
 
   const handleInstantMerge = async (c: FaceMemberCluster, targetId: string) => {
     if (busy || !targetId) return;
@@ -216,7 +267,9 @@ export const PassportRegistrationPanel: React.FC = () => {
         return next;
       });
       setRegTick((n) => n + 1);
-      if (res.merged > 0) {
+      if (res.blockedMessage) {
+        setInlineNotice(`⚠️ ${res.blockedMessage}`);
+      } else if (res.merged > 0) {
         setInlineNotice(
           res.isSelf
             ? `✅ 선택한 ${res.merged}장을 내 얼굴 인식키(${res.targetLabel})에 합쳤어요! 우측 상단 [내 프로필 ➔ 얼굴 인식키]에서 바로 확인하실 수 있어요.`
@@ -232,7 +285,7 @@ export const PassportRegistrationPanel: React.FC = () => {
     if (busy || !canSubmit) return;
     setBusy(true);
     try {
-      await submitPassportRegistration(
+      const res = await submitPassportRegistration(
         mode,
         people.map((c) => {
           const cuts = pendingCutsFor(c, regState);
@@ -252,7 +305,19 @@ export const PassportRegistrationPanel: React.FC = () => {
           };
         })
       );
-      close(false);
+      if (res.blockedMessage) {
+        setInlineNotice(`⚠️ ${res.blockedMessage}`);
+        return;
+      }
+      if (mode === 'family') {
+        setUnchecked(new Set());
+        setNames({});
+        setMergeTargets({});
+        setRegTick((n) => n + 1);
+        setInlineNotice('✅ 가족 얼굴 인식키 등록이 완료되었어요! 아래 목록에서 등록된 사진을 바로 확인하실 수 있어요.');
+      } else {
+        close(false);
+      }
     } finally {
       setBusy(false);
     }
@@ -277,6 +342,43 @@ export const PassportRegistrationPanel: React.FC = () => {
         </div>
         <span className="text-[11px] font-medium text-slate-500 shrink-0">내 기기에서만 처리</span>
       </div>
+
+      {(confirmedSelfView.cuts.length > 0 || confirmedFamilyViews.length > 0) && (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              setInlineNotice(null);
+              setPendingDeleteCutKey(null);
+              setForceManualOpen(true);
+              setMode('self');
+            }}
+            className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer border transition-colors ${
+              mode === 'self'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            👤 내 얼굴 인식키{confirmedSelfView.cuts.length > 0 ? ` (${confirmedSelfView.cuts.length}장)` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setInlineNotice(null);
+              setPendingDeleteCutKey(null);
+              setForceManualOpen(true);
+              setMode('family');
+            }}
+            className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer border transition-colors ${
+              mode === 'family'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            👨‍👩‍👧 가족 얼굴 인식키{confirmedFamilyViews.length > 0 ? ` (${confirmedFamilyViews.length}명)` : ''}
+          </button>
+        </div>
+      )}
 
       {mode === 'self' && !selfCluster && pickCandidates.length > 0 && (
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
@@ -339,12 +441,94 @@ export const PassportRegistrationPanel: React.FC = () => {
         </div>
       )}
 
+      {mode === 'family' && confirmedFamilyViews.length > 0 && (
+        <div className="p-3.5 rounded-xl bg-teal-50/40 border border-teal-200/80 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[13px] font-bold text-slate-900 break-keep">
+              현재 등록된 가족 얼굴 인식키 ({confirmedFamilyViews.length}명)
+            </span>
+            <span className="text-[11.5px] text-slate-500 break-keep">
+              귀신검색창에서 아래 등록된 이름으로 바로 사진을 찾을 수 있어요
+            </span>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            {confirmedFamilyViews.map((fam) => (
+              <div
+                key={`reg_fam_${fam.cluster.clusterId}`}
+                className="p-3 rounded-lg bg-white border border-slate-200 flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-bold text-slate-900">{fam.name}</span>
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-medium text-slate-600">
+                      인식키 {fam.cuts.length}장 · 사진 {fam.matchedPhotoCount}장 연결됨
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={manualUploading}
+                    onClick={() => triggerGlobalPassportFileInputClick(fam.name, 'family')}
+                    className="px-2.5 py-1 rounded-md border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    + 독사진 1장 추가
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                  {fam.cuts.map((cut) => {
+                    const delKey = cutKey(fam.cluster.clusterId, cut);
+                    const confirmingDel = pendingDeleteCutKey === delKey;
+                    return (
+                      <div key={`fam_cut_${delKey}`} className="relative flex flex-col items-center gap-1">
+                        <AutonomousCanvasFaceAvatar
+                          photoFile={cut.representativePhoto || fam.cluster.representativePhoto}
+                          boundingBox={cut.boundingBox || fam.cluster.boundingBox}
+                          fallbackAvatarUrl={cut.cropUrl || cut.avatarUrl || fam.cluster.avatarUrl}
+                          altText={`${fam.name} ${cut.year}년`}
+                          sizeClass="w-14 h-14"
+                          shape="square"
+                        />
+                        <span className="text-[10.5px] font-medium text-slate-500">
+                          {cut.year}
+                          {cut.conditionShortKo && cut.conditionShortKo !== '정면' ? ` · ${cut.conditionShortKo}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!confirmingDel) {
+                              setPendingDeleteCutKey(delKey);
+                              return;
+                            }
+                            deletePassportCut(fam.cluster.clusterId, cut);
+                            setPendingDeleteCutKey(null);
+                            setRegTick((n) => n + 1);
+                          }}
+                          title="지우기"
+                          className={`absolute -top-1 -right-1 h-5 rounded-full text-[10.5px] font-bold flex items-center justify-center cursor-pointer border ${
+                            confirmingDel
+                              ? 'px-1.5 bg-rose-500 border-rose-400 text-white'
+                              : 'w-5 bg-white/95 border-slate-300 text-slate-500 hover:text-rose-600'
+                          }`}
+                        >
+                          {confirmingDel ? '지우기' : '🗑'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {mode === 'family' && (
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
           <p className="text-[12.5px] text-slate-700 leading-relaxed break-keep">
             {people.length === 0
-              ? '아직 내 기기에서 자동으로 묶인 새 가족 얼굴 후보(3장 이상)가 없어요. 등록할 가족의 이름을 입력하고 그분 1명만 단독으로 나온 독사진 1장을 직접 골라 바로 가족 얼굴 인식키로 등록할 수 있어요!'
-              : '아래 자동 묶인 가족 후보에 이름을 적어 등록하거나, 목록에 없는 가족은 아래에서 이름을 입력하고 1명만 나온 독사진 1장을 직접 골라 추가할 수 있어요.'}
+              ? confirmedFamilyViews.length > 0
+                ? '위 목록에서 등록된 가족 얼굴 인식키를 확인하실 수 있어요. 다른 가족을 더 추가하시려면 아래에 실제 이름을 입력하고 1명만 나온 독사진 1장을 골라 주세요!'
+                : '아직 내 기기에서 자동으로 묶인 새 가족 얼굴 후보(3장 이상)가 없어요. 등록할 가족의 실제 이름을 입력하고 그분 1명만 단독으로 나온 독사진 1장을 직접 골라 바로 가족 얼굴 인식키로 등록할 수 있어요!'
+              : '아래 자동 묶인 가족 후보에 실제 이름을 적어 등록하거나, 목록에 없는 가족은 아래에서 이름을 입력하고 1명만 나온 독사진 1장을 직접 골라 추가할 수 있어요.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -353,17 +537,37 @@ export const PassportRegistrationPanel: React.FC = () => {
               maxLength={18}
               onChange={(e) => setManualRealName(e.target.value)}
               placeholder="가족 실제 이름 입력 (예: 홍길동)"
-              className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white border border-slate-300 focus:border-slate-600 outline-none text-[13px] text-slate-900 placeholder:text-slate-400"
+              className={`flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white border outline-none text-[13px] text-slate-900 placeholder:text-slate-400 ${
+                manualRealName.trim() && isRelationTagOnly(manualRealName.trim())
+                  ? 'border-amber-400 focus:border-amber-500'
+                  : 'border-slate-300 focus:border-slate-600'
+              }`}
             />
             <button
               type="button"
               disabled={manualUploading}
-              onClick={() => triggerGlobalPassportFileInputClick(manualRealName || '가족', 'family')}
+              onClick={() => {
+                const cleanManual = manualRealName.trim();
+                if (!cleanManual) {
+                  setInlineNotice('⚠️ 등록할 가족의 실제 이름(실명, 예: 홍길동)을 먼저 입력해 주세요!');
+                  return;
+                }
+                if (isRelationTagOnly(cleanManual)) {
+                  setInlineNotice(`⚠️ '${cleanManual}' 같은 관계·호칭 대신 실제 이름(실명, 예: 홍길동)으로 입력해 주세요!`);
+                  return;
+                }
+                triggerGlobalPassportFileInputClick(cleanManual, 'family');
+              }}
               className="h-9 px-3.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"
             >
               {manualUploading ? '얼굴 확인 중...' : '📁 사진 1장 직접 골라 가족 얼굴 인식키 등록'}
             </button>
           </div>
+          {manualRealName.trim() && isRelationTagOnly(manualRealName.trim()) && (
+            <span className="text-[11.5px] font-semibold text-amber-700 break-keep">
+              ⚠️ &apos;{manualRealName.trim()}&apos; 같은 관계·호칭 대신 실제 이름(실명, 예: 홍길동)으로 입력해 주세요!
+            </span>
+          )}
         </div>
       )}
 
@@ -414,7 +618,13 @@ export const PassportRegistrationPanel: React.FC = () => {
       )}
 
       {inlineNotice && (
-        <div className="px-3 py-2 rounded-lg bg-teal-50 border border-teal-200 text-[12px] font-medium text-teal-900 break-keep">
+        <div
+          className={`px-3 py-2 rounded-lg text-[12px] font-medium break-keep border ${
+            inlineNotice.startsWith('⚠️')
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-teal-50 border-teal-200 text-teal-900'
+          }`}
+        >
           {inlineNotice}
         </div>
       )}
@@ -456,14 +666,25 @@ export const PassportRegistrationPanel: React.FC = () => {
                 </div>
               )}
               {showNameInput && (
-                <input
-                  type="text"
-                  value={nameValue}
-                  maxLength={18}
-                  onChange={(e) => setNames((prev) => ({ ...prev, [c.clusterId]: e.target.value }))}
-                  placeholder="이름 (선택)"
-                  className="flex-1 min-w-[130px] h-9 px-3 rounded-lg bg-white border border-slate-300 focus:border-slate-600 outline-none text-[13px] text-slate-900 placeholder:text-slate-400"
-                />
+                <div className="flex-1 min-w-[140px] flex flex-col gap-1">
+                  <input
+                    type="text"
+                    value={nameValue}
+                    maxLength={18}
+                    onChange={(e) => setNames((prev) => ({ ...prev, [c.clusterId]: e.target.value }))}
+                    placeholder={mode === 'family' ? '가족 실제 이름 입력 (예: 홍길동)' : '이름 (실명 · 선택)'}
+                    className={`w-full h-9 px-3 rounded-lg bg-white border outline-none text-[13px] text-slate-900 placeholder:text-slate-400 ${
+                      nameValue.trim() && isRelationTagOnly(nameValue.trim())
+                        ? 'border-amber-400 focus:border-amber-500'
+                        : 'border-slate-300 focus:border-slate-600'
+                    }`}
+                  />
+                  {nameValue.trim() && isRelationTagOnly(nameValue.trim()) && (
+                    <span className="text-[11px] font-semibold text-amber-700 break-keep">
+                      &apos;{nameValue.trim()}&apos; 같은 관계 호칭 대신 실제 이름을 적어 주세요!
+                    </span>
+                  )}
+                </div>
               )}
               {mode === 'family' && (
                 <div className="ml-auto flex items-center gap-1.5 flex-wrap">
@@ -497,9 +718,7 @@ export const PassportRegistrationPanel: React.FC = () => {
                       {selfMergeTarget && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setMergeTargets((prev) => ({ ...prev, [c.clusterId]: selfMergeTarget.clusterId }))
-                          }
+                          onClick={() => trySelectMergeTarget(c, selfMergeTarget.clusterId)}
                           className="px-2.5 py-1.5 rounded-md text-[11.5px] font-semibold border border-teal-300 bg-white text-teal-800 hover:bg-teal-50 cursor-pointer transition-colors"
                         >
                           👤 내 사진이에요 (내 얼굴 인식키에 합치기)
@@ -512,7 +731,7 @@ export const PassportRegistrationPanel: React.FC = () => {
                           onChange={(e) => {
                             const val = e.target.value;
                             if (!val) return;
-                            setMergeTargets((prev) => ({ ...prev, [c.clusterId]: val }));
+                            trySelectMergeTarget(c, val);
                           }}
                           className="h-[30px] px-2 rounded-md text-[11.5px] font-medium border border-slate-200 bg-white text-slate-700 hover:border-slate-400 outline-none cursor-pointer"
                         >
@@ -674,6 +893,10 @@ export const PassportRegistrationPanel: React.FC = () => {
           >
             {busy
               ? '등록 중...'
+              : hasInvalidRelationInput
+              ? '실제 이름으로 수정해 주세요'
+              : mode === 'family' && selectedCutCount > 0 && familyReadyCardCount === 0
+              ? '이름 입력 후 등록'
               : !canSubmit
               ? '1장 이상 선택'
               : mode === 'family' && mergedSelectedCutCount > 0 && mergedSelectedCutCount === selectedCutCount

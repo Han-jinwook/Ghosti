@@ -10,7 +10,7 @@ import type { WorkerDetectedFace } from './facePassportWorker';
 
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
-const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v14';
+export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v14';
 const MAX_SCAN_PHOTOS = 260;
 /** 인물별 시기 바구니(성인 10년 / 미성년 5년) 1개당 5대 스타일 슬롯 최대 선별 장수 (전 생애 누적 장수·인물 수는 무제한) */
 const MAX_CUTS_PER_TIMELINE_BUCKET = 5;
@@ -1343,6 +1343,7 @@ export type SinglePassportFaceExtractResult =
       ok: true;
       fileName: string;
       avatarDataUrl: string;
+      previewDataUrl: string;
       embedding128: number[];
       boundingBox: [number, number, number, number];
       sharpness: number;
@@ -1549,10 +1550,30 @@ export async function extractSingleFaceFromFileForPassport(
     } as PhotoItem;
     const { year, dateStr } = parsePhotoYearAndDate(pseudoPhoto);
 
+    let previewDataUrl = cropped.avatarDataUrl;
+    try {
+      const { ow: srcW, oh: srcH } = getSourceSize(activeSource);
+      const maxPrev = 840;
+      const prevScale = Math.min(1, maxPrev / Math.max(1, Math.max(srcW, srcH)));
+      const pw = Math.max(1, Math.round(srcW * prevScale));
+      const ph = Math.max(1, Math.round(srcH * prevScale));
+      const prevCanvas = document.createElement('canvas');
+      prevCanvas.width = pw;
+      prevCanvas.height = ph;
+      const prevCtx = prevCanvas.getContext('2d');
+      if (prevCtx) {
+        prevCtx.drawImage(activeSource, 0, 0, pw, ph);
+        previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.84);
+      }
+    } catch {
+      /* fallback to avatarDataUrl */
+    }
+
     return {
       ok: true,
       fileName: file.name || 'manual_passport.jpg',
       avatarDataUrl: cropped.avatarDataUrl,
+      previewDataUrl,
       embedding128: Array.from(emb).map((v) => +v.toFixed(5)),
       boundingBox: [
         Math.round(f.y1 * 1000),

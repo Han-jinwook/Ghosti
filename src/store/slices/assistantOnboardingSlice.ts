@@ -122,6 +122,7 @@ import {
 } from '../../services/setupMonsterEngine';
 import { evaluateTrajectoryAndBuildSelfHealingOta } from '../../services/selfHealingEngine';
 import {
+  ONDEVICE_FACE_CACHE_KEY,
   loadCachedOnDeviceFaceClusters,
   runOnDeviceFacePassportScan,
   saveCachedOnDeviceFaceClusters,
@@ -171,9 +172,12 @@ import {
 import { reconcileCloudPassportsWithFaceClusters } from '../../services/ghostPassportSync';
 import {
   PASSPORT_REG_STATE_EVENT,
+  PASSPORT_REG_STATE_KEY,
   loadPassportRegState,
   notifyPassportFaceScanFinished,
+  reconcileLiveRegisteredClustersWithScan,
   savePassportRegState,
+  syncRegisteredClusterTagsToPhotos,
 } from '../../services/passportRegistrationFlow';
 import {
   DesktopTab,
@@ -850,23 +854,6 @@ export const createAssistantOnboardingSlice: StateCreator<
     const totalBytes = dataset.photos.reduce((a, p) => a + p.size, 0);
     const syncState = loadSyncState(dataset.photos.length, totalBytes);
 
-    // 이미 등록된 얼굴 멤버 실명 및 방별 별명(Room Persona)이 있다면 로컬 사진 태그 뒤쪽에 동기화 (장면 대표 태그 p.tags[0] 보존)
-    const memberTagsByPhoto = new Map<string, string[]>();
-    for (const fc of autoMultiClusters) {
-      if (fc.excludedAsPasserby) continue;
-      const cleanName = (fc.registeredName || '').trim();
-      const personaValues = Object.values(fc.roomPersonas ?? {})
-        .map((v) => (v || '').trim())
-        .filter(Boolean);
-      const allMemberNames = Array.from(new Set([cleanName, ...personaValues].filter(Boolean)));
-      if (allMemberNames.length === 0) continue;
-      const tagsForCluster = allMemberNames.map((n) => `#${n}`);
-      for (const fName of fc.matchedPhotoFiles ?? []) {
-        const prev = memberTagsByPhoto.get(fName) ?? [];
-        memberTagsByPhoto.set(fName, Array.from(new Set([...prev, ...tagsForCluster])));
-      }
-    }
-
     const existingMobilePicked =
       isCapacitorNativeMobileRuntime() && !zCoreBridge.isConnected ? get().photos : [];
     const existingMobileVideos =
@@ -876,14 +863,59 @@ export const createAssistantOnboardingSlice: StateCreator<
     const baseDatasetVideos =
       indexedVideos.length > 0 ? indexedVideos : existingMobileVideos;
 
-    let enrichedPhotos = baseDatasetPhotos.map((p) => {
-      const extraTags = memberTagsByPhoto.get(p.name);
-      if (!extraTags || extraTags.length === 0) return p;
-      return {
-        ...p,
-        tags: Array.from(new Set([...p.tags, ...extraTags])),
-      };
-    });
+    let enrichedPhotos = syncRegisteredClusterTagsToPhotos(autoMultiClusters, baseDatasetPhotos);
+
+    // [다중 창 실시간 얼굴 인식키 동기화 — 1. 귀신비서 창 ↔ 독립 👻 귀신검색창(?ghostSearchWindow=1)]:
+    // 이미 열려 있는 귀신검색창이나 다른 탭에서도 방금 등록한 본인·가족 실명 및 별명이 새로고침 없이 0.001초 만에 검색되도록 storage 이벤트를 직결합니다.
+    if (typeof window !== 'undefined' && !(window as unknown as { __ghostiCrossWinPassportBound?: boolean }).__ghostiCrossWinPassportBound) {
+      (window as unknown as { __ghostiCrossWinPassportBound?: boolean }).__ghostiCrossWinPassportBound = true;
+      window.addEventListener('storage', (ev) => {
+        if (
+          ev.key &&
+          ev.key !== ONDEVICE_FACE_CACHE_KEY &&
+          ev.key !== PASSPORT_REG_STATE_KEY &&
+          ev.key !== 'ghosti_custom_face_registrations_v2' &&
+          ev.key !== 'ghosti_passport_v1' &&
+          ev.key !== 'ghosti_ghost_passport_v1'
+        ) {
+          return;
+        }
+        try {
+          const cachedLatest = loadCachedOnDeviceFaceClusters();
+          const curSt = get();
+          const baseList = cachedLatest.clusters.length > 0 ? cachedLatest.clusters : curSt.faceClusters;
+          if (!baseList || baseList.length === 0) return;
+          const bookSync = loadGhostPassportBook();
+          const regSync = loadPassportRegState();
+          const aliasSync = (bookSync.self?.nickname || loadGhostSecretaryState().nickname || '').trim();
+          const realSync = (bookSync.self?.realName || '').trim();
+          const hydrated = buildAutoMultiConditionSeedClusters(baseList).map((fc) => {
+            if (regSync.selfClusterId && fc.clusterId === regSync.selfClusterId && (realSync || aliasSync)) {
+              return {
+                ...fc,
+                registeredName: fc.registeredName || realSync || aliasSync,
+                roomPersonas: {
+                  ...(fc.roomPersonas || {}),
+                  ...(realSync ? { 우리집: realSync } : {}),
+                  ...(aliasSync ? { personal: aliasSync } : {}),
+                },
+              };
+            }
+            return fc;
+          });
+          const nextPhotosSynced = syncRegisteredClusterTagsToPhotos(hydrated, curSt.photos || []);
+          set({
+            faceClusters: hydrated,
+            photos: nextPhotosSynced,
+          });
+          if (curSt.hasExecutedUserSearch && curSt.activeQuery.trim()) {
+            void get().runTextQuery(curSt.activeQuery, { preserveCurrentSpace: true });
+          }
+        } catch {
+          /* ignore cross-window sync errors */
+        }
+      });
+    }
 
     // [새로고침(F5) 가짜 4세트 ➔ 진짜 56세트 두 번 깜빡임 원천 제거]:
     // IndexedDB에 캐시된 광학 해시(dHash·선명도)를 첫 화면 렌더링 직전에 0.01초 만에 입혀,
@@ -1117,46 +1149,30 @@ export const createAssistantOnboardingSlice: StateCreator<
           if (reconciled.matchedSelfClusterId && !regNow.selfClusterId) {
             savePassportRegState({ ...regNow, selfClusterId: reconciled.matchedSelfClusterId });
           }
-          const enrichedClusters = buildAutoMultiConditionSeedClusters(reconciled.clusters).map((fc) => {
-            if (selfIdNow && fc.clusterId === selfIdNow && selfAlias) {
+          const baseEnrichedClusters = buildAutoMultiConditionSeedClusters(reconciled.clusters).map((fc) => {
+            if (selfIdNow && fc.clusterId === selfIdNow && (selfReal || selfAlias)) {
               return {
                 ...fc,
                 registeredName: fc.registeredName || selfReal || selfAlias,
                 roomPersonas: {
                   ...(fc.roomPersonas || {}),
                   ...(selfReal ? { 우리집: selfReal } : {}),
-                  personal: selfAlias,
+                  ...(selfAlias ? { personal: selfAlias } : {}),
                 },
               };
             }
             return fc;
           });
-          if (reconciled.newlyMatchedNames.length > 0) {
-            saveCachedOnDeviceFaceClusters(enrichedClusters, latestYear);
-          }
+          // 스캔 진행 중 유저가 수동 1장 업로드나 패널 등록으로 먼저 생성한 얼굴 인식키가 덮어써져 증발하지 않도록 보존·결합!
+          const enrichedClusters = reconcileLiveRegisteredClustersWithScan(
+            baseEnrichedClusters,
+            get().faceClusters || []
+          );
+          saveCachedOnDeviceFaceClusters(enrichedClusters, latestYear);
 
-          // 스캔 완료 또는 클라우드 얼굴 인식키 매칭으로 새로 편입된 사진에도 즉시 #실명·#별명 태그 동기화
-          const tagMap = new Map<string, string[]>();
-          for (const fc of enrichedClusters) {
-            if (fc.excludedAsPasserby) continue;
-            const namesForFc = Array.from(
-              new Set([fc.registeredName, ...Object.values(fc.roomPersonas || {})].map((s) => (s || '').trim()).filter(Boolean))
-            );
-            if (namesForFc.length === 0) continue;
-            const tagsForFc = namesForFc.map((n) => `#${n}`);
-            for (const fName of fc.matchedPhotoFiles || []) {
-              const prev = tagMap.get(fName) || [];
-              tagMap.set(fName, Array.from(new Set([...prev, ...tagsForFc])));
-            }
-          }
+          // 스캔 완료 또는 클라우드 얼굴 인식키 매칭으로 새로 편입된 사진에도 즉시 #실명·#별명 태그 및 온톨로지 기본 키 동기화
           const curPhotosNow = get().photos;
-          const nextPhotosNow =
-            tagMap.size > 0
-              ? curPhotosNow.map((p) => {
-                  const extra = tagMap.get(p.name);
-                  return extra && extra.length > 0 ? { ...p, tags: Array.from(new Set([...p.tags, ...extra])) } : p;
-                })
-              : curPhotosNow;
+          const nextPhotosNow = syncRegisteredClusterTagsToPhotos(enrichedClusters, curPhotosNow);
 
           set({
             faceClusters: enrichedClusters,
