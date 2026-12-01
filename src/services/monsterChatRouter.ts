@@ -74,7 +74,11 @@ import {
   matchesTemporalDateFilter,
   parseKoreanTemporalDateQuery,
 } from './ai/aiSharedRuntime';
-import { searchLocalDocumentFiles } from './ai/aiDocumentEngine';
+import {
+  fetchIndexedDocumentsSafe,
+  isStaticSampleDocList,
+  searchLocalDocumentFiles,
+} from './ai/aiDocumentEngine';
 import { searchVideoSceneItems } from './ai/aiVideoEngine';
 
 /**
@@ -5107,11 +5111,25 @@ export async function processUnifiedMonsterChatQuery(params: {
     return chips.slice(0, 3);
   };
 
-  // [1. 귀신비서 첫 진입 시 로컬 문서 인덱스 지연 로딩 보완 + 바탕화면 사진(종이세금계산서.jpg/png 등) 통합 검색]
+  // [1. 귀신비서 로컬 문서 실시간 조회 + 사진/캡처 파일 통합 검색]:
+  // 초기 부팅 시 store.localDocuments에 정적 샘플 7건(doc_*)이 들어 있어 length > 0이더라도,
+  // PC 엔진(Z-Core) 연결 상태에서는 반드시 실제 내 PC 문서함·다운로드·바탕화면 목록(/__docs/list)을 실시간 동기화합니다.
   const loadSearchableLocalDocsAndPhotos = async () => {
     const st0 = useSaySeeStore.getState();
-    if (zCoreBridge.isConnected) {
-      if (st0.localDocuments.length === 0) {
+    let baseDocs = [...(st0.localDocuments || [])];
+    if (zCoreBridge.isConnected && hasActiveGhostiLoginSession()) {
+      try {
+        const liveDocsRes = await fetchIndexedDocumentsSafe();
+        if (liveDocsRes.ok) {
+          baseDocs = liveDocsRes.docs;
+          useSaySeeStore.setState({ localDocuments: liveDocsRes.docs });
+        } else if (isStaticSampleDocList(baseDocs)) {
+          baseDocs = [];
+        }
+      } catch {
+        if (isStaticSampleDocList(baseDocs)) baseDocs = [];
+      }
+      if (useSaySeeStore.getState().videoSceneItems.length === 0) {
         try {
           await st0.ensureLocalDocsAndVideosLoaded();
         } catch {
@@ -5127,10 +5145,17 @@ export async function processUnifiedMonsterChatQuery(params: {
       }
     }
     const st = useSaySeeStore.getState();
-    const docs = [...(st.localDocuments || [])];
+    const docs = [...baseDocs];
     const existingNames = new Set(
       docs.map((d) => (d.fileName || d.title || '').trim().toLowerCase()).filter(Boolean)
     );
+    const formatMsDotDate = (rawMs?: number): string => {
+      const n = Number(rawMs || 0);
+      if (!Number.isFinite(n) || n <= 0) return '';
+      const dt = new Date(n > 1e11 ? n : n * 1000);
+      if (Number.isNaN(dt.getTime())) return '';
+      return `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')}`;
+    };
     for (const p of st.photos || []) {
       if (p.quarantined) continue;
       const rawName = (p.name || '').trim();
@@ -5140,15 +5165,23 @@ export async function processUnifiedMonsterChatQuery(params: {
       existingNames.add(pName.toLowerCase());
       const baseTitle = pName.replace(/\.[^.]+$/, '');
       const extMatch = pName.match(/\.([^.]+)$/);
+      const fullPathStr = p.fullPath || rawName;
+      const folderSource = /[\\/]downloads(?:[\\/]|$)/i.test(fullPathStr)
+        ? '내 PC 다운로드'
+        : /[\\/]desktop(?:[\\/]|$)/i.test(fullPathStr)
+        ? '내 PC 바탕화면'
+        : /[\\/]documents(?:[\\/]|$)/i.test(fullPathStr)
+        ? '내 PC 문서함'
+        : '내 PC 사진함';
       docs.push({
         id: `photo_doc_${p.id}`,
         title: baseTitle,
         fileName: pName,
-        path: p.fullPath || rawName,
+        path: fullPathStr,
         ext: extMatch ? extMatch[1].toUpperCase() : 'JPG',
         categoryBadge: '사진·스캔 문서',
-        deviceSource: 'PC 바탕화면',
-        date: p.date || '',
+        deviceSource: folderSource,
+        date: p.date || formatMsDotDate(p.mtimeMs),
         sizeKB: Math.max(1, Math.round((p.size || 102400) / 1024)),
         extractedText: [baseTitle, p.captionKo || '', ...(p.tags || []), ...(p.keywordsKo || [])]
           .filter(Boolean)
@@ -5878,86 +5911,148 @@ export async function processUnifiedMonsterChatQuery(params: {
   const earlyTemporalFilter = analyzedEarlySearch.temporalFilter;
 
   // [날짜별 파일·문서·사진·동영상 정밀 검색]:
-  // "파일 접수 상세 내역 어제꺼", "어제 파일 찾아줘", "그저께 문서", "글피 파일", "11일/26일/31일 파일", "261101", "19920513" 등
-  // 날짜가 지정된 파일 검색에서 다른 날짜(예: 오늘 날짜) 파일을 어제 파일인 것처럼 잘못 내놓는 현상을 원천 차단!
-  if (
-    !isCareOrSystemCommandNotSimpleSearch &&
-    !isReplyingToRecentAssistantPrompt &&
-    earlyTemporalFilter &&
+  // "파일 접수 상세 내역 어제꺼", "11월 27일 다운로드한 파일", "261127 저장한 파일 찾아줘",
+  // "오늘/어제/그저께/글피 파일", "11일/26일/31일 파일", "261101", "19920513" 등 날짜 조건이 포함된 파일 찾기는
+  // 직전 말풍선의 추천 칩 유무(isReplyingToRecentAssistantPrompt)에 가로막히지 않고 귀신비서가 직접 내 PC 실측 결과를 안내합니다.
+  const hasDateFileSearchIntent =
+    Boolean(earlyTemporalFilter) &&
     (earlySearchIntent.isSimpleSearchIntent ||
       analyzedEarlySearch.targetTokens.length > 0 ||
-      /(?:파일|문서|서류|내역|자료|사진|이미지|영상|동영상|엑셀|피디에프|pdf|xlsx|xls|docx|hwp|계약|견적|영수증|명세)/i.test(
+      analyzedEarlySearch.fileExtScope.length > 0 ||
+      /(?:파일|문서|서류|내역|자료|사진|이미지|영상|동영상|엑셀|피디에프|pdf|xlsx|xls|docx|hwp|txt|csv|계약|견적|영수증|명세|송장|다운로드|바탕\s*화면|저장|받은|작성|생성|만든|올린|찍은|찾아|보여|검색|있어|있나|꺼|거|것|자)/i.test(
         clean
-      ))
-  ) {
+      ) ||
+      /^(?:\d{6}|\d{8})$/.test(clean));
+
+  if (!isCareOrSystemCommandNotSimpleSearch && earlyTemporalFilter && hasDateFileSearchIntent) {
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
-    const dateMatchedDocs = searchLocalDocumentFiles(clean, allSearchableDocs);
-    const dateMatchedVideos = searchVideoSceneItems(
-      clean,
-      useSaySeeStore.getState().videoSceneItems || []
+    const wantsDownloadsOnly =
+      /(?:다운로드|downloads)/i.test(clean) && !/바탕\s*화면/i.test(clean);
+    const wantsDesktopOnly =
+      /바탕\s*화면/i.test(clean) && !/(?:다운로드|downloads)/i.test(clean);
+
+    const scopedDocs = wantsDownloadsOnly
+      ? allSearchableDocs.filter(
+          (d) =>
+            /[\\/]downloads(?:[\\/]|$)/i.test(d.path || '') ||
+            /다운로드/i.test(d.deviceSource || '')
+        )
+      : wantsDesktopOnly
+      ? allSearchableDocs.filter(
+          (d) =>
+            /[\\/]desktop(?:[\\/]|$)/i.test(d.path || '') ||
+            /바탕\s*화면/i.test(d.deviceSource || '')
+        )
+      : allSearchableDocs;
+
+    const queryWithoutFolderPrefix = clean
+      .replace(/(?:^|\s)(?:다운로드(?:\s*폴더)?|바탕\s*화면(?:\s*폴더)?|문서함|내\s*pc|내\s*컴퓨터)(?:에|에서|의|안의)?(?=\s|$)/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const dateMatchedDocs = searchLocalDocumentFiles(
+      queryWithoutFolderPrefix || clean,
+      scopedDocs
     );
-    const previewEntries: string[] = [];
+    const allVideos = useSaySeeStore.getState().videoSceneItems || [];
+    const resolveVideoPath = (v: (typeof allVideos)[number]): string =>
+      String((v as { fullPath?: string; path?: string }).fullPath || (v as { path?: string }).path || v.videoUrl || '');
+    const scopedVideos = wantsDownloadsOnly
+      ? allVideos.filter((v) => /[\\/]downloads(?:[\\/]|$)/i.test(resolveVideoPath(v)))
+      : wantsDesktopOnly
+      ? allVideos.filter((v) => /[\\/]desktop(?:[\\/]|$)/i.test(resolveVideoPath(v)))
+      : allVideos;
+    const dateMatchedVideos = searchVideoSceneItems(
+      queryWithoutFolderPrefix || clean,
+      scopedVideos
+    );
+
+    const resolveReadableFolderLabel = (rawPath?: string, fallbackSource?: string): string => {
+      const p = String(rawPath || '');
+      if (/[\\/]downloads(?:[\\/]|$)/i.test(p)) return '다운로드 폴더';
+      if (/[\\/]desktop(?:[\\/]|$)/i.test(p)) return '바탕화면';
+      if (/[\\/]documents(?:[\\/]|$)/i.test(p)) return '문서 폴더';
+      if (/[\\/]pictures(?:[\\/]|$)/i.test(p)) return '사진 폴더';
+      if (/[\\/]videos(?:[\\/]|$)/i.test(p)) return '동영상 폴더';
+      return (fallbackSource || '내 PC').replace(/^내\s*PC\s*/, '').trim() || '내 PC';
+    };
+
+    const resultBulletLines: string[] = [];
+    const seenResultNames = new Set<string>();
     for (const d of dateMatchedDocs) {
-      const label = `${d.fileName || d.title}${d.date ? ` (${d.date})` : ''}`;
-      if (!previewEntries.includes(label)) previewEntries.push(label);
-      if (previewEntries.length >= 4) break;
+      const nameLabel = d.fileName || d.title;
+      const dedupeKey = `${(d.path || nameLabel).toLowerCase()}`;
+      if (seenResultNames.has(dedupeKey)) continue;
+      seenResultNames.add(dedupeKey);
+      const folderLabel = resolveReadableFolderLabel(d.path, d.deviceSource);
+      const dateNote = d.date ? ` · 저장일 ${d.date}` : '';
+      resultBulletLines.push(`• **\`${nameLabel}\`** (${folderLabel}${dateNote})`);
+      if (resultBulletLines.length >= 6) break;
     }
-    if (previewEntries.length < 4) {
+    if (resultBulletLines.length < 6) {
       for (const v of dateMatchedVideos) {
-        const label = `${v.videoFileName || v.title}${v.date ? ` (${v.date})` : ''}`;
-        if (!previewEntries.includes(label)) previewEntries.push(label);
-        if (previewEntries.length >= 4) break;
+        const nameLabel = v.videoFileName || v.title;
+        const vPath = resolveVideoPath(v);
+        const dedupeKey = `vid_${(vPath || nameLabel).toLowerCase()}`;
+        if (seenResultNames.has(dedupeKey)) continue;
+        seenResultNames.add(dedupeKey);
+        const folderLabel = resolveReadableFolderLabel(vPath, '동영상 폴더');
+        const dateNote = v.date ? ` · 저장일 ${v.date}` : '';
+        resultBulletLines.push(`• **\`${nameLabel}\`** (${folderLabel}${dateNote})`);
+        if (resultBulletLines.length >= 6) break;
       }
     }
+
     const totalDateMatched = dateMatchedDocs.length + dateMatchedVideos.length;
+    const scopeLabelKo = wantsDownloadsOnly
+      ? '다운로드 폴더에서 '
+      : wantsDesktopOnly
+      ? '바탕화면에서 '
+      : '';
 
     if (totalDateMatched > 0) {
-      const foundPreviewLines = `\n• **일치 항목(${earlyTemporalFilter.labelKo})**: ${previewEntries
-        .slice(0, 3)
-        .map((n) => `**\`${n}\`**`)
-        .join(', ')}`;
+      const moreCount = Math.max(0, totalDateMatched - resultBulletLines.length);
+      const moreLine = moreCount > 0 ? `\n• *(외 ${moreCount}건 더 있음)*` : '';
       speak(
-        `${earlyTemporalFilter.labelKo} 날짜와 일치하는 파일 ${totalDateMatched}건을 찾아 귀신검색 화면에 띄워드릴게요.`
+        `${earlyTemporalFilter.labelKo} 날짜와 일치하는 파일 ${totalDateMatched}건을 찾았습니다.`
       );
       return reply(
         sourceTab,
-        `📅 **[날짜별 파일·미디어 검색 완료 — ${earlyTemporalFilter.labelKo}]**\n말씀하신 **${earlyTemporalFilter.labelKo}** 날짜 조건과 정확히 일치하는 항목 **${totalDateMatched}건**을 **[귀신검색]** 화면에서 바로 띄워드릴게요!${foundPreviewLines}`,
-        {
-          cardKind: 'SEARCH_ROUTING',
-          searchKeyword: clean,
-        }
+        `📅 **${earlyTemporalFilter.labelKo}** 날짜 조건으로 ${scopeLabelKo}일치하는 파일 **${totalDateMatched}건**을 찾았습니다.\n${resultBulletLines.join('\n')}${moreLine}`
       );
     }
 
     // 요청한 날짜에 일치하는 파일이 0건일 때: 절대 다른 날짜(예: 오늘) 파일을 해당 날짜 파일인 것처럼 섞어 내놓지 않고 정직하게 0건 안내!
-    const strippedKwOnly = earlyTemporalFilter.strippedQuery.trim();
+    const strippedKwOnly = queryWithoutFolderPrefix
+      .replace(earlyTemporalFilter.matchedRaw, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const strippedAnalyzed = analyzeKoreanSearchQuery(strippedKwOnly);
+    const meaningfulTopicTokens = strippedAnalyzed.targetTokens.filter(
+      (tk) => !/^(?:파일|문서|서류|사진|이미지|영상|동영상|내역|자료|목록|폴더|사본)$/.test(tk)
+    );
     const otherDateDocs =
-      analyzedEarlySearch.targetTokens.length > 0 && strippedKwOnly
-        ? searchLocalDocumentFiles(strippedKwOnly, allSearchableDocs)
+      meaningfulTopicTokens.length > 0 && strippedKwOnly
+        ? searchLocalDocumentFiles(meaningfulTopicTokens.join(' '), scopedDocs)
         : [];
     const otherDateHintLine =
       otherDateDocs.length > 0
-        ? `\n• *(참고: 요청하신 날짜가 아닌 **다른 날짜** 파일로 ${otherDateDocs
+        ? `\n• *(참고: 요청하신 날짜가 아닌 **다른 날짜** 파일로는 ${otherDateDocs
             .slice(0, 2)
             .map((d) => `**\`${d.fileName || d.title}\`** (${d.date || '날짜 확인'})`)
-            .join(', ')} 항목이 보관되어 있어요)*`
+            .join(', ')} 항목이 보관되어 있습니다)*`
         : '';
     const dateZeroSuggestions =
-      otherDateDocs.length > 0 && strippedKwOnly
-        ? [
-            `${strippedKwOnly} 찾아줘`,
-            `${strippedKwOnly} 오늘꺼 찾아줘`,
-          ]
-        : ['오늘 파일 찾아줘', '어제 사진 찾아줘'];
+      otherDateDocs.length > 0 && meaningfulTopicTokens.length > 0
+        ? [`${meaningfulTopicTokens.join(' ')} 오늘꺼 찾아줘`]
+        : undefined;
     speak(
-      `요청하신 ${earlyTemporalFilter.labelKo} 날짜에 해당하는 파일은 내 컴퓨터와 문서함에 없습니다.`
+      `요청하신 ${earlyTemporalFilter.labelKo} 날짜에 해당하는 파일은 없습니다.`
     );
     return reply(
       sourceTab,
-      `📅 **[날짜별 파일 확인 결과 — ${earlyTemporalFilter.labelKo}]**\n말씀하신 **${earlyTemporalFilter.labelKo}** 날짜에 해당하는 파일은 내 PC·문서함·사진함에 **0건(없음)**입니다.${otherDateHintLine}`,
+      `📅 말씀하신 **${earlyTemporalFilter.labelKo}** 날짜 조건으로 ${scopeLabelKo}찾은 파일은 **0건(없음)**입니다.${otherDateHintLine}`,
       {
-        cardKind: 'SEARCH_ROUTING',
-        searchKeyword: clean,
         followUpSuggestions: dateZeroSuggestions,
       }
     );
@@ -6779,7 +6874,11 @@ export async function processUnifiedMonsterChatQuery(params: {
       );
     }
 
-    if (/다운로드/.test(clean) && !/바탕화면/.test(clean)) {
+    if (
+      /다운로드/.test(clean) &&
+      !/바탕화면/.test(clean) &&
+      /(?:정리|청소|치워|지워|삭제|비워|정돈|모아|옮겨)/i.test(clean)
+    ) {
       const dlGuideMsg =
         `다운로드 폴더는 개인별 문서·작업파일 보관 기준이 달라 파일을 임의로 옮기거나 건드리지 않아요! (다운로드 폴더 안의 문서나 사진은 **『2. 귀신검색(Ctrl+0)』**으로 단어만 치면 1초 만에 찾아드립니다.)\n\n` +
         `대신 컴퓨터 속도와 눈앞 화면을 쾌적하게 해주는 **바탕화면 파일 정돈**이나 **메모리·임시 캐시 청소**를 도와드릴까요?`;

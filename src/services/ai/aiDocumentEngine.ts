@@ -284,6 +284,18 @@ export async function fetchIndexedDocuments(): Promise<LocalDocumentFile[]> {
   return res.docs;
 }
 
+export function isStaticSampleDocList(docs: LocalDocumentFile[]): boolean {
+  return (
+    docs.length > 0 &&
+    docs.every(
+      (d) =>
+        !String(d.id || '').startsWith('local_doc_') &&
+        !String(d.id || '').startsWith('shadow-remote-doc-') &&
+        !String(d.id || '').startsWith('photo_doc_')
+    )
+  );
+}
+
 export async function searchLocalDocumentFilesAsync(
   query: string,
   fallbackDocs: LocalDocumentFile[] = []
@@ -291,13 +303,25 @@ export async function searchLocalDocumentFilesAsync(
   const q = query.trim();
   if (!q || q.includes('최근 서류')) return fallbackDocs;
 
+  let effectiveSourceDocs = fallbackDocs;
+  if (
+    hasActiveGhostiLoginSession() &&
+    zCoreBridge.isConnected &&
+    (effectiveSourceDocs.length === 0 || isStaticSampleDocList(effectiveSourceDocs))
+  ) {
+    const liveRes = await fetchIndexedDocumentsSafe();
+    if (liveRes.ok) {
+      effectiveSourceDocs = liveRes.docs;
+    }
+  }
+
   // 1차로 로컬 정밀 키워드 변별(100% 일치 'EXACT' vs 일부 일치 'SIMILAR')을 먼저 수행하여
   // 전혀 연관이 없는 문서가 섞이거나 유사 문서 안내 배지가 누락되는 것을 원천 차단합니다.
-  // 이미 로컬 문서 목록(fallbackDocs)이 적재되어 있는데 일치 결과가 0건이면 억지 유사 문서를 끌어오지 않고 즉시 0건을 반환합니다.
-  const localScored = searchLocalDocumentFiles(q, fallbackDocs);
+  // 이미 로컬 문서 목록(effectiveSourceDocs)이 적재되어 있는데 일치 결과가 0건이면 억지 유사 문서를 끌어오지 않고 즉시 0건을 반환합니다.
+  const localScored = searchLocalDocumentFiles(q, effectiveSourceDocs);
   const exactLocalHits = localScored.filter((d) => d.matchType !== 'SIMILAR');
   if (
-    fallbackDocs.length > 0 ||
+    (effectiveSourceDocs.length > 0 && !isStaticSampleDocList(effectiveSourceDocs)) ||
     exactLocalHits.length > 0 ||
     !hasActiveGhostiLoginSession() ||
     !zCoreBridge.isConnected
