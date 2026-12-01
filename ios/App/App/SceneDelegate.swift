@@ -192,7 +192,8 @@ public class GhostiMobileCarePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "extractVideoNativeOcr", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openNativeVideoPlayerModal", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "extractPdfText", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "postLocalPcClipPushNotification", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "postLocalPcClipPushNotification", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "shareFileToKakao", returnType: CAPPluginReturnPromise)
     ]
 
     public override func load() {
@@ -1313,6 +1314,122 @@ public class GhostiMobileCarePlugin: CAPPlugin, CAPBridgedPlugin {
             modalVC.modalPresentationStyle = .overFullScreen
             modalVC.modalTransitionStyle = .crossDissolve
             presenter.present(modalVC, animated: true)
+        }
+    }
+
+    @objc func shareFileToKakao(_ call: CAPPluginCall) {
+        let rawFileName = call.getString("fileName") ?? "공유파일.pdf"
+        let rawMediaId = call.getString("mediaId") ?? ""
+        let rawBase64 = call.getString("base64Data") ?? ""
+        let rawText = call.getString("textContent") ?? ""
+
+        let trimmedName = rawFileName
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseCleanedName = trimmedName.isEmpty ? "공유파일.txt" : trimmedName
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let shareDir = FileManager.default.temporaryDirectory.appendingPathComponent("kakao_share", isDirectory: true)
+            try? FileManager.default.createDirectory(at: shareDir, withIntermediateDirectories: true)
+
+            var targetFileUrl: URL? = nil
+            var workingFileName = baseCleanedName
+
+            // 1) 아이폰 사진첩 원본 사진 (native_photo_<localIdentifier>)
+            if !rawMediaId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                var stripped = rawMediaId.trimmingCharacters(in: .whitespacesAndNewlines)
+                if stripped.hasPrefix("photo_doc_") {
+                    stripped = String(stripped.dropFirst("photo_doc_".count))
+                }
+                if stripped.hasPrefix("native_photo_") {
+                    stripped = String(stripped.dropFirst("native_photo_".count))
+                }
+                let fetched = PHAsset.fetchAssets(withLocalIdentifiers: [stripped], options: nil)
+                if let asset = fetched.firstObject {
+                    let opts = PHImageRequestOptions()
+                    opts.isSynchronous = true
+                    opts.isNetworkAccessAllowed = true
+                    opts.deliveryMode = .highQualityFormat
+                    var imgData: Data? = nil
+                    PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { data, _, _, _ in
+                        imgData = data
+                    }
+                    if let validData = imgData, !validData.isEmpty {
+                        let outUrl = shareDir.appendingPathComponent(workingFileName)
+                        try? FileManager.default.removeItem(at: outUrl)
+                        if (try? validData.write(to: outUrl, options: .atomic)) != nil {
+                            targetFileUrl = outUrl
+                        }
+                    }
+                }
+            }
+
+            // 2) 원본 문서·이미지 Base64 데이터
+            if targetFileUrl == nil && !rawBase64.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                var b64 = rawBase64.trimmingCharacters(in: .whitespacesAndNewlines)
+                if b64.hasPrefix("data:"), let commaRange = b64.range(of: ",") {
+                    b64 = String(b64[commaRange.upperBound...])
+                }
+                if let decoded = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !decoded.isEmpty {
+                    let outUrl = shareDir.appendingPathComponent(workingFileName)
+                    try? FileManager.default.removeItem(at: outUrl)
+                    if (try? decoded.write(to: outUrl, options: .atomic)) != nil {
+                        targetFileUrl = outUrl
+                    }
+                }
+            }
+
+            // 3) 본문 텍스트 문서(.txt) 폴백
+            if targetFileUrl == nil && !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                var txtName = workingFileName
+                if !txtName.lowercased().hasSuffix(".txt") {
+                    if let dotIdx = txtName.lastIndex(of: ".") {
+                        txtName = String(txtName[..<dotIdx]) + ".txt"
+                    } else {
+                        txtName += ".txt"
+                    }
+                }
+                if let txtData = rawText.data(using: .utf8) {
+                    let outUrl = shareDir.appendingPathComponent(txtName)
+                    try? FileManager.default.removeItem(at: outUrl)
+                    if (try? txtData.write(to: outUrl, options: .atomic)) != nil {
+                        targetFileUrl = outUrl
+                        workingFileName = txtName
+                    }
+                }
+            }
+
+            guard let finalUrl = targetFileUrl else {
+                call.resolve(["ok": false, "error": "EMPTY_SHARE_PAYLOAD"])
+                return
+            }
+            let resolvedFileName = workingFileName
+
+            DispatchQueue.main.async {
+                guard let presenter = self?.bridge?.viewController else {
+                    call.resolve(["ok": false, "error": "NO_PRESENTER"])
+                    return
+                }
+                var topVC: UIViewController = presenter
+                while let presented = topVC.presentedViewController {
+                    topVC = presented
+                }
+                let activityVC = UIActivityViewController(activityItems: [finalUrl], applicationActivities: nil)
+                if let pop = activityVC.popoverPresentationController {
+                    pop.sourceView = topVC.view
+                    pop.sourceRect = CGRect(x: topVC.view.bounds.midX, y: topVC.view.bounds.midY, width: 1, height: 1)
+                    pop.permittedArrowDirections = []
+                }
+                topVC.present(activityVC, animated: true) {
+                    call.resolve([
+                        "ok": true,
+                        "mode": "ios_share_sheet",
+                        "fileName": resolvedFileName
+                    ])
+                }
+            }
         }
     }
 }

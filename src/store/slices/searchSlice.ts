@@ -16,9 +16,9 @@ import { markLocalPhotoUnreachable } from '../../services/ai/aiPhotoFaceEngine';
 import {
   isCapacitorNativeMobileRuntime,
   openNativeMobileVideoPlayerModal,
+  type MobileKakaoSharePayload,
 } from '../../services/ghostiMobileCareBridge';
 import {
-  dispatchFileToKakaoRealChatroom,
   extractKeywordSentencesZeroLlm,
   isMonsterCareIntentFromSearch,
   parseZeroLlmVoiceDocCommand,
@@ -1068,27 +1068,131 @@ export const createSearchSlice: StateCreator<
       ? { intentType: 'NONE'as const, targetDocKeyword: '', extractKeywords: [], kakaoRecipientName: '' }
       : parseZeroLlmVoiceDocCommand(query);
     if (voiceDocCmd.intentType === 'KAKAO_REAL_CHATROOM_SEND') {
-      const { matchedDoc } = resolveTargetDocAndBuildFactAnswer(
-        localDocuments,
-        voiceDocCmd.targetDocKeyword
+      const effectiveKw =
+        voiceDocCmd.targetDocKeyword === '__CONTEXT_LAST_DOC__'
+          ? (get().activeQuery || '').trim()
+          : (voiceDocCmd.targetDocKeyword || '').trim();
+
+      if (!isMobileVoiceEnvironment()) {
+        if (!effectiveKw) {
+          set({
+            lastQuarantineToast:
+              '카카오톡 원터치 파일 보내기는 운전·이동 중 스마트폰 전용 기능입니다. PC에서는 파일 이름을 검색해 폴더에서 전달하실 수 있습니다.',
+          });
+          return;
+        }
+        const docMatchesPc = await searchLocalDocumentFilesAsync(effectiveKw, localDocuments);
+        if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
+        set({
+          searchSpace: 'vault',
+          hasExecutedUserSearch: true,
+          activeQuery: effectiveKw,
+          matchedTags: ['#스마트폰전용카톡전송안내', '#PC폴더확인'],
+          matchedLocalDocs: docMatchesPc,
+          lastQuarantineToast:
+            '카카오톡 원터치 파일 보내기는 스마트폰 전용 기능입니다. PC에서는 검색된 파일의 [폴더 열기]로 바로 전달하실 수 있습니다.',
+        });
+        return;
+      }
+
+      if (!effectiveKw) {
+        const askMsg = '어떤 사진이나 문서를 카카오톡으로 보내드릴까요? 파일 이름을 함께 말씀해 주세요.';
+        void speakWithHyunsuOrSunhi(askMsg, 'hyunsu_briefing');
+        set({ lastQuarantineToast: askMsg });
+        return;
+      }
+
+      const combinedMobileDocs: LocalDocumentFile[] = [...localDocuments];
+      const seenMobileNames = new Set(
+        combinedMobileDocs.map((d) => (d.fileName || d.title || '').toLowerCase()).filter(Boolean)
       );
-      const targetTitle = matchedDoc?.fileName || matchedDoc?.title || `${voiceDocCmd.targetDocKeyword}.pdf`;
-      const docMatches = await searchLocalDocumentFilesAsync(voiceDocCmd.targetDocKeyword, localDocuments);
+      for (const p of get().photos || []) {
+        if (p.quarantined) continue;
+        const pName = (p.name || '').trim();
+        if (!pName || seenMobileNames.has(pName.toLowerCase())) continue;
+        seenMobileNames.add(pName.toLowerCase());
+        const baseTitle = pName.replace(/\.[^.]+$/, '');
+        combinedMobileDocs.push({
+          id: `photo_doc_${p.id}`,
+          title: baseTitle,
+          fileName: pName,
+          path: p.fullPath || pName,
+          ext: (pName.split('.').pop() || 'JPG').toUpperCase(),
+          categoryBadge: '스마트폰 갤러리 사진',
+          deviceSource: p.id.startsWith('shadow-remote-') ? '연결된 내 PC 사진' : '스마트폰 갤러리',
+          date: p.date || '',
+          sizeKB: Math.max(1, Math.round((p.size || 102400) / 1024)),
+          extractedText: [
+            baseTitle,
+            p.captionKo || '',
+            p.vaultCategoryLabel || '',
+            ...(p.tags || []),
+            ...(p.keywordsKo || []),
+            ...(p.ontologyPrimaryTags || []),
+          ]
+            .filter(Boolean)
+            .join(' '),
+          keywords: [...(p.tags || []), ...(p.keywordsKo || []), baseTitle],
+        });
+      }
+
+      const { matchedDoc } = resolveTargetDocAndBuildFactAnswer(combinedMobileDocs, effectiveKw);
+      const docMatches = await searchLocalDocumentFilesAsync(effectiveKw, localDocuments);
       if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
-      const kakaoRes = await dispatchFileToKakaoRealChatroom({
-        recipientName: voiceDocCmd.kakaoRecipientName,
+
+      if (!matchedDoc && docMatches.length === 0) {
+        const missMsg = `'${effectiveKw}' 파일을 찾지 못했어요. 파일 이름을 다시 확인해 주세요.`;
+        void speakWithHyunsuOrSunhi(missMsg, 'hyunsu_briefing');
+        set({
+          searchSpace: 'vault',
+          hasExecutedUserSearch: true,
+          activeQuery: effectiveKw,
+          matchedLocalDocs: [],
+          lastQuarantineToast: missMsg,
+        });
+        return;
+      }
+
+      const targetDoc = matchedDoc || docMatches[0];
+      const targetTitle = targetDoc.fileName || targetDoc.title || `${effectiveKw}.pdf`;
+      let mediaId: string | undefined;
+      let dataUrl: string | undefined;
+      if (targetDoc.id.startsWith('photo_doc_')) {
+        mediaId = targetDoc.id.slice('photo_doc_'.length);
+        const matchedPhoto = (get().photos || []).find((p) => p.id === mediaId);
+        const candidateUrl = matchedPhoto?.fullUrl || matchedPhoto?.thumbUrl || '';
+        if (candidateUrl.startsWith('data:')) {
+          dataUrl = candidateUrl;
+        }
+      }
+      const mobilePayload: MobileKakaoSharePayload = {
         fileName: targetTitle,
-        filePath: matchedDoc?.path || targetTitle,
-        extractedText: matchedDoc?.extractedText,
-      });
-      if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
+        docId: targetDoc.id,
+        mediaId,
+        dataUrl,
+        extractedText: targetDoc.extractedText,
+        recipientHint:
+          voiceDocCmd.kakaoRecipientName && voiceDocCmd.kakaoRecipientName !== '나'
+            ? voiceDocCmd.kakaoRecipientName
+            : undefined,
+        deviceSourceLabel: targetDoc.deviceSource || targetDoc.categoryBadge,
+      };
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent<MobileKakaoSharePayload>('ghosti_mobile_kakao_one_tap_ready', {
+            detail: mobilePayload,
+          })
+        );
+      }
+      const voiceNotice = `찾으신 '${targetTitle}' 파일을 준비했습니다. 화면의 카카오톡 보내기 버튼을 한 번만 눌러 주세요.`;
+      void speakWithHyunsuOrSunhi(voiceNotice, 'hyunsu_briefing');
       set({
         searchSpace: 'vault',
         hasExecutedUserSearch: true,
-        activeQuery: query,
-        matchedTags: [`#카톡실채팅방전달(${kakaoRes.recipientName})`, '#엔터1번안전전송', '#0토큰직결'],
-        matchedLocalDocs: docMatches.length > 0 ? docMatches : matchedDoc ? [matchedDoc] : localDocuments,
-        lastQuarantineToast: `[카카오톡 '${kakaoRes.recipientName}'대화방 파일 장전 완료] ${kakaoRes.hyunsuAnnouncement}`,
+        activeQuery: effectiveKw,
+        matchedTags: ['#모바일원탭카톡보내기', '#버튼1번즉시전송'],
+        matchedLocalDocs: docMatches.length > 0 ? docMatches : [targetDoc],
+        lastQuarantineToast: voiceNotice,
       });
       return;
     }

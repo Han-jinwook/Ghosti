@@ -1214,10 +1214,17 @@ export function normalizeSuggestionChips(
   const seenIntentKeys = new Set<string>();
   const out: string[] = [];
 
+  const isMobileClient = isAndroidMobileBrowserOrApp() || isIosMobileBrowserOrApp();
   for (const raw of chips) {
-    const sanitizedRaw = String(raw || '').replace(/이쁜이(?=(?:에게|한테|님께|방에|\s|$))/g, '김 대리님');
+    const sanitizedRaw = String(raw || '');
     const norm = normalizeSuggestionChipTone(sanitizedRaw);
     if (!norm) continue;
+    if (
+      !isMobileClient &&
+      /(?:카톡|카카오톡).*?(?:전달|보내|전송)|(?:에게|한테|님께).*?(?:카톡|카카오톡)/i.test(norm)
+    ) {
+      continue;
+    }
     if (isUnanswerableBatonTouchSuggestionChip(norm)) {
       continue;
     }

@@ -38,6 +38,7 @@ import {
 } from '../services/merlin-hub-sdk/Support/blackbox';
 import { speakWithHyunsuOrSunhi } from '../services/voiceSearchAndAiBatonEngine';
 import { isMobileVoiceEnvironment } from '../services/setupMonsterTts';
+import { shareMobileFileToKakaoOneTap } from '../services/ghostiMobileCareBridge';
 import {
   saveWeeklyCareSchedule,
   loadWeeklyCareSchedule,
@@ -153,6 +154,73 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
               귀신검색에서 열기
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 1-B) 모바일 운전·이동 중 원탭 카카오톡 파일 보내기 카드 */}
+      {message.cardKind === 'MOBILE_KAKAO_ONE_TAP_SHARE' && message.mobileKakaoSharePayload && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-3 text-[13px]">
+          <div className="flex items-center gap-3 min-w-0">
+            {message.mobileKakaoSharePayload.dataUrl && (
+              <img
+                src={message.mobileKakaoSharePayload.dataUrl}
+                alt={message.mobileKakaoSharePayload.fileName}
+                className="w-12 h-12 rounded-lg object-cover border border-amber-200 shrink-0 bg-white"
+              />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="px-2 py-0.5 rounded bg-white border border-amber-200 text-amber-900 text-[11px] font-semibold">
+                  {message.mobileKakaoSharePayload.deviceSourceLabel || '내 스마트폰 파일'}
+                </span>
+                {message.mobileKakaoSharePayload.recipientHint && (
+                  <span className="text-[11.5px] text-slate-600 font-medium">
+                    추천 대화방: &lsquo;{message.mobileKakaoSharePayload.recipientHint}&rsquo;
+                  </span>
+                )}
+              </div>
+              <p className="text-[13.5px] font-bold text-slate-900 truncate mt-1">
+                {message.mobileKakaoSharePayload.fileName}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={busyId === `${message.id}_kakao`}
+            onClick={async () => {
+              const payload = message.mobileKakaoSharePayload;
+              if (!payload) return;
+              setBusyId(`${message.id}_kakao`);
+              try {
+                const res = await shareMobileFileToKakaoOneTap(payload);
+                if (res.ok) {
+                  onUpdateMessage({
+                    ...message,
+                    mobileKakaoSharePayload: {
+                      ...payload,
+                      sharedCount: (payload.sharedCount || 0) + 1,
+                    },
+                  });
+                  onToast?.(
+                    `[${res.fileName}] 카카오톡 전송 화면을 열었습니다. 보낼 대화방만 선택해 주세요.`
+                  );
+                } else if (res.error !== 'CANCELED') {
+                  onToast?.('파일 전송 창을 열지 못했습니다. 다시 한 번 눌러 주세요.');
+                }
+              } finally {
+                setBusyId(null);
+              }
+            }}
+            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#FEE500] hover:bg-[#FDD800] active:scale-[0.99] text-[#191919] text-[14.5px] font-bold flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+          >
+            <span>💬</span>
+            <span>
+              {busyId === `${message.id}_kakao`
+                ? '카카오톡 여는 중...'
+                : '카카오톡으로 바로 보내기'}
+            </span>
+          </button>
         </div>
       )}
 

@@ -10,8 +10,8 @@ import {
   parseZeroLlmVoiceDocCommand,
   extractKeywordSentencesZeroLlm,
   resolveTargetDocAndBuildFactAnswer,
-  dispatchFileToKakaoRealChatroom,
 } from './voiceSearchAndAiBatonEngine';
+import { isMobileVoiceEnvironment } from './setupMonsterTts';
 import { getZCoreUrl, hasActiveGhostiLoginSession, zCoreBridge } from './zCoreBridge';
 import { setGhostiSoundEnabled } from './babyGhostSound';
 import {
@@ -22,6 +22,7 @@ import {
   triggerMobileCleanerUninstall,
   triggerOpenGoogleAccountPermissions,
   triggerOpenPlaySubscriptions,
+  type MobileKakaoSharePayload,
 } from './ghostiMobileCareBridge';
 import {
   submitStudioSupportTicket,
@@ -116,7 +117,8 @@ export type MonsterCardKind =
   | 'DEFENDER_GUARD_CARD'
   | 'STARTUP_MANAGER_CARD'
   | 'INSTALLED_APPS_CARD'
-  | 'AGENT_CARE_BATCH_CARD';
+  | 'AGENT_CARE_BATCH_CARD'
+  | 'MOBILE_KAKAO_ONE_TAP_SHARE';
 
 export interface MonsterInfoDeskPayload {
   topicBadge: string;
@@ -421,6 +423,7 @@ export interface MonsterChatMessage {
   infoDeskPayload?: MonsterInfoDeskPayload;
   appSettingsPayload?: MonsterAppSettingsPayload;
   studioSupportPayload?: MonsterStudioSupportPayload;
+  mobileKakaoSharePayload?: MobileKakaoSharePayload;
   proactiveCareBriefing?: ProactiveCareBriefingResult & {
     executed?: boolean;
     scheduleConfirmed?: boolean;
@@ -5105,8 +5108,8 @@ export async function processUnifiedMonsterChatQuery(params: {
     if (currentIntent !== 'DOC_SUMMARY_READ') {
       chips.push(`${docLabel} 핵심 내용 3줄로 요약해서 읽어줘`);
     }
-    if (currentIntent !== 'KAKAO_REAL_CHATROOM_SEND') {
-      chips.push(`${docLabel === '계약서' ? '사무실 계약서' : docLabel} 찾아서 김 대리님에게 카톡 전달해줘`);
+    if (isMobileVoiceEnvironment() && currentIntent !== 'KAKAO_REAL_CHATROOM_SEND') {
+      chips.push(`${docLabel === '계약서' ? '사무실 계약서' : docLabel} 카톡으로 보내줘`);
     }
     return chips.slice(0, 3);
   };
@@ -5115,9 +5118,26 @@ export async function processUnifiedMonsterChatQuery(params: {
   // 초기 부팅 시 store.localDocuments에 정적 샘플 7건(doc_*)이 들어 있어 length > 0이더라도,
   // PC 엔진(Z-Core) 연결 상태에서는 반드시 실제 내 PC 문서함·다운로드·바탕화면 목록(/__docs/list)을 실시간 동기화합니다.
   const loadSearchableLocalDocsAndPhotos = async () => {
+    const isMobileEnv = isMobileVoiceEnvironment();
     const st0 = useSaySeeStore.getState();
     let baseDocs = [...(st0.localDocuments || [])];
-    if (zCoreBridge.isConnected && hasActiveGhostiLoginSession()) {
+    if (isMobileEnv && !baseDocs.some((d) => d.id.startsWith('mobile_doc_'))) {
+      try {
+        const { loadPersistedMobileImportedDocuments } = await import('./mobileDocumentImportService');
+        const savedMobileDocs = await loadPersistedMobileImportedDocuments();
+        if (savedMobileDocs.length > 0) {
+          const existingIds = new Set(baseDocs.map((d) => d.id));
+          const addDocs = savedMobileDocs.filter((d) => !existingIds.has(d.id));
+          if (addDocs.length > 0) {
+            baseDocs = [...addDocs, ...baseDocs];
+            useSaySeeStore.setState({ localDocuments: baseDocs });
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    if (!isMobileEnv && zCoreBridge.isConnected && hasActiveGhostiLoginSession()) {
       try {
         const liveDocsRes = await fetchIndexedDocumentsSafe();
         if (liveDocsRes.ok) {
@@ -5166,7 +5186,11 @@ export async function processUnifiedMonsterChatQuery(params: {
       const baseTitle = pName.replace(/\.[^.]+$/, '');
       const extMatch = pName.match(/\.([^.]+)$/);
       const fullPathStr = p.fullPath || rawName;
-      const folderSource = /[\\/]downloads(?:[\\/]|$)/i.test(fullPathStr)
+      const folderSource = isMobileEnv
+        ? p.id.startsWith('shadow-remote-')
+          ? '연결된 내 PC 사진'
+          : '스마트폰 갤러리'
+        : /[\\/]downloads(?:[\\/]|$)/i.test(fullPathStr)
         ? '내 PC 다운로드'
         : /[\\/]desktop(?:[\\/]|$)/i.test(fullPathStr)
         ? '내 PC 바탕화면'
@@ -5183,7 +5207,14 @@ export async function processUnifiedMonsterChatQuery(params: {
         deviceSource: folderSource,
         date: p.date || formatMsDotDate(p.mtimeMs),
         sizeKB: Math.max(1, Math.round((p.size || 102400) / 1024)),
-        extractedText: [baseTitle, p.captionKo || '', ...(p.tags || []), ...(p.keywordsKo || [])]
+        extractedText: [
+          baseTitle,
+          p.captionKo || '',
+          p.vaultCategoryLabel || '',
+          ...(p.tags || []),
+          ...(p.keywordsKo || []),
+          ...(p.ontologyPrimaryTags || []),
+        ]
           .filter(Boolean)
           .join(' '),
         keywords: [...(p.tags || []), ...(p.keywordsKo || []), baseTitle],
@@ -5192,7 +5223,7 @@ export async function processUnifiedMonsterChatQuery(params: {
     return docs;
   };
 
-  // 직전 대화 맥락에서 사용자가 방금 찾았던 문서/검색어 추론 ("종이세금계산서" 검색 후 "카톡으로 김대리님한테 보내" / "카톡 보내기")
+  // 직전 대화 맥락에서 사용자가 방금 찾았던 문서/검색어 추론 ("종이세금계산서" 검색 후 "카톡 보내기")
   const resolveContextLastDocKeyword = (): string => {
     const history = [...(getSharedMonsterChatState().messages || [])].reverse();
     for (const m of history) {
@@ -5211,20 +5242,30 @@ export async function processUnifiedMonsterChatQuery(params: {
   if (voiceDocCmd.targetDocKeyword === '__CONTEXT_LAST_DOC__') {
     const ctxDocKw = resolveContextLastDocKeyword();
     if (voiceDocCmd.intentType === 'KAKAO_REAL_CHATROOM_SEND' && !ctxDocKw) {
-      const recipGuide =
-        voiceDocCmd.kakaoRecipientName === '나'
-          ? '나와의 채팅방'
-          : `'${voiceDocCmd.kakaoRecipientName}' 대화방`;
+      if (!isMobileVoiceEnvironment()) {
+        return reply(
+          sourceTab,
+          ` **[스마트폰 전용 기능 안내]**\n` +
+            `카카오톡 원터치 파일 보내기는 운전·이동 중 **스마트폰(모바일 앱)**에서 버튼 한 번으로 보낼 수 있도록 만든 기능입니다.\n` +
+            `PC에서는 보낼 파일 이름을 말씀해 주시면 바로 찾아드리며, 탐색기 폴더에서 카톡으로 직접 전달하실 수 있습니다.`,
+          {
+            followUpSuggestions: ['종이세금계산서 찾아줘', '사무실 계약서 찾아줘'],
+          }
+        );
+      }
       const askTargetMsg =
-        `어떤 문서나 사진을 카카오톡 ${recipGuide}으로 보내드릴까요?\n` +
-        `먼저 **『종이세금계산서 찾아줘』**처럼 보낼 파일을 찾은 뒤 **『카톡 보내기』**라고 말씀하시거나, ` +
-        `**『종이세금계산서 카톡 나에게 보내기』** · **『사무실 계약서 김 대리님한테 카톡 보내기』**처럼 파일 이름을 함께 적어 주시면 실제 파일을 바로 준비해 드려요!`;
-      if (ttsEnabled) void speakWithHyunsuOrSunhi('어떤 문서나 사진을 카카오톡으로 보내드릴까요? 파일 이름을 함께 말씀해 주세요!', 'hyunsu_briefing');
-      return reply(sourceTab, ` **[카카오톡 파일 보내기 안내]**\n${askTargetMsg}`, {
+        `어떤 사진이나 문서를 카카오톡으로 보내드릴까요?\n` +
+        `**『종이세금계산서 카톡 보내기』** · **『사무실 계약서 카톡으로 보내줘』**처럼 파일 이름을 함께 말씀해 주시면 버튼 한 번만 눌러 바로 보낼 수 있게 준비해 드려요!`;
+      if (ttsEnabled) {
+        void speakWithHyunsuOrSunhi(
+          '어떤 사진이나 문서를 카카오톡으로 보내드릴까요? 파일 이름을 함께 말씀해 주세요.',
+          'hyunsu_briefing'
+        );
+      }
+      return reply(sourceTab, ` **[카카오톡 원터치 파일 보내기]**\n${askTargetMsg}`, {
         followUpSuggestions: [
-          '종이세금계산서 찾아줘',
-          '종이세금계산서 카톡 나에게 보내기',
-          '사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘',
+          '종이세금계산서 카톡 보내기',
+          '사무실 계약서 카톡으로 보내줘',
         ],
       });
     }
@@ -5236,8 +5277,39 @@ export async function processUnifiedMonsterChatQuery(params: {
       allSearchableDocs,
       voiceDocCmd.targetDocKeyword
     );
+    if (!isMobileVoiceEnvironment()) {
+      if (!matchedDoc) {
+        return reply(
+          sourceTab,
+          ` **[스마트폰 전용 기능 안내]**\n` +
+            `카카오톡 원터치 파일 보내기는 운전·이동 중 **스마트폰(모바일 앱)** 전용 기능입니다.\n` +
+            `내 PC에서는 '${voiceDocCmd.targetDocKeyword}' 파일을 아직 찾지 못했어요. 아래 귀신검색에서 다른 이름으로 확인해 보세요.`,
+          {
+            cardKind: 'SEARCH_ROUTING',
+            searchKeyword: voiceDocCmd.targetDocKeyword,
+            followUpSuggestions: ['종이세금계산서 찾아줘', '사무실 계약서 찾아줘'],
+          }
+        );
+      }
+      const pcFileName = matchedDoc.fileName || matchedDoc.title;
+      return reply(
+        sourceTab,
+        ` **[스마트폰 전용 기능 안내 · PC 파일 위치 확인]**\n` +
+          `카카오톡 원터치 파일 보내기는 운전·이동 중 **스마트폰(모바일 앱)** 전용 기능입니다.\n` +
+          `내 PC에서 찾은 **${pcFileName}**(${matchedDoc.deviceSource}) 파일은 아래 **[귀신검색에서 열기]**를 눌러 폴더에서 바로 확인·전달하실 수 있습니다.`,
+        {
+          cardKind: 'SEARCH_ROUTING',
+          searchKeyword: matchedDoc.title || voiceDocCmd.targetDocKeyword,
+          followUpSuggestions: buildContextualDocFollowUpSuggestions(
+            matchedDoc.title || pcFileName,
+            'KAKAO_REAL_CHATROOM_SEND',
+            true
+          ),
+        }
+      );
+    }
     if (!matchedDoc) {
-      const notFoundMsg = `내 문서함·사진함에서 '${voiceDocCmd.targetDocKeyword}' 파일을 찾지 못해 카카오톡으로 전달할 수 없어요. 파일 이름을 다시 확인하시거나 귀신검색에서 먼저 찾아 보세요!`;
+      const notFoundMsg = `내 스마트폰 문서·사진함에서 '${voiceDocCmd.targetDocKeyword}' 파일을 찾지 못했어요. 파일 이름을 다시 확인하시거나 귀신검색에서 먼저 찾아 보세요!`;
       if (ttsEnabled) void speakWithHyunsuOrSunhi(notFoundMsg, 'hyunsu_briefing');
       return reply(
         sourceTab,
@@ -5254,28 +5326,44 @@ export async function processUnifiedMonsterChatQuery(params: {
       );
     }
     const fileName = matchedDoc.fileName || matchedDoc.title || `${voiceDocCmd.targetDocKeyword}.pdf`;
-    const filePath = matchedDoc.path;
-    const kakaoRes = await dispatchFileToKakaoRealChatroom({
-      recipientName: voiceDocCmd.kakaoRecipientName,
+    let mediaId: string | undefined;
+    let dataUrl: string | undefined;
+    if (matchedDoc.id.startsWith('photo_doc_')) {
+      const rawPhotoId = matchedDoc.id.slice('photo_doc_'.length);
+      mediaId = rawPhotoId;
+      const matchedPhoto = (useSaySeeStore.getState().photos || []).find((p) => p.id === rawPhotoId);
+      if (matchedPhoto) {
+        const candidateUrl = matchedPhoto.fullUrl || matchedPhoto.thumbUrl || '';
+        if (candidateUrl.startsWith('data:')) {
+          dataUrl = candidateUrl;
+        }
+      }
+    }
+    const recipHint =
+      voiceDocCmd.kakaoRecipientName && voiceDocCmd.kakaoRecipientName !== '나'
+        ? voiceDocCmd.kakaoRecipientName
+        : undefined;
+    const mobilePayload: MobileKakaoSharePayload = {
       fileName,
-      filePath,
+      docId: matchedDoc.id,
+      mediaId,
+      dataUrl,
       extractedText: matchedDoc.extractedText,
-    });
-    const recipLabel = kakaoRes.recipientName === '나' ? '나와의 채팅' : `'${kakaoRes.recipientName}'`;
-    const kakaoHeader = kakaoRes.ok
-      ? ` **[양방향 자동 토스 · 카카오톡 ${recipLabel} 대화방 파일 장전 완료]**`
-      : kakaoRes.fileClipCopied
-      ? ` **[카카오톡 ${recipLabel} 전달용 실제 파일 클립보드 복사 완료]**`
-      : ` **[카카오톡 ${recipLabel} 전달용 문서 안내 복사 완료]**`;
+      recipientHint: recipHint,
+      deviceSourceLabel: matchedDoc.deviceSource || matchedDoc.categoryBadge,
+    };
+    const voiceNotice = `찾으신 '${fileName}' 파일을 준비했습니다. 화면의 카카오톡 보내기 버튼을 한 번만 눌러 주세요.`;
+    if (ttsEnabled) void speakWithHyunsuOrSunhi(voiceNotice, 'hyunsu_briefing');
     const refLabel = matchedDoc.title || matchedDoc.fileName || voiceDocCmd.targetDocKeyword;
     return reply(
       sourceTab,
-      `${kakaoHeader}\n` +
-        `${kakaoRes.hyunsuAnnouncement}\n` +
-        `• 대상 파일: **${kakaoRes.fileName}**`,
+      ` **[카카오톡 원터치 파일 보내기 준비 완료]**\n` +
+        `찾으신 **${fileName}** 파일을 바로 보낼 수 있게 준비했습니다.\n` +
+        `아래 버튼을 **한 번만** 누르시면 카카오톡 전송 화면이 바로 열립니다.`,
       {
-        cardKind: 'SEARCH_ROUTING',
-        searchKeyword: voiceDocCmd.targetDocKeyword,
+        cardKind: 'MOBILE_KAKAO_ONE_TAP_SHARE',
+        searchKeyword: refLabel,
+        mobileKakaoSharePayload: mobilePayload,
         followUpSuggestions: buildContextualDocFollowUpSuggestions(refLabel, 'KAKAO_REAL_CHATROOM_SEND', true),
       }
     );

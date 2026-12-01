@@ -382,6 +382,10 @@
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="image/*" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="*/*" />
+        </intent>
         <!-- 4순위: [Wave 1 Android 전용 '안 쓰는 앱 솎아내기'] QUERY_ALL_PACKAGES 없이 런처 아이콘 앱만 합법 조회 -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

@@ -1,14 +1,18 @@
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-01 12:43 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:55 (KST · 운영 중)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`Z-Core v2.15.29`**, **모바일 `v1.0.153 (153)`**, **`3대 모드 전환기 v1.6.1`**
+- **최신 커밋 & 버전**: **`Z-Core v2.15.99`**, **모바일 `v1.0.162 (162)`**, **`3대 모드 전환기 v1.6.1`**
 - **노션 QA 상태**: `[1귀신]` 발견 버그 전건 수정 및 `[재테스트 대기]` 전환 완료
 
 ---
 
 ## 🚀 완료 내역 (2026-12-01)
+
+### 0-0F. 운전·이동 중 스마트폰 전용 ‘버튼 1번’ 원탭 카카오톡 파일 보내기 구현 및 불필요한 PC 카톡 자동 장전 제거 (`v1.0.162`)
+- **모바일 네이티브 원탭 카카오톡 파일 전송 (`GhostiMobileCarePlugin.java`, `SceneDelegate.swift`, `ghostiMobileCareBridge.ts`, `mobileDocumentImportService.ts`)**: 스마트폰 갤러리 원본 사진(`MediaStore` / `PHAsset` 무변환 원본) 및 내 폰 문서 원본 바이너리(`IndexedDB doc_blobs`)를 찾아 **`[💬 카카오톡으로 바로 보내기]` 대형 버튼 1개**만 띄우고, 버튼 1회 터치 즉시 Android `com.kakao.talk` 대화방 선택 화면(iOS `UIActivityViewController`)으로 실물 파일을 직결.
+- **PC 환경 불필요한 카톡 파일 장전·`Ctrl+V` 안내 완전 제거 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`, `searchSlice.ts`, `ghostSecretaryEngine.ts`)**: 마우스·탐색기를 바로 쓸 수 있는 PC에서 억지로 카톡 창을 제어하거나 클립보드 붙여넣기를 안내하던 구 분기와 PC용 카톡 전달 추천 칩을 전수 소거하고, 스마트폰 전용 기능 안내 및 파일 폴더 위치 확인으로 정합화.
 
 ### 0-0E. 귀신비서 사진 정리 후보·중복 연사 세트 수(`4세트 / 136장` 역행) 불일치 재발 근본 해결 (`assistantOnboardingSlice.ts`, `mobilePhotoPicker.ts`)
 - **정적 코퍼스 비동기 보강(`pendingStaticCorpusHydration`) 시 광학 감사 결과 덮어쓰기 경합 제거**: 첫 화면 즉시 렌더링 직후 백그라운드 정적 코퍼스(`hydratedDs`)가 도착할 때, 이미 IndexedDB 광학 캐시(`applyCachedPcOpticalAuditInstant`)로 계산된 전체 실제 연사(`56세트`)와 `trashCategory`·`selectedTrashIds`를 정적 JSON 임시 값(`4세트`)으로 덮어쓰고 `sessionStorage` 스냅샷까지 오염시키던 레이스 컨디션을 제거(보강 직후 `applyCachedPcOpticalAuditInstant` 즉시 재적용 + `Stage 1` 직렬 대기 + `sessionStorage` 키 `v4` 갱신).
@@ -20,10 +24,6 @@
 ### 0-0C. 귀신비서 은행·관공서 보안프로그램(`INISAFE CrossWeb EX Client` 등) 트레이·백그라운드 미종료 및 자가보호(`AhnLab Safe Transaction`) 탐지 근본 해결 (`Z-Core v2.15.9`)
 - **표준 권한 프로세스 경로 조회(`QueryFullProcessImageNameW`) & 보안 벤더 폴더 매칭 (`plugin_ghosti_care_suite.py`, `security_services_whitelist.json`)**: 관리자(`High IL`) 권한으로 떠 있는 `INISAFE CrossWeb EX Client Tray`(`CWEXClient.exe` 등) 및 `AhnLab Safe Transaction`(`StSess.exe`/`StSess32.exe`)에서 `psutil` `exe` 경로가 비어 누락되던 문제를 `OpenProcess(0x1000) + QueryFullProcessImageNameW` 및 보안사 설치 경로 매칭으로 100% 포착.
 - **최고권한 헬퍼 트레이 동반 종료 + `WM_CLOSE` 트레이 아이콘 회수 + SCM 자동 복구(`sc failure`) 차단**: 서비스만 중지되고 관리자 권한 트레이 프로세스가 살아남거나 SCM `FailureActions`로 되살아나던 결함을 `WM_CLOSE(0x0010)` 선행 전송(트레이 아이콘 자진 제거) + 승격 헬퍼 Zero-Trust `bridgePids` 종료 + `sc failure reset= 0 actions= ""`로 근본 차단하고, `AhnLab Safe Transaction` 등 커널 자가보호 상주 사유 안내를 명확화(`monsterChatRouter.ts`).
-
-### 0-0B. 귀신비서 카카오톡 파일 보내기(`카톡 보내기` · `카톡 나에게 보내기`) 실물 파일 복사 및 어순 무관 발화 분기 근본 해결 (`Z-Core v2.14.89`)
-- **Windows 탐색기 Ctrl+C 5종 표준 클립보드 포맷 완벽 구현 (`seq_paste_daemon.py`, `plugin_senstalk.py`, `merlin_z_core_daemon.py`)**: 원시 `CF_HDROP` 단일 포맷만 넣거나 `나` 친구 검색 시 복수 매칭 180초 대기·클립보드 소거가 발생하던 문제를 해결하기 위해 `CF_HDROP` + `Shell IDList Array(CIDA)` + `Preferred DropEffect` + `FileNameW` + `FileName` 및 워커 스레드 `SetThreadDesktop` 연결을 적용하고, `'나'` 발송 시 타인 창 오매칭·친구 검색 블로킹을 원천 차단(`quickSingleFile`).
-- **`카톡 보내기` · `카톡으로 보내기` 외부 AI 점프 박멸 및 맥락 파일 안내 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`)**: `'보내기'` 어미 누락으로 외부 AI로 빠지던 정규식을 어순 무관 통합 슬롯 파서로 교체하고, 직전 검색 파일이 없을 때 엉뚱한 파일(`캡처3.JPG`)을 잡는 대신 보낼 파일명을 친절히 되묻도록 정합화 및 `engineAlive` 오판 수정.
 
 ### 0-0A. 안드로이드 모바일 앱 `[1. 귀신비서]` 악성 클리너·광고앱 상시 점검 안내 통합 및 iOS 구독 안내 정합화 (`v1.0.153`)
 - **Android `[안 쓰는 앱 솎아내기 · 악성 클리너 점검]` 카드 인라인 점검 섹션 탑재 (`MobileUnusedAppsCleanerCard.tsx`, `MobileCleanerRescueBanner.tsx`)**: 평시 0건일 때 상단 0층 배너는 `0px` 비노출 원칙을 유지하면서도, 안드로이드 전용 카드 내부 최상단에 `[사용 정보 접근 허용]` 전에도 즉시 작동하는 **`악성 클리너 · 광고앱 점검 (178종 기준)`** 상태 안내와 `[Play 정기구독 확인]`·`[구글 계정 권한 확인]`·`[다시 점검]` 버튼을 상시 노출(감지 시 3단 구출 전환, iOS는 `return null` 영구 비노출 유지).
@@ -44,9 +44,8 @@
 - **좌측 패널 등록 가족 목록(`현재 등록된 가족 얼굴 인식키 N명`) 상시 확인 & 비서 선택지 개선**: `PassportRegistrationPanel.tsx` 상단에 `👤 내 얼굴 인식키` / `👨‍👩‍👧 가족 얼굴 인식키` 전환 탭과 등록된 가족별 확정 사진·개별 `🗑` 삭제·`+ 독사진 1장 추가` 섹션을 제공하고, 가족 등록 완료 후 새 후보가 0명일 때는 비서 선택지를 `[등록된 가족 얼굴 확인·추가]`로 전환해 중복 등록 권유를 제거.
 - **관계 호칭(`'엄마·아드님·따님'` 등) 실명 검증 & 독립 `귀신검색창` 0.001초 다중 창 검색 동기화**: `RELATION_TAG_RE`에 `'아드·따'` 등 존칭 변형을 보강하고 미입력 카드는 유령 확정 대신 건너뛰기로 처리하며, 수동 독사진 업로드의 `__폴더_해시6` 원본 파일명 매칭 + `ontologyPrimaryTags` 폴더명 노이즈 면역 + `storage` 이벤트 실시간 동기화로 이미 열려 있는 독립 `👻 귀신검색창`(`?ghostSearchWindow=1`)에서도 새로고침 없이 등록된 모든 실명·별명이 100% 검색 적중하도록 완결.
 
-### 1. `Z-Core v2.14.58` 카톡 순수 `CF_HDROP` 파일 전송 픽스 · `sw.js` `ERR_FAILED` 근본 제거 (`f3ba28f4`, `4d07bc2b`, `48dff807`)
-- **카톡 파일 붙여넣기 충돌 해결 (`v2.14.58`)**: PC 카카오톡 `RICHEDIT50W` 입력창이 클립보드에 텍스트(`CF_UNICODETEXT`)와 파일(`CF_HDROP`)이 공존할 때 텍스트만 우선 붙여넣고 파일을 버리던 문제를 해결하기 위해 순수 `CF_HDROP`(`label_text=None`) 단독 장전 및 `'나'·'나에게'·'나와의 채팅'` 열린 창 직접 타겟팅 반영 후 `deploy_z_core_cluster.py`로 배포 완료.
-- **PWA `public/sw.js` 네비게이션 가로채기 철거**: `sw.js`(`ghosti-pwa-v20261201-v31`)의 `fetch` 이벤트 가로채기를 제거하여 새로고침 시 간헐적 `ERR_FAILED` 오류를 근본 차단.
+### 1. PWA `sw.js` `ERR_FAILED` 근본 제거 및 얼굴 인식키 1인 독사진 정책 (`4d07bc2b`, `48dff807`)
+- **PWA `public/sw.js` 네비게이션 가로채기 철거**: `sw.js`(`ghosti-pwa-v20261201-v32`)의 네비게이션 가로채기를 제거하여 새로고침 시 간헐적 `ERR_FAILED` 오류를 근본 차단.
 - **얼굴 인식키 수동 업로드 1인 독사진 전용 정책 & 무한 로딩 해소 (`48dff807`)**: 2명 이상 얼굴이 검출된 단체·커플 사진 수동 업로드를 즉시 차단하고 백그라운드 전체 스캔 비블로킹화로 `'얼굴 확인 중...'` 멈춤을 제거.
 
 ### 1. `Merlin Z-Core` 포트 5199 커널 좀비 잠금 근본 방어 (`v2.14.52` ➔ `v2.14.56`)
@@ -58,9 +57,6 @@
 - **방해 팝업 영구 해제**: `PassportRegistrationPanel.tsx` · `FaceMemberRegistryModal.tsx` 전체 루트에 `data-allow-secretary-jump="true"` 적용.
 - **본인·가족 공통 1인 독사진 수동 직접 등록 + 2명 이상 단체사진 차단 + 타인 차단 + 5장 상한 강제**: 자동 후보(3장+)가 없어도 독사진 1장으로 직접 등록 가능하며, 2명 이상 얼굴이 함께 나온 사진은 즉시 차단하고 독사진 선택을 안내. 이미 등록된 인물과 다른 얼굴(코사인 유사도 `< 0.42`)도 즉시 차단하며 시기 바구니(성인 10년 / 미성년 5년 주기)당 최대 5장 상한을 수동 추가·조회·삭제 모두에 엄격 적용.
 - **노션 카드 `'여권'` ➔ `'얼굴 인식키'` 일원화**: 카드 `422f9ffd-2c1d-8195-9fae-fe90140ffb6e` 제목·본문 전면 수정 후 완료.
-
-### 3. 카톡 실물 파일 보내기 클립보드 보존 (`2f758b93`, `f3ba28f4`, `v2.14.58`)
-- **원인 및 조치**: `/api/senstalk/dispatch` 친구 검색 중 클립보드가 덮어써지던 문제를 해결하고, 카톡 `RICHEDIT50W`가 텍스트만 우선 소비하지 않도록 순수 실물 파일(`CF_HDROP` 단독)을 Windows 클립보드에 장전(`plugin_senstalk.py`, `merlin_z_core_daemon.py`, `plugin_ghosti_os.py`).
 
 ### 4. 은행·관공서 보안절전 실제 제품명 표기 & 자식 트레이 종료 (`0b359c0f`, `v2.14.56`)
 - **제품명 투명 표기**: `security_services_whitelist.json`을 익명 문구 대신 실제 제품명(`INISAFE CrossWeb EX`, `TouchEn nxKey`, `VeraPort` 등) + 중립 기능 설명으로 교체하고, 커널 자가보호 모듈(`AhnLab Safe Transaction` 등)은 `[안 쓰는 보안앱 완전 삭제]` 권장 대상으로 구분 안내.

@@ -4,15 +4,85 @@ import { extractNativeIosPdfText } from './ghostiMobileCareBridge';
 
 const MOBILE_DOCS_DB_NAME = 'ghosti_mobile_docs_db_v1';
 const MOBILE_DOCS_STORE = 'docs';
+const MOBILE_DOC_BLOBS_STORE = 'doc_blobs';
+const MAX_PERSIST_DOC_BINARY_BYTES = 25 * 1024 * 1024;
+
+interface MobileDocBinaryRecord {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  blob: Blob;
+}
+
+function guessMimeTypeByExt(extLower: string): string {
+  switch (extLower) {
+    case 'pdf':
+      return 'application/pdf';
+    case 'docx':
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    case 'xlsx':
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    case 'pptx':
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    case 'hwpx':
+    case 'hwp':
+      return 'application/haansofthwp';
+    case 'csv':
+      return 'text/csv';
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'png':
+      return 'image/png';
+    case 'webp':
+      return 'image/webp';
+    default:
+      return 'text/plain';
+  }
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const CHUNK = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    const sub = bytes.subarray(i, i + CHUNK);
+    parts.push(String.fromCharCode.apply(null, Array.from(sub)));
+  }
+  return btoa(parts.join(''));
+}
 
 async function getMobileDocsDb() {
-  return openDB(MOBILE_DOCS_DB_NAME, 1, {
+  return openDB(MOBILE_DOCS_DB_NAME, 2, {
     upgrade(db) {
       if (!db.objectStoreNames.contains(MOBILE_DOCS_STORE)) {
         db.createObjectStore(MOBILE_DOCS_STORE, { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains(MOBILE_DOC_BLOBS_STORE)) {
+        db.createObjectStore(MOBILE_DOC_BLOBS_STORE, { keyPath: 'id' });
+      }
     },
   });
+}
+
+export async function loadMobileImportedDocBinaryBase64(
+  docId: string
+): Promise<{ base64Data: string; mimeType: string; fileName: string; blob: Blob } | null> {
+  if (!docId) return null;
+  try {
+    const db = await getMobileDocsDb();
+    const rec = (await db.get(MOBILE_DOC_BLOBS_STORE, docId)) as MobileDocBinaryRecord | undefined;
+    if (!rec || !rec.blob) return null;
+    const ab = await rec.blob.arrayBuffer();
+    if (!ab || ab.byteLength === 0) return null;
+    return {
+      base64Data: uint8ToBase64(new Uint8Array(ab)),
+      mimeType: rec.mimeType || rec.blob.type || 'application/octet-stream',
+      fileName: rec.fileName || 'document.pdf',
+      blob: rec.blob,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function loadPersistedMobileImportedDocuments(): Promise<LocalDocumentFile[]> {
@@ -291,6 +361,7 @@ export async function importMobileDocumentFiles(
 ): Promise<LocalDocumentFile[]> {
   const files = Array.from(fileList || []);
   const results: LocalDocumentFile[] = [];
+  const binaryRecords: MobileDocBinaryRecord[] = [];
 
   for (const file of files) {
     if (!file || !file.name) continue;
@@ -299,10 +370,20 @@ export async function importMobileDocumentFiles(
     const extLower = dotIdx > 0 ? rawName.slice(dotIdx + 1).toLowerCase() : 'txt';
     const extUpper = extLower.toUpperCase();
     const title = dotIdx > 0 ? rawName.slice(0, dotIdx) : rawName;
+    const docId = `mobile_doc_${rawName}_${file.size}`;
 
     let extractedText = '';
     try {
       const ab = await file.arrayBuffer();
+      if (ab && ab.byteLength > 0 && ab.byteLength <= MAX_PERSIST_DOC_BINARY_BYTES) {
+        const resolvedMime = file.type || guessMimeTypeByExt(extLower);
+        binaryRecords.push({
+          id: docId,
+          fileName: rawName,
+          mimeType: resolvedMime,
+          blob: new Blob([ab], { type: resolvedMime }),
+        });
+      }
       if (['txt', 'md', 'csv', 'json', 'xml', 'html', 'htm', 'log'].includes(extLower)) {
         extractedText = decodeTextWithFallback(new Uint8Array(ab)).slice(0, 40000);
       } else if (['docx', 'xlsx', 'pptx', 'hwpx'].includes(extLower)) {
@@ -324,7 +405,7 @@ export async function importMobileDocumentFiles(
     ).padStart(2, '0')}`;
 
     results.push({
-      id: `mobile_doc_${rawName}_${file.size}`,
+      id: docId,
       fileName: rawName,
       path: `내 폰 파일 앱/${rawName}`,
       ext: extUpper,
@@ -340,6 +421,18 @@ export async function importMobileDocumentFiles(
 
   if (results.length > 0) {
     await savePersistedMobileImportedDocuments(results);
+  }
+  if (binaryRecords.length > 0) {
+    try {
+      const db = await getMobileDocsDb();
+      const tx = db.transaction(MOBILE_DOC_BLOBS_STORE, 'readwrite');
+      for (const rec of binaryRecords) {
+        await tx.store.put(rec);
+      }
+      await tx.done;
+    } catch {
+      /* ignore quota errors */
+    }
   }
   return results;
 }

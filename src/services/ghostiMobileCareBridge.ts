@@ -208,6 +208,18 @@ export interface GhostiMobileCarePluginInterface {
     text: string;
     senderName?: string;
   }): Promise<{ ok: boolean }>;
+  shareFileToKakao(options: {
+    fileName: string;
+    mimeType?: string;
+    mediaId?: string;
+    base64Data?: string;
+    textContent?: string;
+  }): Promise<{
+    ok: boolean;
+    mode?: string;
+    fileName?: string;
+    error?: string;
+  }>;
 }
 
 const GhostiMobileCareNative = registerPlugin<GhostiMobileCarePluginInterface>('GhostiMobileCare');
@@ -1230,4 +1242,147 @@ export async function uninstallMobileAppAndWait(
   } catch {
     return { ok: false, removed: false, packageName };
   }
+}
+
+export interface MobileKakaoSharePayload {
+  fileName: string;
+  docId?: string;
+  mediaId?: string;
+  dataUrl?: string;
+  extractedText?: string;
+  mimeType?: string;
+  recipientHint?: string;
+  deviceSourceLabel?: string;
+  sharedCount?: number;
+}
+
+function dataUrlToBlobSafe(dataUrl: string): { blob: Blob; mimeType: string } | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (!dataUrl.startsWith('data:') || commaIdx < 0) return null;
+    const header = dataUrl.slice(5, commaIdx);
+    const semiIdx = header.indexOf(';');
+    const mimeType = semiIdx >= 0 ? header.slice(0, semiIdx) : header || 'application/octet-stream';
+    const b64 = dataUrl.slice(commaIdx + 1);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return { blob: new Blob([bytes], { type: mimeType }), mimeType };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * [운전·이동 중 스마트폰 전용 원탭 카카오톡 파일 보내기]:
+ * 유저가 버튼 1번만 누르면 갤러리 원본 사진·내 폰 문서 원본 파일(또는 텍스트 문서)을
+ * 카카오톡(Android com.kakao.talk 직행 / iOS 공유 시트 / 모바일 웹 Web Share)으로 즉시 전달합니다.
+ */
+export async function shareMobileFileToKakaoOneTap(
+  payload: MobileKakaoSharePayload
+): Promise<{ ok: boolean; mode: string; fileName: string; error?: string }> {
+  const rawFileName = (payload.fileName || '공유파일.txt').trim();
+  let base64Data = '';
+  let mimeType = payload.mimeType || '';
+  let webBlob: Blob | null = null;
+  let resolvedFileName = rawFileName;
+
+  // 1) 내 폰에서 직접 불러온 문서(mobile_doc_*)의 원본 바이너리가 있으면 최우선 로드
+  if (payload.docId && payload.docId.startsWith('mobile_doc_')) {
+    try {
+      const { loadMobileImportedDocBinaryBase64 } = await import('./mobileDocumentImportService');
+      const binRec = await loadMobileImportedDocBinaryBase64(payload.docId);
+      if (binRec && binRec.base64Data) {
+        base64Data = binRec.base64Data;
+        mimeType = binRec.mimeType || mimeType;
+        webBlob = binRec.blob;
+        resolvedFileName = binRec.fileName || resolvedFileName;
+      }
+    } catch {
+      /* fallback below */
+    }
+  }
+
+  // 2) 사진 썸네일·원본 dataUrl이 있는 경우 (동기화 사진 또는 모바일 웹 선택 사진)
+  if (!base64Data && payload.dataUrl && payload.dataUrl.startsWith('data:')) {
+    base64Data = payload.dataUrl;
+    const parsed = dataUrlToBlobSafe(payload.dataUrl);
+    if (parsed) {
+      webBlob = parsed.blob;
+      if (!mimeType) mimeType = parsed.mimeType;
+    }
+  }
+
+  // 3) Capacitor 네이티브 앱 (Android: com.kakao.talk 1탭 직행 / iOS: 원본 PHAsset·파일 공유 시트)
+  if (isCapacitorAndroidRuntime() || isCapacitorIosRuntime()) {
+    try {
+      const res = await GhostiMobileCareNative.shareFileToKakao({
+        fileName: resolvedFileName,
+        mimeType: mimeType || undefined,
+        mediaId: payload.mediaId || undefined,
+        base64Data: base64Data || undefined,
+        textContent: payload.extractedText || `[귀신같이 파일 전달] ${resolvedFileName}`,
+      });
+      return {
+        ok: Boolean(res?.ok),
+        mode: res?.mode || 'native',
+        fileName: res?.fileName || resolvedFileName,
+        error: res?.error,
+      };
+    } catch (e: unknown) {
+      return {
+        ok: false,
+        mode: 'native_error',
+        fileName: resolvedFileName,
+        error: e instanceof Error ? e.message : 'SHARE_FAILED',
+      };
+    }
+  }
+
+  // 4) 모바일 웹 브라우저 폴백 (Web Share API File 첨부 -> 텍스트 공유 폴백)
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      let shareFileObj: File | null = null;
+      if (webBlob) {
+        shareFileObj = new File([webBlob], resolvedFileName, {
+          type: mimeType || webBlob.type || 'application/octet-stream',
+        });
+      } else if (payload.extractedText) {
+        const txtName = /\.txt$/i.test(resolvedFileName)
+          ? resolvedFileName
+          : `${resolvedFileName.replace(/\.[^.]+$/, '')}.txt`;
+        shareFileObj = new File([payload.extractedText], txtName, { type: 'text/plain' });
+        resolvedFileName = txtName;
+      }
+      const navWithCanShare = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean;
+      };
+      if (
+        shareFileObj &&
+        (!navWithCanShare.canShare || navWithCanShare.canShare({ files: [shareFileObj] }))
+      ) {
+        await navigator.share({
+          title: resolvedFileName,
+          files: [shareFileObj],
+        });
+        return { ok: true, mode: 'web_share_file', fileName: resolvedFileName };
+      }
+      await navigator.share({
+        title: resolvedFileName,
+        text: payload.extractedText
+          ? `[${resolvedFileName}]\n${payload.extractedText.slice(0, 1200)}`
+          : resolvedFileName,
+      });
+      return { ok: true, mode: 'web_share_text', fileName: resolvedFileName };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e || '');
+      if (/abort|cancel/i.test(msg)) {
+        return { ok: false, mode: 'canceled', fileName: resolvedFileName, error: 'CANCELED' };
+      }
+    }
+  }
+
+  return { ok: false, mode: 'unsupported', fileName: resolvedFileName, error: 'UNSUPPORTED' };
 }

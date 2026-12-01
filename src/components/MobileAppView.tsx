@@ -29,7 +29,9 @@ import {
   isCapacitorNativeMobileRuntime,
   isIosMobileBrowserOrApp,
   openNativeAppPermissionSettings,
+  shareMobileFileToKakaoOneTap,
   syncNativeMobileThemeMode,
+  type MobileKakaoSharePayload,
 } from '../services/ghostiMobileCareBridge';
 import {
   LoungeCustomSettingsHeader,
@@ -157,6 +159,27 @@ export const MobileAppView: React.FC = () => {
 
   const mobileDocInputRef = useRef<HTMLInputElement | null>(null);
   const [importingMobileDocs, setImportingMobileDocs] = useState<boolean>(false);
+  const [pendingKakaoOneTapPayload, setPendingKakaoOneTapPayload] =
+    useState<MobileKakaoSharePayload | null>(null);
+  const [kakaoOneTapBusy, setKakaoOneTapBusy] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleKakaoOneTapReady = (e: Event) => {
+      const detail = (e as CustomEvent<MobileKakaoSharePayload>).detail;
+      if (detail && detail.fileName) {
+        setPendingKakaoOneTapPayload(detail);
+        window.setTimeout(() => {
+          document
+            .getElementById('ghosti-search-results')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
+      }
+    };
+    window.addEventListener('ghosti_mobile_kakao_one_tap_ready', handleKakaoOneTapReady);
+    return () => {
+      window.removeEventListener('ghosti_mobile_kakao_one_tap_ready', handleKakaoOneTapReady);
+    };
+  }, []);
   const {
     slots: familyRoomSlots,
     canAddMore: canAddMoreFamilyRooms,
@@ -1131,6 +1154,7 @@ export const MobileAppView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
+                        setPendingKakaoOneTapPayload(null);
                         setSearchSpace('gallery');
                         useSaySeeStore.setState({
                           activeQuery: '',
@@ -1141,6 +1165,51 @@ export const MobileAppView: React.FC = () => {
                       className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium shrink-0 cursor-pointer"
                     >
                       닫기
+                    </button>
+                  </div>
+                )}
+
+                {activeLoungeType === 'personal' && pendingKakaoOneTapPayload && (
+                  <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-semibold text-amber-900">
+                          카카오톡 원터치 파일 보내기 준비 완료
+                        </span>
+                        <p className="text-[13.5px] font-bold text-slate-900 truncate mt-0.5 m-0">
+                          {pendingKakaoOneTapPayload.fileName}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPendingKakaoOneTapPayload(null)}
+                        className="text-[11px] text-slate-500 px-1.5 py-0.5 shrink-0 cursor-pointer"
+                      >
+                        닫기
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={kakaoOneTapBusy}
+                      onClick={async () => {
+                        setKakaoOneTapBusy(true);
+                        try {
+                          const res = await shareMobileFileToKakaoOneTap(pendingKakaoOneTapPayload);
+                          if (res.ok) {
+                            useSaySeeStore.setState({
+                              lastQuarantineToast: `[${res.fileName}] 카카오톡 전송 화면을 열었습니다.`,
+                            });
+                          }
+                        } finally {
+                          setKakaoOneTapBusy(false);
+                        }
+                      }}
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#FEE500] hover:bg-[#FDD800] text-[#191919] text-[14.5px] font-bold flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-60"
+                    >
+                      <span>💬</span>
+                      <span>
+                        {kakaoOneTapBusy ? '카카오톡 여는 중...' : '카카오톡으로 바로 보내기'}
+                      </span>
                     </button>
                   </div>
                 )}
@@ -1406,6 +1475,24 @@ export const MobileAppView: React.FC = () => {
                           )}
                         </p>
                         <div className="pt-2 flex items-center justify-end gap-1.5 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void shareMobileFileToKakaoOneTap({
+                                fileName: doc.fileName || doc.title,
+                                docId: doc.id,
+                                mediaId: doc.id.startsWith('photo_doc_')
+                                  ? doc.id.slice('photo_doc_'.length)
+                                  : undefined,
+                                extractedText: doc.extractedText,
+                                deviceSourceLabel: doc.deviceSource || doc.categoryBadge,
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded-md bg-[#FEE500] hover:bg-[#FDD800] text-[#191919] text-[11px] font-bold cursor-pointer"
+                          >
+                            💬 카톡 보내기
+                          </button>
                           <button
                             type="button"
                             onClick={(e) => {

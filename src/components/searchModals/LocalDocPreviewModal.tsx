@@ -11,6 +11,7 @@ import {
 } from '../../services/setupMonsterTts';
 import { VoiceActorControlPill } from '../VoiceActorControlPill';
 import { triggerUserFavoriteAiLiveVoiceBatonTouch } from '../../services/voiceSearchAndAiBatonEngine';
+import { shareMobileFileToKakaoOneTap } from '../../services/ghostiMobileCareBridge';
 import {
   openLocalDocWithMissingGuard,
   renderDocTextWithInlineCredentialCopy,
@@ -236,6 +237,26 @@ export const LocalDocPreviewModal: React.FC = () => {
                 </a>
               );
             })()}
+            {isMobileVoiceEnvironment() && (
+              <button
+                type="button"
+                onClick={() => {
+                  void shareMobileFileToKakaoOneTap({
+                    fileName: selectedDocModal.fileName || selectedDocModal.title,
+                    docId: selectedDocModal.id,
+                    mediaId: selectedDocModal.id.startsWith('photo_doc_')
+                      ? selectedDocModal.id.slice('photo_doc_'.length)
+                      : undefined,
+                    extractedText: displayDocText,
+                    deviceSourceLabel:
+                      selectedDocModal.deviceSource || selectedDocModal.categoryBadge,
+                  });
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-[#FEE500] hover:bg-[#FDD800] text-[#191919] text-[12px] font-bold transition-colors cursor-pointer"
+              >
+                💬 카카오톡 보내기
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

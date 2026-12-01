@@ -36,7 +36,6 @@ import {
 } from '../../services/ghostiMobileCareBridge';
 import { extractVideoScreenTextOnDemand } from '../../services/ai/aiVideoEngine';
 import {
-  dispatchFileToKakaoRealChatroom,
   extractKeywordSentencesZeroLlm,
   isMonsterCareIntentFromSearch,
   parseZeroLlmVoiceDocCommand,

@@ -19,7 +19,7 @@ import {
 
 /**
  * 🎙️ 귀신같이(Ghosti) 전 영역 무료 무제한 TTS ('현수 & 선희' 투톱) · 무토큰 문서 요약/키워드 발췌 낭독 ·
- *    실제 카톡 대화방 직행 장전 · 고난도 질문 시 단골 AI(기본값: 제미나이) 라이브 음성 바톤터치 ·
+ *    모바일 운전·이동 중 원탭 카카오톡 파일 보내기 · 고난도 질문 시 단골 AI(기본값: 제미나이) 라이브 음성 바톤터치 ·
  *    [🎯 찾기] ↔ [✋ 손보기] 양방향 0토큰 통합 음성 라우터 엔진
  *
  * - 유료 Typecast 전면 배제 -> 100% 무료 MS 신경망(edge-tts) '현수(ko-KR-HyunsuNeural) & 선희(ko-KR-SunHiNeural)' 투톱 일원화
@@ -88,7 +88,7 @@ export interface ParsedVoiceDocCommand {
 export function isMonsterCareIntentFromSearch(utterance: string): boolean {
   const raw = (utterance || '').trim();
   if (!raw) return false;
-  // 1) 카톡 실채팅방 파일 전달은 100% [👻 귀신검색] 고유 의도
+  // 1) 모바일 원탭 카톡 파일 전달은 [👻 귀신검색] / [👻 귀신비서] 문서·사진 전송 의도
   if (/(카톡|카카오톡).*?(전달|보내|전송)|(?:에게|한테|님께).*?(카톡|카카오톡)/i.test(raw)) return false;
 
   // 2) 문서/계약서 수치 QA 및 조항 낭독은 [👻 귀신검색] 고유 의도 (단, "파일이 사라졌어/없어졌어/복구해줘"는 귀신비서 손보기!)
@@ -153,9 +153,8 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     };
   }
 
-  // 1) 카톡 실채팅방 파일 전달 — 어순 무관 통합 슬롯 파서 (SSOT)
-  //    ("카톡 보내기", "카톡으로 보내기", "카톡 나에게 보내기", "카톡 대리님한테 보내기",
-  //     "사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘", "카톡 김 대리님한테 사무실 계약서 보내줘", "종이세금계산서 카톡 보내기")
+  // 1) 모바일 운전·이동 중 원탭 카톡 파일 보내기 — 어순 무관 통합 슬롯 파서 (SSOT)
+  //    ("카톡 보내기", "카톡으로 보내기", "카톡 나에게 보내기", "종이세금계산서 카톡 보내기", "사무실 계약서 김 대리님한테 카톡 보내줘")
   const hasKakaoMention = /(?:카톡|카카오톡)/.test(raw);
   const hasSendAction = /(?:전달|보내|전송|공유|첨부|올려)(?:기|하기|줘|주라|주세요|줄래|줄래요|드릴까요|해\s*줘|해\s*주세요|해\s*주라|해|달라|달라고|자|볼까|봐)?(?:\s*[?.!~]*)?$/i.test(
     raw
@@ -736,114 +735,6 @@ export async function speakWithHyunsuOrSunhi(
     ok: res.ok,
     voiceId,
     audioUrl: res.audioUrl,
-  };
-}
-
-/**
- * "계약서 찾아서 카톡 '김 대리님'에게 전달해줘" — 실제 카카오톡 대화방 직행 장전 & 전송 후 귀신같이 복귀
- */
-export async function dispatchFileToKakaoRealChatroom(params: {
-  recipientName: string;
-  fileName: string;
-  filePath?: string;
-  extractedText?: string;
-}): Promise<{
-  ok: boolean;
-  fileClipCopied: boolean;
-  recipientName: string;
-  fileName: string;
-  hyunsuAnnouncement: string;
-  floatingReturnPillLabel: string;
-}> {
-  let delivered = false;
-  let engineAlive = false;
-  let fileClipCopied = false;
-  const clipPayload = `[귀신같이 문서 공유] ${params.fileName}${
-    params.extractedText ? `\n${params.extractedText.slice(0, 400)}` : ''
-  }${params.filePath ? `\n경로: ${params.filePath}` : ''}`;
-
-  // 0) 사용자 클릭 제스처(User Activation)가 살아있는 즉시 브라우저 클립보드에 1차 텍스트 백업을 동기 완료
-  //    (만약 PC 엔진이 꺼져 있거나 실물 파일 경로가 없을 때도 빈 클립보드 사고가 절대 발생하지 않도록 보장)
-  await copyTextToClipboardDirectly(clipPayload);
-
-  try {
-    const res = await fetch(getZCoreUrl('/api/senstalk/dispatch'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: params.recipientName,
-        channel: 'kakao',
-        filePath: params.filePath || params.fileName,
-        msg: clipPayload,
-        quickSingleFile: true,
-      }),
-      signal: AbortSignal.timeout(5500),
-    });
-    engineAlive = true;
-    if (res.ok) {
-      const data = await res.json().catch(() => null);
-      delivered = Boolean(data?.ok === true);
-      if (data?.clipboardFileReady) {
-        fileClipCopied = true;
-      }
-    }
-  } catch {
-    delivered = false;
-  }
-
-  // 1) 카톡 자동 검색/장전(dispatch)이 끝난 직후 마지막으로 Windows OS 클립보드에 탐색기 실물 파일 포맷(CF_HDROP + Shell IDList Array + Preferred DropEffect)을 확정 주입!
-  //    (🚨 카카오톡 입력창은 CF_UNICODETEXT와 CF_HDROP이 동시 존재하면 텍스트만 붙여넣고 파일을 무시하므로 실물 파일 존재 시에는 파일 포맷만 단독 장전하며,
-  //     실물 파일이 디스크에 없을 때만 textFallback을 OS 클립보드에 넣어 글자·파일 모두 안 붙는 현상을 원천 차단합니다)
-  let clipMode: 'file' | 'text_fallback' | 'none' = fileClipCopied ? 'file' : 'none';
-  try {
-    const clipRes = await fetch(getZCoreUrl('/__merlin/clipboard'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        filePath: params.filePath || params.fileName,
-        textFallback: clipPayload,
-      }),
-      signal: AbortSignal.timeout(2500),
-    });
-    engineAlive = true;
-    if (clipRes.ok) {
-      const clipJson = await clipRes.json().catch(() => null);
-      if (clipJson?.ok && clipJson?.mode === 'file') {
-        fileClipCopied = true;
-        clipMode = 'file';
-      } else if (clipJson?.ok && clipJson?.mode === 'text_fallback') {
-        fileClipCopied = false;
-        clipMode = 'text_fallback';
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  if (!fileClipCopied && clipMode === 'none') {
-    await copyTextToClipboardDirectly(clipPayload);
-  }
-
-  const recipientDisp = params.recipientName === '나' ? '나와의 채팅' : `'${params.recipientName}'`;
-  const announcement = delivered
-    ? `찾으신 '${params.fileName}' 실제 파일을 카카오톡 ${recipientDisp} 대화방에 바로 올려두었어요! 카톡 화면에서 확인하신 뒤 엔터(전송)만 눌러 주세요!`
-    : fileClipCopied
-    ? `찾으신 '${params.fileName}' 실제 파일을 탐색기 파일 복사 형식으로 클립보드에 준비해 두었어요! 카카오톡 PC에서 ${recipientDisp} 대화방 입력창을 클릭하고 붙여넣기(Ctrl+V)를 누르시면 글자가 아닌 실제 파일이 바로 첨부됩니다.`
-    : engineAlive
-    ? `'${params.fileName}'의 내 컴퓨터 원본 파일 경로를 찾지 못해 문서 요약 텍스트를 클립보드에 복사해 두었어요. 카카오톡 대화방에서 붙여넣기(Ctrl+V)로 내용을 바로 전달하실 수 있습니다.`
-    : `현재 PC 엔진 연결이 확인되지 않아 '${params.fileName}' 문서 안내 내용을 클립보드에 복사해 두었어요! 실제 파일 첨부를 원하시면 PC 엔진 실행 후 다시 말씀해 주세요.`;
-  void speakWithHyunsuOrSunhi(announcement, 'hyunsu_briefing');
-
-  return {
-    ok: delivered,
-    fileClipCopied,
-    recipientName: params.recipientName,
-    fileName: params.fileName,
-    hyunsuAnnouncement: announcement,
-    floatingReturnPillLabel: delivered
-      ? '⬅️ 전송 완료 후 귀신같이 화면으로 즉시 복귀'
-      : fileClipCopied
-      ? '실물 파일 복사 완료 (카톡에서 Ctrl+V)'
-      : '텍스트 복사 완료 (카톡에서 Ctrl+V)',
   };
 }
 

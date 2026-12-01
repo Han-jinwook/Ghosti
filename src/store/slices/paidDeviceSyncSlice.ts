@@ -9,7 +9,6 @@ import {
 } from '../../services/setupMonsterTts';
 import { analyzeMobilePickedPhotoFiles } from '../../services/mobilePhotoPicker';
 import {
-  dispatchFileToKakaoRealChatroom,
   extractKeywordSentencesZeroLlm,
   isMonsterCareIntentFromSearch,
   parseZeroLlmVoiceDocCommand,

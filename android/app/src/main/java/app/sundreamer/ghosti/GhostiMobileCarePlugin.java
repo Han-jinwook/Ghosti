@@ -77,6 +77,7 @@ import android.widget.VideoView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -97,6 +98,7 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions;
 import androidx.activity.result.ActivityResult;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -4187,5 +4189,185 @@ public class GhostiMobileCarePlugin extends Plugin {
         ret.put("ok", true);
         ret.put("manualRequired", true);
         call.resolve(ret);
+    }
+
+    /**
+     * [모바일 운전·이동 중 원탭 카카오톡 파일 전송]:
+     * 1) 스마트폰 갤러리 원본 사진(native_photo_<id>)은 MediaStore URI 무변환 원본 그대로 첨부
+     * 2) 내 폰 문서(PDF·한글·워드·엑셀·이미지) base64 또는 본문 텍스트는 캐시 파일 생성 후 FileProvider URI로 첨부
+     * 3) 카카오톡(com.kakao.talk)이 설치되어 있으면 중간 공유 시트 없이 곧바로 카톡 대화방 선택 화면을 1탭 직행 오픈!
+     */
+    @PluginMethod
+    public void shareFileToKakao(PluginCall call) {
+        final Context ctx = getContext();
+        final Activity act = getActivity();
+        if (ctx == null || act == null) {
+            JSObject err = new JSObject();
+            err.put("ok", false);
+            err.put("error", "NO_ACTIVITY");
+            call.resolve(err);
+            return;
+        }
+
+        final String rawFileName = call.getString("fileName", "공유파일.pdf");
+        final String rawMime = call.getString("mimeType", "");
+        final String rawMediaId = call.getString("mediaId", "");
+        final String rawBase64 = call.getString("base64Data", "");
+        final String rawText = call.getString("textContent", "");
+
+        new Thread(() -> {
+            try {
+                String cleanedName = rawFileName == null ? "" : rawFileName.replaceAll("[\\\\/:*?\"<>|\\r\\n]+", "_").trim();
+                if (cleanedName.isEmpty()) {
+                    cleanedName = "공유파일.txt";
+                }
+
+                Uri shareUri = null;
+                String resolvedMime = (rawMime != null && !rawMime.trim().isEmpty()) ? rawMime.trim() : "*/*";
+
+                // 1) 스마트폰 갤러리 원본 사진 (native_photo_12345 또는 숫자 MediaStore ID)
+                if (rawMediaId != null && !rawMediaId.trim().isEmpty()) {
+                    String stripped = rawMediaId.trim();
+                    if (stripped.startsWith("photo_doc_")) {
+                        stripped = stripped.substring("photo_doc_".length());
+                    }
+                    if (stripped.startsWith("native_photo_")) {
+                        stripped = stripped.substring("native_photo_".length());
+                    }
+                    if (stripped.matches("^\\d+$")) {
+                        try {
+                            long idLong = Long.parseLong(stripped);
+                            Uri candidate = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, idLong);
+                            try (InputStream is = ctx.getContentResolver().openInputStream(candidate)) {
+                                if (is != null) {
+                                    shareUri = candidate;
+                                    String crType = ctx.getContentResolver().getType(candidate);
+                                    if (crType != null && !crType.isEmpty()) {
+                                        resolvedMime = crType;
+                                    } else {
+                                        resolvedMime = "image/*";
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+
+                // 2) 원본 바이너리 Base64 (내 폰에서 불러온 PDF·오피스·이미지 파일 등)
+                if (shareUri == null && rawBase64 != null && !rawBase64.trim().isEmpty()) {
+                    String b64 = rawBase64.trim();
+                    int commaIdx = b64.indexOf(',');
+                    if (b64.startsWith("data:") && commaIdx > 0) {
+                        String meta = b64.substring(5, commaIdx);
+                        int semiIdx = meta.indexOf(';');
+                        if (semiIdx > 0) {
+                            resolvedMime = meta.substring(0, semiIdx);
+                        }
+                        b64 = b64.substring(commaIdx + 1);
+                    }
+                    byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                    if (bytes != null && bytes.length > 0) {
+                        File shareDir = new File(ctx.getCacheDir(), "kakao_share");
+                        if (!shareDir.exists()) {
+                            shareDir.mkdirs();
+                        }
+                        File outFile = new File(shareDir, cleanedName);
+                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                            fos.write(bytes);
+                            fos.flush();
+                        }
+                        shareUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", outFile);
+                    }
+                }
+
+                // 3) 본문 텍스트 기반 문서 파일(.txt) 폴백
+                if (shareUri == null && rawText != null && !rawText.trim().isEmpty()) {
+                    if (!cleanedName.toLowerCase(Locale.ROOT).endsWith(".txt")) {
+                        int dot = cleanedName.lastIndexOf('.');
+                        cleanedName = (dot > 0 ? cleanedName.substring(0, dot) : cleanedName) + ".txt";
+                    }
+                    resolvedMime = "text/plain";
+                    File shareDir = new File(ctx.getCacheDir(), "kakao_share");
+                    if (!shareDir.exists()) {
+                        shareDir.mkdirs();
+                    }
+                    File outFile = new File(shareDir, cleanedName);
+                    byte[] textBytes = rawText.getBytes(StandardCharsets.UTF_8);
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        fos.write(textBytes);
+                        fos.flush();
+                    }
+                    shareUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", outFile);
+                }
+
+                if (shareUri == null) {
+                    JSObject err = new JSObject();
+                    err.put("ok", false);
+                    err.put("error", "EMPTY_SHARE_PAYLOAD");
+                    call.resolve(err);
+                    return;
+                }
+
+                if ("*/*".equals(resolvedMime)) {
+                    String lower = cleanedName.toLowerCase(Locale.ROOT);
+                    if (lower.endsWith(".pdf")) resolvedMime = "application/pdf";
+                    else if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) resolvedMime = "image/jpeg";
+                    else if (lower.endsWith(".png")) resolvedMime = "image/png";
+                    else if (lower.endsWith(".webp")) resolvedMime = "image/webp";
+                    else if (lower.endsWith(".txt")) resolvedMime = "text/plain";
+                }
+
+                final Uri finalUri = shareUri;
+                final String finalMime = resolvedMime;
+                final String finalName = cleanedName;
+
+                act.runOnUiThread(() -> {
+                    JSObject out = new JSObject();
+                    try {
+                        Intent kakaoIntent = new Intent(Intent.ACTION_SEND);
+                        kakaoIntent.setType(finalMime);
+                        kakaoIntent.putExtra(Intent.EXTRA_STREAM, finalUri);
+                        kakaoIntent.setClipData(ClipData.newRawUri(finalName, finalUri));
+                        kakaoIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        kakaoIntent.setPackage("com.kakao.talk");
+                        try {
+                            ctx.grantUriPermission("com.kakao.talk", finalUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            act.startActivity(kakaoIntent);
+                            out.put("ok", true);
+                            out.put("mode", "kakao_direct");
+                            out.put("fileName", finalName);
+                            call.resolve(out);
+                            return;
+                        } catch (Throwable kakaoNotInstalled) {
+                            Intent genericIntent = new Intent(Intent.ACTION_SEND);
+                            genericIntent.setType(finalMime);
+                            genericIntent.putExtra(Intent.EXTRA_STREAM, finalUri);
+                            genericIntent.setClipData(ClipData.newRawUri(finalName, finalUri));
+                            genericIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            Intent chooser = Intent.createChooser(genericIntent, "카카오톡으로 파일 보내기");
+                            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            act.startActivity(chooser);
+                            out.put("ok", true);
+                            out.put("mode", "system_chooser");
+                            out.put("fileName", finalName);
+                            call.resolve(out);
+                        }
+                    } catch (Throwable uiErr) {
+                        out.put("ok", false);
+                        out.put("error", uiErr.getMessage() != null ? uiErr.getMessage() : "INTENT_ERROR");
+                        call.resolve(out);
+                    }
+                });
+            } catch (Throwable t) {
+                JSObject err = new JSObject();
+                err.put("ok", false);
+                err.put("error", t.getMessage() != null ? t.getMessage() : "SHARE_ERROR");
+                call.resolve(err);
+            }
+        }).start();
     }
 }
