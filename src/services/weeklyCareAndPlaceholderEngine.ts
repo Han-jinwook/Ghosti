@@ -178,15 +178,15 @@ export function formatCompactScheduleLabelKo(cfg: WeeklyCareScheduleConfig): str
   const timeStr = formatSimpleTimeKo(cfg.hour, cfg.minute);
   if (freq === 'monthly') {
     const dom = Math.max(1, Math.min(28, Number(cfg.dayOfMonth) || 1));
-    return `기기 손보기 좋은 매월 ${dom}일 ${timeStr}`;
+    return `PC 손보기 좋은 매월 ${dom}일 ${timeStr}`;
   }
   if (freq === 'yearly') {
     const mon = Math.max(1, Math.min(12, Number(cfg.monthOfYear) || 1));
     const dom = Math.max(1, Math.min(28, Number(cfg.dayOfMonth) || 1));
-    return `기기 손보기 좋은 매년 ${mon}월 ${dom}일 ${timeStr}`;
+    return `PC 손보기 좋은 매년 ${mon}월 ${dom}일 ${timeStr}`;
   }
   const dayLabel = DAY_NAMES_KO[cfg.dayOfWeek] || '수요일';
-  return `기기 손보기 좋은 매주 ${dayLabel} ${timeStr}`;
+  return `PC 손보기 좋은 매주 ${dayLabel} ${timeStr}`;
 }
 
 export function formatScheduleLabelKo(cfg: WeeklyCareScheduleConfig): string {

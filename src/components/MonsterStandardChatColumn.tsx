@@ -132,7 +132,7 @@ function renderFormattedSecretaryLine(text: string): React.ReactNode {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={idx} className="font-bold text-teal-200">
+        <strong key={idx} className="font-bold text-teal-100">
           {part.slice(2, -2)}
         </strong>
       );
@@ -141,7 +141,7 @@ function renderFormattedSecretaryLine(text: string): React.ReactNode {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-teal-400/15 border border-teal-400/30 text-teal-200 font-semibold text-[11px]"
+          className="px-1.5 py-0.5 rounded bg-teal-400/20 border border-teal-300/40 text-teal-100 font-semibold text-[11px]"
         >
           {part.slice(1, -1)}
         </code>
@@ -2369,7 +2369,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         </div>
         {!isMobileOrStore && (
           <div className="flex items-center justify-end gap-1 min-w-0">
-            <span className="text-[11.5px] font-medium text-teal-200/85 truncate leading-snug text-right">
+            <span className="text-[11.5px] font-medium text-teal-100 truncate leading-snug text-right">
               {careScheduleSummary}
             </span>
             <button
@@ -2377,7 +2377,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               onClick={openCareSettingsModal}
               title="정기 손보기 일정 설정"
               aria-label="정기 손보기 일정 설정"
-              className="inline-flex items-center justify-center w-5 h-5 rounded-full text-teal-200/80 hover:text-teal-200 hover:bg-white/10 transition cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center w-5 h-5 rounded-full text-teal-100 hover:text-white hover:bg-white/15 transition cursor-pointer shrink-0"
             >
               <Settings className="w-3.5 h-3.5" />
             </button>
@@ -2571,8 +2571,8 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       )}
 
       {/* 상단 보조 바 — 고스티 활용 1줄 안내 */}
-      <div className="relative z-10 px-4 py-2 bg-white/[0.02] border-b border-white/10 flex items-center gap-1.5 text-[11.5px] text-slate-300">
-        <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse shadow-[0_0_6px_#2dd4bf] shrink-0" />
+      <div className="relative z-10 px-4 py-2 bg-white/[0.03] border-b border-white/10 flex items-center gap-1.5 text-[11.5px] text-slate-100">
+        <span className="w-1.5 h-1.5 rounded-full bg-teal-300 animate-pulse shadow-[0_0_6px_#5eead4] shrink-0" />
         <span className="whitespace-normal break-keep leading-snug">
           {isMobileOrStore
             ? '사진 정리 · 얼굴 인식키 · 앱 사용법까지 무엇이든 편하게 물어보세요'
@@ -2607,25 +2607,25 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               <div className="flex items-center gap-1.5 mb-1 px-1">
                 {isUser ? (
                   <>
-                    <span className="text-[11px] text-slate-400">{msg.timestamp}</span>
-                    <span className="text-[12px] font-medium text-slate-300 flex items-center gap-1">
-                      <span>나</span> <User className="w-3.5 h-3.5 text-teal-300" />
+                    <span className="text-[10.5px] text-slate-300">{msg.timestamp}</span>
+                    <span className="text-[11px] font-semibold text-white flex items-center gap-1">
+                      <span>나</span> <User className="w-3 h-3 text-teal-200" />
                     </span>
                   </>
                 ) : (
                   <>
-                    <span className="text-[12px] font-bold text-teal-300 flex items-center gap-1.5">
-                      <span className="w-6 h-6 rounded-lg bg-slate-900/90 border border-teal-400/35 shadow-[0_0_10px_rgba(45,212,191,0.22)] flex items-center justify-center overflow-hidden shrink-0">
+                    <span className="text-[11px] font-semibold text-teal-200 flex items-center gap-1.5">
+                      <span className="w-5 h-5 rounded-lg bg-slate-900/90 border border-teal-400/40 shadow-[0_0_10px_rgba(45,212,191,0.22)] flex items-center justify-center overflow-hidden shrink-0">
                         <img
                           src={GHOST_SECRETARY_AVATAR_SRC}
                           alt=""
                           aria-hidden="true"
-                          className="w-5 h-5 object-contain"
+                          className="w-4 h-4 object-contain"
                         />
                       </span>
-                      <span>{GHOST_SECRETARY_NAME}</span>
+                      <span>고스티</span>
                     </span>
-                    <span className="text-[11px] text-slate-500">{msg.timestamp}</span>
+                    <span className="text-[10.5px] text-slate-300">{msg.timestamp}</span>
                   </>
                 )}
               </div>
@@ -2634,7 +2634,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 className={`max-w-[95%] rounded-2xl px-3.5 py-2.5 text-[12px] leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere] overflow-hidden ${
                   isUser
                     ? 'bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 rounded-tr-sm font-semibold shadow-md'
-                    : 'bg-white/[0.08] backdrop-blur-md border border-teal-400/20 text-slate-100 rounded-tl-sm shadow-lg'
+                    : 'bg-white/[0.11] backdrop-blur-md border border-teal-400/25 text-white rounded-tl-sm shadow-lg'
                 }`}
               >
                 {isUser ? (
@@ -2970,7 +2970,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               }}
               placeholder={isMicListening ? '듣고 있습니다...' : currentRollingPlaceholder}
               style={{ height: 38, minHeight: 38, maxHeight: 38 }}
-              className="flex-1 min-w-0 h-[38px] min-h-[38px] max-h-[38px] px-3 py-0 m-0 box-border appearance-none rounded-xl bg-white/[0.08] border border-teal-400/30 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-[36px] text-white placeholder:text-slate-400 transition-colors"
+              className="flex-1 min-w-0 h-[38px] min-h-[38px] max-h-[38px] px-3 py-0 m-0 box-border appearance-none rounded-xl bg-white/[0.11] border border-teal-400/35 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-[36px] text-white placeholder:text-slate-300 transition-colors"
             />
           ) : (
             <textarea
@@ -2987,7 +2987,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 }
               }}
               placeholder={`예) ${currentRollingPlaceholder}`}
-              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/[0.08] border border-teal-400/30 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-snug text-white placeholder:text-slate-400 resize-none transition-colors shadow-[0_6px_20px_-8px_rgba(45,212,191,0.22)]"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/[0.11] border border-teal-400/35 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-snug text-white placeholder:text-slate-300 resize-none transition-colors shadow-[0_6px_20px_-8px_rgba(45,212,191,0.22)]"
             />
           )}
           {isMobileOrStore && (
