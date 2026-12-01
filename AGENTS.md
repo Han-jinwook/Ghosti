@@ -330,9 +330,9 @@
      - **3번 창: `🎯 [3귀신]` (`D:\Ghosti` · `--role 3`) — 3. 사진 공유 + 4. 내 기기 통합 Pro (연결·환경설정 협업)**:
        * 담당 영역: `📸 사진 공유` 무제한 0원 가족·동호회·동창회 공유방 + `👑 내 기기 통합 Pro` 기기 페어링·방 연결·과금 관문 (`[3귀신]` 노션 카드 전담 / 귀신Key 본질 기능인 연속복사·7일 클립보드·상용구는 `귀신Key`가 원소스·기획 주인이며 `3귀신`은 연결·환경설정으로 협업).
        * 전담 모듈: `src/domains/free_photo_share/*`, `src/domains/paid_device_sync/*`, `src/store/slices/freePhotoShareSlice.ts`, `src/store/slices/paidDeviceSyncSlice.ts`, `universal_z_core/os_agent/plugins/plugin_paid_sync_ghostwin.py`.
-     - **4번 창: `🎯 [4귀신]` (`D:\Ghosti` · `--role 4`) — 5. 업무 공유 (`S:` 드라이브 · 팀방 연결 협업)**:
-       * 담당 영역: `🏢 업무 공유 (S:)` 24시간 방장 PC `S:` 드라이브 마운트·직통 터널·팀원 브라우저 종료 시 무인 `S:` 전수 미러링·백업 PC 이중화·탐색기/`Ctrl+0` 단독 3버튼 충돌 토스트(`[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]`)·가상드라이브 윈도우 휴지통 경유 안전 이동·B2B 과금 게이트 (`[4귀신]` 노션 카드 전담 / `F7~F12` 팀 상용구는 `귀신Key`가 원소스·기획 주인이며 `4귀신`은 팀방 연결·권한으로 협업).
-       * 전담 모듈: `src/domains/paid_work_share/*`, `src/store/slices/paidWorkShareSlice.ts`, `universal_z_core/os_agent/plugins/plugin_paid_work_sdrive.py`.
+     - **4번 창: `🎯 [4귀신]` (`D:\Ghosti` · `--role 4`) — 5. 업무 공유 (`S:` 드라이브 · 공용 3단 하이브리드 P2P 엔진)**:
+       * 담당 영역: `🏢 업무 공유 (S:)` 24시간 방장 PC `S:` 드라이브 마운트·PC 웹 심플 설정 전용화(모바일 마이박스형 분리)·3단 하이브리드 P2P(`1단 LAN 직통 ➔ 2단 WebRTC DataChannel 1:1 직통 + 허브 1KB 악수 ➔ 3단 cloudflared / os.sundreamer.app 무저장 RAM 파이프`)·팀원 브라우저 종료 시 4병렬 `SHA-256` 무인 전수 미러링·백업 PC 이중화·탐색기/`Ctrl+0` 순수 Win32 3버튼 충돌 토스트(`[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]`)·탐색기 `S:` 삭제 윈도우 휴지통 자동 구출 가드·B2B 과금 게이트 (`[4귀신]` 노션 카드 전담 / `F7~F12` 팀 상용구는 `귀신Key`가 원소스·기획 주인이며 `4귀신`은 팀방 연결·권한으로 협업).
+       * 전담 모듈: `src/domains/paid_work_share/*`, `src/services/webrtcP2pTransport.ts`, `src/store/slices/paidWorkShareSlice.ts`, `universal_z_core/os_agent/plugins/plugin_paid_work_sdrive.py`, `universal_z_core/os_agent/plugins/plugin_webrtc_p2p_bridge.py`.
    - **🔑 Door 2 귀신Key 전담 (`D:\Ghosti\ghostkey\` 통합 완료 · 2026-11-24 멀린님 확정)**:
      - **5번 창: `🔑 [귀신Key]` (`D:\Ghosti` · `"귀신키"` / `"귀신Key"` 한마디 체크인)**:
        * **뿌리 주권 절대 원칙**: 뿌리가 `귀신Key` 기능(한영 오타·연속복사·순차붙여넣기·7일 클립보드·`F1~F6` 개인 상용구·`F7~F12` 팀 상용구 등)이면 **무조건 `귀신Key`가 원소스·기획 주인**으로 직접 담당. `내 기기 통합(3귀신)`·`업무 공유(4귀신)`는 그 기능이 확장되는 연결 환경으로 협업.
