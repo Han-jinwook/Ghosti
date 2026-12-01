@@ -768,8 +768,9 @@ export async function dispatchFileToKakaoRealChatroom(params: {
     delivered = false;
   }
 
-  // 1) 카톡 자동 검색/장전(dispatch)이 끝난 직후 마지막으로 Windows OS 클립보드에 실물 파일(CF_HDROP + 텍스트 동시)을 확정 주입!
-  //    (dispatch 내부에서 카톡 친구 검색 시 클립보드를 검색어로 덮어쓰므로 반드시 dispatch 완료 직후에 호출해야 유저가 직접 Ctrl+V를 눌렀을 때 실제 파일이 100% 붙여넣어짐)
+  // 1) 카톡 자동 검색/장전(dispatch)이 끝난 직후 마지막으로 Windows OS 클립보드에 순수 실물 파일(CF_HDROP 단독)을 확정 주입!
+  //    (🚨 카카오톡 RICHEDIT50W 입력창은 클립보드에 CF_UNICODETEXT와 CF_HDROP이 동시에 있으면 텍스트만 붙여넣고 파일을 무시하므로,
+  //     실물 파일 복사 시에는 text를 함께 보내지 않고 오직 filePath만 전달하여 CF_HDROP 단독으로 장전해야 Ctrl+V 시 실제 파일이 100% 첨부됩니다)
   let fileClipCopied = false;
   try {
     const clipRes = await fetch(getZCoreUrl('/__merlin/clipboard'), {
@@ -777,7 +778,6 @@ export async function dispatchFileToKakaoRealChatroom(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         filePath: params.filePath || params.fileName,
-        text: clipPayload,
       }),
       signal: AbortSignal.timeout(2500),
     });

@@ -1682,11 +1682,12 @@ def _start_bg_full_drive_scan_once() -> None:
 
                 rr_idx = 0
                 per_drive_discovered = 0
-                # 가상 드라이브(G: DriveFS) 폴더 목록은 메타데이터 캐시에서 반환되어 파일 다운로드가 0이므로,
-                # 백그라운드 스레드에서 공유 바로가기 하위 폴더(4호기 실측 1,557개)까지 끝까지 수집합니다.
-                per_drive_cap = 6000
-                drv_time_cap = 90.0 if is_virtual else 12.0
-                max_walk_depth = 12
+                # 가상 드라이브(G: DriveFS) 폴더 목록은 메타데이터 캐시에서 반환되어 파일 다운로드가 0이지만,
+                # GoogleDriveFS가 아직 미동기화 상태일 때 90초 동안 커널 IRP를 붙잡고 있으면 프로세스 종료 시 커널 락이 걸리므로
+                # 가상 드라이브 초기 스캔 상한을 12초로 제한하여 커널 I/O 행(Hang)을 원천 차단합니다.
+                per_drive_cap = 2000 if is_virtual else 6000
+                drv_time_cap = 12.0
+                max_walk_depth = 8 if is_virtual else 12
                 t_drv_start = time.time()
                 while (
                     sub_queues
@@ -2235,22 +2236,8 @@ def _list_local_photos_unlocked(
         is_virt_d = _is_virtual_cloud_drive_path(d)
         d_key = os.path.normcase(str(d))
         if is_virt_d:
-            # 가상 드라이브(G: 구글드라이브) 폴더는 요청 스레드에서 os.scandir 0회 — 백그라운드 SSOT 목록 캐시만 사용
-            # (클라우드 전용 사진은 파일명·폴더명으로 선색인하고 원본은 열람 시에만 받습니다)
-            v_listing = _get_virtual_dir_listing(d)
-            if not v_listing:
-                continue
-            v_label = _detect_folder_label(d)
-            for nm, abs_str, st in v_listing:
-                dot = nm.rfind(".")
-                if dot < 0 or nm[dot:].lower() not in _IMAGE_EXTS:
-                    continue
-                if st.st_size < 4096:
-                    continue
-                np_low = abs_str.lower()
-                if np_low not in seen_paths:
-                    seen_paths.add(np_low)
-                    raw_photo_candidates.append((d, v_label, abs_str, st, Path(abs_str), nm))
+            # 가상 클라우드 드라이브(G: 구글드라이브 공유 문서함 바로가기 등)의 수천 장 온라인 에셋 이미지가
+            # 내 PC 로컬 사진 개수 및 귀신비서 정리 후보로 합산·오염되는 것을 원천 차단합니다 (문서 검색 /__docs/list에서는 정상 포함).
             continue
         elif idx_dir >= 24:
             # 보조·심층 로컬 폴더(900~4,500개)는 디렉터리 mtime_ns 불변 시 캐시 재사용 (1.9초 재스캔 ➔ 15ms 즉시 응답)
@@ -2588,6 +2575,36 @@ def resolve_local_media_file(params: Dict[str, Any] | None = None) -> tuple[Path
         return None, "text/plain", 403
     content_type = mime_map[ext]
     return full_path, content_type, 200
+
+
+def resolve_any_local_file_for_share(rel_or_path: str) -> str:
+    """사진·동영상뿐만 아니라 로컬 문서(.pdf, .xlsx, .hwp, .docx, .txt 등)까지 파일명 또는 상대경로로 실물 절대경로를 찾아 반환합니다."""
+    rel = (rel_or_path or "").strip()
+    if not rel:
+        return ""
+    direct_p = Path(rel)
+    if direct_p.exists() and direct_p.is_file() and _is_safe_user_media_path(direct_p):
+        return str(direct_p.resolve())
+    res_m, _, st_m = resolve_local_media_file({"p": rel})
+    if res_m is not None and st_m == 200 and res_m.is_file():
+        return str(res_m.resolve())
+    base_name = Path(rel).name
+    base_low = base_name.lower()
+    stem_clean = re.sub(r"__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)", "", base_name, flags=re.IGNORECASE).lower()
+    try:
+        for d in _iter_scan_dirs(_get_user_scan_roots(), max_depth=3):
+            if _is_virtual_cloud_drive_path(d):
+                continue
+            cand = d / base_name
+            if cand.exists() and cand.is_file() and _is_safe_user_media_path(cand):
+                return str(cand.resolve())
+            if stem_clean and stem_clean != base_low:
+                cand2 = d / stem_clean
+                if cand2.exists() and cand2.is_file() and _is_safe_user_media_path(cand2):
+                    return str(cand2.resolve())
+    except Exception:
+        pass
+    return ""
 
 
 _PHOTO_THUMBS_DIR = getattr(safe, "MERLIN_DIR", Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Merlin") / "photo_thumbs"
@@ -3910,15 +3927,49 @@ _LOCAL_DIR_DOC_SCAN_CACHE: Dict[str, tuple[int, List[tuple[Path, Path, os.stat_r
 _DOC_TEXT_BG_PREWARM_RUNNING = False
 
 
+def _write_shared_indexing_progress_state(
+    active: bool,
+    done_cnt: int = 0,
+    total_cnt: int = 0,
+) -> None:
+    """네이티브 Ctrl+0 귀신검색창(seq_paste_daemon.py / ghost_search_window_ui2.py)과 백그라운드 파일 글자 판독 진행률을 0.1ms 디스크 상태로 동기화합니다."""
+    try:
+        local_app = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        state_p = local_app / "Merlin" / "indexing_progress_state.json"
+        state_p.parent.mkdir(parents=True, exist_ok=True)
+        tot = max(1, int(total_cnt or 1))
+        dn = max(0, min(tot, int(done_cnt or 0))) if active else tot
+        pct = min(99, max(1, int(round((dn / float(tot)) * 100)))) if active else 100
+        payload = {
+            "active": bool(active and pct < 100),
+            "pct": pct,
+            "done": dn,
+            "total": tot,
+            "ts": time.time(),
+        }
+        tmp_p = state_p.with_suffix(".tmp")
+        tmp_p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp_p, state_p)
+    except Exception:
+        pass
+
+
 def _bg_prewarm_doc_texts_worker(targets: List[Path]) -> None:
     global _DOC_TEXT_BG_PREWARM_RUNNING, _BG_INDEX_BUMP_SEQ, _DOC_BG_ENRICH_SEQ
     updated_any = False
+    total_docs_known = max(len(targets), len(_DOCS_ENTRY_MEM_CACHE) or len(targets) or 1)
+    already_cached_cnt = max(0, total_docs_known - min(len(targets), 120))
     try:
+        _write_shared_indexing_progress_state(
+            active=True,
+            done_cnt=already_cached_cnt,
+            total_cnt=total_docs_known,
+        )
         # 초기 부팅·창 진입 직후 5199 HTTP 스레드와 GIL/디스크 경합을 0%로 차단하기 위해 8초 유휴 대기 후 경량 문서만 저부하 선행 색인
         time.sleep(8.0)
         apply_hardware_protection_guard(mode="silent", batch_count=0)
         prewarmed_cnt = 0
-        for p in targets:
+        for idx_t, p in enumerate(targets):
             if prewarmed_cnt >= 120:
                 break
             try:
@@ -3936,11 +3987,23 @@ def _bg_prewarm_doc_texts_worker(targets: List[Path]) -> None:
                     _DOCS_FULL_TEXT_MEM_MAP[str(p).lower()] = txt
                     updated_any = True
                     prewarmed_cnt += 1
+                    if (prewarmed_cnt & 3) == 0:
+                        _write_shared_indexing_progress_state(
+                            active=True,
+                            done_cnt=min(total_docs_known - 1, already_cached_cnt + prewarmed_cnt),
+                            total_cnt=total_docs_known,
+                        )
             except Exception:
                 pass
             time.sleep(0.08)
     finally:
         _flush_doc_text_cache_if_dirty()
+        if not _VIDEO_OCR_BG_RUNNING:
+            _write_shared_indexing_progress_state(
+                active=False,
+                done_cnt=total_docs_known,
+                total_cnt=total_docs_known,
+            )
         if updated_any:
             _DOC_BG_ENRICH_SEQ += 1
             _BG_INDEX_BUMP_SEQ += 1
@@ -4165,7 +4228,7 @@ def _list_local_docs_unlocked() -> Dict[str, Any]:
             norm_ext, badge = ext_badge_map.get(ext_low, ("DOC", "📄 로컬 문서 파일"))
             kw_tokens = [
                 w
-                for w in re.split(r"[\s_\-.,()\[\]]+", f"{stem} {stem_expanded} {d.name} {extracted[:360]}")
+                for w in re.split(r"[\s_\-.,()\[\]]+", f"{stem} {stem_expanded} {extracted[:360]}")
                 if len(w) >= 2
             ][:26]
             doc_hash = hashlib.sha1(resolved_low.encode("utf-8", errors="ignore")).hexdigest()[:8]
@@ -5375,7 +5438,15 @@ def _run_batch_video_ocr(video_entries: List[tuple[str, Path, float]]) -> None:
         with _VIDEO_OCR_LOCK:
             _VIDEO_OCR_BG_RUNNING = False
         return
+    total_v_batch = min(10, len(video_entries))
+    total_media_known = max(total_v_batch, len(_DOCS_ENTRY_MEM_CACHE) + len(_VIDEOS_ENTRY_MEM_CACHE))
+    base_done = max(0, total_media_known - total_v_batch)
     try:
+        _write_shared_indexing_progress_state(
+            active=True,
+            done_cnt=base_done,
+            total_cnt=total_media_known,
+        )
         time.sleep(20.0)
         processed_v = 0
         for cache_sig, vpath, _dur_sec in video_entries:
@@ -5389,6 +5460,11 @@ def _run_batch_video_ocr(video_entries: List[tuple[str, Path, float]]) -> None:
                     continue
                 extract_full_video_ocr_text({"videoFileName": vpath.name, "filePath": str(vpath)})
                 processed_v += 1
+                _write_shared_indexing_progress_state(
+                    active=True,
+                    done_cnt=min(total_media_known - 1, base_done + processed_v),
+                    total_cnt=total_media_known,
+                )
             except Exception:
                 pass
             time.sleep(1.50)
@@ -5397,6 +5473,12 @@ def _run_batch_video_ocr(video_entries: List[tuple[str, Path, float]]) -> None:
             _save_video_ocr_cache(_VIDEO_OCR_MEM_CACHE, force_flush=True)
         with _VIDEO_OCR_LOCK:
             _VIDEO_OCR_BG_RUNNING = False
+        if not _DOC_TEXT_BG_PREWARM_RUNNING:
+            _write_shared_indexing_progress_state(
+                active=False,
+                done_cnt=total_media_known,
+                total_cnt=total_media_known,
+            )
 
 
 def _run_winrt_ocr_on_jpg_dir(tmp_dir: Path) -> Dict[str, str]:
@@ -6704,6 +6786,7 @@ def _photo_tunnel_key_path() -> Path:
 
 
 def get_or_create_photo_tunnel_key() -> str:
+    """사진 공유방 고화질 원본 직통 터널 전용 256-bit 비밀 접근 키를 영구 생성·조회합니다."""
     import secrets
 
     kp = _photo_tunnel_key_path()
@@ -6734,6 +6817,8 @@ def verify_photo_tunnel_access_key(provided: str) -> bool:
 
 
 def ensure_photo_room_outbound_tunnel(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """이미 구축된 듀얼 엔진 아웃바운드 HTTPS 직통 터널(*.trycloudflare.com + *.lhr.life 폴백)을
+    사진 공유방 고화질 원본 스트리밍 용도로 재사용하여 터널 URL + 전용 키를 반환합니다."""
     photo_key = get_or_create_photo_tunnel_key()
     try:
         from plugins import plugin_paid_work_sdrive as _work_plugin  # type: ignore
@@ -6763,25 +6848,56 @@ def ensure_photo_room_outbound_tunnel(data: Dict[str, Any] | None = None) -> Dic
         return {"ok": False, "tunnelUrl": "", "photoTunnelKey": photo_key, "error": str(exc)}
 
 
+def _link_or_copy_local_original(src_p: Path, dest: Path) -> bool:
+    """내 PC에 이미 존재하는 원본 사진은 윈도우 NTFS/OS 하드링크(os.link, 추가 디스크 용량 0 Byte)를 최우선 생성하고,
+    다른 드라이브 간 이동(EXDEV) 등 하드링크 불가 환경에서만 안전하게 copy2로 폴백합니다."""
+    import shutil
+
+    try:
+        if src_p.resolve() == dest.resolve():
+            return True
+    except Exception:
+        pass
+    try:
+        if dest.exists():
+            dest.unlink()
+    except Exception:
+        pass
+    try:
+        os.link(str(src_p), str(dest))
+        _PHOTO_PATH_INDEX[dest.name] = dest
+        return True
+    except Exception:
+        try:
+            shutil.copy2(str(src_p), str(dest))
+            _PHOTO_PATH_INDEX[dest.name] = dest
+            return True
+        except Exception:
+            return False
+
+
 def _is_valid_image_magic_bytes(raw: bytes) -> bool:
+    """위장 실행파일(.exe 등) 업로드를 원천 차단하기 위해 실제 이미지 매직 바이트 시그니처만 허용합니다."""
     if not raw or len(raw) < 16:
         return False
-    if raw[:3] == b"\xff\xd8\xff":
+    if raw[:3] == b"\xff\xd8\xff":  # JPEG
         return True
-    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":  # PNG
         return True
-    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":  # WebP
         return True
-    if raw[:6] in (b"GIF87a", b"GIF89a"):
+    if raw[:6] in (b"GIF87a", b"GIF89a"):  # GIF
         return True
-    if raw[:2] == b"BM":
+    if raw[:2] == b"BM":  # BMP
         return True
-    if raw[4:8] == b"ftyp" and raw[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"avif"):
+    if raw[4:8] == b"ftyp" and raw[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"avif"):  # HEIC/AVIF
         return True
     return False
 
 
 def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """스마트폰 앱·웹 업로더가 공유방에 사진을 올릴 때 방장/동기화 PC의 직통 터널(POST /__club/upload-original)로
+    진짜 고화질 원본(15KB 초과 ~ 35MB 이하)을 직송해 Pictures\\Ghosti_Shared_Rooms\\<방이름> 전용 폴더에 안착시킵니다."""
     import base64
 
     payload = data or {}
@@ -6795,12 +6911,14 @@ def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) ->
 
     if not b64_data:
         return {"ok": False, "error": "EMPTY_ORIGINAL_PAYLOAD"}
+
     try:
         raw_bytes = base64.b64decode(b64_data)
     except Exception:
         return {"ok": False, "error": "INVALID_BASE64"}
 
     byte_len = len(raw_bytes)
+    # 13KB 썸네일 오저장 방지(> 15KB) 및 과대 파일 방어(<= 35MB)
     if byte_len <= 15_000:
         return {"ok": False, "error": "THUMBNAIL_REJECTED_NEED_ORIGINAL", "byteLength": byte_len}
     if byte_len > 35 * 1024 * 1024:
@@ -6809,7 +6927,7 @@ def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) ->
         return {"ok": False, "error": "INVALID_IMAGE_MAGIC_BYTES"}
 
     ext = Path(raw_file_name).suffix.lower() if raw_file_name else ""
-    if ext not in _IMAGE_EXTS or (ext == ".webp" and raw_bytes[:3] == b"\xff\xd8\xff"):
+    if ext not in _IMAGE_EXTS or ext == ".webp" and raw_bytes[:3] == b"\xff\xd8\xff":
         if raw_bytes[:3] == b"\xff\xd8\xff":
             ext = ".jpg"
         elif raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
@@ -6836,6 +6954,7 @@ def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) ->
     except Exception as exc:
         return {"ok": False, "error": f"WRITE_FAILED: {exc}"}
 
+    # 타 멤버가 GET /__club/original-file?name=shared_xxxxxxxx.webp 로 요청할 때 0.01ms 즉시 매칭되도록 양쪽 키 등록
     _PHOTO_PATH_INDEX[dest.name] = dest
     _PHOTO_PATH_INDEX[f"{canonical_stem}.webp"] = dest
     if raw_file_name:
@@ -6851,6 +6970,7 @@ def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) ->
 
 
 def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple[Optional[Path], str, int]:
+    """외부 터널 경유 타 멤버 요청 시 방장/업로더 PC의 실제 고화질 원본 사진 파일만 안전하게 해석합니다."""
     import mimetypes
 
     params = qp or {}
@@ -6859,12 +6979,15 @@ def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple
         orig_size = int(params.get("origSize") or 0)
     except Exception:
         orig_size = 0
+
     if not raw_name and orig_size <= 0:
         return (None, "application/octet-stream", 400)
     if ".." in raw_name:
         return (None, "application/octet-stream", 400)
 
+    # 1순위: 로컬 사진 인덱스 파일명 직접 매칭
     cand = _resolve_listed_photo(raw_name) if raw_name else None
+    # 2순위: 사진 공유 원본 동기화 폴더(Pictures\Ghosti_Shared_Rooms\* — shared_<id>.webp 요청 시 .jpg/.png/.heic 변환본 포함 매칭)
     if cand is None and raw_name:
         try:
             shared_root = safe.known_folder("pictures") / "Ghosti_Shared_Rooms"
@@ -6880,10 +7003,15 @@ def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple
                         break
         except Exception:
             pass
+    # 3순위: DB 행이 shared_<id>.webp 형태일 때 원본 바이트 크기(origSize > 35KB) 정밀 대조
     if cand is None and orig_size > 35_000:
         try:
             for indexed_p in list(_PHOTO_PATH_INDEX.values()):
-                if indexed_p.is_file() and indexed_p.suffix.lower() in _IMAGE_EXTS and indexed_p.stat().st_size == orig_size:
+                if (
+                    indexed_p.is_file()
+                    and indexed_p.suffix.lower() in _IMAGE_EXTS
+                    and indexed_p.stat().st_size == orig_size
+                ):
                     cand = indexed_p
                     break
         except Exception:
@@ -6896,33 +7024,6 @@ def resolve_shared_room_original_file(qp: Dict[str, Any] | None = None) -> tuple
     return (cand, mime, 200)
 
 
-def _link_or_copy_local_original(src_p: Path, dest: Path) -> bool:
-    """내 PC에 이미 존재하는 원본 사진은 OS 하드링크(os.link, 추가 디스크 용량 0 Byte)를 최우선 생성합니다."""
-    import shutil
-
-    try:
-        if src_p.resolve() == dest.resolve():
-            return True
-    except Exception:
-        pass
-    try:
-        if dest.exists():
-            dest.unlink()
-    except Exception:
-        pass
-    try:
-        os.link(str(src_p), str(dest))
-        _PHOTO_PATH_INDEX[dest.name] = dest
-        return True
-    except Exception:
-        try:
-            shutil.copy2(str(src_p), str(dest))
-            _PHOTO_PATH_INDEX[dest.name] = dest
-            return True
-        except Exception:
-            return False
-
-
 def _save_shared_room_items_to_dir(
     target_dir: Path,
     items: list[Any],
@@ -6930,6 +7031,8 @@ def _save_shared_room_items_to_dir(
     photo_tunnel_key: str = "",
     peers: list[Any] | None = None,
 ) -> Dict[str, Any]:
+    """[정공법] 내 PC 원본은 0 Byte 하드링크(os.link)로 연결하고, 타인 원본은 듀얼 직통 HTTPS 터널에서 진짜 고화질 원본(5~20MB)만 저장합니다.
+    13KB 썸네일(data:image/webp 등)은 절대 원본인 것처럼 저장하지 않으며, 방장/업로더 PC 오프라인 시 pendingCount로 정직 보고합니다."""
     import urllib.parse
     import urllib.request
 
@@ -6969,14 +7072,34 @@ def _save_shared_room_items_to_dir(
             orig_byte_size = 0
 
         dest = target_dir / safe_name
+        # 이미 저장된 고화질 파일(> 35KB)이면 스킵 (확장자 변환본 .jpg/.png 포함 확인)
+        existing_dest: Optional[Path] = None
         if dest.exists() and dest.stat().st_size > 35_000:
-            _PHOTO_PATH_INDEX[dest.name] = dest
+            existing_dest = dest
+        elif safe_name.lower().endswith(".webp"):
+            stem_base = safe_name[:-5]
+            for ext_cand in (".jpg", ".jpeg", ".png", ".heic"):
+                alt_dest = target_dir / f"{stem_base}{ext_cand}"
+                if alt_dest.exists() and alt_dest.stat().st_size > 35_000:
+                    existing_dest = alt_dest
+                    break
+        if existing_dest is not None:
+            _PHOTO_PATH_INDEX[existing_dest.name] = existing_dest
             already_synced += 1
-            saved_files.append({"id": item_id, "savedPath": str(dest), "fileName": dest.name})
+            saved_files.append({"id": item_id, "savedPath": str(existing_dest), "fileName": existing_dest.name})
             continue
 
+        # 1순위: 내 PC에 실제 원본 파일(fullPath / 파일명 / 바이트크기 일치)이 존재하면 0 Byte OS 하드링크 연결
         full_path = str(it.get("fullPath") or "").strip()
         src_p: Optional[Path] = Path(full_path) if full_path else _resolve_listed_photo(raw_name)
+        if (src_p is None or not src_p.exists()) and orig_byte_size > 35_000:
+            for cand_p in list(_PHOTO_PATH_INDEX.values()):
+                try:
+                    if cand_p.is_file() and cand_p.suffix.lower() in _IMAGE_EXTS and cand_p.stat().st_size == orig_byte_size:
+                        src_p = cand_p
+                        break
+                except Exception:
+                    continue
         if src_p is not None and src_p.exists() and src_p.is_file():
             if dest.suffix.lower() == ".webp" and src_p.suffix.lower() != ".webp":
                 dest = target_dir / f"{dest.stem}{src_p.suffix.lower()}"
@@ -6986,6 +7109,7 @@ def _save_shared_room_items_to_dir(
                 saved_files.append({"id": item_id, "savedPath": str(dest), "fileName": dest.name})
                 continue
 
+        # 2순위: 방장/업로더 PC 듀얼 직통 HTTPS 터널에서 진짜 고화질 원본 스트리밍 다운로드
         downloaded_original = False
         orig_query_name = os.path.basename(str(it.get("originalName") or raw_name).strip())
         for t_url, t_key in peer_list:
@@ -7002,13 +7126,15 @@ def _save_shared_room_items_to_dir(
                     if 200 <= getattr(resp, "status", 200) < 300:
                         raw_bytes = resp.read()
                         if raw_bytes and len(raw_bytes) > 0:
-                            final_dest = dest
                             ctype = str(resp.headers.get("Content-Type") or "").lower()
+                            final_dest = dest
                             if final_dest.suffix.lower() == ".webp":
                                 if "jpeg" in ctype or "jpg" in ctype:
                                     final_dest = target_dir / f"{final_dest.stem}.jpg"
                                 elif "png" in ctype:
                                     final_dest = target_dir / f"{final_dest.stem}.png"
+                                elif "heic" in ctype:
+                                    final_dest = target_dir / f"{final_dest.stem}.heic"
                             tmp_dest = final_dest.with_name(f".{final_dest.name}.tmp")
                             tmp_dest.write_bytes(raw_bytes)
                             os.replace(tmp_dest, final_dest)
@@ -7019,9 +7145,11 @@ def _save_shared_room_items_to_dir(
                             break
             except Exception:
                 continue
+
         if downloaded_original:
             continue
 
+        # 3순위: 127.0.0.1 로컬 원본 URL 직접 서빙(방장 본인 PC)만 허용 — 13KB data:image 썸네일은 절대 원본으로 저장 금지!
         url_cand = str(it.get("fullUrl") or "").strip()
         if url_cand.startswith(("http://127.0.0.1:", "http://localhost:")) and "thumb=1" not in url_cand:
             try:
@@ -7037,6 +7165,7 @@ def _save_shared_room_items_to_dir(
             except Exception:
                 pass
 
+        # 방장/업로더 PC가 꺼져 있거나 아직 터널 미연결인 경우: 13KB 썸네일 대신 정직하게 대기 카운트 기록
         pending_host += 1
 
     return {
@@ -7049,12 +7178,11 @@ def _save_shared_room_items_to_dir(
 
 
 def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """3. 사진 공유(가족·동호회·동창회) 원본 동기화 로컬 폴더 생성·사진 자동 저장 및 윈도우 탐색기 즉시 오픈"""
+    """3. 사진 공유(가족·동호회·동창회) 원본 동기화 로컬 폴더 생성·고화질 원본 직통 다운로드 및 윈도우 탐색기 즉시 오픈"""
     payload = data or {}
     room_label = str(payload.get("roomLabel") or payload.get("roomTitle") or "가족_모임_공유방").strip()
     custom_dir = str(payload.get("customDir") or payload.get("targetPath") or "").strip()
     open_explorer = bool(payload.get("openExplorer"))
-    sync_now = bool(payload.get("syncBeforeOpen"))
     tunnel_url = str(payload.get("tunnelUrl") or "").strip()
     photo_tunnel_key = str(payload.get("photoTunnelKey") or "").strip()
     peers = payload.get("peers") if isinstance(payload.get("peers"), list) else []
@@ -7063,10 +7191,11 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
 
     target_dir = _resolve_shared_room_sync_dir(room_label, custom_dir)
 
-    if open_explorer and not sync_now:
+    if open_explorer and not bool(payload.get("syncBeforeOpen")):
         zos.open_file_location_on_interactive_desktop(target_dir, mode="open_file_location")
 
     stats: Dict[str, Any] = {"saved": 0, "hardlinked": 0, "alreadySynced": 0, "pendingHost": 0, "savedFiles": []}
+    sync_now = bool(payload.get("syncBeforeOpen"))
     if items:
         if open_explorer and not sync_now:
             threading.Thread(

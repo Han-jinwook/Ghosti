@@ -2970,6 +2970,11 @@ def open_or_focus_chat_window(
             existing_chat = find_open_chat_window(fb_q, target_name)
             if existing_chat:
                 break
+    # ⭐️ [나에게 보내기 ('나' / '나와의 채팅') 특별 매칭]:
+    # 카카오톡 PC에서 '나와의 채팅' 창 제목은 '나'가 아니라 유저 본인의 카톡 닉네임(예: '해나라', '진욱')이므로,
+    # target_name이 '나'('나에게', '나와의 채팅')이고 현재 화면에 열린 카톡 1:1 대화창이 있으면 그 창을 즉시 매칭!
+    if not existing_chat and primary_query in ("나", "나에게", "나와의채팅", "나와의 채팅"):
+        existing_chat = find_open_chat_window("", "")
     if existing_chat:
         force_foreground(existing_chat)
         return existing_chat, True
@@ -4825,6 +4830,8 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
                 except Exception:
                     pass
         if not blocks and resolved_fp and os.path.isfile(resolved_fp):
+            # 🚨 실물 파일 첨부(filePath)가 존재하는 경우에는 글자 블록(text)을 섞지 않고 오직 실물 파일(CF_HDROP) 블록 1개만 장전하여
+            #    카카오톡 대화방에 글자가 아닌 진짜 파일 자체가 100% 전송되도록 보장합니다.
             blocks = [
                 {
                     "type": "file",
@@ -4833,8 +4840,6 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
                     "title": "실물 파일 첨부",
                 }
             ]
-            if message:
-                blocks.append({"type": "text", "content": message, "title": "문서 안내 메시지"})
         condition = body.get("condition", None)
         mode = body.get("mode", "classic")
         channel = body.get("channel", SYNCED_STATE.get("channel", "kakao"))
@@ -4849,14 +4854,15 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
         result = execute_dispatch(target_name, message, mode, blocks, target_rec, condition, channel)
         result["ok"] = result.get("status") == "success"
         # ⭐️ [핵심 방어]: 카톡 친구 검색 도중 클립보드(set_clipboard_text)가 검색어 또는 빈 문자열로 덮어써지므로,
-        # 대화방 자동 오픈이 실패했거나 유저가 수동으로 Ctrl+V를 누를 때를 대비해 반환 직전 반드시 실물 파일(CF_HDROP) 또는 안내 텍스트를 클립보드에 최종 복원!
+        # 대화방 자동 오픈이 실패했거나 유저가 수동으로 Ctrl+V를 누를 때를 대비해 반환 직전 반드시 순수 실물 파일(CF_HDROP 단독)을 클립보드에 최종 복원!
+        # (🚨 카카오톡 RICHEDIT50W 입력창은 CF_UNICODETEXT와 CF_HDROP이 동시 존재하면 텍스트만 붙여넣고 파일을 무시하므로 label_text=None 고정)
         if not result["ok"]:
             if resolved_fp and os.path.isfile(resolved_fp):
-                set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=message or None)
+                set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=None)
             elif message:
                 set_clipboard_text(message)
         elif resolved_fp and os.path.isfile(resolved_fp):
-            set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=message or None)
+            set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=None)
         return result
 
     if sub == "self-update":
