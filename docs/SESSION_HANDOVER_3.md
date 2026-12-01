@@ -25,7 +25,7 @@
    - **Android / iOS 양방향 OS 1탭 통일 (`v1.0.142`)**:
      - Android: 상단 빠른 설정 타일 `[PC에서 가져오기]`(`GhostiPcClipboardTileService`) + `[PC로 보내기]`(`GhostiSendToPcTileService`) + 0ms 투명 브릿지(`GhostiClipboardReadBridgeActivity`) + 앱 내 2열 그리드 원탭 타일 추가 버튼.
      - iOS: `[공유... ➔ 귀신같이]`(폰➔PC 글자·사진 무화면 직송) 및 `[📱 폰으로 보내기]` 알림 `[📋 복사]`(PC➔폰) 정식 지원. 제어센터 단축어(`AppIntents`)는 Apple OS 백그라운드 클립보드 차단 정책으로 홀딩(**향후 재논의 필요**) 및 등록 제거 완료.
-     - P2P 백업 터널: `cloudflared.exe`를 Z-코어(`_internal/bin/cloudflared.exe`)에 기본 내장하여 0초 즉시 `*.trycloudflare.com`(50MB+ 대용량 무제한) 1순위 개통 + 외부 `/health` 엣지 워밍업 + 서버 터널 캐시 0ms + 모바일 3회 자동 재시도 적용 *(OpenSSH `*.lhr.life`는 500KB+ POST 타임아웃 한계로 `cloudflared` 차단·429 비상 폴백 전용)*.
+     - P2P 백업 터널: `cloudflared.exe`를 Z-코어(`_internal/bin/cloudflared.exe`)에 기본 내장하여 0초 즉시 `*.trycloudflare.com` 1순위 개통 ➔ 사무실 공유 IP `HTTP 429` 시 2순위 `os.sundreamer.app/api/p2p-pipe/<pipeId>` 무저장(RAM) WebSocket 스트림 파이프(`0.3초` 연결 · `2.5MB+` 무제한 · 서버 저장 `0 Byte`) 자동 폴백 + 서버 터널 캐시 `0ms` + 모바일 3회 자동 재시도 적용 *(구 `localhost.run` OpenSSH `4KB/s` 폴백 전면 폐기)*.
    - **기획서 로그인 선행 원칙 정정 (`eebbd68c`)**: `docs/귀신같이_기획서.md` L60·L184·L201을 현행 확정 스펙(비로그인 시 웹 샘플 구경·사진 공유방 초대 링크 읽기 구경만 허용 / 내 PC 연결·Z-코어 설치부터 로그인 필수)으로 정정.
 3. **`4. 내 기기 통합` 구버전 클라우드(`mirror_blobs` · `shadow_catalog`) 전면 제거 & 100% Zero-Cloud Z-코어 직통 터널 전환 (`98c679d3`~`47b8e0bd`, `Z-Core v2.14.41`) (2026-11-30)**
    - `plugin_paid_sync_ghostwin.py` · `merlin_z_core_daemon.py`(`v2.14.41` GitHub Releases 업로드)에 `POST /__sync/tunnel` · `/__sync/catalog-exchange` · `/__sync/push-original`(`X-Ghosti-Device-Key` 256-bit) 구축.
