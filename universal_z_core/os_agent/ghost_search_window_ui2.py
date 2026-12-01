@@ -1071,39 +1071,29 @@ def build_ui2_search_window(
     except Exception:
         pass
 
-    def _get_top_hwnd_safe(target_w: tk.Toplevel) -> int:
-        """64-bit Windows에서 HWND 상위 비트 절단 없이 최상위 Toplevel HWND를 안전하게 조회합니다."""
-        if sys.platform != "win32":
-            return 0
-        try:
-            u32_h = ctypes.windll.user32
-            u32_h.GetParent.argtypes = [wintypes.HWND]
-            u32_h.GetParent.restype = wintypes.HWND
-            wid_h = int(target_w.winfo_id() or 0)
-            if wid_h <= 0:
-                return 0
-            par_h = int(u32_h.GetParent(wintypes.HWND(wid_h)) or 0)
-            return par_h if par_h > 0 else wid_h
-        except Exception:
-            return 0
+    _dwm_applied_once: list[bool] = [False]
 
-    def _apply_modern_rounded_chrome(target_w: tk.Toplevel, w_px: int, h_px: int, radius: int = 16) -> None:
-        """Win11 네이티브 DWM 둥근 모서리+그림자만 적용합니다 (SetWindowRgn·update_idletasks 재진입 제거로 마우스/커서 먹통 0%)."""
-        if sys.platform != "win32":
+    def _apply_modern_rounded_chrome_once(target_w: tk.Toplevel) -> None:
+        """최초 창 표시 직후 단 1회만 독립 WinDLL로 Win11 DWM 라운드를 적용합니다 (전역 user32 오염 0%)."""
+        if sys.platform != "win32" or _dwm_applied_once[0]:
             return
+        _dwm_applied_once[0] = True
         try:
-            hwnd_r = _get_top_hwnd_safe(target_w)
-            if hwnd_r <= 0:
+            wid_r = int(target_w.winfo_id() or 0)
+            if wid_r <= 0:
                 return
-            dwm = ctypes.windll.dwmapi
-            dwm.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
-            dwm.DwmSetWindowAttribute.restype = ctypes.c_long
-            # DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+            u32_local = ctypes.WinDLL("user32", use_last_error=True)
+            u32_local.GetParent.argtypes = [wintypes.HWND]
+            u32_local.GetParent.restype = wintypes.HWND
+            par_r = int(u32_local.GetParent(wintypes.HWND(wid_r)) or 0)
+            hwnd_r = par_r if par_r > 0 else wid_r
+            dwm_local = ctypes.WinDLL("dwmapi", use_last_error=True)
+            dwm_local.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+            dwm_local.DwmSetWindowAttribute.restype = ctypes.c_long
             pref = ctypes.c_int(2)
-            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd_r), 33, ctypes.byref(pref), ctypes.sizeof(pref))
-            # DWMWA_BORDER_COLOR = 34 (BGR: #1E3A4C -> 0x004C3A1E)
+            dwm_local.DwmSetWindowAttribute(wintypes.HWND(hwnd_r), 33, ctypes.byref(pref), ctypes.sizeof(pref))
             bcol = ctypes.c_uint32(0x004C3A1E)
-            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd_r), 34, ctypes.byref(bcol), ctypes.sizeof(bcol))
+            dwm_local.DwmSetWindowAttribute(wintypes.HWND(hwnd_r), 34, ctypes.byref(bcol), ctypes.sizeof(bcol))
         except Exception:
             pass
 
@@ -1191,13 +1181,25 @@ def build_ui2_search_window(
     toggle_mode_btn.bind("<Leave>", lambda _e: _draw_toggle_arrow(st_state["mode"] == "large", False))
     toggle_mode_btn.bind("<Button-1>", lambda _e: _toggle_window_mode())
 
-    # 둥근 느낌의 슬림 검색 입력 박스
+    # 둥근 느낌의 슬림 검색 입력 박스 (s_entry 위를 덮는 위젯 0개 · focus_force 데드락 0% 순정 구조)
     search_box = tk.Frame(hdr, bg="#152036", highlightbackground="#233554", highlightthickness=1, padx=8, pady=4)
     search_box.pack(side="left", fill="x", expand=True)
 
+    # s_entry 위를 절대 가리지 않도록 우측 끝에 보조 힌트로 배치 (글자 입력 시 즉시 숨김)
+    search_hint_lbl = tk.Label(
+        search_box,
+        text="파일명 · 내용 · 사진 검색",
+        fg="#475569",
+        bg="#152036",
+        font=("Malgun Gothic", 8),
+        cursor="xterm",
+    )
+    search_hint_lbl.pack(side="right", padx=(6, 0))
+    search_hint_lbl.bind("<Button-1>", lambda _e: s_entry.focus_set())
+
     s_entry = tk.Entry(
         search_box,
-        width=20,
+        width=18,
         fg="#F8FAFC",
         bg="#152036",
         insertbackground="#2DD4BF",
@@ -1209,67 +1211,19 @@ def build_ui2_search_window(
     if init_query:
         s_entry.insert(0, init_query)
 
-    def _activate_entry_focus(_e=None) -> None:
-        try:
-            _close_context_menu()
-        except Exception:
-            pass
-        try:
-            if sys.platform == "win32":
-                hwnd_f = _get_top_hwnd_safe(win)
-                if hwnd_f > 0:
-                    u32_f = ctypes.windll.user32
-                    u32_f.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
-                    u32_f.GetWindowLongW.restype = ctypes.c_long
-                    u32_f.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
-                    u32_f.SetWindowLongW.restype = ctypes.c_long
-                    u32_f.SetForegroundWindow.argtypes = [wintypes.HWND]
-                    u32_f.SetForegroundWindow.restype = wintypes.BOOL
-                    ex_f = u32_f.GetWindowLongW(wintypes.HWND(hwnd_f), -20)
-                    if ex_f & 0x08000000:  # WS_EX_NOACTIVATE 해제
-                        u32_f.SetWindowLongW(wintypes.HWND(hwnd_f), -20, ex_f & ~0x08000000)
-                    u32_f.SetForegroundWindow(wintypes.HWND(hwnd_f))
-            win.focus_force()
-            s_entry.focus_force()
-            s_entry.icursor(tk.END)
-        except Exception:
-            try:
-                s_entry.focus_set()
-            except Exception:
-                pass
-
-    # IME 조합을 전혀 방해하지 않으며 커서(x=0)를 가리지 않는 오버레이 플레이스홀더
-    search_placeholder = tk.Label(
-        search_box,
-        text="파일명 · 문서 내용 · 사진 설명으로 1초 검색...",
-        fg="#64748B",
-        bg="#152036",
-        font=("Malgun Gothic", 9),
-        cursor="xterm",
-    )
-
-    def _on_placeholder_click(_e=None) -> None:
-        try:
-            search_placeholder.place_forget()
-        except Exception:
-            pass
-        _activate_entry_focus()
-
-    search_placeholder.bind("<Button-1>", _on_placeholder_click)
-    search_box.bind("<Button-1>", _activate_entry_focus, add="+")
-    s_entry.bind("<Button-1>", _activate_entry_focus, add="+")
-
     def _sync_search_placeholder(cur_txt: str | None = None) -> None:
         try:
             txt_v = s_entry.get() if cur_txt is None else cur_txt
             if str(txt_v or "").strip():
-                search_placeholder.place_forget()
+                if search_hint_lbl.winfo_manager():
+                    search_hint_lbl.pack_forget()
             else:
-                search_placeholder.place(in_=s_entry, relx=0.0, rely=0.5, anchor="w", x=6)
+                if not search_hint_lbl.winfo_manager():
+                    search_hint_lbl.pack(side="right", padx=(6, 0), before=s_entry)
         except Exception:
             pass
 
-    s_entry.bind("<KeyPress>", lambda _e: search_placeholder.place_forget(), add="+")
+    s_entry.bind("<KeyPress>", lambda _e: search_hint_lbl.pack_forget(), add="+")
     _sync_search_placeholder(init_query)
 
     # 인-윈도우 다크 컨텍스트 메뉴 관리 (별도 Toplevel 사용 시 seq_paste_daemon 80ms lift 루프에 가려지는 버그 원천 제거)
@@ -1329,8 +1283,6 @@ def build_ui2_search_window(
         """귀신검색창 전용 다크 라운드 컨텍스트 메뉴 (파일 종류별 맞춤형 액션 제공)."""
         _close_context_menu()
         try:
-            if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
-                ui_dragging_ref[0] = True
             is_hovered[0] = True
             opened_at[0] = time.time()
 
@@ -1751,7 +1703,7 @@ def build_ui2_search_window(
         if activate:
             was_mouse_down[0] = True
         apply_win_topmost(win, tx, ty, rw_t, rh_t, activate=activate)
-        _apply_modern_rounded_chrome(win, rw_t, rh_t, radius=16)
+        _apply_modern_rounded_chrome_once(win)
         if activate:
             try:
                 s_entry.focus_force()
@@ -1776,7 +1728,7 @@ def build_ui2_search_window(
                 ui_dragging_ref[0] = True
             wx, wy = int(win.winfo_x()), int(win.winfo_y())
             ww, wh = max(500, int(win.winfo_width() or 520)), max(62, int(win.winfo_height() or 330))
-            hwnd_rsz = _get_top_hwnd_safe(win)
+            hwnd_rsz = 0
             # [드드드득 울림 0% 근본 해결]: 드래그 도중 무거운 내부 그리드(outer) 레이아웃 재계산을 일시 분리하고
             # 가벼운 단일 다크 오버레이 프레임만 표시하여 120fps 무떨림 리사이즈 수행!
             try:
@@ -1931,7 +1883,7 @@ def build_ui2_search_window(
             _drag_state["dy"] = int(event.y_root) - wy
             _drag_state["w"] = ww
             _drag_state["h"] = wh
-            _drag_state["hwnd"] = _get_top_hwnd_safe(win)
+            _drag_state["hwnd"] = 0
         except Exception:
             pass
 
@@ -3510,10 +3462,6 @@ def build_ui2_search_window(
     _render_search_results()
     _resize_for_stage(activate=True)
     st_state["initial_mapped"] = True
-    try:
-        win.after(15, _activate_entry_focus)
-    except Exception:
-        pass
     # 소환 직전 사용자가 설정해 둔 키보드 한/영 상태를 검색 입력창에 즉시 동기화 (영타 강제 초기화 차단)
     _want_ime_kor = get_target_ime_korean() if callable(get_target_ime_korean) else None
     if _want_ime_kor is not None:

@@ -1938,7 +1938,7 @@ def resolve_summon_window_ui_routing(
 GHOST_SEARCH_WINDOW_STAGE_SIZES: dict[str, tuple[int, int]] = {
     "small": (520, 380),    # 소형: 기본 미니 탐색기 (문서 1개 빠르게 찾아 Enter 주입)
     "medium": (960, 640),   # 중형: 일반 탐색기 크기 (사진 + 우측 OCR 텍스트/단어칩 또는 문서 본문 미리보기 황금 사이즈)
-    "large": (1440, 900),   # 대형: [🖼️ 갤러리로 펼쳐보기] 주소창 없는 프레임리스 전용 앱 창 (얼굴 인식키 & 가족방 직결)
+    "large": (900, 580),    # 확대: 탐색기보다 살짝 큰 컴팩트 중간 사이즈 (8방향 테두리·모서리 자유 크기 조절 지원)
 }
 
 
@@ -2197,8 +2197,8 @@ def _prompt_opt_in_trial_tk(feature_label: str = "고급 초능력") -> bool:
             f"🎁 [{feature_label}] 기능은 유료 티어 초능력입니다.\n"
             f"오늘부터 30일 무제한 무료체험을 지금 시작할까요?\n\n"
             f"• 카드 등록 0% · 자동 결제 0%로 30일간 횟수 제한 없이 무제한 이용\n"
-            f"• 30일이 지나면 유료 도구만 조용히 잠기며(🔒),\n"
-            f"  무료 기본기(자동 한영·순차복붙·[1]다림질·상용구·압축)는 평생 0원입니다.\n\n"
+            f"• 30일이 지나면 유료 기능만 조용히 비활성화되며,\n"
+            f"  무료 기본기(내 PC 1초 귀신검색 · PC 손보기 · 사진 공유 · 1초 압축)는 평생 무료입니다.\n\n"
             f"[예(Y)] 지금 30일 무료체험 시작   /   [아니요(N)] 나중에 시작"
         )
         # MB_YESNO (0x04) | MB_ICONINFORMATION (0x40) | MB_SETFOREGROUND (0x10000) | MB_TOPMOST (0x40000) -> IDYES == 6
@@ -6058,9 +6058,9 @@ def _toast_worker() -> None:
                     elif message.startswith("__UI3_OCR__|"):
                         img_arg = message.split("|", 1)[1] if "|" in message else ""
                         _close_win()
-                        ok_ocr, ocr_msg = check_feature_quota_allowed("ui3_photo_ocr", interactive_opt_in=True)
+                        ok_ocr, ocr_msg = check_feature_quota_allowed("ui3_photo_ocr", interactive_opt_in=False)
                         if not ok_ocr:
-                            _toast_queue.put((ocr_msg, 3200))
+                            _toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2600))
                             _toast_event.set()
                             return
                         complete_feature_action_success("ui3_photo_ocr")
@@ -11000,25 +11000,8 @@ def main(in_process: bool = False) -> None:
                         fg_chk = root_under_chk
             proc_chk = _get_process_name_from_hwnd(fg_chk).lower() if fg_chk else ""
             cls_chk = _get_win_class_only(fg_chk) if fg_chk else ""
-            # [기획서·기능명세서 확정 규칙 ③]: 화면 캡처(Win+Shift+S 등) 직후 15초 내 최초 1회 소환 시 📝 사진·표 OCR 창(UI ③) 직행!
-            if recent_images and last_image_ts > last_consumed_image_ts and last_image_ts > last_copy_ts and (now_s - last_image_ts) <= 15.0:
-                last_consumed_image_ts = last_image_ts
-                _IS_INPUT_SUMMON_CONTEXT = bool(
-                    proc_chk not in ("explorer.exe", "python.exe", "pythonw.exe", "")
-                    and cls_chk not in ("Progman", "WorkerW", "Shell_TrayWnd", "CabinetWClass", "ExploreWClass")
-                )
-                if proc_chk not in ("python.exe", "pythonw.exe"):
-                    _capture_target_hwnd()
-                play_baby_ghost_sound(mode="summon")
-                record_feature_telemetry("ctrl0_summon_bar")
-                disarm_sub_hotkeys()
-                _LAST_UI_OPENED_TS = time.time()
-                _log_seq_diag(
-                    "SUMMON_OPEN_UI3_RECENT_SHOT",
-                    f"src={source} fg_proc={proc_chk} age={now_s - last_image_ts:.2f}s",
-                )
-                show_ghost_toast("__UI3_OCR__|", duration_ms=8000)
-                return
+            # [2026-12-01 멀린님 확정]: 화면 캡처 직후 Ctrl+0 호출 시 유료 OCR·30일 체험 팝업으로 강제 납치하지 않고
+            # 항상 귀검창(UI ②)을 정상 오픈합니다. (OCR은 Pro 구독자가 우클릭 메뉴에서 직접 실행)
             sel_file_for_ui2 = ""
             if (proc_chk == "explorer.exe" and cls_chk in ("CabinetWClass", "ExploreWClass")) or cls_chk in ("Progman", "WorkerW"):
                 try:
@@ -11145,12 +11128,7 @@ def main(in_process: bool = False) -> None:
         elif recent_unpasted:
             last_summon_raw_clip = recent_unpasted[-1]
 
-        # [분기 1: 1회성 스샷 팝업] 방금(15초 이내) 스샷을 찍은 직후 최초 1회 소환 시에만 [창 UI ③ 사진·OCR 공간이동창] 직행!
-        if recent_images and last_image_ts > last_consumed_image_ts and last_image_ts > last_copy_ts and (now_s - last_image_ts) <= 15.0:
-            last_consumed_image_ts = last_image_ts
-            disarm_sub_hotkeys()
-            show_ghost_toast("__UI3_OCR__|", duration_ms=8000)
-            return
+        # [2026-12-01 멀린님 확정]: 스샷 직후 15초 내 강제 OCR·체험 팝업 납치 비활성화
 
         # [분기 2: 빈 곳 / 탐색기]
         # - 압축 파일(.zip/.7z 등) 선택 시 ➔ [창 UI ④ 스마트 압축 해제창] 직행!
@@ -11782,9 +11760,9 @@ def main(in_process: bool = False) -> None:
                                 or "/s:/" in norm_lbl_fp
                             )
                             if not is_s_drive_lbl:
-                                allowed, q_msg = check_feature_quota_allowed("feat_ghost_labeler", interactive_opt_in=True)
+                                allowed, q_msg = check_feature_quota_allowed("feat_ghost_labeler", interactive_opt_in=False)
                                 if not allowed:
-                                    show_ghost_toast(q_msg, duration_ms=3200)
+                                    show_ghost_toast("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", duration_ms=2600)
                                     continue
                             superpower_9_image_or_pdf_file(
                                 recent_images,
