@@ -85,16 +85,20 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 13:01 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 13:34 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
-  - **데스크톱 Z-코어**: **`v2.15.9`** (클러스터 최신 동기화)
+  - **데스크톱 Z-코어**: **`v2.15.39`** (클러스터 최신 동기화)
   - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료
-  - **모바일 양대 스토어**: **`v1.0.132 (132)`** 기준 동기화 유지
+  - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-ed4c` 2차 재테스트 (`연사·연관 스트립 내 S: 드라이브 이미지 403 깨짐 및 미존재 유령 사진 잔존`) 근본 해결**
+1. **노션 카드 `429f9ffd-806a` (`귀신검색창 검색어 외의 파일들도 뜨는 오류 2` — `"웃는 사진"`·`"주차장 기둥 번호..."`·`"안경 vs 썬글라스"` 구분·허위 연사 배지) 근본 해결**
+   - **원인**: ① 2025 합성 샘플(`PET_20250610_1091.jpg`)과 2024 실코퍼스(`1721441387545.jpg` 노을 바다 실루엣) 간 `clusterId: 201` 네임스페이스 충돌 + `PhotoDetailModal.tsx` `resolvedBurstPhotos`의 무조건적 `clusterId` 묶음 폴백으로 무관한 강아지·바다 사진이 `연사 2장`으로 병합, ② `"웃는 사진"`에서 입 다문 은은한/무표정성 미소 캡션·반려견 사진·바다 실루엣이 허용됨, ③ `koreanPhotoOntology.json` `place.parking_pillar` 및 `CONCEPT_SIBLING_BUCKETS`가 `'주차장'`과 `'기둥'`을 동의어로 뭉개고 정적 코퍼스의 구 `ontologyCaptionTags`에 `'주차장'`이 역상속된 데다 다중 절 질의에서 `isStaticCap` 벡터 우회가 열려 리조트 석조 기둥(`20240721_123014.jpg`) 혼입, ④ `clothing.eyewear` 단일 노드가 `'안경'`(투명 알)·`'선글라스'`(색 알)·`'물안경'`을 하나로 묶어 구분 불가.
+   - **해결**: ① `PhotoDetailModal.tsx` 허위 `clusterId` 연사 폴백 제거(실제 `selectedBurstGroup`·`duplicateGroups`만 연사 표시) + `aiPhotoFaceEngine.ts` 합성 샘플 `clusterId` 네임스페이스 분리(`100000+`) 및 동일 촬영일 조건 추가, ② `"웃는 사진"`에서 비동물 질의 시 반려견 제외·입 다문 은은한/무표정성 미소 캡션 배제·해변/풍경 대조 비전 마진 상향(`getContrastiveNonSmileAnchorVecs`), ③ 온톨로지 `place.parking_pillar`에서 단독 `'기둥'` 분리 + `sanitizeStaticCorpusOntologyTags` 오염 태그 정화 + 다중 절/정식 적중 존재 시 정적 코퍼스 무적중 벡터 우회 차단으로 실제 주차장 기둥·영수증만 100% 반환, ④ 온톨로지 `clothing.sunglasses`·`clothing.eyeglasses`·`clothing.goggles` 3분할 + `'안경'` 부분문자열 착시 차단(`물안경/보안경/망원경`) + `getContrastiveEyewearAnchorVecs` 대조 검증으로 투명 알 `'안경'`과 색이 들어간 `'선글라스/썬글라스'` 정밀 분리 완료.
+
+2. **노션 카드 `429f9ffd-ed4c` 2차 재테스트 (`연사·연관 스트립 내 S: 드라이브 이미지 403 깨짐 및 미존재 유령 사진 잔존`) 근본 해결**
    - **원인**: ① `S:\` 가상드라이브(`AppData\Local\Merlin\업무공유폴더_S` 마운트)의 사진(`캡처.JPG`, `캡처2.JPG`, `캡처3.JPG`)이 `/__photos/file` 호출 시 `resolve()` 경로의 `\appdata\local\` 가드에 걸려 403 반환, ② 디스크에서 삭제·이동된 과거 캐시 항목이나 미고정 클라우드 0바이트 플레이스홀더가 모든 URL 재시도 실패 후에도 연사 비교(`#1`)·하단 연관 스트립·검색 목록에 검은 깨진 박스로 잔존.
    - **해결**: ① `zCoreBridge.ts`에 `extractWorkSDriveRelPath`·`resolveWorkSDriveDownloadUrl`·`handleLocalPhotoImgError` SSOT를 구축해 `S:\` 사진을 `/__work/download?relPath=...&inline=1` 직통 서빙으로 연결(`aiPhotoFaceEngine.ts`, `PhotoDetailModal.tsx`, `Stage1MinimalSearchPreview.tsx`), ② `searchSlice.ts`에 `pruneUnreachableLocalPhoto`(Z-코어 정상 연결 상태에서만 동작, 자가 업데이트 유예 구간 제외)를 신설해 실물이 존재하지 않는 유령 사진을 `photos`·`duplicateGroups`·`searchResults`·세션 스냅샷에서 즉시 자동 정화.
 
@@ -169,7 +173,7 @@
    - **Android / iOS 양방향 OS 1탭 통일 (`v1.0.142`)**:
      - Android: 상단 빠른 설정 타일 `[PC에서 가져오기]`(`GhostiPcClipboardTileService`) + `[PC로 보내기]`(`GhostiSendToPcTileService`) + 0ms 투명 브릿지(`GhostiClipboardReadBridgeActivity`) + 앱 내 2열 그리드 원탭 타일 추가 버튼.
      - iOS: `[공유... ➔ 귀신같이]`(폰➔PC 글자·사진 무화면 직송) 및 `[📱 폰으로 보내기]` 알림 `[📋 복사]`(PC➔폰) 정식 지원. 제어센터 단축어(`AppIntents`)는 Apple OS 백그라운드 클립보드 차단 정책으로 홀딩(**향후 재논의 필요**) 및 등록 제거 완료.
-     - P2P 백업 터널: `cloudflared.exe`를 Z-코어(`_internal/bin/cloudflared.exe`)에 기본 내장하여 0초 즉시 `*.trycloudflare.com`(50MB+ 대용량 무제한) 1순위 개통 + 외부 `/health` 엣지 워밍업 + 서버 터널 캐시 0ms + 모바일 3회 자동 재시도 적용 *(OpenSSH `*.lhr.life`는 500KB+ POST 타임아웃 한계로 `cloudflared` 차단·429 비상 폴백 전용)*.
+     - P2P 백업 터널: `cloudflared.exe`를 Z-코어(`_internal/bin/cloudflared.exe`)에 기본 내장하여 0초 즉시 `*.trycloudflare.com` 1순위 개통 ➔ 사무실 공유 IP `HTTP 429` 시 2순위 `os.sundreamer.app/api/p2p-pipe/<pipeId>` 무저장(RAM) WebSocket 스트림 파이프(`0.3초` 연결 · `2.5MB+` 무제한 · 서버 저장 `0 Byte`) 자동 폴백 + 서버 터널 캐시 `0ms` + 모바일 3회 자동 재시도 적용 *(구 `localhost.run` OpenSSH `4KB/s` 폴백 전면 폐기)*.
    - **기획서 로그인 선행 원칙 정정 (`eebbd68c`)**: `docs/귀신같이_기획서.md` L60·L184·L201을 현행 확정 스펙(비로그인 시 웹 샘플 구경·사진 공유방 초대 링크 읽기 구경만 허용 / 내 PC 연결·Z-코어 설치부터 로그인 필수)으로 정정.
 3. **`4. 내 기기 통합` 구버전 클라우드(`mirror_blobs` · `shadow_catalog`) 전면 제거 & 100% Zero-Cloud Z-코어 직통 터널 전환 (`98c679d3`~`47b8e0bd`, `Z-Core v2.14.41`) (2026-11-30)**
    - `plugin_paid_sync_ghostwin.py` · `merlin_z_core_daemon.py`(`v2.14.41` GitHub Releases 업로드)에 `POST /__sync/tunnel` · `/__sync/catalog-exchange` · `/__sync/push-original`(`X-Ghosti-Device-Key` 256-bit) 구축.
@@ -193,14 +197,17 @@
 
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 1PC 1업무방 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-01 11:55 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 13:40 (KST · 운영 중)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.14.83`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.155 (155)`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.15.49`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.156 (156)`**
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
-0. **비방장 `WORK_SNAPSHOT` 오염 차단 · 팀원 PC 브라우저 종료 시 무인 `S:\` 전수 미러링 · Google Drive 가상드라이브 윈도우 휴지통 이동 · `Ctrl+0`/탐색기 3버튼 충돌 토스트 연결 & 첫 진입 로딩 가속 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.14.83`, 앱 `v1.0.155`)**
+0. **구 무료 SSH 터널(`4 KB/sec` 업로드 스로틀링) 전면 폐기 ➔ `os.sundreamer.app` 무저장(RAM) WebSocket 스트림 파이프 정공법 구축 (`429f9ffd-2c1d-8076-9d88-f36551d327f2`, `Z-Core v2.15.49`, 멀린님 승인)**
+   - **실측 포렌식 원인**: 사무실 공유 공인 IP(`1~6호컴` 공유)에서 무계정 `trycloudflare.com`이 `HTTP 429`로 차단되어 구 무료 SSH 터널로 넘어갈 때, `GET /health`는 `200 OK`로 통과해 워밍업을 속이면서 `POST` 본문은 첫 `8KB` 이후 `2.0초당 8KB(4 KB/sec)`로 강제 스로틀링되어 `5. 업무 공유(S:)` LTE 모바일 업로드 및 `4. 내 기기 통합` 사진 백업이 타임아웃 실패함을 바이트 단위로 실측 확인.
+   - **해결 정공법**: 구 무료 SSH 터널을 전 레이어에서 영구 폐기하고, **1순위 `cloudflared.exe(*.trycloudflare.com)` ➔ 공유 IP `HTTP 429` 차단 시 2순위 `os.sundreamer.app` 무저장(RAM, 서버 디스크·DB 파일 저장 `0 Byte`) RFC 6455 바이너리 WebSocket 멀티플렉스 파이프(`wss://os.sundreamer.app/api/p2p-pipe-ws` ↔ `https://os.sundreamer.app/api/p2p-pipe/p_<28hex>`, 자기검증 256-bit `secret` 파생 고정 주소)**로 `0.3초` 자동 연결되도록 구현(`plugin_paid_work_sdrive.py` · `merlin_z_core_daemon.py` · `workAndDeviceBridgeOps.mjs` · `workRoomSyncService.ts` 첫 시도 직행 전송).
+1. **비방장 `WORK_SNAPSHOT` 오염 차단 · 팀원 PC 브라우저 종료 시 무인 `S:\` 전수 미러링 · Google Drive 가상드라이브 윈도우 휴지통 이동 · `Ctrl+0`/탐색기 3버튼 충돌 토스트 연결 & 첫 진입 로딩 가속 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.14.83`, 앱 `v1.0.155`)**
    - **원인 1 (모바일 앱·방장 화면 파일 1개만 표시 & 2호컴 `S:\` 누락)**: `workRoomSyncService.ts`의 `REQUEST_WORK_SNAPSHOT`·`SUBSCRIBED`·`WorkLoungeB2BHub.tsx`의 `syncRealWorkFiles`에서 초대 팀원 PC(2호컴)도 자기 로컬 일부 파일 목록을 `WORK_SNAPSHOT`으로 방 전체에 브로드캐스트해 모바일 앱과 방장 캐시를 덮어쓰고 있었으며, 과거 상호 초대 테스트 방이 있는 방장 계정이 초기 로딩 시 초대방으로 오진입하던 레이스 확인 ➔ 오직 정본 방장 PC(`role === 'host'`)만 `WORK_SNAPSHOT`을 송신/수신 인정하고, 방장 해금 방(`hostedRoom.ownerUnlocked`) 최우선 고정 및 초대 수락 팀원 PC 캐시 단일화(`clearCachedMyWorkRoomMeta`), 팀원 Z-코어 자체 백그라운드 4.2초 무인 전수 미러링(`_autonomous_peer_mirror_sync_tick` + `work_resolve_tunnel_by_key` 서버 파일 저장 0 Byte)으로 브라우저 ON/OFF 무관 2호컴 탐색기 `S:\` 100% 일치 보장.
    - **원인 2 (방장 Google Drive `G:\` 폴더 `[휴지통으로 이동]` 시 탐색기 잔존)**: Google Drive 가상드라이브는 볼륨 자체 `$Recycle.Bin`이 없어 직접 `SHFileOperationW(ALLOWUNDO | WANTNUKEWARNING)`가 거부되고 프론트엔드가 성공 확인 전 선제 제거해 불일치 발생 ➔ 로컬 `C:\` 스테이징 경로로 실물 사본을 먼저 윈도우 `[휴지통]`에 안전 격리한 것이 검증된 직후에만 가상드라이브 원본을 제거하고, UI도 실제 삭제 성공 확인 후에만 목록 제거·전파하도록 원자화.
    - **원인 3 (`Ctrl+0` 귀신검색창·탐색기 3버튼 토스트 미작동 & 첫 진입 지연)**: 별도 프로세스인 `ghost_search_window_ui2.py`가 `127.0.0.1:5199/__work/check-open-conflict`를 호출하지 않았고 잠금 소유자 필터가 표시명 문자열 비교(`!= my_cur_nick`)라 동명이인 잠금이 누락됨 ➔ `ghost_search_window_ui2.py`·`merlin_z_core_os.py` 직결 + 고유 `peerId`(`excludePeerId`) 기준 구분 + 탐색기 감시 `0.6초` 단축으로 `[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]` 3버튼 토스트 즉시 표시, `/__work/files?lite=1`(목록 인라인 이미지 Base64 생략·미리보기 클릭 시 직통 스트리밍)로 모바일·웹 첫 진입 응답을 대폭 단축.

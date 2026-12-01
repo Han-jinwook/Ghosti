@@ -2043,23 +2043,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   // 2) 이 방 번호의 방장 PC 직통 HTTPS 터널로 전송 (Zero-Cloud · 서버 파일 저장 0 Byte 100% 준수)
   if (shouldUseTunnel) {
     const attempts: Array<Record<string, unknown>> = [];
-    const probeTunnelAliveFast = async (ep: HostTunnelSession): Promise<boolean> => {
-      try {
-        const pRes = await fetchWithTimeout(
-          withWorkRoomQuery(`${ep.tunnelUrl}/__work/locks`, ep.roomId),
-          {
-            method: 'GET',
-            headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
-          },
-          2000
-        );
-        return pRes.ok;
-      } catch {
-        return false;
-      }
-    };
-
-    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string, timeoutMs = 14000) => {
+    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string, timeoutMs = 22000) => {
       const t0 = Date.now();
       let tunnelHost = '';
       try {
@@ -2113,37 +2097,19 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       }
     };
 
-    let activeEp: HostTunnelSession | null = tunnel;
-    const firstTunnelUrl = activeEp?.tunnelUrl || '';
+    const activeEp: HostTunnelSession | null = tunnel;
     if (activeEp) {
-      const isFirstTunnelAlive = await probeTunnelAliveFast(activeEp);
-      if (isFirstTunnelAlive) {
-        const pushed = await pushToTunnel(activeEp, `first:${tunnelSource}`, 14000);
-        if (pushed) {
-          if (roomId) void notifyWorkRoomSyncSignal(roomId, 'file_uploaded', pushed.relPath || resolvedRelPath);
-          return {
-            ...(localResult?.ok ? localResult : pushed),
-            stagedDoc: buildOptimisticUploadedDoc(),
-          };
-        }
-      } else {
-        attempts.push({
-          attempt: `probe:${tunnelSource}`,
-          tunnelHost: (() => {
-            try {
-              return new URL(activeEp!.tunnelUrl).host;
-            } catch {
-              return activeEp!.tunnelUrl.slice(0, 60);
-            }
-          })(),
-          sessionRoomId: activeEp.roomId,
-          httpStatus: 0,
-          networkError: 'PROBE_FAILED_502_OR_DEAD',
-        });
+      const pushed = await pushToTunnel(activeEp, `first:${tunnelSource}`, 22000);
+      if (pushed) {
+        if (roomId) void notifyWorkRoomSyncSignal(roomId, 'file_uploaded', pushed.relPath || resolvedRelPath);
+        return {
+          ...(localResult?.ok ? localResult : pushed),
+          stagedDoc: buildOptimisticUploadedDoc(),
+        };
       }
     }
 
-    // 터널 도메인 회전(95초 주기) 찰나일 때 0 Byte 신호로 방장 PC의 최신 직통 터널 주소 갱신을 즉시 깨운 뒤 재전송
+    // 일시적 네트워크 전환 또는 방장 PC 재접속 찰나일 때 0 Byte 신호로 최신 직통 터널·파이프 상태를 즉시 조회한 뒤 재전송
     if (roomId) {
       const signaled = await notifyWorkRoomSyncSignal(roomId, 'request_fresh_tunnel');
       if (signaled.hostTunnel?.tunnelUrl) {
@@ -2151,21 +2117,17 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       }
     }
     for (let retryIdx = 1; retryIdx <= 3; retryIdx += 1) {
-      await new Promise((r) => setTimeout(r, retryIdx === 1 ? 800 : 1300));
+      await new Promise((r) => setTimeout(r, retryIdx === 1 ? 700 : 1200));
       const refreshed = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
       const freshEp = refreshed.session || activeEp;
       if (freshEp) {
-        const isAliveNow =
-          freshEp.tunnelUrl !== firstTunnelUrl ? await probeTunnelAliveFast(freshEp) : retryIdx === 3;
-        if (isAliveNow) {
-          const retried = await pushToTunnel(freshEp, `retry_${retryIdx}:server`, 16000);
-          if (retried) {
-            if (roomId) void notifyWorkRoomSyncSignal(roomId, 'file_uploaded', retried.relPath || resolvedRelPath);
-            return {
-              ...(localResult?.ok ? localResult : retried),
-              stagedDoc: buildOptimisticUploadedDoc(),
-            };
-          }
+        const retried = await pushToTunnel(freshEp, `retry_${retryIdx}:server`, 22000);
+        if (retried) {
+          if (roomId) void notifyWorkRoomSyncSignal(roomId, 'file_uploaded', retried.relPath || resolvedRelPath);
+          return {
+            ...(localResult?.ok ? localResult : retried),
+            stagedDoc: buildOptimisticUploadedDoc(),
+          };
         }
       }
     }
@@ -2389,7 +2351,7 @@ export async function ensureLocalHostOutboundTunnelAndRegister(
       await pollLocalTunnelUntilReady(15);
     }
 
-    // 구버전 Z-코어에서도 localhost.run 도메인 회전(502 Bad Gateway)을 방장 브라우저가 즉시 감지해 새 터널로 자가 교체
+    // 외부 직통 터널·무저장 파이프 불응(502 Bad Gateway 등) 시 방장 브라우저가 즉시 감지해 새 연결로 자가 복구
     const nowMs = Date.now();
     if (
       tunnelUrl &&

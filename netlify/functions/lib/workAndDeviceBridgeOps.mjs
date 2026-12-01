@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 const WORK_BUCKET = 'ghosti-work-vault';
 const DEVICE_BUCKET = 'ghosti-device-vault';
 const ALLOWED_WORK_TUNNEL_URL_RE =
-  /^https:\/\/(?:[a-z0-9-]+\.trycloudflare\.com|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:lhr\.life|lhr\.domains))$/i;
+  /^https:\/\/(?:[a-z0-9-]+\.trycloudflare\.com|(?:os\.sundreamer\.app|merlinfamilyos\.onrender\.com)\/api\/p2p-pipe\/p_[a-f0-9]{28})$/i;
 
 let bucketsEnsured = false;
 
@@ -59,10 +59,12 @@ function getStorageJsonCacheTtlMs(objectPath) {
     p.endsWith('clipboard_mailbox_v1.json') ||
     p.endsWith('phone_push_inbox_v1.json') ||
     p.endsWith('direct_photo_drops_v1.json') ||
-    p.endsWith('p2p_sync_tunnel_v1.json')
+    p.endsWith('p2p_sync_tunnel_v1.json') ||
+    p.endsWith('p2p_state_v2.json') ||
+    p.endsWith('tombstones_v1.json')
   ) {
-    // 실시간 클립보드·푸시·직송 사진·P2P 터널 주소는 PC(등록)와 모바일(조회)이 서로 다른 서버리스 컨테이너에
-    // 라우팅될 때 옛날 주소를 반환하는 스테일 캐시(Stale Cache) 현상을 0%로 차단하기 위해 항상 최신 Storage 원본을 읽습니다.
+    // 실시간 클립보드·푸시·직송 사진·내 기기 통합 및 업무 공유(S:) P2P 터널 주소·삭제 원장은 PC(등록)와 모바일(조회)이
+    // 서로 다른 서버리스 컨테이너에 라우팅될 때 옛날 주소를 반환하는 스테일 캐시(Stale Cache) 현상을 0%로 차단합니다.
     return 0;
   }
   return 10_000;
@@ -4202,7 +4204,7 @@ export async function handleAuthedWorkAndDeviceAction({
     const hostDeviceName = String(body.deviceName || actorNick || '내 PC').trim().slice(0, 48);
     const requestedStrategy = body.requestedStrategy === 'mirror' ? 'mirror' : body.requestedStrategy === 'shadow' ? 'shadow' : undefined;
     const triggerRemoteBackupAtMs = Number(body.triggerRemoteBackupAtMs || 0) || undefined;
-    if (!tunnelUrl || !/^https:\/\/[a-z0-9.-]+\.(trycloudflare\.com|lhr\.life|lhr\.domains)$/i.test(tunnelUrl)) {
+    if (!tunnelUrl || !ALLOWED_WORK_TUNNEL_URL_RE.test(tunnelUrl)) {
       return { status: 400, body: { ok: false, reason: 'INVALID_TUNNEL_URL' } };
     }
     if (!deviceTunnelKey || deviceTunnelKey.length < 16) {
@@ -5220,7 +5222,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!access.ok) {
       return { status: 403, body: { ok: false, reason: 'FORBIDDEN' } };
     }
-    if (!tunnelUrl || !/^https:\/\/[a-z0-9.-]+\.(trycloudflare\.com|lhr\.life|lhr\.domains)$/i.test(tunnelUrl)) {
+    if (!tunnelUrl || !ALLOWED_WORK_TUNNEL_URL_RE.test(tunnelUrl)) {
       return { status: 400, body: { ok: false, reason: 'INVALID_TUNNEL_URL' } };
     }
     if (!photoTunnelKey || photoTunnelKey.length < 16) {

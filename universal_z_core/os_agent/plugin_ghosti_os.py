@@ -6817,7 +6817,7 @@ def verify_photo_tunnel_access_key(provided: str) -> bool:
 
 
 def ensure_photo_room_outbound_tunnel(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """이미 구축된 듀얼 엔진 아웃바운드 HTTPS 직통 터널(*.trycloudflare.com + *.lhr.life 폴백)을
+    """듀얼 엔진 아웃바운드 HTTPS 직통 터널(*.trycloudflare.com + os.sundreamer.app 무저장 RAM 파이프 폴백)을
     사진 공유방 고화질 원본 스트리밍 용도로 재사용하여 터널 URL + 전용 키를 반환합니다."""
     photo_key = get_or_create_photo_tunnel_key()
     try:
@@ -6826,7 +6826,7 @@ def ensure_photo_room_outbound_tunnel(data: Dict[str, Any] | None = None) -> Dic
         st = _work_plugin.get_outbound_work_tunnel_status()
         url = str(st.get("tunnelUrl") or "").strip()
         if not url:
-            ensured = _work_plugin.ensure_outbound_work_tunnel({"force": False})
+            ensured = _work_plugin.ensure_outbound_work_tunnel({"force": False, "allowDeviceSync": True, "waitSeconds": 6})
             url = str(ensured.get("tunnelUrl") or "").strip()
             st = ensured
         if url:

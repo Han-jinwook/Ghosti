@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.15.39"
+CORE_VERSION = "2.15.49"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -652,15 +652,19 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Private-Network", "true")
 
     def _is_external_tunnel_request(self) -> bool:
-        """아웃바운드 터널(*.trycloudflare.com / *.lhr.life / CF-Connecting-IP / X-Forwarded-For)을 통해 외부에서 들어온 요청인지 판별합니다."""
+        """아웃바운드 터널(*.trycloudflare.com / os.sundreamer.app 무저장 RAM 파이프 / CF-Connecting-IP / X-Forwarded-For)을 통해 외부에서 들어온 요청인지 판별합니다."""
         host_hdr = (self.headers.get("Host") or "").strip().lower()
         if (
             ".trycloudflare.com" in host_hdr
-            or ".lhr.life" in host_hdr
-            or ".lhr.domains" in host_hdr
+            or "os.sundreamer.app" in host_hdr
+            or "merlinfamilyos.onrender.com" in host_hdr
         ):
             return True
-        if self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For"):
+        if (
+            self.headers.get("X-Merlin-P2P-Pipe")
+            or self.headers.get("CF-Connecting-IP")
+            or self.headers.get("X-Forwarded-For")
+        ):
             return True
         return False
 

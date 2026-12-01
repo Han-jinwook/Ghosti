@@ -21,6 +21,7 @@ import ctypes
 from datetime import datetime, timezone
 import hashlib
 import hmac
+import http.client
 import io
 import json
 import mimetypes
@@ -29,6 +30,9 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import socket
+import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -3763,6 +3767,7 @@ _TUNNEL_LOCK = threading.RLock()
 _TUNNEL_STATE: Dict[str, Any] = {
     "proc": None,
     "url": "",
+    "provider": "",
     "status": "idle",  # idle | downloading_binary | starting | connected | error | stopped
     "error": "",
     "startedAt": "",
@@ -3775,10 +3780,66 @@ _CLOUDFLARED_RELEASE_URL = (
     "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
 )
 _OUTBOUND_TUNNEL_URL_RE = re.compile(
-    r"(https://(?:[a-z0-9-]+\.trycloudflare\.com|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:lhr\.life|lhr\.domains)))",
+    r"(https://(?:[a-z0-9-]+\.trycloudflare\.com|(?:os\.sundreamer\.app|merlinfamilyos\.onrender\.com)/api/p2p-pipe/p_[a-f0-9]{28}))",
     re.IGNORECASE,
 )
 _TRYCLOUDFLARE_URL_RE = _OUTBOUND_TUNNEL_URL_RE
+_MERLINHUB_PIPE_ENDPOINTS: Tuple[Tuple[str, int, str], ...] = (
+    ("os.sundreamer.app", 443, "https://os.sundreamer.app/api/p2p-pipe"),
+    ("merlinfamilyos.onrender.com", 443, "https://merlinfamilyos.onrender.com/api/p2p-pipe"),
+)
+
+
+def _get_or_create_p2p_pipe_credentials() -> Tuple[str, str]:
+    """자기검증(Self-Authenticating) 256-bit 파이프 비밀키(secret)와 PC 고유 파이프 ID(p_<28자hex>)를 생성·영속화합니다."""
+    cfg = _load_sdrive_config()
+    secret = str(cfg.get("p2pPipeSecret") or "").strip().lower()
+    if not re.fullmatch(r"[a-f0-9]{64}", secret):
+        secret = secrets.token_hex(32)
+    pipe_id = "p_" + hashlib.sha256(secret.encode("utf-8")).hexdigest()[:28]
+    if cfg.get("p2pPipeSecret") != secret or cfg.get("p2pPipeId") != pipe_id:
+        _save_sdrive_config({"p2pPipeSecret": secret, "p2pPipeId": pipe_id})
+    return pipe_id, secret
+
+
+class _MerlinRamPipeHandle:
+    """subprocess.Popen 호환 핸들(.poll / .terminate / .kill / .wait) —
+    _TUNNEL_STATE['proc']에 단일 인터페이스로 등록되어 상태 조회·워치독·종료가 100% 일관되게 동작합니다."""
+
+    def __init__(self, sock: socket.socket, stop_ev: threading.Event) -> None:
+        self._sock = sock
+        self._stop_ev = stop_ev
+        self.pid = 0
+
+    def poll(self) -> Optional[int]:
+        return 0 if self._stop_ev.is_set() else None
+
+    def terminate(self) -> None:
+        self._stop_ev.set()
+        try:
+            self._sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+        try:
+            self._sock.close()
+        except Exception:
+            pass
+
+    def kill(self) -> None:
+        self.terminate()
+
+    def wait(self, timeout: float = 1.0) -> int:
+        self._stop_ev.wait(timeout=max(0.05, timeout))
+        return 0
+
+
+def _ws_xor_mask(data: bytes, mask4: bytes) -> bytes:
+    """RFC 6455 클라이언트 마스킹/언마스킹 — C 레벨 정수 XOR 연산으로 64KB 청크를 0.03ms에 처리합니다."""
+    n = len(data)
+    if n == 0:
+        return b""
+    pad = (mask4 * ((n // 4) + 1))[:n]
+    return (int.from_bytes(data, "big") ^ int.from_bytes(pad, "big")).to_bytes(n, "big")
 
 
 def get_or_create_work_access_key(rotate: bool = False) -> str:
@@ -3877,6 +3938,8 @@ def stop_outbound_work_tunnel() -> Dict[str, Any]:
         proc = _TUNNEL_STATE.get("proc")
         _TUNNEL_STATE["proc"] = None
         _TUNNEL_STATE["url"] = ""
+        _TUNNEL_STATE["provider"] = ""
+        _TUNNEL_STATE["allowDeviceSync"] = False
         _TUNNEL_STATE["status"] = "stopped"
     if proc is not None:
         try:
@@ -3903,6 +3966,7 @@ def get_outbound_work_tunnel_status() -> Dict[str, Any]:
         proc = _TUNNEL_STATE.get("proc")
         alive = proc is not None and (proc.poll() is None)
         url = str(_TUNNEL_STATE.get("url") or "") if alive else ""
+        provider = str(_TUNNEL_STATE.get("provider") or "") if alive else ""
         status = str(_TUNNEL_STATE.get("status") or "idle")
         starting_mono = float(_TUNNEL_STATE.get("startingMono") or 0.0)
         in_startup_grace = status in ("starting", "downloading_binary") and (now_mono - starting_mono) < 22.0
@@ -3910,12 +3974,14 @@ def get_outbound_work_tunnel_status() -> Dict[str, Any]:
             status = "stopped"
             _TUNNEL_STATE["status"] = status
             _TUNNEL_STATE["url"] = ""
+            _TUNNEL_STATE["provider"] = ""
         err = str(_TUNNEL_STATE.get("error") or "")
     return {
         "ok": True,
         "status": status,
         "alive": alive,
         "tunnelUrl": url,
+        "provider": provider,
         "accessKey": access_key,
         "error": err,
         "isWorkHost": bool(cfg.get("isWorkHost")),
@@ -3926,7 +3992,7 @@ def get_outbound_work_tunnel_status() -> Dict[str, Any]:
 
 
 def _cleanup_orphan_cloudflared_processes(keep_pid: int = 0) -> None:
-    """이전 Z-코어 세션에서 종료되지 않고 남은 고아 cloudflared.exe / ssh(nokey@localhost.run) 프로세스를 정리해 중복 누수를 원천 차단합니다."""
+    """이전 Z-코어 세션에서 종료되지 않고 남은 고아 cloudflared.exe 등 외부 터널 프로세스를 정리해 중복 누수를 원천 차단합니다."""
     if os.name != "nt":
         return
     try:
@@ -3954,7 +4020,7 @@ _SERVER_BRIDGE_ENDPOINTS = (
 
 
 def _probe_external_tunnel_url_alive(tunnel_url: str, access_key: str = "", timeout_sec: float = 2.8) -> bool:
-    """방장 PC 외부 터널 URL(*.trycloudflare.com / *.lhr.life)이 실제로 HTTP 200 응답을 반환하는지 자가 진단합니다 (502 Bad Gateway 좀비 터널 감지)."""
+    """방장 PC 외부 터널 URL(*.trycloudflare.com / os.sundreamer.app 무저장 RAM 파이프)이 실제로 HTTP 200 응답을 반환하는지 자가 진단합니다."""
     clean_url = str(tunnel_url or "").strip().rstrip("/")
     if not clean_url or not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
         return False
@@ -3965,7 +4031,7 @@ def _probe_external_tunnel_url_alive(tunnel_url: str, access_key: str = "", time
             method="GET",
             headers={
                 "X-Ghosti-Work-Key": key,
-                "User-Agent": "MerlinZCoreTunnelProbe/2.14",
+                "User-Agent": "MerlinZCoreTunnelProbe/2.15",
                 "Cache-Control": "no-cache",
             },
         )
@@ -3980,7 +4046,7 @@ def _probe_external_tunnel_url_alive(tunnel_url: str, access_key: str = "", time
 
 
 def _notify_server_bridge_tunnel_url(tunnel_url: str, verify_edge_warmup: bool = False) -> bool:
-    """방장 PC의 Z-코어가 새 아웃바운드 터널 주소(*.trycloudflare.com / *.lhr.life)를 확보한 즉시,
+    """방장 PC의 Z-코어가 새 아웃바운드 터널 주소(*.trycloudflare.com / os.sundreamer.app 무저장 RAM 파이프)를 확보한 즉시,
     외부 엣지(/health 200 OK) 개통 워밍업을 검증한 뒤 브라우저 창 닫힘 여부와 무관하게 서버 중매 상태(p2p_state_v2.json)에 갱신합니다."""
     clean_url = str(tunnel_url or "").strip().rstrip("/")
     if not clean_url or not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
@@ -4124,15 +4190,473 @@ def _resolve_peer_tunnel_url_from_server_bridge(
     )
 
 
-def _find_windows_openssh_binary() -> Optional[str]:
-    which_ssh = shutil.which("ssh")
-    if which_ssh:
-        return which_ssh
-    if os.name == "nt":
-        cand = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "OpenSSH" / "ssh.exe"
-        if cand.is_file():
-            return str(cand)
-    return None
+_HOP_BY_HOP_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+}
+
+
+def _forward_piped_http_request(
+    req_id_b: bytes,
+    meta: Dict[str, Any],
+    body_bytes: bytes,
+    abort_ev: threading.Event,
+    ws_host: str,
+    send_pipe_frame_fn: Callable[[int, bytes, Optional[Dict[str, Any]], bytes], None],
+    req_sem: threading.Semaphore,
+    active_aborts: Dict[bytes, threading.Event],
+    aborts_lock: threading.Lock,
+) -> None:
+    """MerlinHub 무저장(RAM) WebSocket 파이프로 수신된 단일 HTTP 요청을 로컬 Z-Core(127.0.0.1:5199)로 전달하고,
+    응답 청크(최대 64KB)를 디스크 저장 0 Byte로 즉시 역스트리밍합니다."""
+    res_started = False
+    conn: Optional[http.client.HTTPConnection] = None
+    try:
+        with req_sem:
+            if abort_ev.is_set():
+                return
+            method = str(meta.get("method") or "GET").strip().upper() or "GET"
+            raw_path = str(meta.get("path") or "/").strip() or "/"
+            if not raw_path.startswith("/"):
+                raw_path = "/" + raw_path
+            in_headers = meta.get("headers") if isinstance(meta.get("headers"), dict) else {}
+            fwd_headers: Dict[str, str] = {}
+            xff_val = "p2p-pipe"
+            for hk, hv in in_headers.items():
+                if hv is None:
+                    continue
+                low_k = str(hk).strip().lower()
+                if not low_k or low_k in _HOP_BY_HOP_HEADERS or low_k in ("host", "content-length"):
+                    continue
+                if low_k == "x-forwarded-for":
+                    xff_val = str(hv).strip() or "p2p-pipe"
+                    continue
+                fwd_headers[str(hk).strip()] = str(hv)
+            fwd_headers["Host"] = ws_host
+            fwd_headers["X-Forwarded-For"] = xff_val
+            fwd_headers["X-Merlin-P2P-Pipe"] = "1"
+            fwd_headers["Connection"] = "close"
+            has_body = bool(body_bytes) or method in ("POST", "PUT", "PATCH")
+            if has_body:
+                fwd_headers["Content-Length"] = str(len(body_bytes))
+
+            conn = http.client.HTTPConnection("127.0.0.1", 5199, timeout=35.0)
+            conn.request(method, raw_path, body=body_bytes if has_body else None, headers=fwd_headers)
+            resp = conn.getresponse()
+            if abort_ev.is_set():
+                return
+            out_headers: Dict[str, str] = {}
+            for rk, rv in resp.getheaders():
+                low_rk = str(rk).strip().lower()
+                if not low_rk or low_rk in _HOP_BY_HOP_HEADERS:
+                    continue
+                out_headers[str(rk).strip()] = str(rv)
+            send_pipe_frame_fn(4, req_id_b, {"status": int(resp.status), "headers": out_headers}, b"")
+            res_started = True
+            while not abort_ev.is_set():
+                chunk = resp.read(131072)
+                if not chunk:
+                    break
+                send_pipe_frame_fn(5, req_id_b, None, chunk)
+            if not abort_ev.is_set():
+                send_pipe_frame_fn(6, req_id_b, None, b"")
+    except Exception as exc:
+        if not res_started and not abort_ev.is_set():
+            try:
+                err_raw = json.dumps(
+                    {"ok": False, "error": f"LOCAL_ZCORE_PIPE_ERROR: {exc}"},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                send_pipe_frame_fn(
+                    4,
+                    req_id_b,
+                    {
+                        "status": 502,
+                        "headers": {
+                            "Content-Type": "application/json; charset=utf-8",
+                            "Content-Length": str(len(err_raw)),
+                        },
+                    },
+                    b"",
+                )
+                send_pipe_frame_fn(5, req_id_b, None, err_raw)
+                send_pipe_frame_fn(6, req_id_b, None, b"")
+            except Exception:
+                pass
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        with aborts_lock:
+            active_aborts.pop(req_id_b, None)
+
+
+def _run_merlinhub_ram_pipe_single_session(
+    ws_host: str,
+    ws_port: int,
+    public_base_url: str,
+    use_tls: bool = True,
+    ws_path_prefix: str = "/api/p2p-pipe-ws",
+) -> Tuple[bool, str]:
+    """단일 MerlinHub 엔드포인트와 RFC 6455 바이너리 WebSocket 스트림 파이프를 수립하고 멀티플렉싱 루프를 수행합니다.
+    반환값: (ever_connected, last_error_str)"""
+    pipe_id, secret = _get_or_create_p2p_pipe_credentials()
+    public_url = f"{public_base_url.rstrip('/')}/{pipe_id}"
+    stop_ev = threading.Event()
+    send_lock = threading.Lock()
+    raw_sock: Optional[socket.socket] = None
+    ws_sock: Optional[socket.socket] = None
+    handle: Optional[_MerlinRamPipeHandle] = None
+    try:
+        raw_sock = socket.create_connection((ws_host, ws_port), timeout=10.0)
+        try:
+            raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            raw_sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1048576)
+            raw_sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1048576)
+        except Exception:
+            pass
+        if use_tls:
+            ssl_ctx = ssl.create_default_context()
+            ws_sock = ssl_ctx.wrap_socket(raw_sock, server_hostname=ws_host)
+        else:
+            ws_sock = raw_sock
+        ws_sock.settimeout(12.0)
+
+        ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+        expected_accept = base64.b64encode(
+            hashlib.sha1((ws_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+        ).decode("ascii")
+        host_hdr_val = ws_host if ws_port in (80, 443) else f"{ws_host}:{ws_port}"
+        upgrade_req = (
+            f"GET {ws_path_prefix}?pipeId={pipe_id}&secret={secret} HTTP/1.1\r\n"
+            f"Host: {host_hdr_val}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {ws_key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "Origin: https://sundreamer.app\r\n"
+            "User-Agent: MerlinZCoreRamPipe/2.15\r\n"
+            "\r\n"
+        ).encode("ascii")
+        ws_sock.sendall(upgrade_req)
+
+        hdr_buf = bytearray()
+        while b"\r\n\r\n" not in hdr_buf:
+            chunk_h = ws_sock.recv(4096)
+            if not chunk_h:
+                return False, "PIPE_HANDSHAKE_EOF"
+            hdr_buf.extend(chunk_h)
+            if len(hdr_buf) > 32768:
+                return False, "PIPE_HANDSHAKE_HEADER_OVERFLOW"
+
+        sep_idx = hdr_buf.index(b"\r\n\r\n")
+        raw_hdr_text = bytes(hdr_buf[:sep_idx]).decode("iso-8859-1", errors="replace")
+        recv_buf = bytearray(hdr_buf[sep_idx + 4 :])
+        lines_h = raw_hdr_text.split("\r\n")
+        status_line = lines_h[0] if lines_h else ""
+        if " 101 " not in status_line and not status_line.endswith(" 101"):
+            return False, f"PIPE_UPGRADE_REJECTED:{status_line[:80]}"
+        accept_val = ""
+        for lh in lines_h[1:]:
+            if ":" in lh:
+                hk, hv = lh.split(":", 1)
+                if hk.strip().lower() == "sec-websocket-accept":
+                    accept_val = hv.strip()
+                    break
+        if accept_val and accept_val != expected_accept:
+            return False, "PIPE_INVALID_ACCEPT_KEY"
+
+        ws_sock.settimeout(35.0)
+        handle = _MerlinRamPipeHandle(ws_sock, stop_ev)
+        with _TUNNEL_LOCK:
+            prev_url = str(_TUNNEL_STATE.get("url") or "")
+            _TUNNEL_STATE["proc"] = handle
+            _TUNNEL_STATE["url"] = public_url
+            _TUNNEL_STATE["provider"] = "merlinhub_ram_pipe"
+            _TUNNEL_STATE["status"] = "connected"
+            _TUNNEL_STATE["error"] = ""
+            _TUNNEL_STATE["startedAt"] = _iso_utc()
+            _TUNNEL_STATE["startingMono"] = time.monotonic()
+        _save_sdrive_config({"lastTunnelUrl": public_url, "lastTunnelProvider": "merlinhub_ram_pipe"})
+        if public_url != prev_url or True:
+            threading.Thread(
+                target=_notify_server_bridge_tunnel_url,
+                args=(public_url, True),
+                daemon=True,
+            ).start()
+
+        sock_ref = ws_sock
+
+        def _send_ws_frame(opcode: int, payload: bytes) -> None:
+            if stop_ev.is_set():
+                return
+            plen = len(payload)
+            b0 = 0x80 | (opcode & 0x0F)
+            if plen < 126:
+                hdr_b = struct.pack("!BB", b0, 0x80 | plen)
+            elif plen <= 65535:
+                hdr_b = struct.pack("!BBH", b0, 0x80 | 126, plen)
+            else:
+                hdr_b = struct.pack("!BBQ", b0, 0x80 | 127, plen)
+            mask4 = os.urandom(4)
+            masked_b = _ws_xor_mask(payload, mask4)
+            with send_lock:
+                sock_ref.sendall(hdr_b + mask4 + masked_b)
+
+        def _send_pipe_frame(
+            frame_type: int,
+            req_id_bytes: bytes,
+            meta_obj: Optional[Dict[str, Any]],
+            chunk_bytes: bytes = b"",
+        ) -> None:
+            req16 = req_id_bytes[:16].ljust(16, b"0")
+            meta_b = json.dumps(meta_obj, ensure_ascii=False).encode("utf-8") if meta_obj is not None else b""
+            frame_body = struct.pack("!B16sI", frame_type, req16, len(meta_b)) + meta_b + chunk_bytes
+            _send_ws_frame(0x2, frame_body)
+
+        last_rx_state = [time.monotonic()]
+
+        def _heartbeat_worker() -> None:
+            while not stop_ev.wait(22.0):
+                if (time.monotonic() - last_rx_state[0]) > 70.0:
+                    handle.terminate()
+                    break
+                try:
+                    _send_pipe_frame(9, b"0000000000000000", None, b"")
+                    _send_ws_frame(0x9, b"hb")
+                except Exception:
+                    handle.terminate()
+                    break
+
+        threading.Thread(target=_heartbeat_worker, name="ghosti-ram-pipe-hb", daemon=True).start()
+
+        req_sem = threading.Semaphore(12)
+        inflight: Dict[bytes, Dict[str, Any]] = {}
+        active_aborts: Dict[bytes, threading.Event] = {}
+        aborts_lock = threading.Lock()
+        frag_opcode = 0
+        frag_chunks: List[bytes] = []
+
+        while not stop_ev.is_set():
+            while True:
+                blen = len(recv_buf)
+                if blen < 2:
+                    break
+                b0 = recv_buf[0]
+                b1 = recv_buf[1]
+                fin = bool(b0 & 0x80)
+                opcode = b0 & 0x0F
+                masked = bool(b1 & 0x80)
+                plen = b1 & 0x7F
+                off = 2
+                if plen == 126:
+                    if blen < off + 2:
+                        break
+                    plen = struct.unpack_from("!H", recv_buf, off)[0]
+                    off += 2
+                elif plen == 127:
+                    if blen < off + 8:
+                        break
+                    plen = struct.unpack_from("!Q", recv_buf, off)[0]
+                    off += 8
+                if plen > 64 * 1024 * 1024:
+                    raise RuntimeError("WS_FRAME_EXCEEDS_64MB")
+                mask4_in = b""
+                if masked:
+                    if blen < off + 4:
+                        break
+                    mask4_in = bytes(recv_buf[off : off + 4])
+                    off += 4
+                if blen < off + plen:
+                    break
+                frame_data = bytes(recv_buf[off : off + plen])
+                del recv_buf[: off + plen]
+                if masked:
+                    frame_data = _ws_xor_mask(frame_data, mask4_in)
+                last_rx_state[0] = time.monotonic()
+
+                if opcode == 0x8:  # Close
+                    stop_ev.set()
+                    break
+                if opcode == 0x9:  # Ping -> Pong
+                    _send_ws_frame(0xA, frame_data[:125])
+                    continue
+                if opcode == 0xA:  # Pong
+                    continue
+
+                complete_msg: Optional[bytes] = None
+                msg_opcode = 0
+                if opcode in (0x1, 0x2):
+                    if fin:
+                        msg_opcode = opcode
+                        complete_msg = frame_data
+                    else:
+                        frag_opcode = opcode
+                        frag_chunks = [frame_data]
+                elif opcode == 0x0 and frag_opcode:
+                    frag_chunks.append(frame_data)
+                    if fin:
+                        msg_opcode = frag_opcode
+                        complete_msg = b"".join(frag_chunks)
+                        frag_opcode = 0
+                        frag_chunks = []
+
+                if complete_msg is None or msg_opcode != 0x2 or len(complete_msg) < 21:
+                    continue
+
+                f_type, r_id_b, m_len = struct.unpack_from("!B16sI", complete_msg, 0)
+                if 21 + m_len > len(complete_msg):
+                    continue
+                m_raw = complete_msg[21 : 21 + m_len]
+                c_payload = complete_msg[21 + m_len :]
+
+                if f_type == 9:  # HEARTBEAT
+                    continue
+                if f_type == 1:  # REQ_START
+                    now_ri = time.monotonic()
+                    if len(inflight) >= 32:
+                        stale_keys = [k for k, v in inflight.items() if (now_ri - float(v["t0"])) > 50.0]
+                        for sk in stale_keys:
+                            inflight.pop(sk, None)
+                    try:
+                        meta_parsed = json.loads(m_raw.decode("utf-8", errors="replace") or "{}")
+                    except Exception:
+                        meta_parsed = {}
+                    inflight[r_id_b] = {
+                        "meta": meta_parsed if isinstance(meta_parsed, dict) else {},
+                        "buf": bytearray(c_payload),
+                        "abort": threading.Event(),
+                        "t0": now_ri,
+                    }
+                elif f_type == 2:  # REQ_BODY_CHUNK
+                    ent = inflight.get(r_id_b)
+                    if ent is not None:
+                        buf_cur: bytearray = ent["buf"]
+                        if len(buf_cur) + len(c_payload) > 60 * 1024 * 1024:
+                            inflight.pop(r_id_b, None)
+                            err_413 = b'{"ok":false,"error":"EXCEEDS_50MB_LIMIT"}'
+                            _send_pipe_frame(
+                                4,
+                                r_id_b,
+                                {
+                                    "status": 413,
+                                    "headers": {
+                                        "Content-Type": "application/json; charset=utf-8",
+                                        "Content-Length": str(len(err_413)),
+                                    },
+                                },
+                                b"",
+                            )
+                            _send_pipe_frame(5, r_id_b, None, err_413)
+                            _send_pipe_frame(6, r_id_b, None, b"")
+                        else:
+                            buf_cur.extend(c_payload)
+                elif f_type == 3:  # REQ_END
+                    ent = inflight.pop(r_id_b, None)
+                    if ent is not None:
+                        if c_payload:
+                            ent["buf"].extend(c_payload)
+                        ab_ev: threading.Event = ent["abort"]
+                        with aborts_lock:
+                            active_aborts[r_id_b] = ab_ev
+                        threading.Thread(
+                            target=_forward_piped_http_request,
+                            args=(
+                                r_id_b,
+                                ent["meta"],
+                                bytes(ent["buf"]),
+                                ab_ev,
+                                ws_host,
+                                _send_pipe_frame,
+                                req_sem,
+                                active_aborts,
+                                aborts_lock,
+                            ),
+                            daemon=True,
+                        ).start()
+                elif f_type == 8:  # REQ_ABORT
+                    ent_ab = inflight.pop(r_id_b, None)
+                    if ent_ab is not None:
+                        ent_ab["abort"].set()
+                    with aborts_lock:
+                        act_ab = active_aborts.pop(r_id_b, None)
+                    if act_ab is not None:
+                        act_ab.set()
+
+            if stop_ev.is_set():
+                break
+            try:
+                net_chunk = ws_sock.recv(65536)
+            except socket.timeout:
+                if (time.monotonic() - last_rx_state[0]) > 70.0:
+                    break
+                try:
+                    _send_ws_frame(0x9, b"hb")
+                except Exception:
+                    break
+                continue
+            if not net_chunk:
+                break
+            recv_buf.extend(net_chunk)
+
+        return True, ""
+    except Exception as exc:
+        return (handle is not None), str(exc)
+    finally:
+        stop_ev.set()
+        if handle is not None:
+            handle.terminate()
+        elif ws_sock is not None:
+            try:
+                ws_sock.close()
+            except Exception:
+                pass
+        elif raw_sock is not None:
+            try:
+                raw_sock.close()
+            except Exception:
+                pass
+
+
+def _run_merlinhub_ram_pipe_and_stream() -> Tuple[bool, str]:
+    """사내 공유 공인 IP 등으로 cloudflared HTTP 429 발생 시,
+    기존 보유 상시 서버(os.sundreamer.app)의 무저장(RAM, 디스크 저장 0 Byte) WebSocket 스트림 파이프로 0.3초 내 자동 직결합니다."""
+    test_override = (
+        os.environ.get("GHOSTI_P2P_PIPE_TEST_ENDPOINT", "").strip()
+        if os.environ.get("GHOSTI_HEADLESS_TEST") == "1"
+        else ""
+    )
+    if test_override and "|" in test_override:
+        ws_u_str, pub_base = test_override.split("|", 1)
+        import urllib.parse as _up_t
+
+        u_t = _up_t.urlparse(ws_u_str)
+        return _run_merlinhub_ram_pipe_single_session(
+            u_t.hostname or "127.0.0.1",
+            int(u_t.port or (443 if u_t.scheme == "wss" else 80)),
+            pub_base,
+            use_tls=(u_t.scheme == "wss"),
+            ws_path_prefix=u_t.path or "/api/p2p-pipe-ws",
+        )
+
+    ever_ok = False
+    last_err = "MERLINHUB_PIPE_UNAVAILABLE"
+    for ws_host, ws_port, pub_base in _MERLINHUB_PIPE_ENDPOINTS:
+        ok_sess, err_sess = _run_merlinhub_ram_pipe_single_session(ws_host, ws_port, pub_base, use_tls=True)
+        if ok_sess:
+            ever_ok = True
+            break
+        if err_sess:
+            last_err = err_sess
+    return ever_ok, last_err
 
 
 def _tunnel_watchdog_loop() -> None:
@@ -4146,7 +4670,9 @@ def _tunnel_watchdog_loop() -> None:
         first_pass = False
         try:
             cfg = _load_sdrive_config()
-            if cfg.get("workEntitlementLocked") is True or not cfg.get("isWorkHost"):
+            with _TUNNEL_LOCK:
+                allow_dev_sync = bool(_TUNNEL_STATE.get("allowDeviceSync"))
+            if not allow_dev_sync and (cfg.get("workEntitlementLocked") is True or not cfg.get("isWorkHost")):
                 continue
             now_m = _time.monotonic()
             need_start = False
@@ -4182,7 +4708,7 @@ def _tunnel_watchdog_loop() -> None:
                         need_start = True
                         need_repush_url = ""
             if need_start:
-                ensure_outbound_work_tunnel()
+                ensure_outbound_work_tunnel({"allowDeviceSync": allow_dev_sync})
             elif need_repush_url:
                 _notify_server_bridge_tunnel_url(need_repush_url)
         except Exception:
@@ -4198,10 +4724,10 @@ def _ensure_tunnel_watchdog_started() -> None:
 
 
 def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """방장 PC 또는 4. 내 기기 통합(allowDeviceSync=True) PC에서 상시 아웃바운드 HTTPS 직통 터널을 기동합니다.
-    - 1순위: Cloudflare QuickTunnel (cloudflared.exe -> *.trycloudflare.com)
-    - 2순위(자동 무중단 폴백): 사내 공유 공인 IP 다중 기동 등으로 trycloudflare HTTP 429 레이트리밋 발생 시,
-      추가 설치·계정 0건인 Windows 내장 OpenSSH 역방향 TLS 터널(nokey@localhost.run -> *.lhr.life)로 1초 내 즉시 자동 전환합니다."""
+    """방장 PC 또는 3. 사진 공유 · 4. 내 기기 통합(allowDeviceSync=True) PC에서 상시 아웃바운드 HTTPS 직통 터널을 기동합니다.
+    - 1순위: Cloudflare QuickTunnel (cloudflared.exe -> *.trycloudflare.com, 대용량 50MB+ P2P 직통)
+    - 2순위(자동 무중단 폴백): 사무실 공유 공인 IP 다중 기동 등으로 trycloudflare HTTP 429 레이트리밋 발생 시,
+      os.sundreamer.app 무저장(RAM, 서버 디스크·DB 저장 0 Byte) WebSocket 스트림 파이프로 0.3초 내 즉시 자동 전환합니다."""
     payload = data or {}
     allow_device_sync = bool(payload.get("allowDeviceSync"))
     wait_seconds = max(0.0, min(15.0, float(payload.get("waitSeconds") or 0.0)))
@@ -4219,7 +4745,12 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
     if cfg_patch:
         _save_sdrive_config(cfg_patch)
     cfg = _load_sdrive_config()
-    if not allow_device_sync and (cfg.get("workEntitlementLocked") is True or not bool(cfg.get("isWorkHost"))):
+    if allow_device_sync:
+        with _TUNNEL_LOCK:
+            _TUNNEL_STATE["allowDeviceSync"] = True
+    with _TUNNEL_LOCK:
+        effective_allow_sync = allow_device_sync or bool(_TUNNEL_STATE.get("allowDeviceSync"))
+    if not effective_allow_sync and (cfg.get("workEntitlementLocked") is True or not bool(cfg.get("isWorkHost"))):
         stop_outbound_work_tunnel()
         return {
             "ok": False,
@@ -4237,6 +4768,9 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
             alive_chk = proc_chk is not None and (proc_chk.poll() is None)
         if alive_chk and url_chk and not _probe_external_tunnel_url_alive(url_chk, timeout_sec=2.6):
             stop_outbound_work_tunnel()
+            if effective_allow_sync:
+                with _TUNNEL_LOCK:
+                    _TUNNEL_STATE["allowDeviceSync"] = True
 
     now_mono = time.monotonic()
     already_running = False
@@ -4259,7 +4793,7 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
         return get_outbound_work_tunnel_status()
 
     def _run_tunnel_cmd_and_stream(cmd_args: List[str], provider_tag: str) -> Tuple[bool, bool]:
-        """터널 프로세스를 실행하고 URL 발급(및 localhost.run 주기적 도메인 회전) 시마다 connected 전환 및 서버 즉시 통보를 수행합니다.
+        """터널 프로세스를 실행하고 URL 발급 시 connected 전환 및 서버 즉시 통보를 수행합니다.
         반환값: (ever_connected, hit_rate_limit_429)"""
         ever_connected = False
         hit_429 = False
@@ -4289,6 +4823,7 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
                 with _TUNNEL_LOCK:
                     prev_url = str(_TUNNEL_STATE.get("url") or "")
                     _TUNNEL_STATE["url"] = found_url
+                    _TUNNEL_STATE["provider"] = provider_tag
                     _TUNNEL_STATE["status"] = "connected"
                     _TUNNEL_STATE["error"] = ""
                 if found_url != prev_url:
@@ -4311,8 +4846,7 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
             cf_cooldown_until = float(_TUNNEL_STATE.get("cfCooldownUntilMono") or 0.0)
 
         # 1순위(주력 정공법): Z-코어 기본 내장 cloudflared.exe(*.trycloudflare.com) — 대용량(50MB+) 사진·파일 POST 무제한 & 0초 대기!
-        # (OpenSSH localhost.run은 500KB+ POST 타임아웃 한계가 실측 확인되어 cloudflared 차단·429 비상 시에만 2순위 폴백으로 사용)
-        if time.monotonic() >= cf_cooldown_until:
+        if os.environ.get("GHOSTI_FORCE_RAM_PIPE") != "1" and time.monotonic() >= cf_cooldown_until:
             bin_p = _find_local_cloudflared_binary_only() or _find_or_download_cloudflared_binary()
             if bin_p is not None:
                 try:
@@ -4333,51 +4867,30 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
                     with _TUNNEL_LOCK:
                         _TUNNEL_STATE["error"] = str(exc)
 
-        # 2순위: cloudflared 429 레이트리밋 또는 바이너리 차단 시 Windows 내장 OpenSSH 역방향 HTTPS 터널 즉시 폴백
+        # 2순위(무저장 RAM 파이프 정공법): 사무실 다중 PC 공유 공인 IP HTTP 429 차단 시
+        # os.sundreamer.app 무저장(RAM, 디스크 저장 0 Byte) WebSocket 스트림 파이프로 즉시 자동 연결!
         if not ever_ok:
-            ssh_bin = _find_windows_openssh_binary()
-            if ssh_bin:
-                try:
-                    with _TUNNEL_LOCK:
-                        _TUNNEL_STATE["status"] = "starting"
-                        _TUNNEL_STATE["startingMono"] = time.monotonic()
-                    ever_ok, _ = _run_tunnel_cmd_and_stream(
-                        [
-                            ssh_bin,
-                            "-T",
-                            "-o",
-                            "StrictHostKeyChecking=no",
-                            "-o",
-                            "UserKnownHostsFile=NUL",
-                            "-o",
-                            "BatchMode=yes",
-                            "-o",
-                            "ServerAliveInterval=25",
-                            "-o",
-                            "ServerAliveCountMax=3",
-                            "-o",
-                            "ExitOnForwardFailure=yes",
-                            "-R",
-                            "80:127.0.0.1:5199",
-                            "nokey@localhost.run",
-                        ],
-                        "localhost_run_ssh",
-                    )
-                except Exception as exc:
+            try:
+                with _TUNNEL_LOCK:
+                    _TUNNEL_STATE["status"] = "starting"
+                    _TUNNEL_STATE["startingMono"] = time.monotonic()
+                ever_ok, pipe_err = _run_merlinhub_ram_pipe_and_stream()
+                if not ever_ok:
                     with _TUNNEL_LOCK:
                         _TUNNEL_STATE["status"] = "error"
-                        _TUNNEL_STATE["error"] = f"SSH_FALLBACK_FAILED: {exc}"
-            else:
+                        _TUNNEL_STATE["error"] = f"RAM_PIPE_FALLBACK_FAILED: {pipe_err}"
+            except Exception as exc:
                 with _TUNNEL_LOCK:
                     _TUNNEL_STATE["status"] = "error"
-                    _TUNNEL_STATE["error"] = "OUTBOUND_TUNNEL_UNAVAILABLE"
+                    _TUNNEL_STATE["error"] = f"RAM_PIPE_FALLBACK_FAILED: {exc}"
 
-        # 프로세스 종료 시 상태 정리 -> 워치독이 자동 재기동
+        # 프로세스/파이프 종료 시 상태 정리 -> 워치독이 자동 재기동
         with _TUNNEL_LOCK:
             proc_cur = _TUNNEL_STATE.get("proc")
             if proc_cur is None or proc_cur.poll() is not None:
                 _TUNNEL_STATE["proc"] = None
                 _TUNNEL_STATE["url"] = ""
+                _TUNNEL_STATE["provider"] = ""
                 if _TUNNEL_STATE.get("status") != "error":
                     _TUNNEL_STATE["status"] = "stopped"
 
@@ -4567,20 +5080,17 @@ def _list_backup_versions(backup_root: Path, filter_rel_path: str = "") -> List[
 
 
 def _is_allowed_outbound_work_tunnel_url(raw_url: str) -> bool:
+    clean_s = str(raw_url or "").strip().rstrip("/")
+    if not clean_s:
+        return False
+    if _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_s):
+        return True
     try:
         import urllib.parse as _up
 
-        u = _up.urlparse(str(raw_url or "").strip())
+        u = _up.urlparse(clean_s)
         host = (u.hostname or "").lower()
-        if u.scheme == "http" and host in ("127.0.0.1", "localhost"):
-            return True
-        if u.scheme != "https":
-            return False
-        return (
-            host.endswith(".trycloudflare.com")
-            or host.endswith(".lhr.life")
-            or host.endswith(".lhr.domains")
-        )
+        return u.scheme == "http" and host in ("127.0.0.1", "localhost")
     except Exception:
         return False
 
