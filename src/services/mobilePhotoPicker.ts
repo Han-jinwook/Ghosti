@@ -1262,7 +1262,7 @@ function openOpticalAuditDb(): Promise<IDBDatabase | null> {
   return opticalAuditDbPromise;
 }
 
-const OPTICAL_CLUSTER_SESSION_CACHE_KEY = 'ghosti_pc_optical_cluster_snapshot_v3';
+const OPTICAL_CLUSTER_SESSION_CACHE_KEY = 'ghosti_pc_optical_cluster_snapshot_v4';
 
 export interface CachedPcCleanupSnapshot {
   photos: PhotoItem[];

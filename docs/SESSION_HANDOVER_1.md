@@ -1,14 +1,17 @@
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-01 12:34 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 12:43 (KST · 운영 중)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`Z-Core v2.15.29`** (안랩 V3 등 심층 제거 공백 경로 파싱·대화형 공식 제거창 실행·사후 진실 검증 게이트 및 거짓 완료 보고 원천 차단), **모바일 `v1.0.153 (153)`**, **`3대 모드 전환기 v1.6.1`**
+- **최신 커밋 & 버전**: **`Z-Core v2.15.29`**, **모바일 `v1.0.153 (153)`**, **`3대 모드 전환기 v1.6.1`**
 - **노션 QA 상태**: `[1귀신]` 발견 버그 전건 수정 및 `[재테스트 대기]` 전환 완료
 
 ---
 
 ## 🚀 완료 내역 (2026-12-01)
+
+### 0-0E. 귀신비서 사진 정리 후보·중복 연사 세트 수(`4세트 / 136장` 역행) 불일치 재발 근본 해결 (`assistantOnboardingSlice.ts`, `mobilePhotoPicker.ts`)
+- **정적 코퍼스 비동기 보강(`pendingStaticCorpusHydration`) 시 광학 감사 결과 덮어쓰기 경합 제거**: 첫 화면 즉시 렌더링 직후 백그라운드 정적 코퍼스(`hydratedDs`)가 도착할 때, 이미 IndexedDB 광학 캐시(`applyCachedPcOpticalAuditInstant`)로 계산된 전체 실제 연사(`56세트`)와 `trashCategory`·`selectedTrashIds`를 정적 JSON 임시 값(`4세트`)으로 덮어쓰고 `sessionStorage` 스냅샷까지 오염시키던 레이스 컨디션을 제거(보강 직후 `applyCachedPcOpticalAuditInstant` 즉시 재적용 + `Stage 1` 직렬 대기 + `sessionStorage` 키 `v4` 갱신).
 
 ### 0-0D. 귀신비서 프로그램 심층 제거(`안랩 V3` 등) 미실행 및 거짓 `'제거 완료'` 보고 근본 해결 (`Z-Core v2.15.29`)
 - **레지스트리 `UninstallString` 따옴표 없는 공백 경로(`C:\Program Files\...`) 정밀 파싱 & `ShellExecuteExW` 공식 제거창 완료 대기 (`plugin_ghosti_care_suite.py`, `plugin_ghosti_agent_care.py`)**: 기존 `shlex.split`이 따옴표 없는 `C:\Program Files\AhnLab\...`를 `C:\Program`으로 잘라 공식 언인스톨러가 실행되지 않던 버그를 `_split_uninstall_exe_and_args`로 해결하고, 커널 자가보호 백신(`AhnLab V3`·`Safe Transaction`·`알약` 등)은 무소음(`/S`) 대신 대화형 공식 제거창을 관리자 권한으로 띄워 프로세스·레지스트리 소멸까지 실시간 대기하도록 개선.

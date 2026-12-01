@@ -1144,71 +1144,105 @@ export const createAssistantOnboardingSlice: StateCreator<
       });
     }
 
-    if (dataset.pendingStaticCorpusHydration) {
-      void getStaticCorpusCached()
-        .then(() =>
-          loadInitialPhotoDataset({
-            deferStaticCorpus: false,
-            prefetchedRawLists: {
-              files: dataset.rawFileList || [],
-              quarantined: dataset.rawQuarantinedList || [],
-            },
-          })
-        )
-        .then((hydratedDs) => {
-          if (!hydratedDs || hydratedDs.photos.length === 0) return;
-          const curSt = get();
-          const syncedPhotos = syncRegisteredClusterTagsToPhotos(
-            curSt.faceClusters || autoMultiClusters,
-            hydratedDs.photos
-          );
-          const sharedNow = isSharedPhotoLounge(curSt.activeLoungeType);
-          const hydratedVault = sharedNow
-            ? []
-            : syncedPhotos
-                .filter((p) => !p.quarantined && p.isVaultDocument)
-                .map((photo) => ({
-                  photo,
-                  score: 0.96,
-                  matchPercentage: 98,
-                  matchedBy: 'text-direct' as const,
-                }));
-          const hydratedCorpus = resolveLoungePhotoCorpus({
-            activeLoungeType: curSt.activeLoungeType,
-            activeFamilyRoom: curSt.activeFamilyRoom,
-            photos: syncedPhotos,
-            sharedRoomHostPhotos: curSt.sharedRoomHostPhotos,
-            sharedRoomAddedPhotos: curSt.sharedRoomAddedPhotos,
-          });
-          const hydratedGallery = filterPhotosByClubFeedTrack(
-            filterVisibleGalleryPhotos(hydratedCorpus),
-            curSt.activeLoungeType,
-            curSt.clubFeedTrack
-          ).map((photo) => ({
-            photo,
-            score: 0.95,
-            matchPercentage: 97,
-            matchedBy: 'text-direct' as const,
-          }));
-          set({
-            photos: syncedPhotos,
-            duplicateGroups:
+    const staticCorpusHydrationPromise: Promise<void> = dataset.pendingStaticCorpusHydration
+      ? getStaticCorpusCached()
+          .then(() =>
+            loadInitialPhotoDataset({
+              deferStaticCorpus: false,
+              prefetchedRawLists: {
+                files: dataset.rawFileList || [],
+                quarantined: dataset.rawQuarantinedList || [],
+              },
+            })
+          )
+          .then(async (hydratedDs) => {
+            if (!hydratedDs || hydratedDs.photos.length === 0) return;
+            const curBefore = get();
+            const liveQuarantinedIds = new Set(
+              (curBefore.photos || []).filter((p) => p.quarantined).map((p) => p.id)
+            );
+            let syncedPhotos = syncRegisteredClusterTagsToPhotos(
+              curBefore.faceClusters || autoMultiClusters,
+              hydratedDs.photos
+            ).map((p) => (liveQuarantinedIds.has(p.id) ? { ...p, quarantined: true } : p));
+
+            let nextDupGroups =
               hydratedDs.duplicateGroups.length > 0
                 ? hydratedDs.duplicateGroups
-                : curSt.duplicateGroups,
-            ...(curSt.hasExecutedUserSearch
-              ? {}
-              : {
-                  searchResults: hydratedGallery,
-                  matchedVaultPhotos: hydratedVault,
-                }),
-          });
-          if (curSt.hasExecutedUserSearch && curSt.activeQuery.trim()) {
-            void get().runTextQuery(curSt.activeQuery, { preserveCurrentSpace: true });
-          }
-        })
-        .catch(() => {});
-    }
+                : curBefore.duplicateGroups;
+
+            // [정리 후보 장수·연사 세트 역행(56세트 ➔ 4세트) 원천 차단]:
+            // 정적 코퍼스 지연 보강(hydratedDs)은 PoC 정적 JSON 기준 임시 분류만 담고 있으므로,
+            // 반드시 IndexedDB 광학 감사 캐시(applyCachedPcOpticalAuditInstant)를 재적용한 뒤 스토어에 반영합니다!
+            if (
+              !isCapacitorNativeMobileRuntime() &&
+              zCoreBridge.isConnected &&
+              syncedPhotos.length > 0
+            ) {
+              try {
+                const reAudit = await applyCachedPcOpticalAuditInstant(syncedPhotos);
+                syncedPhotos = reAudit.updatedPhotos;
+                nextDupGroups = reAudit.duplicateGroups;
+                if (!isStandaloneSearchWin && reAudit.uncachedCount > 0 && reAudit.uncachedCount <= 80) {
+                  const fullReAudit = await auditRealPcPhotosAndCluster(syncedPhotos);
+                  syncedPhotos = fullReAudit.updatedPhotos;
+                  nextDupGroups = fullReAudit.duplicateGroups;
+                }
+              } catch {
+                /* keep existing optical groups on unexpected error */
+                nextDupGroups = curBefore.duplicateGroups;
+              }
+            }
+
+            const curSt = get();
+            const sharedNow = isSharedPhotoLounge(curSt.activeLoungeType);
+            const hydratedVault = sharedNow
+              ? []
+              : syncedPhotos
+                  .filter((p) => !p.quarantined && p.isVaultDocument)
+                  .map((photo) => ({
+                    photo,
+                    score: 0.96,
+                    matchPercentage: 98,
+                    matchedBy: 'text-direct' as const,
+                  }));
+            const hydratedCorpus = resolveLoungePhotoCorpus({
+              activeLoungeType: curSt.activeLoungeType,
+              activeFamilyRoom: curSt.activeFamilyRoom,
+              photos: syncedPhotos,
+              sharedRoomHostPhotos: curSt.sharedRoomHostPhotos,
+              sharedRoomAddedPhotos: curSt.sharedRoomAddedPhotos,
+            });
+            const hydratedGallery = filterPhotosByClubFeedTrack(
+              filterVisibleGalleryPhotos(hydratedCorpus),
+              curSt.activeLoungeType,
+              curSt.clubFeedTrack
+            ).map((photo) => ({
+              photo,
+              score: 0.95,
+              matchPercentage: 97,
+              matchedBy: 'text-direct' as const,
+            }));
+            const nextTrashIds = new Set<string>(
+              syncedPhotos.filter((p) => p.trashCategory && !p.quarantined).map((p) => p.id)
+            );
+            set({
+              photos: syncedPhotos,
+              duplicateGroups: nextDupGroups,
+              ...(isStandaloneSearchWin ? {} : { selectedTrashIds: nextTrashIds }),
+              ...(curSt.hasExecutedUserSearch
+                ? {}
+                : {
+                    searchResults: hydratedGallery,
+                    matchedVaultPhotos: hydratedVault,
+                  }),
+            });
+            if (curSt.hasExecutedUserSearch && curSt.activeQuery.trim()) {
+              void get().runTextQuery(curSt.activeQuery, { preserveCurrentSpace: true });
+            }
+          })
+          .catch(() => {})
+      : Promise.resolve();
 
     // [3대 AI/이미지 백그라운드 파이프라인 완전 직렬화 (Chrome 1.9GB RAM·CPU 동시 폭주 원천 차단)]:
     // Stage 1: 광학 감사(dHash/흔들림) ➔ Stage 2: 온디바이스 얼굴 인식키(YuNet+SFace, 완료 즉시 워커 terminate)
@@ -1338,9 +1372,10 @@ export const createAssistantOnboardingSlice: StateCreator<
               }
             }, 220);
           } else {
-            // Stage 1 ➔ Stage 2 ➔ Stage 3 순차 직렬 실행 (동시 워커 폭발 0%)
+            // Stage 1 ➔ Stage 2 ➔ Stage 3 순차 직렬 실행 (정적 코퍼스 지연 보강 완료 직후 실행해 덮어쓰기 경합 0% 보장)
             const myStageEpoch = ++pcBackgroundStageEpoch;
             window.setTimeout(async () => {
+              await staticCorpusHydrationPromise;
               if (myStageEpoch !== pcBackgroundStageEpoch) return;
               if (uncachedOpticalCount > 0) {
                 try {
