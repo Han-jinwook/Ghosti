@@ -51,6 +51,7 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
     latestVersion: getEffectiveLatestZCoreVersion(),
   }));
   const [isUpdating, setIsUpdating] = useState(false);
+  const [updateStatusLabel, setUpdateStatusLabel] = useState('업데이트 중...');
 
   useEffect(() => {
     const syncSnap = () => {
@@ -105,8 +106,11 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
   const handleManualUpdateClick = async () => {
     if (isUpdating) return;
     setIsUpdating(true);
+    setUpdateStatusLabel('업데이트 중...');
     try {
-      const res = await zCoreBridge.triggerManualSelfUpdate();
+      const res = await zCoreBridge.triggerManualSelfUpdate((label) => {
+        setUpdateStatusLabel(label);
+      });
       if (res.ok) {
         useSaySeeStore
           .getState()
@@ -143,7 +147,7 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
     >
       <span className={isUpdating ? 'inline-block animate-spin' : ''}>🔄</span>
       <span>
-        {isUpdating ? '업데이트 중...' : `엔진 업데이트 v${snap.latestVersion}`}
+        {isUpdating ? updateStatusLabel : `엔진 업데이트 v${snap.latestVersion}`}
       </span>
     </button>
   );

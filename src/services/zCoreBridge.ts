@@ -12,7 +12,7 @@ export const Z_CORE_PORT = 5199;
 export const Z_CORE_ORIGIN = `http://127.0.0.1:${Z_CORE_PORT}`;
 export const Z_CORE_ZIP_URL = 'https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip';
 /** 현재 배포 중인 최신 Z-코어 버전 (Merlin_Z_Core.zip 안의 Merlin_Z_Core_Setup.exe 버전과 반드시 일치시킬 것 — 불일치 시 self-update 루프 발생) */
-export const LATEST_Z_CORE_VERSION = '2.15.89';
+export const LATEST_Z_CORE_VERSION = '2.15.99';
 
 /**
  * 현재 브라우저 세션이 로그인된 실사용자인지, 아니면 비로그인(크롬 게스트 모드 / 시크릿 창 / 첫 방문자)인지 판별합니다.
@@ -251,19 +251,24 @@ class ZCoreBridgeManager {
    * [헤더 버튼 수동 1~2초 즉시 교체 (Manual Self-Update)]
    * - 1~4호컴·테스터가 헤더 [🔄 엔진 업데이트] 버튼을 클릭할 때만 호출합니다.
    * - 백그라운드에 사전 스테이징(Pre-stage)된 패키지가 있으면 다운로드를 건너뛰고 1~2초 내에 즉시 교체됩니다.
+   * - 구버전 엔진(미스테이징 상태)에서 처음 누른 경우 86MB 다운로드+검증+핸드오버까지 최대 180초간 안정 대기하며,
+   *   백그라운드 스테이징 직후 자동 승격이 누락된 구버전 데몬이면 1회 자동 재발사하여 100% 교체를 완결합니다.
    */
-  public async triggerManualSelfUpdate(): Promise<{ ok: boolean; newVersion?: string; error?: string }> {
+  public async triggerManualSelfUpdate(
+    onStatus?: (label: string) => void
+  ): Promise<{ ok: boolean; newVersion?: string; error?: string }> {
     if (typeof window === 'undefined') return { ok: false, error: 'NO_WINDOW' };
     const targetVersion = getEffectiveLatestZCoreVersion();
     const prevVersion = this.version;
     this.selfUpdateRequested = true;
-    this.selfUpdateGraceUntil = Date.now() + 60 * 1000;
-    try {
-      const originUrl = Z_CORE_ZIP_URL.startsWith('http')
-        ? Z_CORE_ZIP_URL
-        : window.location.origin.startsWith('http')
-        ? `${window.location.origin}${Z_CORE_ZIP_URL}`
-        : `https://ghosti.sundreamer.app${Z_CORE_ZIP_URL}`;
+    this.selfUpdateGraceUntil = Date.now() + 180 * 1000;
+    const originUrl = Z_CORE_ZIP_URL.startsWith('http')
+      ? Z_CORE_ZIP_URL
+      : window.location.origin.startsWith('http')
+      ? `${window.location.origin}${Z_CORE_ZIP_URL}`
+      : `https://ghosti.sundreamer.app${Z_CORE_ZIP_URL}`;
+
+    const fireSelfUpdatePost = async () => {
       const res = await fetch(`${Z_CORE_ORIGIN}/__merlin/self-update`, {
         method: 'POST',
         mode: 'cors',
@@ -277,23 +282,38 @@ class ZCoreBridgeManager {
         }),
       });
       if (!res.ok) {
-        return { ok: false, error: `HTTP_${res.status}` };
+        return { ok: false as const, error: `HTTP_${res.status}`, data: {} as any };
       }
-      const resData = await res.json().catch(() => ({}));
-      if (resData?.status === 'ALREADY_UP_TO_DATE') {
-        this.version = resData.version || targetVersion;
+      const data = await res.json().catch(() => ({}));
+      return { ok: true as const, data };
+    };
+
+    try {
+      onStatus?.(this.stagedUpdateVersion ? '1초 교체 중...' : '다운로드·준비 중...');
+      const first = await fireSelfUpdatePost();
+      if (!first.ok) {
+        return { ok: false, error: first.error };
+      }
+      if (first.data?.status === 'ALREADY_UP_TO_DATE') {
+        this.version = first.data.version || targetVersion;
         this.stagedUpdateVersion = null;
         this.notify();
         return { ok: true, newVersion: this.version || targetVersion };
+      }
+      if (first.data?.status === 'DEV_SCRIPT_MODE_SKIPPED') {
+        return { ok: false, error: 'DEV_SCRIPT_MODE_SKIPPED' };
       }
     } catch (e: any) {
       return { ok: false, error: e?.message || 'FETCH_FAILED' };
     }
 
-    // 새 버전 핸드오버 확인 폴링 (사전 스테이징 완료 시 1~2초 내 통과, 미스테이징 시 다운로드 포함 최대 45초 대기)
-    const deadline = Date.now() + 45 * 1000;
+    // 새 버전 핸드오버 확인 폴링 (사전 스테이징 시 1~2초, 미스테이징 86MB 최초 다운로드 포함 최대 180초)
+    const startedAt = Date.now();
+    const deadline = startedAt + 180 * 1000;
+    let sawInProgress = false;
+    let retriedAfterPrestage = false;
     while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, 800));
       try {
         const controller = new AbortController();
         const tid = setTimeout(() => controller.abort(), 2500);
@@ -326,9 +346,22 @@ class ZCoreBridgeManager {
             this.notify();
             return { ok: true, newVersion: curVer };
           }
+          if (hData?.selfUpdateInProgress) {
+            sawInProgress = true;
+            onStatus?.('다운로드·검증 중...');
+          } else if (
+            !retriedAfterPrestage &&
+            (sawInProgress || Boolean(hData?.stagedUpdateVersion) || Date.now() - startedAt > 12_000)
+          ) {
+            // 구버전 데몬에서 사전 다운로드만 끝나고 멈춘 경우 즉시 1회 수동 교체 재발사
+            retriedAfterPrestage = true;
+            onStatus?.('1초 교체 중...');
+            await fireSelfUpdatePost().catch(() => {});
+          }
         }
       } catch {
         /* 핸드오버 1초간 소켓 전환 중일 수 있음 - 계속 폴링 */
+        onStatus?.('엔진 재시작 중...');
       }
     }
     return { ok: false, error: 'TIMEOUT' };

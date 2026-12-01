@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.15.89"
+CORE_VERSION = "2.15.99"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -2004,12 +2004,15 @@ def _get_staged_update_meta() -> Dict[str, Any]:
         return {}
 
 
+_MANUAL_HANDOVER_REQUESTED = False
+
+
 def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """[화면 꺼짐 없는 무소음 업데이트 (Pre-stage + 1초 교체)]
     - 1~4호컴(사내 테스터 PC): 5분 주기 stageOnly=True 사전 다운로드·검증까지만 수행(절대 자동 재기동 금지),
       웹 헤더 [🔄 엔진 업데이트] 수동 클릭(manualClick=True) 시에만 1~2초 즉시 교체.
     - 5·6호컴 및 일반 외부 유저 PC: 1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 자동 교체."""
-    global _SELF_UPDATE_IN_PROGRESS
+    global _SELF_UPDATE_IN_PROGRESS, _MANUAL_HANDOVER_REQUESTED
     data = body or {}
     target_version = str(data.get("targetVersion") or "").strip()
     download_url = _normalize_self_update_download_url(
@@ -2038,7 +2041,17 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
     except Exception:
         pass
 
+    manual_click = bool(data.get("manualClick") or data.get("forceImmediate"))
     if _SELF_UPDATE_IN_PROGRESS:
+        if manual_click:
+            _MANUAL_HANDOVER_REQUESTED = True
+            _self_update_diag_log(f"PROMOTED_INFLIGHT_TO_MANUAL_HANDOVER target={target_version}")
+            return {
+                "ok": True,
+                "status": "PROMOTED_TO_MANUAL_HANDOVER",
+                "version": CORE_VERSION,
+                "targetVersion": target_version,
+            }
         return {
             "ok": True,
             "status": "UPDATE_ALREADY_IN_PROGRESS",
@@ -2059,12 +2072,12 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             "message": "개발용 Python 스크립트 모드에서는 바이너리 자가 교체를 건너뜁니다.",
         }
 
-    manual_click = bool(data.get("manualClick") or data.get("forceImmediate"))
     stage_only = bool(data.get("stageOnly") or data.get("prestageOnly"))
     # [1~4호컴 자동 재기동 100% 차단 가드]:
     # 테스터 PC(1~4호컴)에서는 manualClick=True(헤더 버튼 수동 클릭)가 아닌 모든 자동 호출을 stageOnly=True로 강제 격하합니다.
     if _is_tester_manual_update_machine() and not manual_click:
         stage_only = True
+    _MANUAL_HANDOVER_REQUESTED = bool(manual_click)
 
     # 이미 target_version 이상이 사전 스테이징 완료되어 있고 stage_only 요청이면 중복 다운로드 없이 즉시 반환
     pre_meta = _get_staged_update_meta()
@@ -2291,7 +2304,8 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
 
             # [1~4호컴 사전 다운로드(Pre-stage) 전용 종료 지점]:
             # ZIP 다운로드·압축해제·--selftest 검증까지만 마치고 절대 스스로 재기동하지 않습니다.
-            if stage_only:
+            # 단, 다운로드 진행 중 사용자가 헤더 수동 업데이트 버튼을 눌러 _MANUAL_HANDOVER_REQUESTED가 승격되면 즉시 교체로 직행합니다.
+            if stage_only and not _MANUAL_HANDOVER_REQUESTED:
                 _self_update_diag_log(f"PRESTAGE_READY_WAIT_MANUAL version={extracted_ver}")
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
@@ -2299,7 +2313,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             # [실유저 PC (5·6호컴 및 외부 유저) 유휴 감지 무소음 교체 게이트]:
             # 71MB 다운로드·검증을 백그라운드에서 미리 끝내둔 뒤 키보드·마우스 무입력(기본 3분) 및
             # 최근 30초 내 작업 없음이 확인된 유휴 시점에만 1초 무소음 교체를 실행합니다.
-            if wait_for_idle:
+            if wait_for_idle and not _MANUAL_HANDOVER_REQUESTED:
                 _self_update_diag_log(
                     f"IDLE_WAIT_BEGIN target={extracted_ver} min_idle_sec={min_idle_sec:.0f}"
                 )
