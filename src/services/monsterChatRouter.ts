@@ -1664,6 +1664,44 @@ export async function toggleStartupProgramItem(
   return { ok: true, message: String(r.data.message || '변경되었습니다.') };
 }
 
+export async function addStartupProgramItem(
+  appQuery: string,
+  dryRun = false
+): Promise<{
+  ok: boolean;
+  dryRun?: boolean;
+  added?: boolean;
+  alreadyRegistered?: boolean;
+  notFound?: boolean;
+  displayName?: string;
+  exePath?: string;
+  message: string;
+}> {
+  const r = await zcoreJson<any>(
+    '/api/care/startup-add',
+    postJson({
+      appQuery,
+      dryRun,
+      userApprovalTypedText: dryRun ? '시작프로그램 등록 대상 탐색' : `${appQuery} 시작프로그램 신규 등록 승인`,
+    }),
+    25000
+  );
+  if (!r.ok) {
+    return { ok: false, message: r.error || 'Z-코어 응답이 없습니다.' };
+  }
+  const d = r.data || {};
+  return {
+    ok: Boolean(d.ok),
+    dryRun: Boolean(d.dryRun),
+    added: Boolean(d.added),
+    alreadyRegistered: Boolean(d.alreadyRegistered),
+    notFound: Boolean(d.notFound),
+    displayName: d.displayName ? String(d.displayName) : undefined,
+    exePath: d.exePath ? String(d.exePath) : undefined,
+    message: String(d.message || d.error || '시작프로그램 등록을 처리하지 못했습니다.'),
+  };
+}
+
 export async function openStartupProgramLocation(
   targetExePath: string
 ): Promise<{ ok: boolean; missingFile?: boolean; messageKo: string }> {
@@ -5701,10 +5739,81 @@ export async function processUnifiedMonsterChatQuery(params: {
     (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
       (/Macintosh/i.test(navigator.userAgent || '') && (navigator.maxTouchPoints || 0) > 1));
 
+  // 0-0G-0) [시작프로그램 신규 추가·등록 의도 분리 — Z-코어 실제 등록 지원 + 미설치/미연결 시 Gemini AI 분석 폴백]
+  const isStartupAddIntent =
+    /(?:시작\s*프로그램|자동\s*실행)에?\s*(?:추가|등록|넣어|넣고|넣을|올려|포함)|(?:추가|등록|넣어|넣고|넣을).*?(?:시작\s*프로그램|자동\s*실행)/i.test(
+      clean
+    );
+  if (isStartupAddIntent && !isMobileClient) {
+    const isDirectConfirm = /^(?:네|응|예|좋아|오케이|ok)[,\s]/.test(clean) && /등록해|추가해|넣어\s*줘/.test(clean);
+    const extractedApp = clean
+      .replace(/^(?:네|응|예|좋아|오케이|ok)[,\s]+/i, '')
+      .replace(/(?:시작\s*프로그램|자동\s*실행)(?:에|으로|로|에다가)?/gi, ' ')
+      .replace(
+        /(?:추가|등록|넣어|넣고|넣을|올려|포함)(?:해\s*줘|해\s*주세요|줄\s*수\s*있어|수\s*있어|할\s*수\s*있어|해|줘|주세요|볼래|싶어)?/gi,
+        ' '
+      )
+      .replace(/(?:부팅(?:할\s*때)?|컴퓨터\s*켤\s*때|윈도우\s*켤\s*때|좀|한번|제발|혹시|내\s*컴퓨터|내\s*pc)/gi, ' ')
+      .replace(/[?!.,~'"()[\]]+/g, ' ')
+      .trim()
+      .replace(/(?:을|를|은|는|이|가|도|만)$/, '')
+      .trim();
+
+    if (extractedApp && extractedApp.length >= 2) {
+      const addRes = await addStartupProgramItem(extractedApp, !isDirectConfirm);
+      if (addRes.ok && addRes.alreadyRegistered) {
+        const stRes = await fetchStartupManagerPayload();
+        speak(`${addRes.displayName || extractedApp} 프로그램은 이미 시작프로그램에 등록되어 있어요.`);
+        return reply(
+          sourceTab,
+          `**${addRes.displayName || extractedApp}** 프로그램은 이미 시작프로그램에 등록되어 있어요!\n왼쪽 **[PC 손보기]** 화면의 스위치에서 바로 상태를 확인·변경하실 수 있습니다.`,
+          stRes.ok && stRes.payload
+            ? {
+                cardKind: 'STARTUP_MANAGER_CARD',
+                startupManagerPayload: stRes.payload,
+                followUpSuggestions: ['설치된 프로그램 목록 보여줘', '내 PC 속도 원인 진단해줘'],
+              }
+            : { followUpSuggestions: ['시작프로그램 목록 보여줘'] }
+        );
+      }
+      if (addRes.ok && addRes.dryRun && addRes.displayName) {
+        speak(`내 PC에서 ${addRes.displayName} 실행 파일을 찾았어요. 시작프로그램에 등록할까요?`);
+        return reply(
+          sourceTab,
+          `내 PC에서 **${addRes.displayName}** 실행 파일을 찾았어요!\n(\`${addRes.exePath || ''}\`)\n\n부팅할 때 자동으로 켜지도록 시작프로그램에 등록할까요?`,
+          {
+            followUpSuggestions: [
+              `네, ${addRes.displayName} 시작프로그램에 등록해 주세요`,
+              '시작프로그램 목록만 보여줘',
+            ],
+          }
+        );
+      }
+      if (addRes.ok && addRes.added) {
+        const stRes = await fetchStartupManagerPayload();
+        speak(`${addRes.displayName || extractedApp}을 시작프로그램에 등록했어요!`);
+        return reply(
+          sourceTab,
+          `${addRes.message}`,
+          stRes.ok && stRes.payload
+            ? {
+                cardKind: 'STARTUP_MANAGER_CARD',
+                startupManagerPayload: stRes.payload,
+                followUpSuggestions: ['설치된 프로그램 목록 보여줘', '내 PC 속도 원인 진단해줘'],
+              }
+            : { followUpSuggestions: ['시작프로그램 목록 보여줘'] }
+        );
+      }
+      // 미설치·구버전 엔진·미연결이면 가로채지 않고 아래 Gemini AI 분석 단계로 자연 통과!
+    }
+  }
+
   // 0-0G) [0토큰 즉시 실행: 시작프로그램 목록 & 개별 켜기/끄기(ON/OFF) 스위치 매니저]
   // 추천 칩('부팅할 때 켜지는 시작프로그램 목록도 보여줘', '시작프로그램 목록 보여줘')이나 자연어 조회 요청이
   // 구버전 일괄 정리 카드(DEVICE_REPAIR_GATE)나 LLM으로 빠지지 않고 즉시 스위치 카드로 열리도록 최우선 처리합니다.
+  // 단, 신규 추가·등록 의도(isStartupAddIntent)는 절대 목록 조회로 가로채지 않고 위 등록 트랙 또는 Gemini AI로 통과시킵니다!
   const isStartupManagerIntent =
+    !isStartupAddIntent &&
     !/강제\s*종료|정리해|치워|삭제해|지워|보안\s*모듈/i.test(clean) &&
     /(시작\s*프로그램|자동\s*실행\s*(목록|프로그램)|부팅.*?(켜지는|실행되는)\s*(프로그램|앱|목록))/i.test(clean);
   if (isStartupManagerIntent) {

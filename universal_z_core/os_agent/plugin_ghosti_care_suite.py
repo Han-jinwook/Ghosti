@@ -4351,6 +4351,228 @@ def toggle_startup_program(item_id: str, enable: bool, user_approval_text: str =
         }
 
 
+_STARTUP_ADD_KO_ALIASES: Dict[str, List[str]] = {
+    "고클린": ["goclean", "고클린"],
+    "카카오톡": ["kakaotalk", "카카오톡", "카톡"],
+    "카톡": ["kakaotalk", "카카오톡"],
+    "크롬": ["chrome", "google chrome", "크롬"],
+    "엣지": ["msedge", "edge", "엣지"],
+    "웨일": ["whale", "네이버 웨일", "웨일"],
+    "디스코드": ["discord", "디스코드"],
+    "노션": ["notion", "노션"],
+    "텔레그램": ["telegram", "텔레그램"],
+    "슬랙": ["slack", "슬랙"],
+    "줌": ["zoom", "줌"],
+    "엑셀": ["excel", "엑셀"],
+    "한글": ["hwp", "한글"],
+    "반디집": ["bandizip", "반디집"],
+    "오캠": ["ocam", "오캠"],
+    "알약": ["alyac", "알약"],
+    "메모장": ["notepad", "메모장"],
+    "계산기": ["calc", "계산기"],
+}
+
+
+def _resolve_lnk_target_win32(lnk_path: str) -> str:
+    """Windows .lnk 바로가기 파일의 실제 .exe 대상 경로를 PowerShell WScript.Shell로 조회합니다."""
+    if sys.platform != "win32" or not lnk_path or not os.path.isfile(lnk_path):
+        return ""
+    try:
+        escaped = lnk_path.replace("'", "''")
+        cmd = [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{escaped}'); Write-Output $s.TargetPath",
+        ]
+        cf = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=6, creationflags=cf)
+        target = (res.stdout or "").strip()
+        if target and os.path.isfile(target) and target.lower().endswith(".exe"):
+            return target
+    except Exception:
+        pass
+    return ""
+
+
+def _find_installed_exe_for_startup(app_query: str) -> Optional[Dict[str, str]]:
+    """시작 메뉴 바로가기(.lnk) · 바탕화면 · 설치 프로그램 레지스트리에서 대상 앱의 실행 파일(.exe)을 탐색합니다."""
+    raw_q = (app_query or "").strip()
+    if not raw_q:
+        return None
+    q_low = raw_q.lower()
+    tokens: List[str] = [q_low]
+    for ko_k, alias_list in _STARTUP_ADD_KO_ALIASES.items():
+        if ko_k in q_low or any(a in q_low for a in alias_list):
+            tokens.extend(alias_list)
+    tokens = list(dict.fromkeys([t for t in tokens if len(t) >= 2]))
+
+    # 1) 시작 메뉴 & 바탕화면 .lnk 바로가기 탐색 (가장 정확한 유저 앱 진입점)
+    lnk_roots = [
+        os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs"),
+        os.path.join(os.environ.get("PROGRAMDATA", ""), r"Microsoft\Windows\Start Menu\Programs"),
+        os.path.join(os.environ.get("USERPROFILE", ""), "Desktop"),
+        os.path.join(os.environ.get("PUBLIC", ""), "Desktop"),
+    ]
+    for root_dir in lnk_roots:
+        if not root_dir or not os.path.isdir(root_dir):
+            continue
+        for cur_root, _dirs, files in os.walk(root_dir):
+            for fname in files:
+                if not fname.lower().endswith(".lnk"):
+                    continue
+                stem = os.path.splitext(fname)[0]
+                stem_low = stem.lower()
+                if any(bad in stem_low for bad in ("uninstall", "제거", "삭제", "help", "도움말", "readme")):
+                    continue
+                if any(tok in stem_low for tok in tokens):
+                    target_exe = _resolve_lnk_target_win32(os.path.join(cur_root, fname))
+                    if target_exe and not any(
+                        bad in os.path.basename(target_exe).lower()
+                        for bad in ("unins", "uninstall", "setup", "update")
+                    ):
+                        return {"displayName": stem, "exePath": target_exe}
+
+    # 2) 레지스트리 Uninstall 목록에서 DisplayIcon / InstallLocation 탐색
+    if sys.platform == "win32" and winreg is not None:
+        reg_paths = [
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        ]
+        for hive, sub in reg_paths:
+            try:
+                with winreg.OpenKey(hive, sub, 0, winreg.KEY_READ) as root_k:
+                    cnt = winreg.QueryInfoKey(root_k)[0]
+                    for idx in range(cnt):
+                        try:
+                            sk_name = winreg.EnumKey(root_k, idx)
+                            with winreg.OpenKey(root_k, sk_name, 0, winreg.KEY_READ) as app_k:
+                                dname = ""
+                                try:
+                                    dname = str(winreg.QueryValueEx(app_k, "DisplayName")[0] or "").strip()
+                                except OSError:
+                                    pass
+                                if not dname or not any(tok in dname.lower() for tok in tokens):
+                                    continue
+                                # DisplayIcon에서 .exe 경로 추출
+                                try:
+                                    dicon = str(winreg.QueryValueEx(app_k, "DisplayIcon")[0] or "").strip()
+                                    dicon_clean = dicon.split(",")[0].strip().strip('"')
+                                    if dicon_clean.lower().endswith(".exe") and os.path.isfile(dicon_clean):
+                                        if not any(b in os.path.basename(dicon_clean).lower() for b in ("unins", "uninstall")):
+                                            return {"displayName": dname, "exePath": dicon_clean}
+                                except OSError:
+                                    pass
+                                # InstallLocation에서 .exe 탐색
+                                try:
+                                    iloc = str(winreg.QueryValueEx(app_k, "InstallLocation")[0] or "").strip().strip('"')
+                                    if iloc and os.path.isdir(iloc):
+                                        for fn in os.listdir(iloc):
+                                            if fn.lower().endswith(".exe") and not any(
+                                                b in fn.lower() for b in ("unins", "uninstall", "crash", "helper")
+                                            ):
+                                                cand = os.path.join(iloc, fn)
+                                                if os.path.isfile(cand):
+                                                    return {"displayName": dname, "exePath": cand}
+                                except OSError:
+                                    pass
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+    return None
+
+
+def add_startup_program(
+    app_query: str,
+    dry_run: bool = False,
+    user_approval_text: str = "",
+) -> Dict[str, Any]:
+    """설치된 프로그램을 Windows 현재 사용자 시작프로그램(HKCU\\...\\Run)에 안전하게 신규 등록합니다."""
+    if sys.platform != "win32" or winreg is None:
+        return {"ok": False, "error": "WINDOWS_ONLY", "message": "윈도우 PC 환경에서만 지원됩니다."}
+    q = (app_query or "").strip()
+    if not q:
+        return {"ok": False, "error": "EMPTY_APP_QUERY", "message": "시작프로그램에 추가할 프로그램 이름을 알려주세요."}
+
+    found = _find_installed_exe_for_startup(q)
+    if not found:
+        return {
+            "ok": False,
+            "notFound": True,
+            "error": "APP_NOT_FOUND",
+            "appQuery": q,
+            "message": f"내 PC의 시작 메뉴·설치 목록에서 '{q}' 실행 파일을 찾지 못했습니다.",
+        }
+
+    display_name = found["displayName"]
+    exe_path = found["exePath"]
+    run_subkey = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+    # 이미 시작프로그램에 등록되어 있는지 확인
+    existing_match = None
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, run_subkey, 0, winreg.KEY_READ) as rk:
+                vcnt = winreg.QueryInfoKey(rk)[1]
+                for i in range(vcnt):
+                    vn, vv, _ = winreg.EnumValue(rk, i)
+                    if exe_path.lower() in str(vv).lower() or vn.lower() == display_name.lower():
+                        existing_match = vn
+                        break
+        except OSError:
+            pass
+        if existing_match:
+            break
+
+    if existing_match:
+        return {
+            "ok": True,
+            "alreadyRegistered": True,
+            "displayName": display_name,
+            "exePath": exe_path,
+            "registryName": existing_match,
+            "message": f"'{display_name}' 프로그램은 이미 시작프로그램({existing_match})에 등록되어 있어요!",
+        }
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dryRun": True,
+            "displayName": display_name,
+            "exePath": exe_path,
+            "message": f"내 PC에서 '{display_name}' 실행 파일을 찾았습니다.",
+        }
+
+    # HKCU Run 키에 안전 등록
+    reg_val_name = re.sub(r'[\\/:*?"<>|]+', " ", display_name).strip()[:60] or q[:40]
+    cmd_str = f'"{exe_path}"'
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, run_subkey) as rk_w:
+            winreg.SetValueEx(rk_w, reg_val_name, 0, winreg.REG_SZ, cmd_str)
+    except OSError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "message": f"'{display_name}' 시작프로그램 등록 중 오류가 발생했습니다: {exc}",
+        }
+
+    return {
+        "ok": True,
+        "added": True,
+        "displayName": display_name,
+        "exePath": exe_path,
+        "registryName": reg_val_name,
+        "id": f"HKCU::{reg_val_name}",
+        "approvalText": user_approval_text or "시작프로그램 신규 등록 승인",
+        "message": f"'{display_name}'을(를) 윈도우 시작프로그램에 등록했어요! 다음 부팅부터 자동으로 켜지며, 왼쪽 [PC 손보기] 시작프로그램 스위치에서 언제든 끌 수 있습니다.",
+    }
+
+
 def _infer_plain_app_role_ko(name: str, publisher: str = "") -> str:
     """일반 유저가 이름만 봐도 '무슨 용도의 앱인지' 1초 만에 이해하도록 쉬운 한글 1줄 역할을 반환합니다."""
     comb = f"{name} {publisher}".lower()
@@ -4900,6 +5122,12 @@ def handle_care_suite_request(action: str, payload: Optional[Dict[str, Any]] = N
             return toggle_startup_program(
                 item_id=str(data.get("id") or data.get("itemId") or ""),
                 enable=bool(data.get("enable", False)),
+                user_approval_text=str(data.get("userApprovalTypedText") or ""),
+            )
+        if act in ("startup-add", "startup_add", "startup/add"):
+            return add_startup_program(
+                app_query=str(data.get("appQuery") or data.get("app") or data.get("query") or ""),
+                dry_run=bool(data.get("dryRun", False)),
                 user_approval_text=str(data.get("userApprovalTypedText") or ""),
             )
         if act in ("installed-apps-list", "installed_apps_list", "apps/list"):
