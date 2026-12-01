@@ -13,6 +13,7 @@ import { isAndroidMobileBrowserOrApp, isIosMobileBrowserOrApp } from './ghostiMo
 import { updateProfile as updateHubProfile } from './merlin-hub-sdk/Auth/auth';
 import { getSessionToken } from './merlin-hub-sdk/CoreLogic/client';
 import { getScopedFaceStorageKey } from './ai/onDeviceFacePassportEngine';
+import { openPassportRegistration } from './passportRegistrationFlow';
 
 // ─────────────────────────────────────────────────────────────
 // 대본집 타입 & 로딩
@@ -1307,18 +1308,20 @@ export function resolveGhostSecretaryTurn(
     return null;
   }
 
-  // ⓪-0 얼굴 인식키 확인 요청('얼굴 인식키 보여줘' · 구버전 '여권 보여줘' 하위호환) → 프로필 안 얼굴 인식키 위치만 짧게 안내
-  //  ('얼굴 인식키 등록', '가족 얼굴 등록하자' 등 등록 명령은 채팅창에서 먼저 가로채 왼쪽 등록 화면을 즉시 열며,
+  // ⓪-0 얼굴 인식키 확인 요청('얼굴 인식키 보여줘' · 구버전 '여권 보여줘' 하위호환) → 중앙 본문 [나와 가족·지인 얼굴 인식키] 탭 즉시 전환
+  //  ('얼굴 인식키 등록', '가족 얼굴 등록하자' 등 등록 명령은 채팅창에서 먼저 가로채 해당 탭을 즉시 열며,
   //   장수·규칙·캐릭터·동물 문의는 아래 0토큰 FAQ 엔진으로 넘긴다)
   const isPassportRuleQuestion =
     /몇\s*장|장수|몇\s*명|인원|제한|무제한|규칙|누적|10년|5년|캐릭터|2d|3d|만화|애니|동물|강아지|고양이|반려|실제\s*인물|가능|불가|안\s*떠|왜/i.test(
       text
     );
   if (!isPassportRuleQuestion && /(얼굴\s*인식키|인식키\s*(보여|확인|열어|어디|안내|설정)|(?:등록된\s*)?(?:얼굴|인물)\s*슬롯|귀신계?\s*여권|여권\s*(보여|확인|열어|어디|안내|설정))/i.test(text)) {
+    const preferredMode = /(가족|친구|지인)/.test(text) ? 'family' : 'self';
+    openPassportRegistration(preferredMode, { forceManualOpen: true });
     const nickLabel = nickname ? `${nickname}님! ` : '';
     return {
       scenarioId: 'passport_manual_open_guide',
-      text: `${nickLabel}**왼쪽 화면에 얼굴 인식키 등록·관리 창**을 바로 열어드렸어요! 새 얼굴이나 가족 얼굴을 등록하시거나, 화면 오른쪽 위 **[내 프로필] ➔ [얼굴 인식키]**에서도 전체 목록을 확인하실 수 있어요.`,
+      text: `${nickLabel}중앙 화면을 **[나와 가족·지인 얼굴 인식키]** 탭으로 바로 전환해 드렸어요! 내 얼굴과 가족·친구·지인의 얼굴 인식키를 한곳에서 확인·추가하실 수 있어요.`,
       followUps: ['얼굴 인식키 확인하기', '가족 얼굴도 등록할래'],
       nextState: { ...st, awaitingNickname: false },
     };

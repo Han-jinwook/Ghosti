@@ -1879,7 +1879,7 @@ export async function registerManualSelfPassportPhotoFile(
   const doneMsg =
     hiddenMatchedNewPhotos > 0
       ? `선택한 사진으로 내 얼굴 인식키를 등록·변경했어요! 내 기기에 있던 같은 얼굴 사진 ${hiddenMatchedNewPhotos}장도 자동으로 찾아 함께 연결했습니다.`
-      : '선택한 사진으로 내 얼굴 인식키 등록·변경을 완료했어요! 우측 상단 [내 프로필 ➔ 얼굴 인식키]에서 언제든 확인하실 수 있습니다.';
+      : '선택한 사진으로 내 얼굴 인식키 등록·변경을 완료했어요! 귀신비서의 [나와 가족·지인 얼굴 인식키] 탭에서 언제든 확인하실 수 있습니다.';
 
   dispatchStatus({
     phase: 'done',
@@ -1900,8 +1900,8 @@ let pendingManualRealNameHint = '';
 let pendingManualTargetMode: PassportRegMode = 'self';
 
 /**
- * 어디서든(왼쪽 얼굴 인식키 패널 · 우측 비서 채팅 버튼 · 상단 [내 프로필 ➔ 얼굴 인식키] 모달) 클릭 즉시
- * OS 파일 탐색기 / 스마트폰 사진첩을 열어 본인 또는 가족 사진 1장을 고를 수 있게 하는 공용 파일 선택기.
+ * 어디서든(귀신비서 [나와 가족·지인 얼굴 인식키] 탭 · 우측 비서 채팅 버튼) 클릭 즉시
+ * OS 파일 탐색기 / 스마트폰 사진첩을 열어 본인 또는 가족·지인 사진 1장을 고를 수 있게 하는 공용 파일 선택기.
  */
 export function triggerGlobalPassportFileInputClick(
   realNameHint?: string,
@@ -1939,12 +1939,137 @@ export function triggerGlobalPassportFileInputClick(
 }
 
 // ─────────────────────────────────────────────────────────────
-// 왼쪽 등록 화면 열기 (비서 명령 · 카드 · 검색 칩 공용)
+// 귀신비서 중앙 본문 4대 서브메뉴 전환 SSOT & 얼굴 인식키 열기 공용 제어
 // ─────────────────────────────────────────────────────────────
+export type SecretaryWorkspaceSubTab = 'pc_care' | 'photo_clean' | 'face_keys' | 'restore';
+export const SECRETARY_SUBTAB_EVENT = 'ghosti_secretary_subtab_change';
+export const SECRETARY_SUBTAB_STORAGE_KEY = 'ghosti_secretary_active_subtab_v1';
+const PASSPORT_LAST_MODE_STORAGE_KEY = 'ghosti_passport_last_active_mode_v1';
+
+export function getSavedSecretarySubTab(isMobileOrStore: boolean): SecretaryWorkspaceSubTab {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const saved = sessionStorage.getItem(SECRETARY_SUBTAB_STORAGE_KEY);
+      if (saved === 'photo_clean' || saved === 'face_keys' || saved === 'restore') {
+        return saved;
+      }
+      if (saved === 'pc_care' && !isMobileOrStore) {
+        return 'pc_care';
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return isMobileOrStore ? 'photo_clean' : 'pc_care';
+}
+
+export function switchSecretarySubTab(
+  tab: SecretaryWorkspaceSubTab,
+  options?: { trashFilter?: 'duplicate' | 'memo' | 'screenshot' | 'blurry' | 'all' }
+): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(SECRETARY_SUBTAB_STORAGE_KEY, tab);
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(SECRETARY_SUBTAB_EVENT, {
+          detail: { tab, trashFilter: options?.trashFilter },
+        })
+      );
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getSavedPassportPanelMode(): PassportRegMode | null {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const m = sessionStorage.getItem(PASSPORT_LAST_MODE_STORAGE_KEY);
+      if (m === 'self' || m === 'family') return m;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+export function savePassportPanelMode(mode: PassportRegMode | null): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (mode) sessionStorage.setItem(PASSPORT_LAST_MODE_STORAGE_KEY, mode);
+      else sessionStorage.removeItem(PASSPORT_LAST_MODE_STORAGE_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * 우측 귀신비서 채팅창에서 입력한 발화 주제에 맞춰 중앙 본문 서브메뉴 탭을 자동 전환합니다.
+ */
+export function routeSecretarySubTabByUtterance(
+  rawText: string,
+  isMobileOrStore: boolean
+): void {
+  const t = String(rawText || '').replace(/\s+/g, ' ').trim();
+  if (!t) return;
+  if (
+    /얼굴\s*인식키|인식키|(?:내|본인|가족|친구|지인)\s*(?:얼굴|슬롯)|얼굴\s*(?:등록|확인|슬롯|추가|변경)|독사진\s*1장/i.test(
+      t
+    )
+  ) {
+    const targetMode: PassportRegMode = /가족|친구|지인/.test(t) ? 'family' : 'self';
+    savePassportPanelMode(targetMode);
+    switchSecretarySubTab('face_keys');
+    return;
+  }
+  if (
+    /복원\s*기록|원래대로\s*돌려|되돌리|되돌려|미저장|저장\s*안\s*하|사라진\s*문서|휴지통|복구|구출|살려\s*줘|방금\s*정리한\s*사진\s*복원/i.test(
+      t
+    )
+  ) {
+    switchSecretarySubTab('restore');
+    return;
+  }
+  if (
+    /(?:중복|연사|흔들린|흔들림|블러|오촬영|스크린샷|화면\s*캡처|캡처|영수증|메모|임시)\s*사진|사진\s*(?:정리|비우|청소|후보)|갤러리\s*정리/i.test(
+      t
+    )
+  ) {
+    const trashFilter = /중복|연사/.test(t)
+      ? 'duplicate'
+      : /스크린샷|캡처/.test(t)
+      ? 'screenshot'
+      : /영수증|메모|임시/.test(t)
+      ? 'memo'
+      : /흔들|블러|오촬영/.test(t)
+      ? 'blurry'
+      : undefined;
+    switchSecretarySubTab('photo_clean', { trashFilter });
+    return;
+  }
+  if (
+    !isMobileOrStore &&
+    /느려|느린|버벅|속도|부팅|켜질\s*때|시작\s*프로그램|유령\s*앱|좀비\s*프로세스|팬이?\s*굉음|비행기\s*이륙|cpu|메모리|램\b|ram\b|보안\s*프로그램|보안\s*앱|보안\s*모듈|보안\s*절전|깨우기|백신|바이러스|바탕\s*화면.*?(?:정돈|정리)|임시\s*파일|설치\s*파일|묵은\s*앱|용량\s*확보/i.test(
+      t
+    )
+  ) {
+    switchSecretarySubTab('pc_care');
+  }
+}
+
 export function openPassportRegistration(
   mode: PassportRegMode,
   options?: { forceManualOpen?: boolean }
 ): void {
+  savePassportPanelMode(mode);
+  switchSecretarySubTab('face_keys');
   try {
     sessionStorage.setItem(PASSPORT_REG_PENDING_OPEN_KEY, mode);
     if (options?.forceManualOpen) {
@@ -1996,7 +2121,7 @@ export function matchPassportRegCommand(text: string): PassportRegMode | null {
     return null;
   }
   if (
-    /가족\s*(얼굴\s*인식키|인식키|얼굴\s*슬롯|슬롯|얼굴|사진|여권)도?\s*(등록|추가|변경|바꾸|교체|만들|하자|할래|해\s*줘|보여\s*줘|보여|확인|열어)|가족\s*(얼굴\s*인식키|인식키|여권)|가족도\s*등록|^(가족|인물)\s*(추가|등록|슬롯)/.test(t)
+    /(?:가족|친구|지인)\s*(얼굴\s*인식키|인식키|얼굴\s*슬롯|슬롯|얼굴|사진|여권)도?\s*(등록|추가|변경|바꾸|교체|만들|하자|할래|해\s*줘|보여\s*줘|보여|확인|열어)|(?:가족|친구|지인)\s*(얼굴\s*인식키|인식키|여권)|(?:가족|친구|지인)도\s*등록|^(가족|친구|지인|인물)\s*(추가|등록|슬롯)/.test(t)
   ) {
     return 'family';
   }
@@ -2797,7 +2922,7 @@ export function clearSelfClusterPick(): void {
   savePassportRegState({ ...st, selfClusterId: undefined });
 }
 
-/** 프로필 ➔ 여권: 사진 1장 지우기 (지운 사진은 다시 추천하지 않음, 만약 내 얼굴 인식키의 모든 사진을 지웠다면 다시 얼굴을 고를 수 있도록 본인 선택 상태를 초기화) */
+/** [나와 가족·지인 얼굴 인식키] 탭: 사진 1장 지우기 (지운 사진은 다시 추천하지 않음, 만약 내 얼굴 인식키의 모든 사진을 지웠다면 다시 얼굴을 고를 수 있도록 본인 선택 상태를 초기화) */
 export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): void {
   const st = loadPassportRegState();
   const selfCluster = findSelfCluster(st);

@@ -10,6 +10,9 @@
 
 ## 🚀 완료 내역 (2026-12-01)
 
+### 0-0H. `[멀린님 확정]` `1. 귀신비서` 중앙 본문 4대 서브메뉴(`🛠️ PC 손보기` · `🧹 사진 정리` · `🪪 나와 가족·지인 얼굴 인식키` · `🕰️ 복원 · 되돌리기`) 개편 & 비서 대화 주제별 자동 탭 전환 동기화 (`[2귀신]` 공동 반영)
+- **`[내 프로필]` 내 숨은 버튼 철거 ➔ `1. 귀신비서` `[🪪 나와 가족·지인 얼굴 인식키]` 단일 통합 (`Stage1MinimalCarePreview.tsx`, `PassportRegistrationPanel.tsx`, `GhostiHubInfraBridge.tsx`, `passportRegistrationFlow.ts`)**: 우측 채팅창을 고정한 채 좌·중앙 작업 영역을 4대 서브메뉴(모바일/스토어 모드는 `PC 손보기` 제외 3탭)로 정리하고, 우측 비서 대화 주제에 따라 해당 서브메뉴 페이지를 자동 전환(`routeSecretarySubTabByUtterance`, `sessionStorage` 유지)하며 인물 옆 `[🔍 검색 결과 보기]` 클릭 시 독립 `👻 귀신검색창`에 해당 인물 사진만 즉시 표시되도록 완결.
+
 ### 0-0G. 얼굴 인식키 동일 인물 분할 서브 묶음 전수 흡수(`0.38` + `Cannot-Link` + 타인 배타 마진 `+0.04`) 및 다른 각도·날짜 사진 누락 근본 해결 (`2372ac5b`, `v1.0.165`)
 - **클라우드·로컬 얼굴 인식키 동기화 2단계 서브 묶음 전수 흡수 (`ghostPassportSync.ts`, `passportRegistrationFlow.ts`, `onDeviceFacePassportEngine.ts`)**: `reconcileCloudPassportsWithFaceClusters`가 가장 유사한 딱 1개 묶음만 매칭하고 동일 인물의 나머지 분할 서브 묶음(다른 날·다른 표정·각도)을 누락하던 결함을 수정하고, OpenCV SFace 128D 공식 동일인 기준(`0.363`)에 맞춘 `0.38` 하한 + `Cannot-Link`(같은 사진 동시 등장 차단) + 타 등록 인물 대비 `+0.04` 배타 마진(`matchesExclusiveRegisteredPerson`)을 적용해 타 가족 혼입 없이 동일 인물 사진 전수를 검색 적중하도록 개선.
 

@@ -103,6 +103,7 @@ import {
   passportUnavailableReason,
   peekQueuedUserPassportWait,
   rankFaceClusters,
+  routeSecretarySubTabByUtterance,
   summarizePassportPending,
   triggerGlobalPassportFileInputClick,
   type PassportManualUploadEventDetail,
@@ -1010,7 +1011,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         } else if ((detail.mergedCount || 0) > 0) {
           const targetLabel = mergedNames[0] ? `${mergedNames[0]}님 ` : '';
           pushOnce('secretary_passport_done_', {
-            text: `선글라스·모자 등으로 따로 떴던 사진을 ${targetLabel}원래 얼굴 인식키에 하나로 합쳐 두었습니다. 왼쪽 등록 목록이나 [내 프로필 ➔ 얼굴 인식키]에서 바로 확인하실 수 있어요.`,
+            text: `선글라스·모자 등으로 따로 떴던 사진을 ${targetLabel}원래 얼굴 인식키에 하나로 합쳐 두었습니다. 왼쪽 [나와 가족·지인 얼굴 인식키] 탭에서 바로 확인하실 수 있어요.`,
             followUpSuggestions: [PASSPORT_CHIP_VIEW_FAMILY],
           });
         } else if ((detail.dismissedCount || 0) > 0 && (detail.registered || 0) === 0) {
@@ -1653,8 +1654,9 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     }
 
     if (sourceTab === 'trash') {
+      routeSecretarySubTabByUtterance(raw, isMobileOrStore);
       // [D-35] 얼굴 인식키 등록·슬롯 확인 명령("얼굴 인식키 등록", "등록된 얼굴 슬롯 보여줘", "가족 얼굴 등록하자" 등)·카드 선택지는
-      // shouldBypassSecretaryPlaybook 여부와 무관하게 최우선 가로채어 귀신검색으로 튕기지 않고 왼쪽 얼굴 인식키 등록 화면을 즉시 오픈!
+      // shouldBypassSecretaryPlaybook 여부와 무관하게 최우선 가로채어 귀신검색으로 튕기지 않고 왼쪽 [나와 가족·지인 얼굴 인식키] 탭을 즉시 오픈!
       const passportReply = resolvePassportCommandReply(raw, sourceTab, lastAssistantBubble?.text || '');
       if (passportReply) {
         setSharedMonsterMessages((prev) => [...prev, passportReply]);

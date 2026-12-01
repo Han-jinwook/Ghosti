@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
+import { zCoreBridge } from '../services/zCoreBridge';
 import { AutonomousCanvasFaceAvatar } from './FaceMemberRegistryModal';
+import { openRealGhostSearchWindowViaDaemon } from './ghostDojo/GhostSearchTrainingPage';
 import {
   isRelationTagOnly,
   loadGhostPassportBook,
@@ -22,15 +24,18 @@ import {
   findSelfCluster,
   getConfirmedFamilyPassportViews,
   getConfirmedSelfPassportView,
+  getSavedPassportPanelMode,
   loadPassportRegState,
   mergeFamilyCandidateImmediately,
   pendingCutsFor,
   pickSelfCluster,
   rankFaceClusters,
   registeredMergeTargets,
+  savePassportPanelMode,
   submitPassportRegistration,
   triggerGlobalPassportFileInputClick,
   undoDismissFamilyCandidate,
+  updateSelfPassportRealName,
   validateClusterMergeCompatibility,
   type PassportManualUploadEventDetail,
   type PassportRegMode,
@@ -38,12 +43,33 @@ import {
 
 export const PASSPORT_REG_DEFERRED_EVENT = 'ghosti_passport_reg_deferred';
 
-export const PassportRegistrationPanel: React.FC = () => {
+export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const faceClusters = useSaySeeStore((s) => s.faceClusters);
-  const [mode, setMode] = useState<PassportRegMode | null>(null);
-  const [forceManualOpen, setForceManualOpen] = useState<boolean>(false);
+  const [modeState, setModeState] = useState<PassportRegMode | null>(() => {
+    const saved = getSavedPassportPanelMode();
+    if (saved) return saved;
+    if (!embedded) return null;
+    const regInit = loadPassportRegState();
+    const famInit = getConfirmedFamilyPassportViews(regInit);
+    const selfInit = getConfirmedSelfPassportView();
+    return famInit.length > 0 && selfInit.cuts.length > 0 ? 'family' : 'self';
+  });
+  const mode: PassportRegMode | null = embedded ? modeState || 'self' : modeState;
+  const setMode = useCallback(
+    (next: PassportRegMode | null) => {
+      setModeState(next);
+      if (next) {
+        savePassportPanelMode(next);
+      } else if (!embedded) {
+        savePassportPanelMode(null);
+      }
+    },
+    [embedded]
+  );
+  const [forceManualOpen, setForceManualOpen] = useState<boolean>(embedded);
   const [manualUploading, setManualUploading] = useState<boolean>(false);
   const [manualRealName, setManualRealName] = useState<string>('');
+  const [selfNameDraft, setSelfNameDraft] = useState<string>(() => (loadGhostPassportBook().self?.realName || '').trim());
   const [regTick, setRegTick] = useState(0);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [names, setNames] = useState<Record<string, string>>({});
@@ -57,10 +83,10 @@ export const PassportRegistrationPanel: React.FC = () => {
   const sectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!mode) return;
+    if (!mode || embedded) return;
     const raf = requestAnimationFrame(() => sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
     return () => cancelAnimationFrame(raf);
-  }, [mode]);
+  }, [mode, embedded]);
 
   useEffect(() => {
     const pending = consumePendingPassportOpen();
@@ -85,7 +111,10 @@ export const PassportRegistrationPanel: React.FC = () => {
         setMode(m);
       }
     };
-    const onState = () => setRegTick((n) => n + 1);
+    const onState = () => {
+      setSelfNameDraft((loadGhostPassportBook().self?.realName || '').trim());
+      setRegTick((n) => n + 1);
+    };
     const onManualUpload = (e: Event) => {
       const detail = (e as CustomEvent<PassportManualUploadEventDetail>).detail;
       if (!detail) return;
@@ -148,8 +177,39 @@ export const PassportRegistrationPanel: React.FC = () => {
     [mode, selfCluster, faceClusters]
   );
 
+  const launchPersonSearchResults = useCallback((personName: string) => {
+    const cleanTarget = String(personName || '').trim();
+    if (!cleanTarget) return;
+    const st = useSaySeeStore.getState();
+    if (st.layout === 'mobile') {
+      st.setMobileTab('search');
+      void st.runTextQuery(cleanTarget);
+      return;
+    }
+    if (zCoreBridge.isConnected) {
+      void openRealGhostSearchWindowViaDaemon('large', cleanTarget);
+      return;
+    }
+    try {
+      sessionStorage.setItem('ghosti_pending_ghost_search_query', cleanTarget);
+    } catch {
+      /* ignore */
+    }
+    st.setDesktopTab('dashboard');
+    void st.runTextQuery(cleanTarget);
+  }, []);
+
   const close = useCallback(
     (deferred: boolean) => {
+      if (embedded) {
+        setUnchecked(new Set());
+        setNames({});
+        setJustDismissed({});
+        setMergeTargets({});
+        setInlineNotice(null);
+        setPendingDeleteCutKey(null);
+        return;
+      }
       const closingMode = mode;
       setMode(null);
       setForceManualOpen(false);
@@ -163,25 +223,28 @@ export const PassportRegistrationPanel: React.FC = () => {
         window.dispatchEvent(new CustomEvent(PASSPORT_REG_DEFERRED_EVENT, { detail: { mode: closingMode } }));
       }
     },
-    [mode]
+    [mode, embedded, setMode]
   );
 
+  const effectiveMode: PassportRegMode | null = embedded ? mode || 'self' : mode;
   const allowSelfManualFallback =
-    (mode === 'self' && (forceManualOpen || confirmedSelfView.cuts.length > 0 || (!selfCluster && pickCandidates.length === 0))) ||
-    mode === 'family';
+    embedded ||
+    (effectiveMode === 'self' && (forceManualOpen || confirmedSelfView.cuts.length > 0 || (!selfCluster && pickCandidates.length === 0))) ||
+    effectiveMode === 'family';
   const hasSessionFeedback = dismissedList.length > 0 || Boolean(inlineNotice) || manualUploading;
   const nothingToShow =
-    mode !== null &&
+    !embedded &&
+    effectiveMode !== null &&
     !allowSelfManualFallback &&
     !hasSessionFeedback &&
     pickCandidates.length === 0 &&
     people.every((c) => pendingCutsFor(c, regState).length === 0) &&
-    !(mode === 'self' && selfCluster && !savedRealName && people.length > 0);
+    !(effectiveMode === 'self' && selfCluster && !savedRealName && people.length > 0);
   useEffect(() => {
-    if (nothingToShow) setMode(null);
-  }, [nothingToShow]);
+    if (!embedded && nothingToShow) setMode(null);
+  }, [embedded, nothingToShow, setMode]);
 
-  if (!mode || nothingToShow) return null;
+  if (!effectiveMode || nothingToShow) return null;
 
   const toggleCut = (k: string) =>
     setUnchecked((prev) => {
@@ -272,7 +335,7 @@ export const PassportRegistrationPanel: React.FC = () => {
       } else if (res.merged > 0) {
         setInlineNotice(
           res.isSelf
-            ? `✅ 선택한 ${res.merged}장을 내 얼굴 인식키(${res.targetLabel})에 합쳤어요! 우측 상단 [내 프로필 ➔ 얼굴 인식키]에서 바로 확인하실 수 있어요.`
+            ? `✅ 선택한 ${res.merged}장을 내 얼굴 인식키(${res.targetLabel})에 합쳤어요! 상단 [👤 내 얼굴 인식키] 탭에서 바로 확인하실 수 있어요.`
             : `✅ 선택한 ${res.merged}장을 ${res.targetLabel}님 얼굴 인식키에 하나로 합쳤어요.`
         );
       }
@@ -282,7 +345,7 @@ export const PassportRegistrationPanel: React.FC = () => {
   };
 
   const handleSubmit = async () => {
-    if (busy || !canSubmit) return;
+    if (busy || !canSubmit || !mode) return;
     setBusy(true);
     try {
       const res = await submitPassportRegistration(
@@ -314,10 +377,15 @@ export const PassportRegistrationPanel: React.FC = () => {
         setNames({});
         setMergeTargets({});
         setRegTick((n) => n + 1);
-        setInlineNotice('✅ 가족 얼굴 인식키 등록이 완료되었어요! 바로 아래 목록에서 등록된 사진을 확인하실 수 있어요.');
+        setInlineNotice('✅ 가족·지인 얼굴 인식키 등록이 완료되었어요! 바로 아래 목록에서 등록된 사진을 확인하실 수 있어요.');
         requestAnimationFrame(() => {
           sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
+      } else if (embedded) {
+        setUnchecked(new Set());
+        setNames({});
+        setRegTick((n) => n + 1);
+        setInlineNotice('✅ 내 얼굴 인식키 등록이 완료되었어요!');
       } else {
         close(false);
       }
@@ -334,54 +402,54 @@ export const PassportRegistrationPanel: React.FC = () => {
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-col gap-0.5 min-w-0">
-          <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 break-keep">시기별 얼굴 인식키 등록</h2>
+          <h2 className="text-[15px] sm:text-[16px] font-bold text-slate-900 break-keep">
+            나와 가족·지인 얼굴 인식키
+          </h2>
           <p className="text-[12.5px] text-slate-500 break-keep">
-            {mode === 'self'
+            {effectiveMode === 'self'
               ? selfCluster
-                ? `${nickname ? `${nickname}님` : '내'} 얼굴로 보이는 사진입니다. 아닌 사진만 선택 해제해 주세요.`
-                : `${nickname ? `${nickname}님` : '내'} 얼굴을 선택해 주세요.`
-              : '사진 속 얼굴을 사람별로 자동 묶었어요. 선글라스·모자 때문에 다른 사람처럼 따로 뜬 내 사진이나 이미 등록한 가족 사진은 [내 사진이에요]·[이미 등록한 같은 분]으로 원래 얼굴 인식키에 합칠 수 있고, [제외]한 얼굴은 다시 묻지 않아요.'}
+                ? `${nickname ? `${nickname}님` : '내'} 얼굴 인식키를 확인·추가하고 이름으로 내 사진을 1초 만에 찾을 수 있어요.`
+                : `${nickname ? `${nickname}님` : '내'} 얼굴을 선택하거나 독사진 1장을 골라 내 얼굴 인식키를 등록해 주세요.`
+              : '가족·친구·지인의 얼굴 인식키를 한곳에서 확인·추가할 수 있어요. 이름 옆 [🔍 검색 결과 보기]를 누르면 귀신검색창에 해당 인물의 사진만 바로 뜹니다.'}
           </p>
         </div>
         <span className="text-[11px] font-medium text-slate-500 shrink-0">내 기기에서만 처리</span>
       </div>
 
-      {(confirmedSelfView.cuts.length > 0 || confirmedFamilyViews.length > 0) && (
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => {
-              setInlineNotice(null);
-              setPendingDeleteCutKey(null);
-              setForceManualOpen(true);
-              setMode('self');
-            }}
-            className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer border transition-colors ${
-              mode === 'self'
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            👤 내 얼굴 인식키{confirmedSelfView.cuts.length > 0 ? ` (${confirmedSelfView.cuts.length}장)` : ''}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setInlineNotice(null);
-              setPendingDeleteCutKey(null);
-              setForceManualOpen(true);
-              setMode('family');
-            }}
-            className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer border transition-colors ${
-              mode === 'family'
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            👨‍👩‍👧 가족 얼굴 인식키{confirmedFamilyViews.length > 0 ? ` (${confirmedFamilyViews.length}명)` : ''}
-          </button>
-        </div>
-      )}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <button
+          type="button"
+          onClick={() => {
+            setInlineNotice(null);
+            setPendingDeleteCutKey(null);
+            setForceManualOpen(true);
+            setMode('self');
+          }}
+          className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer border transition-colors ${
+            effectiveMode === 'self'
+              ? 'bg-slate-900 text-white border-slate-900'
+              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          👤 내 얼굴 인식키{confirmedSelfView.cuts.length > 0 ? ` (${confirmedSelfView.cuts.length}장)` : ''}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setInlineNotice(null);
+            setPendingDeleteCutKey(null);
+            setForceManualOpen(true);
+            setMode('family');
+          }}
+          className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer border transition-colors ${
+            effectiveMode === 'family'
+              ? 'bg-slate-900 text-white border-slate-900'
+              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          👨‍👩‍👧 가족·지인 얼굴 인식키{confirmedFamilyViews.length > 0 ? ` (${confirmedFamilyViews.length}명)` : ''}
+        </button>
+      </div>
 
       {inlineNotice && (
         <div
@@ -456,14 +524,14 @@ export const PassportRegistrationPanel: React.FC = () => {
         </div>
       )}
 
-      {mode === 'family' && confirmedFamilyViews.length > 0 && (
+      {effectiveMode === 'family' && confirmedFamilyViews.length > 0 && (
         <div className="p-3.5 rounded-xl bg-teal-50/40 border border-teal-200/80 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[13px] font-bold text-slate-900 break-keep">
-              현재 등록된 가족 얼굴 인식키 ({confirmedFamilyViews.length}명)
+              현재 등록된 가족·지인 얼굴 인식키 ({confirmedFamilyViews.length}명)
             </span>
             <span className="text-[11.5px] text-slate-500 break-keep">
-              귀신검색창에서 아래 등록된 이름으로 바로 사진을 찾을 수 있어요
+              이름 옆 [🔍 검색 결과 보기]를 누르면 귀신검색창에 해당 인물의 사진만 바로 표시돼요
             </span>
           </div>
           <div className="flex flex-col gap-2.5">
@@ -481,16 +549,8 @@ export const PassportRegistrationPanel: React.FC = () => {
                     {fam.matchedPhotoCount > 0 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          const st = useSaySeeStore.getState();
-                          if (st.layout === 'mobile') {
-                            st.setMobileTab('search');
-                          } else {
-                            st.setDesktopTab('dashboard');
-                          }
-                          void st.runTextQuery(fam.name);
-                        }}
-                        className="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                        onClick={() => launchPersonSearchResults(fam.name)}
+                        className="px-2.5 py-1 rounded-md border border-teal-300 bg-teal-50/70 hover:bg-teal-100 text-teal-900 text-[11px] font-semibold cursor-pointer"
                       >
                         🔍 검색 결과 보기
                       </button>
@@ -553,14 +613,14 @@ export const PassportRegistrationPanel: React.FC = () => {
         </div>
       )}
 
-      {mode === 'family' && (
+      {effectiveMode === 'family' && (
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
           <p className="text-[12.5px] text-slate-700 leading-relaxed break-keep">
             {people.length === 0
               ? confirmedFamilyViews.length > 0
-                ? '위 목록에서 등록된 가족 얼굴 인식키를 확인하실 수 있어요. 다른 가족을 더 추가하시려면 아래에 실제 이름을 입력하고 1명만 나온 독사진 1장을 골라 주세요!'
-                : '아직 내 기기에서 자동으로 묶인 새 가족 얼굴 후보(3장 이상)가 없어요. 등록할 가족의 실제 이름을 입력하고 그분 1명만 단독으로 나온 독사진 1장을 직접 골라 바로 가족 얼굴 인식키로 등록할 수 있어요!'
-              : '아래 자동 묶인 가족 후보에 실제 이름을 적어 등록하거나, 목록에 없는 가족은 아래에서 이름을 입력하고 1명만 나온 독사진 1장을 직접 골라 추가할 수 있어요.'}
+                ? '위 목록에서 등록된 가족·지인 얼굴 인식키를 확인하실 수 있어요. 다른 가족·친구·지인을 더 추가하시려면 아래에 실제 이름을 입력하고 1명만 나온 독사진 1장을 골라 주세요!'
+                : '아직 내 기기에서 자동으로 묶인 새 인물 후보(3장 이상)가 없어요. 등록할 가족·친구·지인의 실제 이름을 입력하고 그분 1명만 단독으로 나온 독사진 1장을 직접 골라 바로 얼굴 인식키로 등록할 수 있어요!'
+              : '아래 자동 묶인 후보에 실제 이름을 적어 등록하거나, 목록에 없는 가족·친구·지인은 아래에서 이름을 입력하고 1명만 나온 독사진 1장을 직접 골라 추가할 수 있어요.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -568,7 +628,7 @@ export const PassportRegistrationPanel: React.FC = () => {
               value={manualRealName}
               maxLength={18}
               onChange={(e) => setManualRealName(e.target.value)}
-              placeholder="가족 실제 이름 입력 (예: 홍길동)"
+              placeholder="가족·지인 실제 이름 입력 (예: 홍길동)"
               className={`flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white border outline-none text-[13px] text-slate-900 placeholder:text-slate-400 ${
                 manualRealName.trim() && isRelationTagOnly(manualRealName.trim())
                   ? 'border-amber-400 focus:border-amber-500'
@@ -581,7 +641,7 @@ export const PassportRegistrationPanel: React.FC = () => {
               onClick={() => {
                 const cleanManual = manualRealName.trim();
                 if (!cleanManual) {
-                  setInlineNotice('⚠️ 등록할 가족의 실제 이름(실명, 예: 홍길동)을 먼저 입력해 주세요!');
+                  setInlineNotice('⚠️ 등록할 분의 실제 이름(실명, 예: 홍길동)을 먼저 입력해 주세요!');
                   return;
                 }
                 if (isRelationTagOnly(cleanManual)) {
@@ -592,7 +652,7 @@ export const PassportRegistrationPanel: React.FC = () => {
               }}
               className="h-9 px-3.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"
             >
-              {manualUploading ? '얼굴 확인 중...' : '📁 사진 1장 직접 골라 가족 얼굴 인식키 등록'}
+              {manualUploading ? '얼굴 확인 중...' : '📁 사진 1장 직접 골라 가족·지인 등록'}
             </button>
           </div>
           {manualRealName.trim() && isRelationTagOnly(manualRealName.trim()) && (
@@ -603,12 +663,55 @@ export const PassportRegistrationPanel: React.FC = () => {
         </div>
       )}
 
-      {mode === 'self' && selfCluster && totalPendingCutCount === 0 && confirmedSelfView.cuts.length > 0 && (
-        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
+      {effectiveMode === 'self' && selfCluster && totalPendingCutCount === 0 && confirmedSelfView.cuts.length > 0 && (
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-3">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const clean = selfNameDraft.trim();
+              if (!clean || clean === savedRealName) return;
+              if (isRelationTagOnly(clean)) {
+                setInlineNotice(`⚠️ '${clean}' 같은 관계·호칭 대신 실제 이름(실명, 예: 홍길동)으로 입력해 주세요!`);
+                return;
+              }
+              await updateSelfPassportRealName(clean);
+              setRegTick((n) => n + 1);
+              setInlineNotice(`✅ 내 얼굴 인식키 이름('${clean}')이 저장되었어요.`);
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <input
+              type="text"
+              value={selfNameDraft}
+              maxLength={18}
+              onChange={(e) => setSelfNameDraft(e.target.value)}
+              placeholder="내 인식키 이름 (실명 · 사진 검색용)"
+              className="flex-1 min-w-[160px] h-9 px-3 rounded-lg bg-white border border-slate-300 focus:border-slate-600 outline-none text-[13px] text-slate-900 placeholder:text-slate-400"
+            />
+            <button
+              type="submit"
+              disabled={!selfNameDraft.trim() || selfNameDraft.trim() === savedRealName}
+              className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-semibold cursor-pointer disabled:opacity-40 shrink-0"
+            >
+              이름 저장
+            </button>
+          </form>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[12.5px] font-semibold text-slate-800 break-keep">
-              현재 등록된 내 얼굴 인식키 사진 ({confirmedSelfView.cuts.length}장) — 새 사진 1장을 골라 바로 추가·변경할 수 있어요.
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[12.5px] font-semibold text-slate-800 break-keep">
+                현재 등록된 내 얼굴 인식키 사진 ({confirmedSelfView.cuts.length}장)
+              </span>
+              {(savedRealName || nickname) && (selfCluster.matchedPhotoCount || 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => launchPersonSearchResults(savedRealName || nickname)}
+                  className="px-2.5 py-1 rounded-md border border-teal-300 bg-teal-50/70 hover:bg-teal-100 text-teal-900 text-[11px] font-semibold cursor-pointer"
+                >
+                  🔍 검색 결과 보기 ({selfCluster.matchedPhotoCount}장)
+                </button>
+              )}
+            </div>
             <button
               type="button"
               disabled={manualUploading}
@@ -623,29 +726,50 @@ export const PassportRegistrationPanel: React.FC = () => {
             </button>
           </div>
           <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-            {confirmedSelfView.cuts.slice(0, 6).map((cut) => (
-              <div
-                key={`confirmed_${cutKey(selfCluster.clusterId, cut)}`}
-                className="flex flex-col items-center gap-1"
-              >
-                <AutonomousCanvasFaceAvatar
-                  photoFile={cut.representativePhoto || selfCluster.representativePhoto}
-                  boundingBox={cut.boundingBox || selfCluster.boundingBox}
-                  fallbackAvatarUrl={cut.cropUrl || cut.avatarUrl || selfCluster.avatarUrl}
-                  altText={`${cut.year}년`}
-                  sizeClass="w-14 h-14"
-                  shape="square"
-                />
-                <span className="text-[10.5px] font-medium text-slate-500">
-                  {cut.year}
-                  {cut.conditionShortKo && cut.conditionShortKo !== '정면' ? ` · ${cut.conditionShortKo}` : ''}
-                </span>
-              </div>
-            ))}
+            {confirmedSelfView.cuts.map((cut) => {
+              const delKey = cutKey(selfCluster.clusterId, cut);
+              const confirmingDel = pendingDeleteCutKey === delKey;
+              return (
+                <div
+                  key={`confirmed_${delKey}`}
+                  className="relative flex flex-col items-center gap-1"
+                >
+                  <AutonomousCanvasFaceAvatar
+                    photoFile={cut.representativePhoto || selfCluster.representativePhoto}
+                    boundingBox={cut.boundingBox || selfCluster.boundingBox}
+                    fallbackAvatarUrl={cut.cropUrl || cut.avatarUrl || selfCluster.avatarUrl}
+                    altText={`${cut.year}년`}
+                    sizeClass="w-14 h-14"
+                    shape="square"
+                  />
+                  <span className="text-[10.5px] font-medium text-slate-500">
+                    {cut.year}
+                    {cut.conditionShortKo && cut.conditionShortKo !== '정면' ? ` · ${cut.conditionShortKo}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!confirmingDel) {
+                        setPendingDeleteCutKey(delKey);
+                        return;
+                      }
+                      deletePassportCut(selfCluster.clusterId, cut);
+                      setPendingDeleteCutKey(null);
+                      setRegTick((n) => n + 1);
+                    }}
+                    title="지우기"
+                    className={`absolute -top-1 -right-1 h-5 rounded-full text-[10.5px] font-bold flex items-center justify-center cursor-pointer border ${
+                      confirmingDel
+                        ? 'px-1.5 bg-rose-500 border-rose-400 text-white'
+                        : 'w-5 bg-white/95 border-slate-300 text-slate-500 hover:text-rose-600'
+                    }`}
+                  >
+                    {confirmingDel ? '지우기' : '🗑'}
+                  </button>
+                </div>
+              );
+            })}
           </div>
-          <span className="text-[11.5px] text-slate-500 break-keep">
-            기존 사진을 지우시려면 우측 상단 <strong>[내 프로필 ➔ 얼굴 인식키]</strong>에서 휴지통 아이콘을 눌러 주세요.
-          </span>
         </div>
       )}
 
@@ -897,13 +1021,15 @@ export const PassportRegistrationPanel: React.FC = () => {
             {manualUploading ? '얼굴 확인 중...' : '📁 사진 1장 직접 고르기'}
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => close(people.length > 0)}
-          className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-        >
-          {people.length === 0 ? '닫기' : mode === 'self' ? '나중에' : '다음에'}
-        </button>
+        {!embedded && (
+          <button
+            type="button"
+            onClick={() => close(people.length > 0)}
+            className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+          >
+            {people.length === 0 ? '닫기' : effectiveMode === 'self' ? '나중에' : '다음에'}
+          </button>
+        )}
         {people.length > 0 && (
           <button
             type="button"

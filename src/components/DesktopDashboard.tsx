@@ -170,10 +170,21 @@ export const DesktopDashboard: React.FC = () => {
               /* ignore */
             }
             const st = useSaySeeStore.getState();
-            void st.refreshLiveLocalFilesInSearchWindow();
             const nextQ = (msg.query || '').trim();
-            if (nextQ && (!st.hasExecutedUserSearch || st.activeQuery !== nextQ)) {
-              void st.runTextQuery(nextQ);
+            if (nextQ) {
+              consumedUrlQueryRef.current = nextQ;
+              window.dispatchEvent(
+                new CustomEvent('ghosti_external_force_query', { detail: { query: nextQ } })
+              );
+              if (!st.initialized) {
+                const u = new URL(window.location.href);
+                u.searchParams.set('q', nextQ);
+                window.history.replaceState(null, '', u.toString());
+              } else {
+                void st.runTextQuery(nextQ);
+              }
+            } else {
+              void st.refreshLiveLocalFilesInSearchWindow();
             }
           }
         };

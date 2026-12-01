@@ -4306,8 +4306,8 @@ export async function processUnifiedMonsterChatQuery(params: {
       const nickPrefix = nick ? `${nick}님, ` : '';
       const msg =
         passportModeEarly === 'family'
-          ? `${nickPrefix}왼쪽 화면에 **가족 얼굴 인식키 등록 창**을 바로 열어드렸어요! 자동 묶인 가족 후보에 이름을 적어 등록하시거나, 이름을 입력하고 **[📁 사진 1장 직접 골라 가족 얼굴 인식키 등록]**을 눌러 바로 추가해 주세요.`
-          : `${nickPrefix}왼쪽 화면에 **내 얼굴 인식키 등록·관리 창**을 바로 열어드렸어요! 새 사진 1장을 직접 골라 추가·변경하시거나 가족 얼굴 인식키도 등록하실 수 있어요.`;
+          ? `${nickPrefix}중앙 화면의 **[나와 가족·지인 얼굴 인식키]** 탭(가족·지인)을 바로 열어드렸어요! 자동 묶인 가족·지인 후보에 이름을 적어 등록하시거나, 이름을 입력하고 **[📁 사진 1장 직접 골라 가족 얼굴 인식키 등록]**을 눌러 바로 추가해 주세요.`
+          : `${nickPrefix}중앙 화면의 **[나와 가족·지인 얼굴 인식키]** 탭(내 얼굴)을 바로 열어드렸어요! 새 사진 1장을 직접 골라 추가·변경하시거나 가족·지인 얼굴 인식키도 한곳에서 확인·등록하실 수 있어요.`;
       speak(msg.replace(/\*\*/g, ''));
       return reply(sourceTab, msg, {
         followUpSuggestions:

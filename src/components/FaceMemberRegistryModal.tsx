@@ -239,8 +239,8 @@ export function isRelationshipOrRoleTerm(raw: string): boolean {
 export const FaceMemberInlineBar: React.FC<{
   onRunRealNameQuery?: (query: string, targetSpace?: 'gallery' | 'video') => void;
 }> = () => {
-  // [멀린님 확정 지시 — 2026-11-17]: 얼굴 인식키 얼굴 칩·카드는 외부 화면(PC·모바일 검색창/공유방 상단 등)에 일절 노출하지 않고,
-  // 평소에 뒤에서 자동으로 잡아주며 확인·설정은 오직 [설정방(프로필·계정 설정)] 안에 '내 얼굴 인식키(본인 내 것만)'으로 보관합니다.
+  // [멀린님 확정 지시 — 2026-12-01 현행화]: 얼굴 인식키 얼굴 칩·카드는 검색창/공유방 상단 등에 상시 노출하지 않고,
+  // '1. 귀신비서' 중앙 본문 4대 서브메뉴의 [🪪 나와 가족·지인 얼굴 인식키] 탭에서 본인·가족·지인을 통합 확인·관리합니다.
   return null;
 };
 

@@ -908,17 +908,6 @@ const GhostiHubGlobalModals: React.FC = () => {
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsProfileOpen(false);
-                    useSaySeeStore.getState().setDoorplatePickerClusterId('self_passport');
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                  title="내 얼굴 인식키 (이름 · 시기별 사진)"
-                >
-                  얼굴 인식키
-                </button>
-                <button
-                  type="button"
                   onClick={() => setIsProfileOpen(false)}
                   className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 shrink-0 cursor-pointer"
                 >

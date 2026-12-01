@@ -166,6 +166,17 @@ const Stage1IsolatedSearchInputForm: React.FC<{
     const lastClearSignalRef = React.useRef<number>(clearSignal);
 
     useEffect(() => {
+      const onExternalForceQuery = (e: Event) => {
+        const qExt = String((e as CustomEvent<{ query?: string }>).detail?.query || '').trim();
+        if (!qExt) return;
+        setIsInputFocused(false);
+        setTextInput(qExt);
+      };
+      window.addEventListener('ghosti_external_force_query', onExternalForceQuery);
+      return () => window.removeEventListener('ghosti_external_force_query', onExternalForceQuery);
+    }, []);
+
+    useEffect(() => {
       if (clearSignal !== lastClearSignalRef.current) {
         lastClearSignalRef.current = clearSignal;
         setTextInput('');

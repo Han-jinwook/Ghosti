@@ -37,6 +37,20 @@ import {
 import { MonsterStandardChatColumn } from '../MonsterStandardChatColumn';
 import { PassportRegistrationPanel } from '../PassportRegistrationPanel';
 import { GhostSecretaryFirstGuard } from '../GhostSecretaryFirstGuard';
+import { openRealGhostSearchWindowViaDaemon } from '../ghostDojo/GhostSearchTrainingPage';
+import {
+  PASSPORT_REG_OPEN_EVENT,
+  PASSPORT_REG_STATE_EVENT,
+  SECRETARY_SUBTAB_EVENT,
+  consumePendingPassportOpen,
+  getConfirmedFamilyPassportViews,
+  getConfirmedSelfPassportView,
+  getSavedSecretarySubTab,
+  loadPassportRegState,
+  savePassportPanelMode,
+  switchSecretarySubTab,
+  type SecretaryWorkspaceSubTab,
+} from '../../services/passportRegistrationFlow';
 
 class SecretarySubPanelErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -152,6 +166,69 @@ export const Stage1MinimalCarePreview: React.FC = () => {
     returnToSharedRoomAndOpenUpload,
   } = useSaySeeStore();
 
+  const faceClusters = useSaySeeStore((s) => s.faceClusters);
+  const isMobileOrStoreView = Boolean(isStoreAppMode || layout === 'mobile');
+  const [activeSubTab, setActiveSubTab] = useState<SecretaryWorkspaceSubTab>(() => {
+    const pendingPassport = consumePendingPassportOpen();
+    if (pendingPassport) {
+      savePassportPanelMode(pendingPassport);
+      return 'face_keys';
+    }
+    return getSavedSecretarySubTab(isMobileOrStoreView);
+  });
+  const [faceRegTick, setFaceRegTick] = useState<number>(0);
+
+  const selectSubTab = React.useCallback((nextTab: SecretaryWorkspaceSubTab) => {
+    setActiveSubTab(nextTab);
+    switchSecretarySubTab(nextTab);
+  }, []);
+
+  useEffect(() => {
+    if (isMobileOrStoreView && activeSubTab === 'pc_care') {
+      setActiveSubTab('photo_clean');
+    }
+  }, [isMobileOrStoreView, activeSubTab]);
+
+  useEffect(() => {
+    const onSubTabEvent = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{
+          tab?: SecretaryWorkspaceSubTab;
+          trashFilter?: 'duplicate' | 'memo' | 'screenshot' | 'blurry' | 'all';
+        }>
+      ).detail;
+      if (!detail?.tab) return;
+      const resolvedTab = isMobileOrStoreView && detail.tab === 'pc_care' ? 'photo_clean' : detail.tab;
+      setActiveSubTab(resolvedTab);
+      if (detail.trashFilter) {
+        setIsCleanupPaused(false);
+        setPausedSnapshot(null);
+        setActiveTrashCategoryFilter(detail.trashFilter);
+      }
+      if (resolvedTab === 'restore') {
+        setShowQuarantineDrawer(true);
+      }
+    };
+    const onPassportOpen = () => {
+      setActiveSubTab('face_keys');
+    };
+    const onPassportState = () => setFaceRegTick((n) => n + 1);
+    window.addEventListener(SECRETARY_SUBTAB_EVENT, onSubTabEvent);
+    window.addEventListener(PASSPORT_REG_OPEN_EVENT, onPassportOpen);
+    window.addEventListener(PASSPORT_REG_STATE_EVENT, onPassportState);
+    return () => {
+      window.removeEventListener(SECRETARY_SUBTAB_EVENT, onSubTabEvent);
+      window.removeEventListener(PASSPORT_REG_OPEN_EVENT, onPassportOpen);
+      window.removeEventListener(PASSPORT_REG_STATE_EVENT, onPassportState);
+    };
+  }, [isMobileOrStoreView, setActiveTrashCategoryFilter]);
+
+  const registeredPersonCount = React.useMemo(() => {
+    const selfView = getConfirmedSelfPassportView();
+    const famViews = getConfirmedFamilyPassportViews(loadPassportRegState());
+    return (selfView.cuts.length > 0 ? 1 : 0) + famViews.length;
+  }, [faceRegTick, faceClusters, activeSubTab]);
+
   const [pcAuditBusy, setPcAuditBusy] = useState(() => isPcOpticalAuditInProgress());
   useEffect(() => {
     const syncAudit = () => setPcAuditBusy(isPcOpticalAuditInProgress());
@@ -206,6 +283,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
       void useSaySeeStore.getState().syncMobileNativeGalleryAuto({ promptPermission: true });
     };
     const onOpenMobileQuarantine = () => {
+      selectSubTab('restore');
       setShowQuarantineDrawer(true);
       window.setTimeout(() => {
         document
@@ -541,16 +619,12 @@ export const Stage1MinimalCarePreview: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* 좌측: 사진 정리 및 PC 관리 워크스페이스 */}
+        {/* 좌측(중앙 본문): 4대 서브메뉴 워크스페이스 (우측 비서 채팅창 대화 주제와 실시간 연동) */}
         <GhostSecretaryFirstGuard
           context="secretary_left"
           className="xl:col-span-7 2xl:col-span-8 flex flex-col gap-4 min-w-0"
         >
-          <SecretarySubPanelErrorBoundary>
-            <PassportRegistrationPanel />
-          </SecretarySubPanelErrorBoundary>
-
-          <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3">
+          <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
               <div className="flex flex-col gap-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -563,8 +637,8 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                 </div>
                 <p className="text-[12.5px] sm:text-[13px] text-slate-500 break-keep leading-relaxed">
                   {isStoreAppMode || layout === 'mobile'
-                    ? '중복·연사 사진과 영수증·캡처·흔들린 사진을 분류해 보여드리며, 직접 확인한 사진만 안전하게 정리합니다.'
-                    : '상주 보안프로그램 절전 관리, 중복·흔들린 사진 정리, 삭제된 파일 복원을 한곳에서 처리합니다.'}
+                    ? '사진 정리, 나와 가족·지인 얼굴 인식키, 정리한 사진 복원을 원하는 탭이나 오른쪽 대화로 바로 이용할 수 있습니다.'
+                    : 'PC 손보기, 사진 정리, 나와 가족·지인 얼굴 인식키, 복원·되돌리기를 탭으로 고르거나 오른쪽 비서에게 말하면 해당 화면이 바로 열립니다.'}
                 </p>
 
                 {isCapacitorNativeMobileRuntime() && mobileGalleryScanning && (
@@ -594,7 +668,8 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     서비스 소개 보기
                   </button>
                 )}
-                {liveActiveTrash.length > 0 &&
+                {activeSubTab === 'photo_clean' &&
+                  liveActiveTrash.length > 0 &&
                   (isCleanupPaused ? (
                     <button
                       type="button"
@@ -643,68 +718,207 @@ export const Stage1MinimalCarePreview: React.FC = () => {
               </div>
             </div>
 
-            <div className="text-[14.5px] sm:text-[15.5px] text-slate-900 font-semibold leading-snug break-keep">
-              {activeTrash.length > 0 ? (
-                <>
-                  정리 후보 <span className="font-bold text-teal-700">{activeTrash.length}장</span>{' '}
-                  <span className="text-slate-400 font-normal text-[13.5px]">
-                    ({fmtMB(totalTrashBytes)}
-                    {activeLocalPhotoCount > 0 ? ` · 전체 ${activeLocalPhotoCount}장 중` : ''})
-                  </span>{' '}
-                  <span className="text-slate-500 font-normal text-[13.5px]">
-                    · 중복·연사 {dupCount}장 · 메모·캡처 {memoAndScreenCount}장 · 흔들림 {blurryCount}장
-                  </span>
-                </>
-              ) : (isStoreAppMode || layout === 'mobile') &&
-                displayPhotos.length === 0 &&
-                quarantinedPhotos.length === 0 ? (
-                <span className="text-slate-600 font-medium text-[13.5px]">
-                  {mobileGalleryScanning
-                    ? '사진첩에서 중복·연사·흔들린 사진을 확인하고 있습니다...'
-                    : mobileGalleryPermissionDenied
-                    ? '사진 접근 권한을 허용하면 사진 정리와 검색을 시작할 수 있습니다.'
-                    : isCapacitorNativeMobileRuntime()
-                    ? '표시할 사진이 없습니다.'
-                    : '스마트폰 앱에서 사진첩 접근을 허용하면 자동으로 분류됩니다.'}
-                </span>
-              ) : isDesktopWebMode && !zConnected ? (
-                <span className="text-slate-600 font-medium text-[13.5px]">
-                  오른쪽 귀신비서에서 내 컴퓨터를 연결하면 내 PC의 정리 후보 사진을 확인할 수 있습니다.
-                </span>
-              ) : (isPcBootLoading || isAwaitingConnectedPcPhotoSync) && quarantinedPhotos.length === 0 ? (
-                <span className="text-slate-600 font-medium text-[13.5px]">
-                  내 PC의 정리 후보 사진(중복·연사·캡처·흔들림)을 불러오고 있습니다...
-                </span>
-              ) : (
-                <span className="text-slate-700 font-medium text-[14px]">
-                  정리할 사진 후보가 없습니다 (정리 완료 {quarantinedPhotos.length}장)
-                </span>
+            {/* 중앙 본문 서브메뉴 탭 바 */}
+            <div
+              role="tablist"
+              aria-label="귀신비서 주요 기능 메뉴"
+              data-allow-secretary-jump="true"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {!(isStoreAppMode || layout === 'mobile') && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSubTab === 'pc_care'}
+                  onClick={() => selectSubTab('pc_care')}
+                  className={`px-3.5 py-2 rounded-lg text-[13px] font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    activeSubTab === 'pc_care'
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <span>🛠️ PC 손보기</span>
+                </button>
               )}
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSubTab === 'photo_clean'}
+                onClick={() => selectSubTab('photo_clean')}
+                className={`px-3.5 py-2 rounded-lg text-[13px] font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  activeSubTab === 'photo_clean'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>🧹 사진 정리</span>
+                {activeTrash.length > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
+                      activeSubTab === 'photo_clean'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-teal-100 text-teal-800'
+                    }`}
+                  >
+                    {activeTrash.length}장
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSubTab === 'face_keys'}
+                onClick={() => selectSubTab('face_keys')}
+                className={`px-3.5 py-2 rounded-lg text-[13px] font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  activeSubTab === 'face_keys'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>🪪 나와 가족·지인 얼굴 인식키</span>
+                {registeredPersonCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
+                      activeSubTab === 'face_keys'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-teal-100 text-teal-800'
+                    }`}
+                  >
+                    {registeredPersonCount}명
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSubTab === 'restore'}
+                onClick={() => {
+                  selectSubTab('restore');
+                  setShowQuarantineDrawer(true);
+                }}
+                className={`px-3.5 py-2 rounded-lg text-[13px] font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  activeSubTab === 'restore'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>🕰️ 복원 · 되돌리기</span>
+                {quarantinedPhotos.length > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
+                      activeSubTab === 'restore'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {quarantinedPhotos.length}장
+                  </span>
+                )}
+              </button>
             </div>
+
+            {activeSubTab === 'photo_clean' && (
+              <div className="text-[14.5px] sm:text-[15.5px] text-slate-900 font-semibold leading-snug break-keep pt-1 border-t border-slate-100">
+                {activeTrash.length > 0 ? (
+                  <>
+                    정리 후보 <span className="font-bold text-teal-700">{activeTrash.length}장</span>{' '}
+                    <span className="text-slate-400 font-normal text-[13.5px]">
+                      ({fmtMB(totalTrashBytes)}
+                      {activeLocalPhotoCount > 0 ? ` · 전체 ${activeLocalPhotoCount}장 중` : ''})
+                    </span>{' '}
+                    <span className="text-slate-500 font-normal text-[13.5px]">
+                      · 중복·연사 {dupCount}장 · 메모·캡처 {memoAndScreenCount}장 · 흔들림 {blurryCount}장
+                    </span>
+                  </>
+                ) : (isStoreAppMode || layout === 'mobile') &&
+                  displayPhotos.length === 0 &&
+                  quarantinedPhotos.length === 0 ? (
+                  <span className="text-slate-600 font-medium text-[13.5px]">
+                    {mobileGalleryScanning
+                      ? '사진첩에서 중복·연사·흔들린 사진을 확인하고 있습니다...'
+                      : mobileGalleryPermissionDenied
+                      ? '사진 접근 권한을 허용하면 사진 정리와 검색을 시작할 수 있습니다.'
+                      : isCapacitorNativeMobileRuntime()
+                      ? '표시할 사진이 없습니다.'
+                      : '스마트폰 앱에서 사진첩 접근을 허용하면 자동으로 분류됩니다.'}
+                  </span>
+                ) : isDesktopWebMode && !zConnected ? (
+                  <span className="text-slate-600 font-medium text-[13.5px]">
+                    오른쪽 귀신비서에서 내 컴퓨터를 연결하면 내 PC의 정리 후보 사진을 확인할 수 있습니다.
+                  </span>
+                ) : (isPcBootLoading || isAwaitingConnectedPcPhotoSync) && quarantinedPhotos.length === 0 ? (
+                  <span className="text-slate-600 font-medium text-[13.5px]">
+                    내 PC의 정리 후보 사진(중복·연사·캡처·흔들림)을 불러오고 있습니다...
+                  </span>
+                ) : (
+                  <span className="text-slate-700 font-medium text-[14px]">
+                    정리할 사진 후보가 없습니다 (정리 완료 {quarantinedPhotos.length}장)
+                  </span>
+                )}
+              </div>
+            )}
           </section>
 
-          {!(isStoreAppMode || layout === 'mobile') && (
+          {activeSubTab === 'face_keys' && (
+            <SecretarySubPanelErrorBoundary>
+              <PassportRegistrationPanel embedded />
+            </SecretarySubPanelErrorBoundary>
+          )}
+
+          {activeSubTab === 'pc_care' && !(isStoreAppMode || layout === 'mobile') && (
             <section
               data-allow-secretary-jump="true"
-              aria-label="PC 관리 주요 기능"
-              className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3"
+              aria-label="PC 손보기 주요 기능"
+              className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="text-[13.5px] font-bold text-slate-900">
-                  PC 관리 빠른 실행
+                <span className="text-[14px] font-bold text-slate-900">
+                  PC 손보기 빠른 진단 · 관리
                 </span>
                 <span className="text-[12px] text-slate-500">
-                  클릭하면 오른쪽 대화창에서 진단 후 승인 여부를 묻습니다
+                  클릭하면 오른쪽 비서 대화창에서 실측 진단 후 승인 여부를 먼저 묻습니다
                 </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[12.5px]">
-                <div className="p-3.5 rounded-lg bg-teal-50/45 border border-teal-200/75 flex flex-col justify-between gap-2.5">
+              {isDesktopWebMode && !zConnected && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[12.5px] text-amber-900 font-medium break-keep">
+                  오른쪽 귀신비서 대화창에서 내 컴퓨터를 연결하면 실제 PC 상태 진단과 손보기를 바로 실행할 수 있습니다.
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent('ghosti_toss_to_monster_chat', {
+                        detail: { query: '요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘' },
+                      })
+                    )
+                  }
+                  className="text-left p-4 rounded-xl bg-indigo-50/45 hover:bg-indigo-50/80 border border-indigo-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                >
                   <div className="flex flex-col gap-1">
-                    <span className="font-bold text-teal-950">
-                      은행·관공서 보안앱 절전
+                    <span className="font-bold text-indigo-950 text-[13.5px]">
+                      ⚡ 느려진 속도 · 상주 앱 진단
                     </span>
                     <span className="text-slate-600 leading-relaxed text-[12px]">
-                      평소에는 보안모듈을 절전 상태로 두고, 은행·관공서 이용 시에만 깨웁니다.
+                      현재 CPU·메모리 점유율과 자동 실행 시작프로그램을 점검해 속도 저하 원인을 분석합니다.
+                    </span>
+                  </div>
+                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-indigo-800 font-semibold text-[11.5px]">
+                    속도 원인 진단하기
+                  </span>
+                </button>
+
+                <div className="p-4 rounded-xl bg-teal-50/45 border border-teal-200/75 flex flex-col justify-between gap-2.5">
+                  <div className="flex flex-col gap-1">
+                    <span className="font-bold text-teal-950 text-[13.5px]">
+                      🏦 은행·관공서 보안앱 절전
+                    </span>
+                    <span className="text-slate-600 leading-relaxed text-[12px]">
+                      평소에는 보안모듈을 절전 상태로 두고, 은행·관공서 이용 시에만 즉시 다시 깨웁니다.
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -746,17 +960,17 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       })
                     )
                   }
-                  className="text-left p-3.5 rounded-lg bg-sky-50/45 hover:bg-sky-50/80 border border-sky-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                  className="text-left p-4 rounded-xl bg-sky-50/45 hover:bg-sky-50/80 border border-sky-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
                 >
                   <div className="flex flex-col gap-1">
-                    <span className="font-bold text-sky-950">
-                      Windows 기본 백신 점검
+                    <span className="font-bold text-sky-950 text-[13.5px]">
+                      🛡️ Windows 기본 백신 점검
                     </span>
                     <span className="text-slate-600 leading-relaxed text-[12px]">
-                      별도 광고형 백신 없이 Windows 기본 보안 상태로 다운로드 파일을 점검합니다.
+                      별도 광고형 백신 없이 Windows 기본 보안 엔진으로 다운로드·시스템 상태를 점검합니다.
                     </span>
                   </div>
-                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-sky-200 text-sky-700 font-medium text-[11.5px]">
+                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-sky-200 text-sky-700 font-semibold text-[11.5px]">
                     빠른 백신 검사
                   </span>
                 </button>
@@ -766,27 +980,96 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   onClick={() =>
                     window.dispatchEvent(
                       new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '미저장 문서·휴지통 구출' },
+                        detail: { query: '어지러운 바탕화면에 쌓인 임시·설치파일 깔끔하게 정돈해줘' },
                       })
                     )
                   }
-                  className="text-left p-3.5 rounded-lg bg-amber-50/45 hover:bg-amber-50/80 border border-amber-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                  className="text-left p-4 rounded-xl bg-emerald-50/45 hover:bg-emerald-50/80 border border-emerald-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
                 >
                   <div className="flex flex-col gap-1">
-                    <span className="font-bold text-amber-950">
-                      미저장 문서 · 휴지통 복원
+                    <span className="font-bold text-emerald-950 text-[13.5px]">
+                      🗂️ 바탕화면 · 임시파일 정돈
                     </span>
                     <span className="text-slate-600 leading-relaxed text-[12px]">
-                      저장하지 않고 닫은 문서 임시본이나 최근 삭제한 파일을 찾아 원래 위치로 복원합니다.
+                      바탕화면에 어지럽게 흩어진 설치파일·임시파일과 브라우저 캐시 정리 대상을 찾아 보여드립니다.
                     </span>
                   </div>
-                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-amber-200 text-amber-800 font-medium text-[11.5px]">
-                    파일 복원 찾기
+                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-emerald-200 text-emerald-800 font-semibold text-[11.5px]">
+                    정돈 후보 확인하기
                   </span>
                 </button>
               </div>
             </section>
           )}
+
+          {activeSubTab === 'restore' && !(isStoreAppMode || layout === 'mobile') && (
+            <section
+              data-allow-secretary-jump="true"
+              aria-label="PC 복원 및 되돌리기"
+              className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[14px] font-bold text-slate-900">
+                  문서 구출 · PC 손보기 되돌리기
+                </span>
+                <span className="text-[12px] text-slate-500">
+                  언제든 오른쪽 비서에게 ‘원래대로 돌려줘’라고 입력해도 되돌릴 수 있습니다
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent('ghosti_toss_to_monster_chat', {
+                        detail: { query: '미저장 문서·휴지통 구출' },
+                      })
+                    )
+                  }
+                  className="text-left p-4 rounded-xl bg-amber-50/45 hover:bg-amber-50/80 border border-amber-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                >
+                  <div className="flex flex-col gap-1">
+                    <span className="font-bold text-amber-950 text-[13.5px]">
+                      📄 미저장 문서 · 휴지통 복원
+                    </span>
+                    <span className="text-slate-600 leading-relaxed text-[12px]">
+                      저장하지 않고 닫은 한글·엑셀·워드 임시본이나 최근 삭제한 파일을 찾아 복원합니다.
+                    </span>
+                  </div>
+                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-amber-200 text-amber-800 font-semibold text-[11.5px]">
+                    파일 복원 찾기
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent('ghosti_toss_to_monster_chat', {
+                        detail: { query: '최근 [복원 기록] 보여줘' },
+                      })
+                    )
+                  }
+                  className="text-left p-4 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                >
+                  <div className="flex flex-col gap-1">
+                    <span className="font-bold text-slate-900 text-[13.5px]">
+                      🕰️ 최근 손보기 · 정리 복원 기록
+                    </span>
+                    <span className="text-slate-600 leading-relaxed text-[12px]">
+                      최근 귀신비서가 실행한 보안앱 절전·정돈·정리 내역을 시간순으로 조회하고 원클릭으로 되돌립니다.
+                    </span>
+                  </div>
+                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-[11.5px]">
+                    복원 기록 조회하기
+                  </span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {activeSubTab === 'photo_clean' && (
+            <>
 
           {mobileGalleryLimitedAccess && isCapacitorNativeMobileRuntime() && (
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -1047,15 +1330,19 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   }}
                   className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer"
                 >
-                  전체 후보 보기 ({liveActiveTrash.length}장)
-                </button>
+                    전체 후보 보기 ({liveActiveTrash.length}장)
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
+            </>
           )}
 
-          {/* 정리한 사진 복원 (휴지통 — 0장일 때도 사라지지 않고 상단 고정 위치에 유지, 561장 펼침 시에도 묻히지 않음) */}
-          {(() => {
+          {/* 정리한 사진 복원 (복원·되돌리기 탭에서는 상시 노출, 사진 정리 탭에서도 직전 정리 토스트/Undo 배너 노출) */}
+          {(activeSubTab === 'restore' || Boolean(lastQuarantineToast || lastUndoBatch)) &&
+            (() => {
             const isIosNativeTrash = !zCoreBridge.isConnected && isCapacitorIosRuntime();
+            const showFullRestoreList = activeSubTab === 'restore';
             return (
               <section
                 id="ghosti-quarantine-restore-section"
@@ -1103,7 +1390,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   </div>
                 )}
 
-                {isIosNativeTrash && quarantinedPhotos.length > 0 && (
+                {showFullRestoreList && isIosNativeTrash && quarantinedPhotos.length > 0 && (
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                     <p className="text-[12.5px] text-slate-700 leading-relaxed break-keep">
                       아이폰 보안 정책에 따라 ‘사진 → 최근 삭제된 항목’에 30일간 보관되며, 해당 메뉴에서 원본을 복원할 수 있습니다.
@@ -1111,7 +1398,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   </div>
                 )}
 
-                {quarantinedPhotos.length > 0 ? (
+                {showFullRestoreList && (quarantinedPhotos.length > 0 ? (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <button
@@ -1199,22 +1486,21 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     )}
                   </>
                 ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-slate-600">
-                    <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-[16px] text-slate-500">delete</span>
-                      {isIosNativeTrash ? '최근 정리 내역 (0장)' : '휴지통 · 정리한 사진 복원 (0장)'}
-                    </span>
-                    <span className="text-[12px] text-slate-400 break-keep">
-                      정리한 사진이 생기면 여기서 1장씩 또는 전체 복원할 수 있어요.
-                    </span>
-                  </div>
-                )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-slate-600">
+                      <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-slate-500">delete</span>
+                        {isIosNativeTrash ? '최근 정리 내역 (0장)' : '휴지통 · 정리한 사진 복원 (0장)'}
+                      </span>
+                      <span className="text-[12px] text-slate-400 break-keep">
+                        정리한 사진이 생기면 여기서 1장씩 또는 전체 복원할 수 있어요.
+                      </span>
+                    </div>
+                  ))}
               </section>
             );
           })()}
 
-          {/* 중복·연사 세트별 정리 */}
-          {showDuplicatePickSection && (
+          {activeSubTab === 'photo_clean' && showDuplicatePickSection && (
             <div className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
               <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
                 <div className="flex flex-col gap-1.5 min-w-0 flex-1">
@@ -1554,7 +1840,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
           )}
 
           {/* 메모·영수증 / 스크린샷 / 흔들림 탭 */}
-          {currentTab !== 'duplicate' && currentTab !== 'none' && (
+          {activeSubTab === 'photo_clean' && currentTab !== 'duplicate' && currentTab !== 'none' && (
             <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1782,6 +2068,10 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     searchInput?.focus();
                   }, 120);
                 }
+                return;
+              }
+              if (zCoreBridge.isConnected && kw.trim()) {
+                void openRealGhostSearchWindowViaDaemon('medium', kw.trim());
                 return;
               }
               try {
