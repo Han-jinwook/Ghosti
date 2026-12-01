@@ -1,6 +1,6 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 13:50 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:07 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -9,7 +9,11 @@
   - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-809c` (`귀신검색창의 연사, 전후 촬영 사진 관련` — 단독·캡처 파일 허위 연사 배지 및 전후 촬영 날짜 역순·점프 정렬 오류) 근본 해결**
+1. **노션 카드 `429f9ffd-80bd` 재테스트 (`'공'·'문'·'해'·'꽃' 및 '1글자+사진' 입력 시 초반 무관 사진 대량 점멸 후 본 결과로 바뀌는 오류`) 근본 해결**
+   - **원인**: ① `searchSlice.ts`의 `0.001초` 1차 즉시 프리뷰(`instantPhotoResults` · `instantVaultMap`)와 `Stage1MinimalSearchPreview.tsx` `scoreSampleItems`가 어간 경계 매칭 대신 단순 부분 문자열 `.includes(v)`를 사용해, `'공 사진'` 입력 즉시 `#공원` 36장이 먼저 뜨고 `'문'` 입력 즉시 `문제3`·`틀린문`·`#창밖·풍경`·`#문서·설명서`가 먼저 뜬 뒤 ONNX 텍스트 인코더 콜드 로딩(약 1.5~2.2초) 완료 후 `executeTextSearch` 정밀 결과로 뒤늦게 교체됨, ② `extractKoStems`에서 `KO_PARTICLE_RX` 용언 어미(`다/한/할/된`) 절단이 1음절 어간(`산다→산`, `차다→차`)까지 허용됨.
+   - **해결**: ① `searchSlice.ts`(`instantPhotoResults`·`instantVaultMap`) 및 `Stage1MinimalSearchPreview.tsx`에서도 본 검색과 100% 동일한 `extractKoStems` + `matchKoTokenInStems` 경계 매칭으로 일원화해 1글자 부분 문자열 오탐 점멸을 `0건`으로 원천 차단, ② 검색창 포커스(`onFocus`) 시점 `ensureTextQueryEncoderLoaded()` 선로딩 + `isSearchPending` 전환 가드로 체감 지연을 제거, ③ `aiSharedRuntime.ts` 1음절 어간 분리를 순수 격조사(`KO_MONOSYLLABLE_SAFE_PARTICLE_RX`)로 제한하고 `'문'→출입문/현관문/대문`·`'해'→태양/햇빛` 동의어 및 시각 프롬프트·1음절 비전 임계치 보강.
+
+2. **노션 카드 `429f9ffd-809c` (`귀신검색창의 연사, 전후 촬영 사진 관련` — 단독·캡처 파일 허위 연사 배지 및 전후 촬영 날짜 역순·점프 정렬 오류) 근본 해결**
    - **원인**: ① `searchSlice.ts` `setSelectedPhoto`의 `selectedBurstGroup ?? get().selectedBurstGroup` Nullish 병합 버그로 인해 `null` 전달 시(화살표 이동·하단 스트립 클릭·단독 사진 열람) 이전 사진의 연사 그룹이 그대로 잔류해 PC에 1장뿐인 사진에도 `[연사 2장]`이 표시되고, `groupBurstSearchResults`가 화면 캡처(`캡처*.JPG`·`Screenshot_*`) 및 타 폴더 압축 해제 사본(`Downloads` ↔ 하위폴더)까지 연사로 병합, ② `PhotoDetailModal.tsx` `sameDayPhotos`(`전후 촬영 사진`)가 `[당일, 같은달, 전체 최신순 폴백]`을 단순 이어 붙여 `10-14 ➔ 10-11 ➔ 10-07 ➔ 12-01 ➔ 11-30`처럼 날짜 순서가 뒤죽박죽 섞임.
    - **해결**: ① `searchSlice.ts` `setSelectedPhoto`에서 `selectedPhoto`가 실제 포함된 유효 연사 묶음이 아니면 즉시 `null` 초기화 + `aiPhotoFaceEngine.ts`(`isEligibleCameraBurstPhoto`·`areValidCameraBurstPair`·`groupBurstSearchResults`) 및 `PhotoDetailModal.tsx`(`resolvedBurstPhotos`)에서 오직 **같은 폴더 내 60초 이내 연속 촬영된 서로 다른 실사 사진(2장 이상)**만 연사 배지를 부여하도록 엄격 격리(화면 캡처·문서·타 폴더 복사본·단독 파일 원천 제외), ② `PhotoDetailModal.tsx` `전후 촬영 사진`을 **선택 사진의 촬영 일시 중심점 기준 당일 우선 + 직전·직후 최근접 사진 균형 선발 후 `이전 ➔ 기준일(당일) ➔ 이후` 시간 오름차순 100% 정렬**(`getPhotoCaptureSortMs`)로 개편하고 기준 안내 문구(`촬영 일시 기준 이전 ➔ 이후 시간순`) 명시.
 

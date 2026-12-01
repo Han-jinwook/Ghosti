@@ -156,7 +156,7 @@ const PROTECTED_ONTOLOGY_KO_NOUNS: Set<string> = (() => {
 
 // 고유 접미 형태로 끝나는 한국어 명사 어미 보호 패턴 (예: ~양이, ~아지, ~도, ~로, ~가, ~시/군/구)
 const KO_PROTECTED_NOUN_SUFFIX_RX =
-  /(?:양이|아지|멍이|랑이|엉이|숭이|북이|끼리|팽이|구리|오리|거미|개미|매미|나비|오이|종이|놀이|걸이|받이|쪽이|볶이|구이|어린이|할머니|어머니|아버지|높이|길이|넓이|깊이|닷가|창가|물가|길가|강가|화가|작가|국가|상가|단가|원가|휴가|제주도|강원도|경기도|충청도|전라도|경상도|울릉도|독도|여의도|영종도|송도|종로|을지로|퇴계로|대학로|대로|[가-힣]{1,4}(?:시|군|구))$/;
+  /(?:고양이|냥이|아지|멍이|랑이|엉이|숭이|북이|끼리|팽이|구리|오리|거미|개미|매미|나비|오이|종이|놀이|걸이|받이|쪽이|볶이|구이|어린이|할머니|어머니|아버지|높이|길이|넓이|깊이|닷가|창가|물가|길가|강가|화가|작가|국가|상가|단가|원가|휴가|제주도|강원도|경기도|충청도|전라도|경상도|울릉도|독도|여의도|영종도|송도|종로|을지로|퇴계로|대학로|대로|[가-힣]{1,4}(?:시|군|구))$/;
 
 const KO_MULTI_PARTICLE_RX =
   /(?:들)?(?:에서부터|으로부터|에게서|속에서|에서|에게|으로|이랑|하고|부터|까지|처럼|보다|마다|대로|밖에|마저|조차|이나|이란|이고|이며|하는|있는|없는|되는|했던|하던|해서|하며)$/;
@@ -183,6 +183,7 @@ const KO_SUBSTRING_FALSE_FRIEND_RX: Record<string, RegExp> = {
   말: /말레이시아|말씀|주말|연말|결말|양말|단말/,
   개: /개인|개월|개발|개봉|개선|개설|개시|개수|개념|개요|개최|공개|번개|안개|조개|베개|날개|덮개|지우개/,
   안경: /물안경|수경|보안경|망원경|현미경|내시경|쌍안경/,
+  꽃: /불꽃|꽃무늬|꽃게|눈꽃/,
 };
 
 const MEDIA_AND_DOC_SEARCH_CATEGORY_NOUNS = new Set([  '풍경', '풍경사진', '자연', '경치', '전망', '바다', '해변', '바닷가', '산', '등산', '하늘', '구름', '노을', '일몰', '일출', '야경',
@@ -252,10 +253,14 @@ export function stripKoSearchParticle(rawWord: string, isSingleWordQuery = false
 }
 
 const CORE_KO_MONOSYLLABLE_NOUNS = new Set([
-  '공', '꽃', '산', '눈', '비', '옷', '집', '밥', '빵', '떡', '술', '약', '책', '차', '배', '개', '말', '별', '달', '불', '컵', '손', '발', '물', '숲', '강', '섬', '길', '문', '방', '창', '칼',
+  '공', '꽃', '산', '눈', '비', '옷', '집', '밥', '빵', '떡', '술', '약', '책', '차', '배', '개', '말', '별', '달', '해', '불', '컵', '손', '발', '물', '숲', '강', '섬', '길', '문', '방', '창', '칼', '돌', '풀', '새', '곰',
 ]);
 const KO_MONOSYLLABLE_SAFE_PARTICLE_RX =
-  /(?:으로|에서|에게|한테|부터|까지|처럼|같이|마다|조차|마저|이랑|하고|을|를|이|가|은|는|에|도|과|와)$/;
+  /(?:으로|에서|에게|한테|부터|까지|처럼|같이|마다|조차|마저|이랑|하고|을|를|이|가|은|는|에|의|도|만|과|와)$/;
+const MONOSYLLABLE_HOMOGRAPH_EXACT_STOP = new Set([
+  '문과', '이과', '공과', '차로', '배로', '해로', '산하', '문하', '수하', '전하', '폐하', '각하',
+  '산다', '차다', '불다', '말다', '비다', '개다', '배다', '타다', '나다', '오다', '가다', '보다', '쓰다', '크다', '짜다',
+]);
 
 export function extractKoStems(text: string): string[] {
   const intactEojeols = text
@@ -285,9 +290,9 @@ export function extractKoStems(text: string): string[] {
       continue;
     }
     const next = raw.replace(KO_PARTICLE_RX, '');
-    if (next && next !== raw && (next.length >= 2 || CORE_KO_MONOSYLLABLE_NOUNS.has(next))) {
+    if (next && next !== raw && next.length >= 2) {
       stems.add(next);
-    } else if (raw.length >= 2 && raw.length <= 3) {
+    } else if (raw.length >= 2 && raw.length <= 3 && !MONOSYLLABLE_HOMOGRAPH_EXACT_STOP.has(raw)) {
       const monoCand = raw.replace(KO_MONOSYLLABLE_SAFE_PARTICLE_RX, '');
       if (monoCand.length === 1 && monoCand !== raw && CORE_KO_MONOSYLLABLE_NOUNS.has(monoCand)) {
         stems.add(monoCand);
@@ -1004,7 +1009,9 @@ const KO_UNIFIED_SYNONYM_AND_LOANWORD_GROUPS: readonly (readonly string[])[] = [
   ['가족사진', '가족'],
   ['스크린샷', '화면캡처', '캡처'],
   ['공', '축구공', '농구공', '야구공', '배구공', '골프공', '테니스공', '탁구공', '볼링공', '비치볼', '짐볼'],
-  ['꽃', '꽃다발', '벚꽃', '장미꽃', '튤립', '해바라기', '수국'],
+  ['꽃', '꽃다발', '벚꽃', '장미꽃', '튤립', '해바라기', '수국', '개나리꽃'],
+  ['문', '출입문', '현관문', '대문', '유리문', '나무문', '철문'],
+  ['해', '태양', '햇빛'],
   ['빵', '식빵', '베이커리', '크루아상', '베이글'],
 ];
 
@@ -2439,6 +2446,8 @@ export async function ensureHubnessReferenceVecsLoaded(): Promise<Float32Array[]
         ]);
         if (!ok && !isTextQueryEncoderReady()) return [];
       }
+      const useWorkerForHub =
+        canUseEmbeddingWorker() && (embWorkerTextReady || embWorkerVisionReady) && !(searchModel && tokenizer);
       const qModel =
         searchModel && tokenizer
           ? searchModel
@@ -2446,14 +2455,17 @@ export async function ensureHubnessReferenceVecsLoaded(): Promise<Float32Array[]
           ? textQueryModel
           : sharedVisionModel;
       const qTok = searchModel && tokenizer ? tokenizer : textQueryTokenizer;
-      if (!qModel || !qTok) return [];
+      if (!useWorkerForHub && (!qModel || !qTok)) return [];
 
       const prefixed = HUBNESS_REFERENCE_PROMPTS.map((p) => QUERY_PREFIX + p);
-      const rows = await Promise.race([        (async () => {
-          const inputs = await qTok(prefixed, { padding: true, truncation: true });
-          const out = await qModel(inputs);
-          return toRows(out.sentence_embedding).map((r) => normalizeVector(r, DEFAULT_DIM));
-        })(),
+      const rows = await Promise.race([
+        useWorkerForHub
+          ? callEmbeddingWorker<Float32Array[]>({ type: 'encodeText', prompts: prefixed })
+          : (async () => {
+              const inputs = await qTok(prefixed, { padding: true, truncation: true });
+              const out = await qModel(inputs);
+              return toRows(out.sentence_embedding).map((r) => normalizeVector(r, DEFAULT_DIM));
+            })(),
         new Promise<Float32Array[]>((resolve) => setTimeout(() => resolve([]), 3500)),
       ]);
       if (rows.length > 0) {
@@ -2515,6 +2527,8 @@ const VISUAL_QUERY_CONCEPT_EXPANSIONS: Array<[RegExp, string]> = [  [/석양|노
   [/(?<!물|보|쌍|망원|현미|내시)안경|뿔테/, '투명한 알 도수 안경 뿔테 안경을 착용한 사람 얼굴 person wearing clear prescription eyeglasses spectacles'],
   [/웃는|웃고|미소|웃음|활짝|해맑/, '활짝 웃는 밝은 미소 치아를 드러내고 환하게 웃는 행복한 표정 인물 person smiling happily bright grin laughing'],
   [/(?:^|\s)공(?:\s|사진|영상|동영상|을|이|으로|$)|축구공|농구공|야구공|배구공|골프공|테니스공|탁구공|볼링공|비치볼/, '둥근 공 축구공 농구공 야구공 비치볼 공놀이 round ball soccer ball basketball beach ball playing with ball'],
+  [/(?:^|\s)해(?:\s|사진|영상|동영상|가|를|뜨는|지는|$)/, '하늘에 밝게 떠 있는 태양 햇빛 일출 일몰 해 sun bright sunlight in sky sunrise sunset'],
+  [/(?:^|\s)문(?:\s|사진|영상|동영상|이|을|앞|$)|출입문|현관문|대문/, '건물 출입문 현관문 나무문 유리문 대문 문짝 door entrance gate doorway'],
   [/꽃|벚꽃|장미|튤립|화단|꽃밭/, '활짝 핀 아름다운 꽃 벚꽃 꽃잎 정원 blooming colorful flowers cherry blossoms petals garden'],
   [/공원|산책|숲|나무|잔디|나무다리/, '푸른 공원 초록 나무 잔디밭 산책로 자연 풍경 green park trees lawn walking trail nature'],
   [/하늘|구름|맑은\s*날/, '푸른 하늘과 하얀 뭉게구름 맑은 날씨 clear blue sky fluffy white clouds sunny day'],

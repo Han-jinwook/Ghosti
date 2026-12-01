@@ -4,8 +4,11 @@ import type { PhotoItem } from '../../types/saysee';
 import {
   analyzeKoreanSearchQuery,
   cleanVideoTimestampLabel,
+  ensureTextQueryEncoderLoaded,
   expandUnifiedSearchTokenVariants,
+  extractKoStems,
   groupBurstSearchResults,
+  matchKoTokenInStems,
   resolveVideoCardThumbUrl,
   stripCollisionKeySuffix,
 } from '../../services/aiEngine';
@@ -294,6 +297,7 @@ const Stage1IsolatedSearchInputForm: React.FC<{
             onFocus={() => {
               setRecentSearches(loadRecentSearches());
               setIsInputFocused(true);
+              void ensureTextQueryEncoderLoaded();
             }}
             onBlur={() => {
               window.setTimeout(() => setIsInputFocused(false), 120);
@@ -574,18 +578,17 @@ export const Stage1MinimalSearchPreview: React.FC<{
   const isInitialCorpusLoading =
     !forceSampleOnly && (!initialized || store.initializing) && !hasExecutedUserSearch;
 
+  const isSearchPending = !forceSampleOnly && Boolean(store.isSearchPending);
+
   const scoreSampleItems = React.useCallback(
     <T,>(items: T[], getHaystack: (item: T) => string, tokens: string[]) => {
       return items
         .map((item) => {
           const hay = getHaystack(item).toLowerCase();
-          const hayCompact = hay.replace(/[\s,]/g, '');
+          const stems = extractKoStems(hay);
           const hitCount = tokens.filter((tok) => {
             const variants = expandUnifiedSearchTokenVariants(tok);
-            return variants.some((v) => {
-              const vCompact = v.replace(/,/g, '');
-              return hay.includes(v) || (vCompact.length >= 2 && hayCompact.includes(vCompact));
-            });
+            return variants.some((v) => matchKoTokenInStems(v, stems, hay));
           }).length;
           return { item, hitCount };
         })
@@ -968,6 +971,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
       lastAutoSwitchedQueryRef.current = '';
       return;
     }
+    if (isSearchPending) return;
     if (lastAutoSwitchedQueryRef.current === switchKey) return;
     const gCnt = hasExecutedUserSearch ? searchResults.length : gallerySceneCount;
     const vCnt = hasExecutedUserSearch ? matchedVideoScenes.length : videoSceneItems.length;
@@ -992,6 +996,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
     activeQuery,
     excludedDriveKey,
     isDriveFiltered,
+    isSearchPending,
     hasExecutedUserSearch,
     searchSpace,
     searchResults.length,
@@ -1903,11 +1908,13 @@ export const Stage1MinimalSearchPreview: React.FC<{
             ) : (
               <div className="py-14 px-6 rounded-xl bg-slate-50 border border-slate-200 text-center flex flex-col items-center gap-2">
                 <span className="material-symbols-outlined text-slate-400 text-[34px]">
-                  {isInitialCorpusLoading ? 'hourglass_top' : 'image_search'}
+                  {isInitialCorpusLoading || isSearchPending ? 'hourglass_top' : 'image_search'}
                 </span>
                 <p className="text-[14.5px] text-slate-600 font-medium">
                   {isInitialCorpusLoading
                     ? '내 기기의 사진 파일을 불러오는 중입니다…'
+                    : isSearchPending
+                    ? '검색 결과를 확인하는 중입니다…'
                     : hasExecutedUserSearch && activeQuery
                     ? '일치하는 사진을 찾지 못했습니다. 다른 단어로 검색해 보세요.'
                     : '표시할 사진이 없습니다.'}

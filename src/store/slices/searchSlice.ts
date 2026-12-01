@@ -89,6 +89,7 @@ import {
   executeTextSearch,
   executeZeroSttVoiceSearch,
   expandUnifiedSearchTokenVariants,
+  extractKoStems,
   fetchAutonomousFaceClusters,
   fetchIndexedDocumentsSafe,
   fetchIndexedVideosSafe,
@@ -96,6 +97,7 @@ import {
   hasUnindexedLocalVideos,
   isLocalVideosOcrIndexingPending,
   isTextQueryEncoderReady,
+  matchKoTokenInStems,
   matchesAnalyzedClauseGroups,
   matchesTemporalDateFilter,
   normalizeLocalVideoSceneItem,
@@ -184,6 +186,7 @@ export interface SearchSlice {
 
   // 음성 & 자연어 문장 검색 상태 + 검색 결과 연사 묶기 ([❐ N장 연사])
   activeQuery: string;
+  isSearchPending?: boolean;
   matchedTags: string[];
   searchResults: SearchResultItem[];
   groupBurstsInSearch: boolean;
@@ -595,6 +598,7 @@ export const createSearchSlice: StateCreator<
     set({
       searchSpace,
       hasExecutedUserSearch: false,
+      isSearchPending: false,
       hasUserSelectedSearchTab: true,
       activeQuery:
         searchSpace === 'video'
@@ -1467,17 +1471,28 @@ export const createSearchSlice: StateCreator<
           (k) => k && !folderNoise.has(k.trim().toLowerCase())
         );
         const bodyCorpus = `${cleanTags.join(' ')} ${cleanKws.join(' ')} ${sanitizeCapForInstant(p.captionKo)} ${p.vaultCategoryLabel ?? ''}`.toLowerCase();
-        const targetCorpus =
-          instantFieldScope === 'filename'
-            ? cleanFileStem
-            : instantFieldScope === 'body'
-            ? bodyCorpus
-            : `${cleanFileStem} ${bodyCorpus}`;
+        const vaultFileStems = instantFieldScope !== 'body' ? extractKoStems(cleanFileStem) : [];
+        const vaultBodyStems = instantFieldScope !== 'filename' ? extractKoStems(bodyCorpus) : [];
+        const matchInstantVaultVariant = (v: string): boolean => {
+          if (instantFieldScope === 'filename') {
+            return matchKoTokenInStems(v, vaultFileStems, cleanFileStem, {
+              allowFilenameSubstring: true,
+            });
+          }
+          if (instantFieldScope === 'body') {
+            return matchKoTokenInStems(v, vaultBodyStems, bodyCorpus);
+          }
+          return (
+            matchKoTokenInStems(v, vaultFileStems, cleanFileStem, {
+              allowFilenameSubstring: true,
+            }) || matchKoTokenInStems(v, vaultBodyStems, bodyCorpus)
+          );
+        };
         const hitVault =
           rawTokens.length === 0
             ? Boolean(instantTemporal)
             : matchesAnalyzedClauseGroups(analyzedInstant, (tk) =>
-                (instantTokenVariantMap.get(tk) || [tk]).some((v) => targetCorpus.includes(v))
+                (instantTokenVariantMap.get(tk) || [tk]).some(matchInstantVaultVariant)
               );
         if (hitVault) {
           instantVaultMap.set(p.id, {
@@ -1573,17 +1588,27 @@ export const createSearchSlice: StateCreator<
           }
         }
 
-        const targetCorpus =
-          instantFieldScope === 'filename'
-            ? cleanFileStem
-            : instantFieldScope === 'body'
-            ? bodyCorpus
-            : `${cleanFileStem} ${bodyCorpus}`;
+        const photoFileStems = instantFieldScope !== 'body' ? extractKoStems(cleanFileStem) : [];
+        const photoBodyStems = instantFieldScope !== 'filename' ? extractKoStems(bodyCorpus) : [];
         const matchesInstantTokenVariant = (v: string): boolean => {
-          if (v === '안경') {
-            return /(?<!물|보|쌍|망원|현미|내시)안경/.test(targetCorpus);
+          if (v === '안경' && instantFieldScope !== 'filename') {
+            if (!/(?<!물|보|쌍|망원|현미|내시)안경/.test(`${cleanFileStem} ${bodyCorpus}`)) {
+              return false;
+            }
           }
-          return targetCorpus.includes(v);
+          if (instantFieldScope === 'filename') {
+            return matchKoTokenInStems(v, photoFileStems, cleanFileStem, {
+              allowFilenameSubstring: true,
+            });
+          }
+          if (instantFieldScope === 'body') {
+            return matchKoTokenInStems(v, photoBodyStems, bodyCorpus);
+          }
+          return (
+            matchKoTokenInStems(v, photoFileStems, cleanFileStem, {
+              allowFilenameSubstring: true,
+            }) || matchKoTokenInStems(v, photoBodyStems, bodyCorpus)
+          );
         };
         const matchesInstantPhoto =
           rawTokens.length === 0
@@ -1775,6 +1800,7 @@ export const createSearchSlice: StateCreator<
     set({
       searchSpace: immediateSpace,
       hasExecutedUserSearch: true,
+      isSearchPending: true,
       activeQuery: query,
       searchResults: keepPrevPhotoResultsDuringRefresh
         ? prevStateForInstant.searchResults
@@ -2011,6 +2037,7 @@ export const createSearchSlice: StateCreator<
     set({
       searchSpace: targetSpace,
       hasExecutedUserSearch: true,
+      isSearchPending: false,
       activeQuery: query,
       matchedTags: topTags.length ? topTags : results.length > 0 ? ['#AI내용검색'] : [],
       searchResults: results,

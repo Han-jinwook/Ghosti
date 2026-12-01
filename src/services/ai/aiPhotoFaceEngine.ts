@@ -1724,19 +1724,23 @@ export async function executeTextSearch(
   const medVisionSim =
     visionSims.length > 0 ? visionSims[Math.floor(visionSims.length * 0.5)] : 0;
   const minVisionSim = visionSims.length > 0 ? visionSims[visionSims.length - 1] : 0;
+  const isSingleMonosyllableQuery =
+    activeTokens.length === 1 && activeTokens[0].length === 1;
   const hasVisionVecSep =
     visionSims.length >= 6
-      ? topVisionSim >= 0.656 && topVisionSim - medVisionSim >= 0.038
+      ? topVisionSim >= (isSingleMonosyllableQuery ? 0.678 : 0.656) &&
+        topVisionSim - medVisionSim >= (isSingleMonosyllableQuery ? 0.044 : 0.038)
       : visionSims.length >= 3
-      ? topVisionSim >= 0.665 && topVisionSim - minVisionSim >= 0.035
+      ? topVisionSim >= (isSingleMonosyllableQuery ? 0.682 : 0.665) &&
+        topVisionSim - minVisionSim >= 0.035
       : visionSims.length >= 1
-      ? topVisionSim >= 0.68 && topVisionRawSim >= 0.665
+      ? topVisionSim >= (isSingleMonosyllableQuery ? 0.692 : 0.68) && topVisionRawSim >= 0.665
       : false;
   const visionAdmitThreshold = !hasVisionVecSep
     ? 1.01
     : visionSims.length >= 6
-    ? Math.max(0.65, topVisionSim - 0.036, medVisionSim + 0.035)
-    : Math.max(0.662, topVisionSim - 0.032);
+    ? Math.max(isSingleMonosyllableQuery ? 0.675 : 0.65, topVisionSim - 0.036, medVisionSim + 0.035)
+    : Math.max(isSingleMonosyllableQuery ? 0.68 : 0.662, topVisionSim - 0.032);
 
   const tokenVariantMap = new Map<string, string[]>();
   const dfByToken = new Map<string, number>();
