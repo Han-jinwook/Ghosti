@@ -3763,6 +3763,18 @@ def verify_tunnel_access_key(provided_key: Optional[str], is_external_tunnel_req
         return False
 
 
+def _find_local_cloudflared_binary_only() -> Optional[Path]:
+    """네트워크 다운로드 차단 없이 이미 PC에 설치된 cloudflared.exe만 0ms 조회합니다."""
+    bin_dir = _get_merlin_appdata_dir() / "bin"
+    local_bin = bin_dir / "cloudflared.exe"
+    if local_bin.is_file() and local_bin.stat().st_size > 5 * 1024 * 1024:
+        return local_bin
+    which_p = shutil.which("cloudflared")
+    if which_p:
+        return Path(which_p)
+    return None
+
+
 def _find_or_download_cloudflared_binary() -> Optional[Path]:
     bin_dir = _get_merlin_appdata_dir() / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
@@ -3775,7 +3787,8 @@ def _find_or_download_cloudflared_binary() -> Optional[Path]:
     if os.name != "nt" or os.environ.get("GHOSTI_DISABLE_TUNNEL_DOWNLOAD") == "1":
         return None
     with _TUNNEL_LOCK:
-        _TUNNEL_STATE["status"] = "downloading_binary"
+        if _TUNNEL_STATE.get("status") not in ("connected", "starting"):
+            _TUNNEL_STATE["status"] = "downloading_binary"
     tmp_bin = bin_dir / f"cloudflared_{os.getpid()}.tmp"
     try:
         req = urllib.request.Request(
@@ -4183,9 +4196,19 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
         with _TUNNEL_LOCK:
             cf_cooldown_until = float(_TUNNEL_STATE.get("cfCooldownUntilMono") or 0.0)
 
-        # 1순위: Cloudflare QuickTunnel (쿨다운 중이 아닐 때 우선 시도)
+        # 1순위: 이미 PC에 설치된 cloudflared.exe가 있고 쿨다운 중이 아니면 즉시 기동.
+        # (아직 cloudflared.exe가 PC에 없으면 60초 다운로드 대기로 동기화·백업을 멈추지 않고,
+        #  백그라운드에서 조용히 다운로드만 예약한 뒤 즉시 2순위 Windows 내장 OpenSSH 터널을 1초 만에 개통합니다!)
         if time.monotonic() >= cf_cooldown_until:
-            bin_p = _find_or_download_cloudflared_binary()
+            bin_p = _find_local_cloudflared_binary_only()
+            if bin_p is None and _find_windows_openssh_binary():
+                threading.Thread(
+                    target=_find_or_download_cloudflared_binary,
+                    name="ghosti-bg-cloudflared-dl",
+                    daemon=True,
+                ).start()
+            elif bin_p is None:
+                bin_p = _find_or_download_cloudflared_binary()
             if bin_p is not None:
                 try:
                     ever_ok, hit_429 = _run_tunnel_cmd_and_stream(
