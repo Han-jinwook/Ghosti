@@ -1531,30 +1531,33 @@ export function searchVideoSceneItems(
     const safeSceneDesc = isRealLocalVid
       ? String((vid as any).verifiedVisualCaption || '')
       : vid.sceneDescription || '';
-    const safeKeywords = isRealLocalVid ? '' : vid.keywords.join(' ');
+    const vidKeywords = Array.isArray(vid.keywords) ? vid.keywords : [];
+    const vidTimelineFrames = Array.isArray(vid.timelineFrames) ? vid.timelineFrames : [];
+    const safeKeywords = isRealLocalVid ? '' : vidKeywords.join(' ');
     const videoLevelBodyRaw = `${safeTitle} ${safeSceneDesc} ${safeKeywords}`;
     const videoOcrCorpus = String(vid.ocrFullText || '').toLowerCase();
     const hasVideoOcr = Boolean(vid.hasScreenOcrText || videoOcrCorpus);
-    const defaultRepFrame = vid.timelineFrames[0];
+    const defaultRepFrame = vidTimelineFrames[0];
     let bestFrame = defaultRepFrame;
     let bestFrameScore = 0;
     let openingFrameScore = 0;
 
     if (fieldScope !== 'filename') {
-      for (const frame of vid.timelineFrames) {
+      for (const frame of vidTimelineFrames) {
         const isOcrFrame = hasVideoOcr || String(frame.frameId || '').startsWith('f_ocr_');
         if (isRealLocalVid && !isOcrFrame) continue;
+        const frameKeywords = Array.isArray(frame.keywords) ? frame.keywords : [];
         const ontoKws = Array.isArray((frame as any).ontologyKeywords)
           ? ((frame as any).ontologyKeywords as string[]).join(' ')
           : '';
-        const frameCorpusRaw = `${frame.timestampText} ${frame.phaseLabel} ${frame.sceneCaption} ${frame.keywords.join(' ')} ${ontoKws}`;
+        const frameCorpusRaw = `${frame.timestampText || ''} ${frame.phaseLabel || ''} ${frame.sceneCaption || ''} ${frameKeywords.join(' ')} ${ontoKws}`;
         const frameStems = extractKoStems(frameCorpusRaw);
         let frameHits = 0;
         for (const tk of rawTokens) {
           const variants = tokenVariantMap.get(tk) || [tk];
           if (
             variants.some((v) =>
-              frame.keywords.some((k) => matchKoTokenInStems(v, extractKoStems(k), k))
+              frameKeywords.some((k) => matchKoTokenInStems(v, extractKoStems(k), k))
             )
           ) {
             frameHits += 6;
@@ -1562,7 +1565,7 @@ export function searchVideoSceneItems(
             frameHits += 4;
           } else if (
             isOcrFrame &&
-            variants.some((v) => matchOcrDenseToken(v, `${frame.sceneCaption} ${frame.keywords.join(' ')}`))
+            variants.some((v) => matchOcrDenseToken(v, `${frame.sceneCaption || ''} ${frameKeywords.join(' ')}`))
           ) {
             frameHits += 4;
           }
@@ -1612,10 +1615,9 @@ export function searchVideoSceneItems(
       }
     }
 
-    if (!bestFrame && !bestOcrLine && fieldScope !== 'filename') continue;
-    const allFramesCorpus = vid.timelineFrames
+    const allFramesCorpus = vidTimelineFrames
       .filter((f) => !isRealLocalVid || hasVideoOcr || String(f.frameId || '').startsWith('f_ocr_'))
-      .map((f) => `${f.sceneCaption} ${f.keywords.join(' ')}`)
+      .map((f) => `${f.sceneCaption || ''} ${(Array.isArray(f.keywords) ? f.keywords : []).join(' ')}`)
       .join(' ');
     const allOcrLinesCorpus = Array.isArray(vid.ocrLines)
       ? vid.ocrLines.map((l) => String(l?.text || '')).join(' ')
@@ -1748,7 +1750,7 @@ export function searchVideoSceneItems(
     const pickedCaption =
       useOcrLineHit && ev.bestOcrLine
         ? `📝 [${ev.bestOcrLine.timestamp} 화면 텍스트 포착] ${buildCenteredOcrSnippet(ev.bestOcrLine.text, rawTokens, 130)}`
-        : ev.bestFrame?.sceneCaption || '';
+        : ev.bestFrame?.sceneCaption || ev.vid.sceneDescription || '';
     const matchedFrameThumb =
       normalizeSampleVideoFrameUrl(ev.bestFrame?.thumbUrl) ||
       normalizeSampleVideoFrameUrl(ev.vid.thumbUrl);

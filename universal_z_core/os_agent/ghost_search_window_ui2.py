@@ -3618,22 +3618,53 @@ def build_ui2_search_window(
                     ),
                 )
 
+            norm_pv_fp = s_fpath.replace("\\", "/").lower()
+            is_s_drv_pv = (len(s_fpath) >= 2 and s_fpath[0].upper() == "S" and s_fpath[1] == ":") or ("/s:/" in norm_pv_fp)
+            pv_ocr_ok = True
+            pv_lbl_ok = True
+            if callable(check_feature_quota_allowed):
+                try:
+                    pv_ocr_ok = bool(check_feature_quota_allowed("ui3_photo_ocr", interactive_opt_in=False)[0])
+                except Exception:
+                    pv_ocr_ok = False
+                try:
+                    pv_lbl_ok = True if is_s_drv_pv else bool(check_feature_quota_allowed("feat_ghost_labeler", interactive_opt_in=False)[0])
+                except Exception:
+                    pv_lbl_ok = False
+
             if sel_rec.get("kind") == "image":
-                ocr_jump = tk.Label(
-                    preview_pane,
-                    text="📝 사진·표 OCR 창으로 열기",
-                    fg="#FDE047",
-                    bg="#1E293B",
-                    padx=8,
-                    pady=4,
-                    font=("Malgun Gothic", 9, "bold"),
-                    cursor="hand2",
-                )
-                ocr_jump.pack(fill="x", pady=2)
-                ocr_jump.bind(
-                    "<Button-1>",
-                    lambda _e, ip=s_fpath: toast_queue.put((f"__UI3_OCR__|{ip}", 8000)),
-                )
+                if pv_ocr_ok:
+                    ocr_jump = tk.Label(
+                        preview_pane,
+                        text="📝 사진·표 글자 뽑기 (OCR)",
+                        fg="#FDE047",
+                        bg="#1E293B",
+                        padx=8,
+                        pady=4,
+                        font=("Malgun Gothic", 9, "bold"),
+                        cursor="hand2",
+                    )
+                    ocr_jump.pack(fill="x", pady=2)
+                    ocr_jump.bind(
+                        "<Button-1>",
+                        lambda _e, ip=s_fpath: toast_queue.put((f"__UI3_OCR__|{ip}", 8000)),
+                    )
+                else:
+                    ocr_jump = tk.Label(
+                        preview_pane,
+                        text="📝 사진·표 글자 뽑기 (OCR)  (Pro)",
+                        fg="#475569",
+                        bg="#162032",
+                        padx=8,
+                        pady=4,
+                        font=("Malgun Gothic", 9),
+                        cursor="arrow",
+                    )
+                    ocr_jump.pack(fill="x", pady=2)
+                    ocr_jump.bind(
+                        "<Button-1>",
+                        lambda _e: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)),
+                    )
             elif sel_rec.get("kind") == "video":
                 if s_fpath:
                     vcap_b = tk.Label(
@@ -3684,21 +3715,38 @@ def build_ui2_search_window(
                         lambda _e, t=str(sel_rec.get("video_ocr_full") or ""): _copy_video_ocr_text(t),
                     )
             if s_fpath:
-                lbl_jump = tk.Label(
-                    preview_pane,
-                    text="🏷️ 이 파일 귀신라벨링🔒",
-                    fg="#0B1120",
-                    bg="#5EEAD4",
-                    padx=8,
-                    pady=4,
-                    font=("Malgun Gothic", 9, "bold"),
-                    cursor="hand2",
-                )
-                lbl_jump.pack(fill="x", pady=2)
-                lbl_jump.bind(
-                    "<Button-1>",
-                    lambda _e, fp=s_fpath: (close_win(), clicked_superpower_queue.put(("labeler", fp))),
-                )
+                if pv_lbl_ok:
+                    lbl_jump = tk.Label(
+                        preview_pane,
+                        text="🏷️ AI 파일명 정리 (귀신라벨링)",
+                        fg="#0B1120",
+                        bg="#5EEAD4",
+                        padx=8,
+                        pady=4,
+                        font=("Malgun Gothic", 9, "bold"),
+                        cursor="hand2",
+                    )
+                    lbl_jump.pack(fill="x", pady=2)
+                    lbl_jump.bind(
+                        "<Button-1>",
+                        lambda _e, fp=s_fpath: (close_win(), clicked_superpower_queue.put(("labeler", fp))),
+                    )
+                else:
+                    lbl_jump = tk.Label(
+                        preview_pane,
+                        text="🏷️ AI 파일명 정리 (귀신라벨링)  (Pro)",
+                        fg="#475569",
+                        bg="#162032",
+                        padx=8,
+                        pady=4,
+                        font=("Malgun Gothic", 9),
+                        cursor="arrow",
+                    )
+                    lbl_jump.pack(fill="x", pady=2)
+                    lbl_jump.bind(
+                        "<Button-1>",
+                        lambda _e: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)),
+                    )
 
     last_typed_q = [_get_live_entry_query()]
 
