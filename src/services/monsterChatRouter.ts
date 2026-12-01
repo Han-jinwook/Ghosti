@@ -19,6 +19,7 @@ import {
   isCapacitorNativeMobileRuntime,
   isIosMobileBrowserOrApp,
   scanMobileBloatCleaners,
+  shareMobileFileToKakaoOneTap,
   triggerMobileCleanerUninstall,
   triggerOpenGoogleAccountPermissions,
   triggerOpenPlaySubscriptions,
@@ -5352,14 +5353,16 @@ export async function processUnifiedMonsterChatQuery(params: {
       recipientHint: recipHint,
       deviceSourceLabel: matchedDoc.deviceSource || matchedDoc.categoryBadge,
     };
-    const voiceNotice = `찾으신 '${fileName}' 파일을 준비했습니다. 화면의 카카오톡 보내기 버튼을 한 번만 눌러 주세요.`;
+    const voiceNotice = `찾으신 '${fileName}' 파일을 카카오톡에 바로 올려두었습니다. 카카오톡에서 전송 버튼만 눌러 주세요.`;
     if (ttsEnabled) void speakWithHyunsuOrSunhi(voiceNotice, 'hyunsu_briefing');
+    // [멀린님 확정 플로우] 비서가 파일을 찾자마자 중간 버튼 대기 없이 곧바로 카카오톡 전송 화면을 자동 오픈해 파일을 올려둠
+    void shareMobileFileToKakaoOneTap(mobilePayload);
     const refLabel = matchedDoc.title || matchedDoc.fileName || voiceDocCmd.targetDocKeyword;
     return reply(
       sourceTab,
-      ` **[카카오톡 원터치 파일 보내기 준비 완료]**\n` +
-        `찾으신 **${fileName}** 파일을 바로 보낼 수 있게 준비했습니다.\n` +
-        `아래 버튼을 **한 번만** 누르시면 카카오톡 전송 화면이 바로 열립니다.`,
+      ` **[카카오톡 파일 자동 준비 완료]**\n` +
+        `찾으신 **${fileName}** 파일을 카카오톡 전송 화면에 바로 올려두었습니다.\n` +
+        `카카오톡에서 마지막 전송 버튼만 눌러 주세요! *(창이 닫혔다면 아래 버튼으로 다시 열 수 있어요)*`,
       {
         cardKind: 'MOBILE_KAKAO_ONE_TAP_SHARE',
         searchKeyword: refLabel,

@@ -16,6 +16,7 @@ import { markLocalPhotoUnreachable } from '../../services/ai/aiPhotoFaceEngine';
 import {
   isCapacitorNativeMobileRuntime,
   openNativeMobileVideoPlayerModal,
+  shareMobileFileToKakaoOneTap,
   type MobileKakaoSharePayload,
 } from '../../services/ghostiMobileCareBridge';
 import {
@@ -1184,13 +1185,15 @@ export const createSearchSlice: StateCreator<
           })
         );
       }
-      const voiceNotice = `찾으신 '${targetTitle}' 파일을 준비했습니다. 화면의 카카오톡 보내기 버튼을 한 번만 눌러 주세요.`;
+      const voiceNotice = `찾으신 '${targetTitle}' 파일을 카카오톡에 바로 올려두었습니다. 카카오톡에서 전송 버튼만 눌러 주세요.`;
       void speakWithHyunsuOrSunhi(voiceNotice, 'hyunsu_briefing');
+      // [멀린님 확정 플로우] 비서가 파일을 찾자마자 중간 버튼 대기 없이 곧바로 카카오톡 전송 화면을 자동 오픈해 파일을 올려둠
+      void shareMobileFileToKakaoOneTap(mobilePayload);
       set({
         searchSpace: 'vault',
         hasExecutedUserSearch: true,
         activeQuery: effectiveKw,
-        matchedTags: ['#모바일원탭카톡보내기', '#버튼1번즉시전송'],
+        matchedTags: ['#모바일카톡자동올리기', '#마지막전송버튼만'],
         matchedLocalDocs: docMatches.length > 0 ? docMatches : [targetDoc],
         lastQuarantineToast: voiceNotice,
       });
