@@ -1,6 +1,6 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 14:20 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:54 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -9,7 +9,11 @@
   - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `427f9ffd-813a` (`파일 읽기 진행 중(1~99%) 1줄 슬림 진행 바 & 100% 완료 시 자동 숨김 검증` — 새 사진 추가 무반응·검색 직후 일시 0건 표시·1줄 바 미점등) 근본 해결**
+1. **노션 카드 `429f9ffd-806a` 2차 재테스트 (`'안경'·'안경 쓴 사진' 검색 시 맨얼굴 오탐 노출 및 다수 안경 사진 중 1장만 뜨는 오류`) 5중 근본 해결**
+   - **원인**: ① `embeddingAiWorker.ts`의 `MODEL_ID`가 `'onnx-community/gemma-4-E2B-it-ONNX'`(생성형 LLM, `sentence_embedding` 미출력)로 오기재되어 워커 경유 텍스트·비전 임베딩이 빈 배열/예외를 반환, ② `getContrastiveEyewearAnchorVecs`가 `'안경이나 선글라스를 쓰지 않은... without glasses'`를 `encodeMultimodalSearchQueryVecs`로 인코딩해 부정어 역오염 및 `'안경'` 확장어 자기주입 발생 + 단문 `'안경'` 길이 편향으로 맨얼굴 초상화가 대조 게이트를 통과, ③ `executeTextSearch`에서 대조 `continue` 필터링 이후 생존자만으로 `medVisionSim`을 계산해 다수 안경 사진 중 2·3번째 중거리/2인 사진을 스스로 절단하고 콜드 스타트 시 대조 앵커 타임아웃(`700ms`)이 조기 만료됨, ④ 무캡션 로컬 사진의 간판·화면 `OCR:` 텍스트 내 `'안경'` 단어가 시각 착용물 검색에 어휘 오탐 유발.
+   - **해결**: ① `embeddingAiWorker.ts` `MODEL_ID`를 `'onnx-community/embeddinggemma-2-ONNX'` SSOT로 바로잡고 `image_token_id`·비어있지 않은 `sentence_embedding` 검증 보강, ② `aiSharedRuntime.ts`에 `encodeDirectAnchorPrompts` 및 실측 보정된 9종 무부정어·대칭 길이 프로브(`getContrastiveEyewearProbePack`: `eyeglasses`·`sunglasses`·`bareFace`·`otherNonEyewear`) 탑재, ③ `aiPhotoFaceEngine.ts`에서 전체 무캡션 코퍼스 기준 분포(`allCorpusVisionEvals`·`corpusMedVisionSim`) 분리 계산 + `verifiedEyewearAdmitThreshold` 및 콜드 타임아웃(`vecTimeoutMs`) 일원화로 클로즈업·반신·2인·중거리 안경 사진 전량 검출 및 맨얼굴·선글라스 오탐 `0건` 달성, ④ `aiPhotoFaceEngine.ts`·`searchSlice.ts`에서 시각 안경/선글라스 일반 검색 시 로컬 `OCR:` 문자열 어휘 오탐 차단.
+
+2. **노션 카드 `427f9ffd-813a` (`파일 읽기 진행 중(1~99%) 1줄 슬림 진행 바 & 100% 완료 시 자동 숨김 검증` — 새 사진 추가 무반응·검색 직후 일시 0건 표시·1줄 바 미점등) 근본 해결**
    - **원인**: ① `refreshLiveLocalFilesInSearchWindow`가 `REUSE_WINDOW` 채널에서만 호출되고 창 포커스(`focus`/`visibilitychange`)나 열려 있는 귀신검색창 포그라운드 감시에 연결되지 않아 탐색기에서 새 사진·문서를 추가해도 무반응이었고, 독립 귀신검색창(`isStandaloneSearchWin`) 초기 부팅 분기에 `startSilentRealMediaVisionIndexing` 호출이 누락됨, ② `startSilentRealMediaVisionIndexing` 실행 중 신규 파일 추가 시 후속 큐잉 없이 조기 반환되고 모델 준비 전까지 1줄 진행 바가 켜지지 않음, ③ 검색 실행 중(`isSearchPending`) 3대 탭 카운트가 일시적으로 `0`으로 찍혔다가 본 결과로 바뀌는 착시 발생.
    - **해결**: ① `Stage1MinimalSearchPreview.tsx`에 창 포커스·가시성 복귀 및 무변동 무부하 포그라운드 실시간 감지(`refreshLiveLocalFilesInSearchWindow` 델타 비교)와 초기 유휴 인코더 선로딩 연결 + `assistantOnboardingSlice.ts` 독립 귀신검색창에서도 미색인 파일 존재 시 `startSilentRealMediaVisionIndexing` 자동 기동(평상시 100% 완료 상태는 1ms 즉시 종료·0px 완전 숨김 유지), ② `aiPhotoFaceEngine.ts` 미색인 사진 발견 즉시 `1~99%` 1줄 바 점등·OCR 단계 진행 반영·실행 중 추가분 후속 큐잉·`finally` 100% 자동 숨김 보장, ③ `isSearchPending` 동안 탭 배지 가짜 `0` 노출 차단(`…`) 및 `1~99%` 진행 중 0건 검색 시 `'⏳ 아직 내 파일을 N%까지 읽었어요!'` 안심 안내 노출 후 완료 즉시 자동 소거.
 

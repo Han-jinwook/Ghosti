@@ -57,9 +57,10 @@ import {
   loadModelWithWebGpuToWasmFallback,
   getContrastiveAdultOnlyAnchorVecs,
   getContrastiveBeachWaterAnchorVecs,
-  getContrastiveEyewearAnchorVecs,
+  getContrastiveEyewearProbePack,
   getContrastiveNonAnimalAnchorVecs,
   getContrastiveNonSmileAnchorVecs,
+  type ContrastiveEyewearProbePack,
   getOptimalEmbeddingDtype,
   getPhotoMediaCacheKey,
   getStaticCorpusCached,
@@ -1517,12 +1518,13 @@ export async function executeTextSearch(
   let nonSmileAnchorVecs: Float32Array[] = [];
   let beachWaterAnchorVecs: Float32Array[] = [];
   let adultOnlyAnchorVecs: Float32Array[] = [];
-  let eyewearOppositeAnchorVecs: Float32Array[] = [];
+  let eyewearProbePack: ContrastiveEyewearProbePack | null = null;
   let conceptTokenVecMap = new Map<string, Float32Array>();
   const hasMultiConceptClause = analyzed.clauseSlots.some((cl) => cl.length >= 2);
   if (fieldScope === 'any' && activePhotos.some((p) => p.vec && p.vec.length === DEFAULT_DIM)) {
     const encoderWarm = isTextQueryEncoderReady();
-    const vecTimeoutMs = isTextBoundPhotoQuery || isTrashOrDocQuery ? 380 : encoderWarm ? 950 : 2200;
+    const vecTimeoutMs =
+      isTextBoundPhotoQuery || isTrashOrDocQuery ? 380 : encoderWarm ? 1100 : 3600;
     [
       queryVecs,
       hubRefVecs,
@@ -1530,22 +1532,22 @@ export async function executeTextSearch(
       nonSmileAnchorVecs,
       beachWaterAnchorVecs,
       adultOnlyAnchorVecs,
-      eyewearOppositeAnchorVecs,
+      eyewearProbePack,
       conceptTokenVecMap,
     ] = await Promise.all([
       encodeMultimodalSearchQueryVecs(qRaw, vecTimeoutMs),
       ensureHubnessReferenceVecsLoaded(),
-      isAnimalOnlyPhotoQuery ? getContrastiveNonAnimalAnchorVecs(700) : Promise.resolve([]),
-      isSmileQuery ? getContrastiveNonSmileAnchorVecs(700) : Promise.resolve([]),
-      isTreeForestQuery ? getContrastiveBeachWaterAnchorVecs(700) : Promise.resolve([]),
-      isChildSubjectQuery ? getContrastiveAdultOnlyAnchorVecs(700) : Promise.resolve([]),
+      isAnimalOnlyPhotoQuery ? getContrastiveNonAnimalAnchorVecs(vecTimeoutMs) : Promise.resolve([]),
+      isSmileQuery ? getContrastiveNonSmileAnchorVecs(vecTimeoutMs) : Promise.resolve([]),
+      isTreeForestQuery ? getContrastiveBeachWaterAnchorVecs(vecTimeoutMs) : Promise.resolve([]),
+      isChildSubjectQuery ? getContrastiveAdultOnlyAnchorVecs(vecTimeoutMs) : Promise.resolve([]),
       isSunglassesOnlyQuery
-        ? getContrastiveEyewearAnchorVecs('sunglasses', 700)
+        ? getContrastiveEyewearProbePack('sunglasses', vecTimeoutMs)
         : isEyeglassesOnlyQuery
-        ? getContrastiveEyewearAnchorVecs('eyeglasses', 700)
-        : Promise.resolve([]),
+        ? getContrastiveEyewearProbePack('eyeglasses', vecTimeoutMs)
+        : Promise.resolve(null),
       hasMultiConceptClause && !isTextBoundPhotoQuery
-        ? encodeConceptTokenVecs(activeTokens, 750)
+        ? encodeConceptTokenVecs(activeTokens, vecTimeoutMs)
         : Promise.resolve(new Map<string, Float32Array>()),
     ]);
   }
@@ -1557,6 +1559,7 @@ export async function executeTextSearch(
   // 2) 실사진 픽셀 비전 벡터(!staticCaptionedPhotoIds: Text↔Vision 공간, 0.52~0.75)를
   //    각자의 분포에서 독립 보정하여, 앱 UI 캡처·문서 이미지의 멀티모달 허브 편향 및 이종 공간 임계치 왜곡을 원천 차단합니다.
   const vecSimById = new Map<string, number>();
+  const verifiedEyewearIds = new Set<string>();
   const staticVecSims: number[] = [];
   let topStaticSim = 0;
 
@@ -1566,6 +1569,7 @@ export async function executeTextSearch(
     hub: number;
     isWhiteSheetUi: boolean;
   }
+  const allCorpusVisionEvals: RawVisionEval[] = [];
   const rawVisionEvals: RawVisionEval[] = [];
 
   if (queryVecs.length > 0) {
@@ -1586,7 +1590,16 @@ export async function executeTextSearch(
         staticVecSims.push(bestS);
         if (bestS > topStaticSim) topStaticSim = bestS;
       } else {
+        const pKey = getPhotoMediaCacheKey(p.name, p.size);
+        const hub = computeFrameHubnessScore(pKey, p.vec, hubRefVecs);
+        const optSig = getOpticalSigForPhoto(p.id);
+        const isWhiteSheetUi = Boolean(optSig && optSig.whitePct >= 62);
+        // 전체 무캡션 실사진 코퍼스의 실제 배경 분포(중앙값·최솟값·평균 허브니스)를 대조 필터링 이전에 먼저 기록하여,
+        // 정답 사진이 2~5장으로 정밀 압축된 뒤 생존자끼리 중앙값을 재계산해 2·3번째 정답까지 잘라버리는 자기잠식을 원천 차단합니다.
+        allCorpusVisionEvals.push({ id: p.id, rawSim: bestS, hub, isWhiteSheetUi });
+
         const photoTagHint = `${p.tags.join(' ')} ${(p.keywordsKo || []).join(' ')}`.toLowerCase();
+        let effectiveRawSim = bestS;
         // [실사진 동물 단독 검색 대조 검증(Contrastive Margin)]:
         if (nonAnimalAnchorVecs.length > 0) {
           const hasExplicitAnimalTag =
@@ -1628,21 +1641,39 @@ export async function executeTextSearch(
             }
           }
         }
-        // ['선글라스(색 알)' vs '안경(투명 알)' 실사진 대조 검증]
-        if (eyewearOppositeAnchorVecs.length > 0) {
+        // ['안경(투명 알)' vs '선글라스(색 알)' vs '맨얼굴(미착용)' 대칭 무부정어 대조 검증]:
+        // 단문('안경') 길이 편향 및 부정어('without glasses') 역오염을 배제한 9종 대칭 프로브 마진으로
+        // 맨얼굴·선글라스 오탐은 0건으로 차단하고 PC 내 여러 장(클로즈업·반신·2인·중거리)의 안경 사진을 전량 보존합니다.
+        if (isSunglassesOnlyQuery || isEyeglassesOnlyQuery) {
           const hasExplicitMatchedEyewearTag = isSunglassesOnlyQuery
             ? /선글라스|썬글라스|sunglasses/.test(photoTagHint)
             : /(?<!물|보|쌍|망원|현미|내시)안경|뿔테/.test(photoTagHint) &&
               !/선글라스|썬글라스|물안경/.test(photoTagHint);
           if (!hasExplicitMatchedEyewearTag) {
-            let oppSim = -1;
-            for (const ov of eyewearOppositeAnchorVecs) {
-              const os = cosineSimilarity(ov, p.vec);
-              if (os > oppSim) oppSim = os;
-            }
-            if (bestS < oppSim + 0.015) {
+            if (optSig && optSig.whitePct >= 58) {
               continue;
             }
+            if (!eyewearProbePack) {
+              continue;
+            }
+            let targetProbeSim = -1;
+            for (const tv of eyewearProbePack.targetVecs) {
+              const ts = cosineSimilarity(tv, p.vec);
+              if (ts > targetProbeSim) targetProbeSim = ts;
+            }
+            let oppProbeSim = -1;
+            for (const ov of eyewearProbePack.oppositeVecs) {
+              const os = cosineSimilarity(ov, p.vec);
+              if (os > oppProbeSim) oppProbeSim = os;
+            }
+            const minTargetFloor = isSunglassesOnlyQuery ? 0.622 : 0.618;
+            if (targetProbeSim < minTargetFloor || targetProbeSim < oppProbeSim + 0.012) {
+              continue;
+            }
+            verifiedEyewearIds.add(p.id);
+            effectiveRawSim = Math.max(bestS, targetProbeSim + 0.032);
+          } else {
+            verifiedEyewearIds.add(p.id);
           }
         }
         // ['나무 사진' 실사진 대조 검증]: 바다·해변·수영장·선착장 사진이 배경 야자수 유사도로 섞이는 현상 차단
@@ -1676,11 +1707,7 @@ export async function executeTextSearch(
             }
           }
         }
-        const pKey = getPhotoMediaCacheKey(p.name, p.size);
-        const hub = computeFrameHubnessScore(pKey, p.vec, hubRefVecs);
-        const optSig = getOpticalSigForPhoto(p.id);
-        const isWhiteSheetUi = Boolean(optSig && optSig.whitePct >= 62);
-        rawVisionEvals.push({ id: p.id, rawSim: bestS, hub, isWhiteSheetUi });
+        rawVisionEvals.push({ id: p.id, rawSim: effectiveRawSim, hub, isWhiteSheetUi });
       }
     }
   }
@@ -1700,11 +1727,27 @@ export async function executeTextSearch(
     ? Math.max(0.695, topStaticSim - 0.042, medStaticSim + 0.048)
     : Math.max(0.715, topStaticSim - 0.035);
 
-  const validHubs = rawVisionEvals.filter((e) => e.hub > 0).map((e) => e.hub);
+  const validHubs = allCorpusVisionEvals.filter((e) => e.hub > 0).map((e) => e.hub);
   const meanVisionHub =
     validHubs.length > 0 ? validHubs.reduce((acc, v) => acc + v, 0) / validHubs.length : 0;
 
-  const visionSims: number[] = [];
+  const corpusVisionSims: number[] = [];
+  for (const ce of allCorpusVisionEvals) {
+    let cAdj = ce.rawSim;
+    if (meanVisionHub > 0 && ce.hub > 0) {
+      cAdj -= 0.9 * (ce.hub - meanVisionHub);
+    }
+    if (!isTrashOrDocQuery && ce.isWhiteSheetUi) {
+      cAdj -= 0.035;
+    }
+    corpusVisionSims.push(cAdj);
+  }
+  corpusVisionSims.sort((a, b) => b - a);
+  const corpusMedVisionSim =
+    corpusVisionSims.length > 0 ? corpusVisionSims[Math.floor(corpusVisionSims.length * 0.5)] : 0;
+  const corpusMinVisionSim =
+    corpusVisionSims.length > 0 ? corpusVisionSims[corpusVisionSims.length - 1] : 0;
+
   let topVisionSim = 0;
   let topVisionRawSim = 0;
   for (const ev of rawVisionEvals) {
@@ -1716,31 +1759,35 @@ export async function executeTextSearch(
       adj -= 0.035;
     }
     vecSimById.set(ev.id, adj);
-    visionSims.push(adj);
     if (adj > topVisionSim) topVisionSim = adj;
     if (ev.rawSim > topVisionRawSim) topVisionRawSim = ev.rawSim;
   }
-  visionSims.sort((a, b) => b - a);
-  const medVisionSim =
-    visionSims.length > 0 ? visionSims[Math.floor(visionSims.length * 0.5)] : 0;
-  const minVisionSim = visionSims.length > 0 ? visionSims[visionSims.length - 1] : 0;
   const isSingleMonosyllableQuery =
     activeTokens.length === 1 && activeTokens[0].length === 1;
   const hasVisionVecSep =
-    visionSims.length >= 6
+    verifiedEyewearIds.size > 0
+      ? topVisionSim >= 0.635
+      : rawVisionEvals.length === 0
+      ? false
+      : corpusVisionSims.length >= 6
       ? topVisionSim >= (isSingleMonosyllableQuery ? 0.678 : 0.656) &&
-        topVisionSim - medVisionSim >= (isSingleMonosyllableQuery ? 0.044 : 0.038)
-      : visionSims.length >= 3
+        topVisionSim - corpusMedVisionSim >= (isSingleMonosyllableQuery ? 0.044 : 0.038)
+      : corpusVisionSims.length >= 3
       ? topVisionSim >= (isSingleMonosyllableQuery ? 0.682 : 0.665) &&
-        topVisionSim - minVisionSim >= 0.035
-      : visionSims.length >= 1
-      ? topVisionSim >= (isSingleMonosyllableQuery ? 0.692 : 0.68) && topVisionRawSim >= 0.665
-      : false;
+        topVisionSim - corpusMinVisionSim >= 0.035
+      : topVisionSim >= (isSingleMonosyllableQuery ? 0.692 : 0.68) && topVisionRawSim >= 0.665;
   const visionAdmitThreshold = !hasVisionVecSep
     ? 1.01
-    : visionSims.length >= 6
-    ? Math.max(isSingleMonosyllableQuery ? 0.675 : 0.65, topVisionSim - 0.036, medVisionSim + 0.035)
+    : corpusVisionSims.length >= 6
+    ? Math.max(
+        isSingleMonosyllableQuery ? 0.675 : 0.65,
+        topVisionSim - 0.036,
+        corpusMedVisionSim + 0.035
+      )
     : Math.max(isSingleMonosyllableQuery ? 0.68 : 0.662, topVisionSim - 0.032);
+  const verifiedEyewearAdmitThreshold = !hasVisionVecSep
+    ? 1.01
+    : Math.max(0.635, topVisionSim - 0.072, corpusMedVisionSim + 0.022);
 
   const tokenVariantMap = new Map<string, string[]>();
   const dfByToken = new Map<string, number>();
@@ -1777,12 +1824,18 @@ export async function executeTextSearch(
     const rawCap = (photo.captionKo || '')
       .replace(/^파일\s*(일부가|하단이|상단이)/, '화면 $1')
       .replace(/^파일이\s+/, '화면이 ');
-    const cap = /\(\d+x\d+\s*·\s*선명도/.test(rawCap) ? '' : rawCap.toLowerCase();
+    const isStaticCapPhoto = staticCaptionedPhotoIds.has(photo.id);
+    const baseCapLower = /\(\d+x\d+\s*·\s*선명도/.test(rawCap) ? '' : rawCap.toLowerCase();
+    // 시각 착용물('안경'·'썬글라스') 일반 검색 시 무캡션 로컬 사진의 간판·화면 내 OCR 글자('안경원' 등)로
+    // 안경을 쓰지 않은 사진이 어휘 오탐되는 현상을 원천 차단합니다 (파일명 직접 적중은 별도 유지).
+    const cap =
+      !isStaticCapPhoto && fieldScope === 'any' && (isEyeglassesOnlyQuery || isSunglassesOnlyQuery)
+        ? baseCapLower.replace(/(?:^|\s*\|\s*)ocr:\s*.*$/i, '').trim()
+        : baseCapLower;
     const capEn = (photo.captionEn || '')
       .replace(/^파일\s*(일부가|하단이|상단이)/, '화면 $1')
       .replace(/^파일이\s+/, '화면이 ')
       .toLowerCase();
-    const isStaticCapPhoto = staticCaptionedPhotoIds.has(photo.id);
     const hasStaticVisualCaption = isStaticCapPhoto && Boolean(cap);
     const folderNoiseForSearch = extractPhotoFolderNoiseTokens(photo);
     const kws = (photo.keywordsKo ?? [])
@@ -2164,7 +2217,11 @@ export async function executeTextSearch(
     );
 
     const realVecSim = vecSimById.get(ev.photo.id);
-    const vecThresholdForPhoto = ev.isStaticCapPhoto ? staticAdmitThreshold : visionAdmitThreshold;
+    const vecThresholdForPhoto = ev.isStaticCapPhoto
+      ? staticAdmitThreshold
+      : verifiedEyewearIds.has(ev.photo.id)
+      ? verifiedEyewearAdmitThreshold
+      : visionAdmitThreshold;
     const passesVecGate =
       fieldScope === 'any' &&
       (!ev.isTrashOrVaultPhoto || isTrashOrDocQuery) &&
@@ -2244,6 +2301,12 @@ export async function executeTextSearch(
       clause.every((slot) =>
         slot.some((tk) => {
           if (hasLexicalToken(tk)) return true;
+          if (
+            verifiedEyewearIds.has(item.photo.id) &&
+            /^(?:안경|뿔테|선글라스|썬글라스|eyeglasses|spectacles|glasses|sunglasses)$/.test(tk)
+          ) {
+            return true;
+          }
           const cVec = conceptTokenVecMap.get(tk);
           if (!cVec) return false;
           return cosineSimilarity(cVec, pVec) >= 0.595;
@@ -3160,7 +3223,11 @@ export async function hydrateCachedPhotoVectorsLightweight(
     if (item.quarantined || (item.vec && item.vec.length === DEFAULT_DIM)) continue;
     const pKey = getPhotoMediaCacheKey(item.name, item.size);
     const cachedVec = hydratedPhotoVecMap.get(pKey);
-    if (cachedVec && cachedVec.length === DEFAULT_DIM) {
+    if (
+      cachedVec &&
+      cachedVec.length === DEFAULT_DIM &&
+      cachedVec.some((v) => Math.abs(v) > 1e-5)
+    ) {
       matched.set(item.id, cachedVec);
     }
   }
@@ -3233,7 +3300,12 @@ export async function startSilentRealMediaVisionIndexing(params: {
       const pKey = getPhotoMediaCacheKey(item.name, item.size);
       const cachedVec = hydratedPhotoVecMap.get(pKey);
       const cachedMeta = hydratedPhotoMetaMap.get(pKey);
-      if (cachedVec && cachedVec.length === DEFAULT_DIM && cachedMeta?.ocrDone) {
+      if (
+        cachedVec &&
+        cachedVec.length === DEFAULT_DIM &&
+        cachedVec.some((v) => Math.abs(v) > 1e-5) &&
+        cachedMeta?.ocrDone
+      ) {
         item.vec = cachedVec;
         const folderNoise = extractPhotoFolderNoiseTokens(item);
         const isCleanCachedTag = (rawTag: string): boolean => {

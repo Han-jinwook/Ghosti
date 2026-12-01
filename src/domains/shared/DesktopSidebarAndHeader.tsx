@@ -30,19 +30,7 @@ import {
   zCoreBridge,
 } from '../../services/zCoreBridge';
 
-const TESTER_ACCOUNT_TOKENS = [
-  '해나라',
-  '달나라',
-  '마법사멀린',
-  '멀린',
-  'merlin',
-  'chichi',
-  'chiuk',
-  'sundream',
-];
-
 const ZCoreManualUpdateHeaderButton: React.FC = () => {
-  const merlinAuth = useSaySeeStore((s) => s.merlinAuth);
   const [snap, setSnap] = useState(() => ({
     connected: zCoreBridge.isConnected,
     version: zCoreBridge.version,
@@ -69,6 +57,7 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
   }, []);
 
   const isEligibleAudience = useMemo(() => {
+    // 멀린님 확정: 수동 엔진 업데이트 버튼은 2·4호컴(isTesterMachine) 또는 ?dev=true 에서만 노출
     if (snap.isTesterMachine) return true;
     if (typeof window !== 'undefined') {
       try {
@@ -79,25 +68,8 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
         /* ignore */
       }
     }
-    const email = String(merlinAuth?.email || '').toLowerCase();
-    let storedNick = '';
-    if (typeof window !== 'undefined') {
-      try {
-        for (const k of ['merlin_hub_user', 'merlin_cached_user']) {
-          const raw = localStorage.getItem(k);
-          if (!raw) continue;
-          const parsed = JSON.parse(raw);
-          const cand = String(parsed?.nickname || parsed?.name || parsed?.email || '').toLowerCase();
-          if (cand) storedNick += ` ${cand}`;
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    return TESTER_ACCOUNT_TOKENS.some(
-      (tok) => email.includes(tok.toLowerCase()) || storedNick.includes(tok.toLowerCase())
-    );
-  }, [snap.isTesterMachine, merlinAuth?.email]);
+    return false;
+  }, [snap.isTesterMachine]);
 
   if (!isEligibleAudience || !snap.connected || !isZCoreOutdated(snap.version)) {
     return null;

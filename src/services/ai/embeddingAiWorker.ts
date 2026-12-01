@@ -14,7 +14,7 @@ import {
 } from '@huggingface/transformers';
 import { opfsCache } from '../opfsCache';
 
-const MODEL_ID = 'onnx-community/gemma-4-E2B-it-ONNX';
+const MODEL_ID = 'onnx-community/embeddinggemma-2-ONNX';
 const DEFAULT_DIM = 768;
 const VISION_TOKEN_BUDGET = 70;
 const PRIMARY_REMOTE_HOST = 'https://huggingface.co/';
@@ -198,6 +198,9 @@ async function acquireVision(targetDtype: 'q8' | 'q4', isMobile: boolean): Promi
     textQueryTokenizer = await loadWithR2Fallback(() => AutoTokenizer.from_pretrained(MODEL_ID));
   }
   const config: any = await loadWithR2Fallback(() => AutoConfig.from_pretrained(MODEL_ID));
+  if (!config.image_token_id && config.boi_token_id) {
+    config.image_token_id = config.boi_token_id;
+  }
   config.audio_config = null;
   sharedVisionModel = await loadModelWithWebGpuToWasmFallback(
     config,
@@ -245,6 +248,9 @@ self.onmessage = (ev: MessageEvent) => {
         const inputs = await textQueryTokenizer(prompts, { padding: true, truncation: true });
         const out = await qModel(inputs);
         const rows = toRows(out.sentence_embedding);
+        if (!rows.length || !rows[0]?.length) {
+          throw new Error('EMPTY_SENTENCE_EMBEDDING');
+        }
         const vecs = rows.map((r) => normalizeVector(r, DEFAULT_DIM));
         const transfers = vecs.map((v) => v.buffer);
         (self as any).postMessage({ id, ok: true, result: vecs }, transfers);
@@ -265,7 +271,11 @@ self.onmessage = (ev: MessageEvent) => {
         );
         const inputs = await sharedVisionProcessor(null, [[rawImg]]);
         const out = await sharedVisionModel(inputs);
-        const vec = normalizeVector(toRows(out.sentence_embedding)[0], DEFAULT_DIM);
+        const firstRow = toRows(out.sentence_embedding)[0];
+        if (!firstRow?.length) {
+          throw new Error('EMPTY_VISION_EMBEDDING');
+        }
+        const vec = normalizeVector(firstRow, DEFAULT_DIM);
         (self as any).postMessage({ id, ok: true, result: vec }, [vec.buffer]);
         return;
       }

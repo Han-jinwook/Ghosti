@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.15.99"
+CORE_VERSION = "2.16.0"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1973,6 +1973,71 @@ def _normalize_self_update_download_url(raw_url: str) -> str:
     return url
 
 
+def _build_secure_ssl_context():
+    """PyInstaller 패키징 환경에서 certifi 인증서 번들이 누락되어 SSL: CERTIFICATE_VERIFY_FAILED가
+    발생하는 현상을 방지하기 위해 certifi.where() 기반 SSL 컨텍스트를 우선 생성합니다."""
+    import ssl as _ssl_mod
+    try:
+        import certifi as _certifi_mod
+        ca_path = _certifi_mod.where()
+        if ca_path and os.path.isfile(ca_path):
+            return _ssl_mod.create_default_context(cafile=ca_path)
+    except Exception:
+        pass
+    return _ssl_mod.create_default_context()
+
+
+def _download_with_win_curl_fallback(url: str, dest_path: Path, timeout_sec: int = 180) -> bool:
+    """urllib SSL 검증 실패 시 Windows 내장 curl.exe(OS 네이티브 Schannel TLS)로 자동 폴백 다운로드합니다."""
+    if sys.platform != "win32":
+        return False
+    curl_exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe"
+    if not curl_exe.exists():
+        curl_exe = Path("curl.exe")
+    try:
+        res = subprocess.run(
+            [str(curl_exe), "-fsSL", "-m", str(timeout_sec), "-o", str(dest_path), url],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_sec + 15,
+            creationflags=0x08000000,
+        )
+        if res.returncode == 0 and dest_path.exists() and dest_path.stat().st_size >= 1024:
+            return True
+        _self_update_diag_log(
+            f"CURL_FALLBACK_NONZERO rc={res.returncode} stderr={(res.stderr or '')[:200]}"
+        )
+    except Exception as c_err:
+        _self_update_diag_log(f"CURL_FALLBACK_EXC err={type(c_err).__name__}: {c_err}")
+    return False
+
+
+def _fetch_json_with_ssl_fallback(url: str, headers: Dict[str, str], timeout_sec: float = 8.0) -> Dict[str, Any]:
+    """버전 JSON 조회 시 certifi SSL 우선 ➔ 실패 시 Windows 내장 curl.exe(Schannel TLS)로 폴백합니다."""
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_sec, context=_build_secure_ssl_context()) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        if sys.platform == "win32":
+            curl_exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe"
+            if curl_exe.exists():
+                res = subprocess.run(
+                    [str(curl_exe), "-fsSL", "-m", str(int(max(5, timeout_sec))), url],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=int(max(8, timeout_sec + 4)),
+                    creationflags=0x08000000,
+                )
+                if res.returncode == 0 and res.stdout:
+                    return json.loads(res.stdout)
+        raise
+
+
 def _get_self_update_staging_dir() -> Path:
     return (
         Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
@@ -2160,20 +2225,38 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                         bytes_written = 0
                         expected_len = 0
                         _self_update_diag_log(f"DOWNLOAD_BEGIN attempt={dl_attempt + 1} url={bust_url}")
-                        with urllib.request.urlopen(req, timeout=180) as resp:
+                        try:
+                            with urllib.request.urlopen(
+                                req, timeout=180, context=_build_secure_ssl_context()
+                            ) as resp:
+                                try:
+                                    expected_len = int(resp.headers.get("Content-Length") or 0)
+                                except Exception:
+                                    expected_len = 0
+                                with part_path.open("wb") as out_fp:
+                                    while True:
+                                        if (time.monotonic() - dl_started_mono) > 180.0:
+                                            raise TimeoutError("ZCORE_ZIP_STREAM_TIMEOUT_180S")
+                                        chunk = resp.read(262144)  # 256KB 스트리밍 청크 기록 (RAM 71MB 피크 제거)
+                                        if not chunk:
+                                            break
+                                        out_fp.write(chunk)
+                                        bytes_written += len(chunk)
+                        except Exception as urllib_err:
+                            _self_update_diag_log(
+                                f"URLLIB_FAIL_TRY_CURL attempt={dl_attempt + 1} err={type(urllib_err).__name__}: {urllib_err}"
+                            )
                             try:
-                                expected_len = int(resp.headers.get("Content-Length") or 0)
+                                part_path.unlink(missing_ok=True)
                             except Exception:
-                                expected_len = 0
-                            with part_path.open("wb") as out_fp:
-                                while True:
-                                    if (time.monotonic() - dl_started_mono) > 180.0:
-                                        raise TimeoutError("ZCORE_ZIP_STREAM_TIMEOUT_180S")
-                                    chunk = resp.read(262144)  # 256KB 스트리밍 청크 기록 (RAM 71MB 피크 제거)
-                                    if not chunk:
-                                        break
-                                    out_fp.write(chunk)
-                                    bytes_written += len(chunk)
+                                pass
+                            if not _download_with_win_curl_fallback(bust_url, part_path, timeout_sec=180):
+                                raise urllib_err
+                            bytes_written = part_path.stat().st_size
+                            expected_len = bytes_written
+                            _self_update_diag_log(
+                                f"CURL_FALLBACK_OK attempt={dl_attempt + 1} bytes={bytes_written}"
+                            )
                         if expected_len > 0 and bytes_written != expected_len:
                             raise IOError(f"INCOMPLETE_ZIP_DOWNLOAD:{bytes_written}/{expected_len}")
                         if bytes_written < 1024 or not zipfile.is_zipfile(part_path):
@@ -2663,16 +2746,14 @@ def _is_remote_version_newer(remote_ver: str, local_ver: str) -> bool:
 
 
 def _is_tester_manual_update_machine() -> bool:
-    """사내 테스터 전용 수동 업데이트 PC(1·2·3·4호컴)인지 판별합니다.
-    - 1~4호컴: 5분 주기 사전 다운로드(stageOnly=True)만 수행, 자동 재기동 100% 금지 (웹 헤더 버튼 수동 클릭 시 1~2초 교체).
-    - 5·6호컴(home-merlin, OFFICE-MERLINCO 등) 및 일반 외부 유저 PC: False (1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 교체).
+    """사내 테스터 전용 수동 업데이트 PC(2·4호컴)인지 판별합니다. (멀린님 확정)
+    - 2·4호컴: 5분 주기 사전 다운로드(stageOnly=True)만 수행, 자동 재기동 100% 금지 (웹 헤더 버튼 수동 클릭 시 1~2초 교체).
+    - 1·3·5·6호컴 및 일반 외부 유저 PC: False (1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 교체).
     """
     try:
         comp = (os.environ.get("COMPUTERNAME") or "").strip().upper()
         if comp in (
-            "DESKTOP-TRRSPRP",  # 1호컴
             "DESKTOP-F8LTVPR",  # 2호컴
-            "DESKTOP-IEJJ5OL",  # 3호컴
             "DESKTOP-BPS5LKU",  # 4호컴
         ):
             return True
@@ -2722,15 +2803,14 @@ def start_periodic_remote_version_watcher() -> None:
                     for base_u in version_check_urls:
                         try:
                             url = f"{base_u}?ts={int(time.time())}"
-                            req = urllib.request.Request(
+                            info = _fetch_json_with_ssl_fallback(
                                 url,
                                 headers={
                                     "User-Agent": f"Merlin_Z_Core_AutoWatcher/{CORE_VERSION}",
                                     "Cache-Control": "no-cache",
                                 },
+                                timeout_sec=8.0,
                             )
-                            with urllib.request.urlopen(req, timeout=8.0) as resp:
-                                info = json.loads(resp.read().decode("utf-8", errors="replace"))
                             cand_ver = str(info.get("version") or "").strip()
                             if cand_ver and _is_remote_version_newer(cand_ver, remote_ver or "0.0.0"):
                                 remote_ver = cand_ver

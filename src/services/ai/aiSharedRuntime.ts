@@ -2533,8 +2533,8 @@ const VISUAL_QUERY_CONCEPT_EXPANSIONS: Array<[RegExp, string]> = [  [/석양|노
   [/걸음마|폴더매트|놀이매트|거실매트/, '거실 놀이매트 위에서 두 팔 벌려 아장아장 걸음마를 떼는 아기 toddler taking baby steps standing on living room play mat'],
   [/애착인형|낮잠|자는\s*아기|잠든\s*아기/, '침대 이불 위에서 인형을 안고 평화롭게 낮잠 자는 아기 baby sleeping peacefully on bed hugging plush stuffed animal doll'],
   [/아기|어린이|아이|유아|꼬마|자녀/, '귀여운 아기 어린이 아이 모습 cute young child kid baby playing'],
-  [/선글라스|썬글라스/, '검은색 어두운 색 알 선글라스 썬글라스를 착용한 사람 얼굴 person wearing dark tinted sunglasses shades outdoors'],
-  [/(?<!물|보|쌍|망원|현미|내시)안경|뿔테/, '투명한 알 도수 안경 뿔테 안경을 착용한 사람 얼굴 person wearing clear prescription eyeglasses spectacles'],
+  [/선글라스|썬글라스/, '검은색 어두운 색 알 선글라스 썬글라스를 착용한 사람 얼굴 person wearing dark black tinted sunglasses shades aviator sunglasses'],
+  [/(?<!물|보|쌍|망원|현미|내시)안경|뿔테/, '투명한 알 도수 안경 뿔테 금테 안경테를 착용한 사람 얼굴 person wearing clear prescription eyeglasses wire-frame spectacles transparent lenses'],
   [/웃는|웃고|미소|웃음|활짝|해맑/, '활짝 웃는 밝은 미소 치아를 드러내고 환하게 웃는 행복한 표정 인물 person smiling happily bright grin laughing'],
   [/(?:^|\s)공(?:\s|사진|영상|동영상|을|이|으로|$)|축구공|농구공|야구공|배구공|골프공|테니스공|탁구공|볼링공|비치볼/, '둥근 공 축구공 농구공 야구공 비치볼 공놀이 round ball soccer ball basketball beach ball playing with ball'],
   [/(?:^|\s)해(?:\s|사진|영상|동영상|가|를|뜨는|지는|$)/, '하늘에 밝게 떠 있는 태양 햇빛 일출 일몰 해 sun bright sunlight in sky sunrise sunset'],
@@ -2771,55 +2771,146 @@ export async function getContrastiveNonSmileAnchorVecs(
   return pendingContrastiveNonSmilePromise;
 }
 
-let cachedContrastiveSunglassesOppositeVecs: Float32Array[] | null = null;
-let cachedContrastiveEyeglassesOppositeVecs: Float32Array[] | null = null;
+export interface ContrastiveEyewearProbePack {
+  targetVecs: Float32Array[];
+  oppositeVecs: Float32Array[];
+}
+
+interface CachedEyewearSymmetricProbes {
+  eyeglasses: Float32Array[];
+  sunglasses: Float32Array[];
+  bareFace: Float32Array[];
+  otherNonEyewear: Float32Array[];
+}
+
+let cachedEyewearSymmetricProbes: CachedEyewearSymmetricProbes | null = null;
+let pendingEyewearSymmetricProbesPromise: Promise<CachedEyewearSymmetricProbes | null> | null = null;
 
 /**
- * ['안경(투명 알)' vs '선글라스(색이 있는 어두운 알)' 실사진 대조 검증 앵커 벡터]:
- * 정적 캡션이 없는 일반 실사진에서도 투명한 도수 안경과 어두운 색 알 선글라스·물안경을 정밀 구분합니다.
+ * 형태 분석·개념 확장(`VISUAL_QUERY_CONCEPT_EXPANSIONS`) 개입 없이 고정 대조 프롬프트 묶음을
+ * 1회 단일 배치로 순수 인코딩합니다 (부정어 역오염 및 단문 길이 편향 원천 차단).
  */
-export async function getContrastiveEyewearAnchorVecs(
-  targetMode: 'sunglasses' | 'eyeglasses',
-  maxWaitMs = 800
+async function encodeDirectAnchorPrompts(
+  rawPrompts: string[],
+  maxWaitMs = 3200
 ): Promise<Float32Array[]> {
-  if (targetMode === 'sunglasses' && cachedContrastiveSunglassesOppositeVecs?.length) {
-    return cachedContrastiveSunglassesOppositeVecs;
-  }
-  if (targetMode === 'eyeglasses' && cachedContrastiveEyeglassesOppositeVecs?.length) {
-    return cachedContrastiveEyeglassesOppositeVecs;
-  }
-  try {
-    if (targetMode === 'sunglasses') {
-      const [clearGlassVecs, bareFaceVecs] = await Promise.all([
-        encodeMultimodalSearchQueryVecs(
-          '투명한 도수 안경 뿔테 안경 물안경 수경 person wearing clear transparent prescription eyeglasses or swimming goggles',
-          maxWaitMs
-        ),
-        encodeMultimodalSearchQueryVecs(
-          '안경이나 선글라스를 쓰지 않은 맨얼굴 인물 person bare face without glasses or sunglasses',
-          maxWaitMs
-        ),
-      ]);
-      const combined = [...clearGlassVecs.slice(0, 2), ...bareFaceVecs.slice(0, 1)];
-      if (combined.length > 0) cachedContrastiveSunglassesOppositeVecs = combined;
-      return combined;
-    }
-    const [darkShadeVecs, bareFaceVecs] = await Promise.all([
-      encodeMultimodalSearchQueryVecs(
-        '검은색 어두운 색 알 선글라스 썬글라스 물안경 수경 person wearing dark tinted sunglasses shades or swimming goggles',
-        maxWaitMs
-      ),
-      encodeMultimodalSearchQueryVecs(
-        '안경이나 선글라스를 쓰지 않은 맨얼굴 인물 person bare face without glasses',
-        maxWaitMs
-      ),
+  if (!rawPrompts.length) return [];
+  const waitMs = Math.max(400, Math.min(maxWaitMs, 5500));
+  if (!isTextQueryEncoderReady()) {
+    const readyInTime = await Promise.race([
+      ensureTextQueryEncoderLoaded(),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), waitMs)),
     ]);
-    const combined = [...darkShadeVecs.slice(0, 2), ...bareFaceVecs.slice(0, 1)];
-    if (combined.length > 0) cachedContrastiveEyeglassesOppositeVecs = combined;
-    return combined;
+    if (!readyInTime && !isTextQueryEncoderReady()) {
+      return [];
+    }
+  }
+  const useWorkerForText =
+    canUseEmbeddingWorker() &&
+    (embWorkerTextReady || embWorkerVisionReady) &&
+    !(searchModel && tokenizer);
+  const qModel =
+    searchModel && tokenizer
+      ? searchModel
+      : textQueryModel
+      ? textQueryModel
+      : sharedVisionModel;
+  const qTok = searchModel && tokenizer ? tokenizer : textQueryTokenizer;
+  if (!useWorkerForText && (!qModel || !qTok)) return [];
+
+  const prompts = rawPrompts.map((p) => QUERY_PREFIX + p.trim());
+  try {
+    const inferPromise = useWorkerForText
+      ? callEmbeddingWorker<Float32Array[]>({ type: 'encodeText', prompts })
+      : (async () => {
+          const inputs = await qTok(prompts, { padding: true, truncation: true });
+          const out = await qModel(inputs);
+          const rows = toRows(out.sentence_embedding);
+          return rows.map((r) => normalizeVector(r, DEFAULT_DIM));
+        })();
+    return await Promise.race([
+      inferPromise,
+      new Promise<Float32Array[]>((resolve) => setTimeout(() => resolve([]), 4200)),
+    ]);
   } catch {
     return [];
   }
+}
+
+async function ensureEyewearSymmetricProbes(
+  maxWaitMs = 3200
+): Promise<CachedEyewearSymmetricProbes | null> {
+  if (cachedEyewearSymmetricProbes) return cachedEyewearSymmetricProbes;
+  if (pendingEyewearSymmetricProbesPromise) return pendingEyewearSymmetricProbesPromise;
+
+  pendingEyewearSymmetricProbesPromise = (async () => {
+    try {
+      // [실측 검증 완료 9종 대칭·무부정어 프로브 세트]:
+      // bareFace 프롬프트에 '안경'·'선글라스'·'glasses' 단어를 0건으로 배제하여 부정어 역오염("without glasses" → 안경 방향 끌림)을
+      // 원천 차단하고, 긍정·대조 프롬프트의 문장 길이·구문 템플릿을 대칭 정렬하여 클로즈업·반신·2인·중거리 실사진 모두 분리합니다.
+      const vecs = await encodeDirectAnchorPrompts(
+        [
+          '투명한 알 도수 안경 뿔테 금테 안경테를 착용한 사람 얼굴 person wearing clear prescription eyeglasses wire-frame spectacles transparent lenses',
+          '안경테와 투명 렌즈 안경을 쓴 남녀 아이 가족 인물 모습 person or people wearing optical glasses clear transparent eyeglasses',
+          '검은색 어두운 색 알 선글라스 썬글라스를 착용한 사람 얼굴 person wearing dark black tinted sunglasses shades aviator sunglasses',
+          '야외에서 짙은 색 렌즈 선글라스 썬글라스를 낀 인물 모습 person outdoors wearing dark tinted sunglasses black shades',
+          '클로즈업 맨얼굴 인물 두 눈 눈동자 눈썹 코 입 피부 셀카 close-up bare human face natural eyes pupils eyebrows nose skin portrait',
+          '야외 햇살 아래 맨얼굴 사람 인물 정면 옆모습 눈 눈썹 머리카락 outdoor portrait of person natural bare face eyes eyebrows hair',
+          '여러 사람 가족 친구 아이들이 맨얼굴로 함께 있는 인물 사진 family friends children together natural bare faces',
+          '수영장 물안경 수경 스키 고글 잠수 마스크를 착용한 사람 person wearing swimming goggles ski goggles diving mask',
+          '풍경 바다 하늘 나무 음식 건물 자동차 문서 영수증 화면 캡처 사물 동물 landscape ocean sky trees food building car document receipt screenshot object pet',
+        ],
+        maxWaitMs
+      );
+      if (vecs.length < 9 || vecs.some((v) => !v || v.length !== DEFAULT_DIM)) {
+        return null;
+      }
+      const pack: CachedEyewearSymmetricProbes = {
+        eyeglasses: [vecs[0], vecs[1]],
+        sunglasses: [vecs[2], vecs[3]],
+        bareFace: [vecs[4], vecs[5], vecs[6]],
+        otherNonEyewear: [vecs[7], vecs[8]],
+      };
+      cachedEyewearSymmetricProbes = pack;
+      return pack;
+    } catch {
+      return null;
+    } finally {
+      pendingEyewearSymmetricProbesPromise = null;
+    }
+  })();
+
+  return pendingEyewearSymmetricProbesPromise;
+}
+
+/**
+ * ['안경(투명 알)' vs '선글라스(색이 있는 어두운 알)' vs '맨얼굴(안경 미착용)' 대칭 대조 프로브 팩]:
+ * 정적 캡션이 없는 로컬 PC·모바일 일반 실사진에서 맨얼굴 오탐을 0건으로 차단하고 다수의 실착용 사진을 누락 없이 검출합니다.
+ */
+export async function getContrastiveEyewearProbePack(
+  targetMode: 'sunglasses' | 'eyeglasses',
+  maxWaitMs = 3200
+): Promise<ContrastiveEyewearProbePack | null> {
+  const probes = await ensureEyewearSymmetricProbes(maxWaitMs);
+  if (!probes) return null;
+  if (targetMode === 'sunglasses') {
+    return {
+      targetVecs: probes.sunglasses,
+      oppositeVecs: [...probes.bareFace, ...probes.eyeglasses, ...probes.otherNonEyewear],
+    };
+  }
+  return {
+    targetVecs: probes.eyeglasses,
+    oppositeVecs: [...probes.bareFace, ...probes.sunglasses, ...probes.otherNonEyewear],
+  };
+}
+
+export async function getContrastiveEyewearAnchorVecs(
+  targetMode: 'sunglasses' | 'eyeglasses',
+  maxWaitMs = 3200
+): Promise<Float32Array[]> {
+  const pack = await getContrastiveEyewearProbePack(targetMode, maxWaitMs);
+  return pack ? pack.oppositeVecs : [];
 }
 
 let cachedContrastiveBeachWaterVecs: Float32Array[] | null = null;

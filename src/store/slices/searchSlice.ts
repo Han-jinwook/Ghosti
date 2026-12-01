@@ -1406,6 +1406,15 @@ export const createSearchSlice: StateCreator<
     const isInstantSmileOnly =
       instantFieldScope === 'any' &&
       /웃는|웃고|미소|웃음|환하게\s*웃|해맑|활짝\s*웃|smile/i.test(query);
+    const instantMentionsSunglasses = /선글라스|썬글라스|\bsunglasses\b/i.test(qLowerInstant);
+    const instantMentionsEyeglasses =
+      /(?<!물|보|쌍|망원|현미|내시)안경|뿔테|\b(?:eyeglasses|spectacles|glasses)\b/i.test(
+        qLowerInstant
+      );
+    const isInstantSunglassesOnly =
+      instantFieldScope === 'any' && instantMentionsSunglasses && !instantMentionsEyeglasses;
+    const isInstantEyeglassesOnly =
+      instantFieldScope === 'any' && instantMentionsEyeglasses && !instantMentionsSunglasses;
 
     const instantDocMatches =
       isExplicitPhotoOnlyQuery || isExplicitVideoOnlyQuery || sharedMode
@@ -1570,7 +1579,29 @@ export const createSearchSlice: StateCreator<
           (k) => k && !folderNoise.has(k.trim().toLowerCase())
         );
         const cleanOnPrimary = p.ontologyPrimaryTags || [];
+        const isLocalOrMobilePhoto =
+          Boolean(p.fullPath) ||
+          String(p.id || '').startsWith('local_') ||
+          String(p.id || '').startsWith('mobile_');
         let cleanCap = sanitizeCapForInstant(p.captionKo).toLowerCase();
+        if (
+          isLocalOrMobilePhoto &&
+          (isInstantSunglassesOnly || isInstantEyeglassesOnly)
+        ) {
+          cleanCap = cleanCap.replace(/(?:^|\s*\|\s*)ocr:\s*.*$/i, '').trim();
+        }
+        if (!isLocalOrMobilePhoto && cleanCap) {
+          if (isInstantSunglassesOnly && !/선글라스|썬글라스|\bsunglasses\b/.test(cleanCap)) {
+            continue;
+          }
+          if (isInstantEyeglassesOnly) {
+            const hasInstantClearGlasses =
+              /(?<!물|보|쌍|망원|현미|내시)안경|뿔테|\b(?:eyeglasses|spectacles)\b/.test(cleanCap);
+            if (!hasInstantClearGlasses || /선글라스|썬글라스|\bsunglasses\b/.test(cleanCap)) {
+              continue;
+            }
+          }
+        }
         let bodyCorpus = `${cleanTags.join(' ')} ${cleanKws.join(' ')} ${cleanOnPrimary.join(' ')} ${cleanCap}`.toLowerCase();
 
         if (isInstantTreeOnly && cleanCap) {
