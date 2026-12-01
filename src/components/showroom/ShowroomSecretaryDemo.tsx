@@ -111,7 +111,11 @@ const SAMPLE_CARE_ITEMS: SampleCareItem[] = [
     roleKo: '자동로그인·비밀번호·카톡 대화방은 100% 그대로 두고 쌓인 임시 그림 파일만 정리',
     metricKo: '+4.8GB 확보',
     defaultAction: 'clean_cache',
-    options: [{ value: 'clean_cache', label: '임시파일만 비우기 (권장)', shortVerb: '캐시 비우기', tone: 'safe' }],
+    options: [
+      { value: 'clean_cache', label: '임시파일만 비우기 (권장)', shortVerb: '캐시 비우기', tone: 'safe' },
+      { value: 'browser_only', label: '브라우저 캐시만 비우기 (카톡 제외)', shortVerb: '브라우저만 비우기', tone: 'warn' },
+      { value: 'keep', label: '건드리지 않고 유지', shortVerb: '그대로 유지', tone: 'safe' },
+    ],
     diskSaveGb: 4.8,
   },
   {
@@ -134,7 +138,11 @@ const SAMPLE_CARE_ITEMS: SampleCareItem[] = [
     roleKo: '노트북 배터리 절전용 파일이라 일반 데스크톱 PC에서는 꺼두면 C드라이브가 바로 늘어남',
     metricKo: '+6.4GB 확보',
     defaultAction: 'reclaim',
-    options: [{ value: 'reclaim', label: '용량 바로 회수 (권장)', shortVerb: '용량 회수', tone: 'safe' }],
+    options: [
+      { value: 'reclaim', label: '용량 바로 회수 (권장)', shortVerb: '용량 회수', tone: 'safe' },
+      { value: 'shrink_half', label: '절반만 줄이기 (+3.2GB)', shortVerb: '절반 축소', tone: 'warn' },
+      { value: 'keep', label: '끄지 않고 그대로 유지', shortVerb: '그대로 유지', tone: 'safe' },
+    ],
     diskSaveGb: 6.4,
   },
   // ④ 바탕화면 정돈
@@ -408,7 +416,16 @@ export const ShowroomSecretaryDemo: React.FC = () => {
   };
 
   const toggleItem = (id: string) => {
-    setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setCheckedIds((prev) => {
+      const willCheck = !prev.includes(id);
+      if (willCheck && chosenActions[id] === 'keep') {
+        const target = SAMPLE_CARE_ITEMS.find((x) => x.id === id);
+        if (target) {
+          setChosenActions((ca) => ({ ...ca, [id]: target.defaultAction }));
+        }
+      }
+      return willCheck ? [...prev, id] : prev.filter((x) => x !== id);
+    });
   };
 
   const getSelectedOption = (item: SampleCareItem): ActionOption => {
@@ -438,7 +455,13 @@ export const ShowroomSecretaryDemo: React.FC = () => {
     0
   );
   const totalDiskSaved = SAMPLE_CARE_ITEMS.filter((i) => cleanedIds.includes(i.id)).reduce(
-    (sum, i) => sum + (i.diskSaveGb || 0),
+    (sum, i) => {
+      const act = chosenActions[i.id] || i.defaultAction;
+      if (act === 'keep') return sum;
+      if (act === 'browser_only') return sum + 3.1;
+      if (act === 'shrink_half') return sum + 3.2;
+      return sum + (i.diskSaveGb || 0);
+    },
     0
   );
   const ramPct = Math.max(41, 84 - totalRamSaved);
@@ -693,7 +716,9 @@ export const ShowroomSecretaryDemo: React.FC = () => {
                             onChange={(e) => {
                               const nextVal = e.target.value;
                               setChosenActions((prev) => ({ ...prev, [it.id]: nextVal }));
-                              if (!checkedIds.includes(it.id)) {
+                              if (nextVal === 'keep') {
+                                setCheckedIds((prev) => prev.filter((x) => x !== it.id));
+                              } else if (!checkedIds.includes(it.id)) {
                                 setCheckedIds((prev) => [...prev, it.id]);
                               }
                             }}
