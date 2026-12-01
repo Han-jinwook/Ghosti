@@ -43,11 +43,11 @@ export const WorkLoungeBeforeAfterShowcase: React.FC<WorkLoungeBeforeAfterShowca
     },
     {
       stepBadge: '사례 4',
-      title: '실시간 열람·편집 상태 배지 & 공유방 OS 휴지통 안전핀',
+      title: '동시 편집 충돌 안내 팝업 & 공유방 OS 휴지통 안전핀',
       beforeText:
         '두 직원이 같은 엑셀·한글 문서를 동시에 수정해 충돌 사본이 쌓이거나, 실수로 공용 폴더 문서를 지워 복구하지 못하는 사고가 발생합니다.',
       afterText:
-        '누군가 문서를 열면 1초 안에 전 팀원 화면에 “현재 OOO님 열람 중” 배지가 표시되며, 삭제 시 영구 삭제 대신 윈도우 휴지통 이동 및 1초 실행 취소(Undo) 안전핀이 작동합니다.',
+        '파일탐색기(S:)나 귀신검색창에서 다른 팀원이 편집 중인 문서를 열면 PC 엔진이 즉시 [창 닫기 / 다른 이름으로 새로 만들기] 안내창을 띄워 충돌을 막고, 삭제 시 윈도우 휴지통 이동 및 1초 실행 취소 안전핀이 작동합니다.',
     },
     isStoreAppMode
       ? {

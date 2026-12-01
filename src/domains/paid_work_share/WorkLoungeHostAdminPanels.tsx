@@ -610,7 +610,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                 팀원 권한 및 S: 드라이브 연결 관리 ({approvedTeamMembers.length}/{roomSeatLimit}명)
               </span>
               <span className="text-[12px] text-slate-500">
-                방장 1인 구독으로 초대된 팀원은 추가 비용 없이 공용 드라이브를 함께 사용하며, 열람 중인 문서는 실시간으로 사용 중 표시됩니다.
+                방장 1인 구독으로 초대된 팀원은 추가 비용 없이 공용 드라이브(S:)를 함께 사용합니다.
               </span>
             </div>
             <span className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-medium">

@@ -360,12 +360,8 @@ export default async (req) => {
     return json(out.status, out.body);
   }
 
-  // 방장 PC 데몬(Merlin_Z_Core) 상시 터널 주소 자동 갱신 및 릴레이 업로드 즉시 수거 (기등록 256-bit hostAccessKey 상수 시간 검증)
-  if (
-    reqAction === 'work_refresh_tunnel_by_key' ||
-    reqAction === 'work_drain_pending_uploads_by_key' ||
-    reqAction === 'work_ack_pending_uploads_by_key'
-  ) {
+  // 방장 PC 데몬(Merlin_Z_Core) 상시 터널 주소 자동 갱신 (기등록 256-bit hostAccessKey 상수 시간 검증 · 서버 파일 저장 0 Byte)
+  if (reqAction === 'work_refresh_tunnel_by_key') {
     const out = await handleDaemonWorkTunnelRefreshAction({
       supabaseUrl,
       serviceKey,

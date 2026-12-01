@@ -1986,58 +1986,22 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     ...(roomId ? { workRoom: roomId } : {}),
   });
 
-  const stageUploadViaServerRelay = async (): Promise<{
-    ok: boolean;
-    relPath?: string;
-    relayed?: boolean;
-    stagedDoc?: WorkLoungeDocDto;
-    error?: string;
-  } | null> => {
-    if (!roomId || !hasAuthenticatedHubAccountSession()) return null;
-    try {
-      const stageRes = await callGhostiServerBridge<{
-        itemId?: string;
-        relPath?: string;
-        createdAt?: string;
-        reason?: string;
-      }>('work_stage_pending_upload', {
-        roomId,
+  const buildOptimisticUploadedDoc = (): WorkLoungeDocDto =>
+    mapRawWorkFileToDto(
+      {
+        id: `up_${Date.now()}_${safeFileName}`,
         fileName: safeFileName,
         relPath: resolvedRelPath,
-        folderId: cleanFolderId,
-        base64Data,
+        folderId: cleanFolderId || 'root',
         byteSize: effectiveFile.size,
-        author: opts.author || '',
-      });
-      if (stageRes.ok) {
-        const nowIso = stageRes.createdAt || new Date().toISOString();
-        const stagedDoc = mapRawWorkFileToDto(
-          {
-            id: stageRes.itemId || `staged_${Date.now()}`,
-            fileName: safeFileName,
-            relPath: resolvedRelPath,
-            folderId: cleanFolderId || 'root',
-            byteSize: effectiveFile.size,
-            author: opts.author || '팀원',
-            updatedAt: nowIso,
-            ...(base64Data.startsWith('data:image/') && base64Data.length <= 450_000
-              ? { imageBase64: base64Data }
-              : {}),
-          },
-          0
-        );
-        return {
-          ok: true,
-          relPath: stageRes.relPath || resolvedRelPath,
-          relayed: true,
-          stagedDoc,
-        };
-      }
-    } catch {
-      /* fall through */
-    }
-    return null;
-  };
+        author: opts.author || '팀원',
+        updatedAt: new Date().toISOString(),
+        ...(base64Data.startsWith('data:image/') && base64Data.length <= 450_000
+          ? { imageBase64: base64Data }
+          : {}),
+      },
+      0
+    );
 
   // 1) 내 PC 엔진 연결 시 로컬 S:\에 즉시 기록 (20초 타임아웃으로 무한 대기 원천 차단)
   let localResult: { ok: boolean; relPath?: string; sDrivePath?: string; error?: string } | null =
@@ -2064,7 +2028,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     }
   }
 
-  // 2) 이 방 번호의 방장 PC 직통 HTTPS 터널로 전송 (터널 회전/일시 502 시 대기·실패 없이 즉시 서버 릴레이 큐로 무중단 직송해 첫 시도 100% 성공 보장!)
+  // 2) 이 방 번호의 방장 PC 직통 HTTPS 터널로 전송 (Zero-Cloud · 서버 파일 저장 0 Byte 100% 준수)
   if (shouldUseTunnel) {
     const attempts: Array<Record<string, unknown>> = [];
     const probeTunnelAliveFast = async (ep: HostTunnelSession): Promise<boolean> => {
@@ -2083,7 +2047,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       }
     };
 
-    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string, timeoutMs = 12000) => {
+    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string, timeoutMs = 14000) => {
       const t0 = Date.now();
       let tunnelHost = '';
       try {
@@ -2137,23 +2101,27 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       }
     };
 
-    if (tunnel) {
-      let activeEp: HostTunnelSession | null = tunnel;
-      const firstTunnelUrl = activeEp.tunnelUrl;
+    let activeEp: HostTunnelSession | null = tunnel;
+    const firstTunnelUrl = activeEp?.tunnelUrl || '';
+    if (activeEp) {
       const isFirstTunnelAlive = await probeTunnelAliveFast(activeEp);
       if (isFirstTunnelAlive) {
-        const pushed = await pushToTunnel(activeEp, `first:${tunnelSource}`, 12000);
+        const pushed = await pushToTunnel(activeEp, `first:${tunnelSource}`, 14000);
         if (pushed) {
-          return localResult?.ok ? localResult : pushed;
+          if (roomId) void notifyWorkRoomSyncSignal(roomId, 'file_uploaded', pushed.relPath || resolvedRelPath);
+          return {
+            ...(localResult?.ok ? localResult : pushed),
+            stagedDoc: buildOptimisticUploadedDoc(),
+          };
         }
       } else {
         attempts.push({
           attempt: `probe:${tunnelSource}`,
           tunnelHost: (() => {
             try {
-              return new URL(activeEp.tunnelUrl).host;
+              return new URL(activeEp!.tunnelUrl).host;
             } catch {
-              return activeEp.tunnelUrl.slice(0, 60);
+              return activeEp!.tunnelUrl.slice(0, 60);
             }
           })(),
           sessionRoomId: activeEp.roomId,
@@ -2161,25 +2129,33 @@ export async function uploadWorkFileToNativeSDrive(opts: {
           networkError: 'PROBE_FAILED_502_OR_DEAD',
         });
       }
+    }
 
+    // 터널 도메인 회전(95초 주기) 찰나일 때 0 Byte 신호로 방장 PC의 최신 직통 터널 주소 갱신을 즉시 깨운 뒤 재전송
+    if (roomId) {
+      const signaled = await notifyWorkRoomSyncSignal(roomId, 'request_fresh_tunnel');
+      if (signaled.hostTunnel?.tunnelUrl) {
+        setActiveHostTunnelSession(roomId, signaled.hostTunnel);
+      }
+    }
+    for (let retryIdx = 1; retryIdx <= 3; retryIdx += 1) {
+      await new Promise((r) => setTimeout(r, retryIdx === 1 ? 800 : 1300));
       const refreshed = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
-      const freshEp = refreshed.session;
-      if (freshEp && (freshEp.tunnelUrl !== firstTunnelUrl || isFirstTunnelAlive)) {
-        const isFreshAlive =
-          freshEp.tunnelUrl !== firstTunnelUrl ? await probeTunnelAliveFast(freshEp) : true;
-        if (isFreshAlive) {
-          const retried = await pushToTunnel(freshEp, 'retry_fresh:server', 14000);
+      const freshEp = refreshed.session || activeEp;
+      if (freshEp) {
+        const isAliveNow =
+          freshEp.tunnelUrl !== firstTunnelUrl ? await probeTunnelAliveFast(freshEp) : retryIdx === 3;
+        if (isAliveNow) {
+          const retried = await pushToTunnel(freshEp, `retry_${retryIdx}:server`, 16000);
           if (retried) {
-            return localResult?.ok ? localResult : retried;
+            if (roomId) void notifyWorkRoomSyncSignal(roomId, 'file_uploaded', retried.relPath || resolvedRelPath);
+            return {
+              ...(localResult?.ok ? localResult : retried),
+              stagedDoc: buildOptimisticUploadedDoc(),
+            };
           }
         }
       }
-    }
-
-    // 직통 터널이 도메인 회전(localhost.run 95초 회전 등) 중이거나 502일 때 즉시 서버 릴레이 큐로 무중단 접수 (첫 시도 100% 성공 + 방장 PC 1~2초 내 S:\ 자동 수거)
-    const relayedResult = await stageUploadViaServerRelay();
-    if (relayedResult?.ok) {
-      return localResult?.ok ? localResult : relayedResult;
     }
 
     const last = attempts[attempts.length - 1] || {};
@@ -2191,6 +2167,10 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     if (!localResult?.ok) {
       return { ok: false, error: lastErr };
     }
+  }
+
+  if (localResult?.ok && roomId) {
+    void notifyWorkRoomSyncSignal(roomId, 'file_uploaded', localResult.relPath || resolvedRelPath);
   }
 
   if (!localResult?.ok) {
@@ -2302,74 +2282,27 @@ export async function fetchWorkLocksFromHostTunnel(
 
 let lastRegisteredHostTunnelSig = '';
 let lastHostTunnelAliveVerifyAtMs = 0;
-let drainingPendingUploadsInFlight = false;
 
-export async function drainPendingWorkUploadsToLocalSDrive(
-  roomId: string
-): Promise<{ ok: boolean; drainedCount: number }> {
+export async function notifyWorkRoomSyncSignal(
+  roomId: string,
+  reason: 'file_uploaded' | 'request_fresh_tunnel' = 'file_uploaded',
+  relPath = ''
+): Promise<{ ok: boolean; hostTunnel?: WorkHostTunnelEndpointDto }> {
   const cleanRoomId = (roomId || '').trim();
-  const localUrl = resolveWorkApiUrl('/__work/upload');
-  if (!cleanRoomId || !localUrl || !zCoreBridge.isConnected || !hasAuthenticatedHubAccountSession()) {
-    return { ok: false, drainedCount: 0 };
+  if (!cleanRoomId || !hasAuthenticatedHubAccountSession()) {
+    return { ok: false };
   }
-  if (drainingPendingUploadsInFlight) {
-    return { ok: true, drainedCount: 0 };
-  }
-  drainingPendingUploadsInFlight = true;
   try {
     const res = await callGhostiServerBridge<{
-      items?: Array<{
-        id: string;
-        fileName: string;
-        relPath: string;
-        folderId?: string;
-        author?: string;
-        base64Data: string;
-      }>;
-    }>('work_drain_pending_uploads', { roomId: cleanRoomId });
-    const items = Array.isArray(res.items) ? res.items : [];
-    if (!res.ok || items.length === 0) {
-      return { ok: Boolean(res.ok), drainedCount: 0 };
-    }
-    const ackedIds: string[] = [];
-    for (const item of items) {
-      if (!item?.id || !item?.base64Data) continue;
-      try {
-        const wRes = await fetchWithTimeout(
-          localUrl,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              fileName: item.fileName || 'upload_file',
-              relPath: item.relPath || item.fileName || 'upload_file',
-              folderId: item.folderId || '',
-              base64Data: item.base64Data,
-              author: item.author || '',
-              workRoom: cleanRoomId,
-            }),
-          },
-          20000
-        );
-        const wJson = (await wRes.json().catch(() => ({}))) as { ok?: boolean };
-        if (wRes.ok && wJson?.ok) {
-          ackedIds.push(item.id);
-        }
-      } catch {
-        /* try next */
-      }
-    }
-    if (ackedIds.length > 0) {
-      await callGhostiServerBridge('work_ack_pending_uploads', {
-        roomId: cleanRoomId,
-        itemIds: ackedIds,
-      });
-    }
-    return { ok: true, drainedCount: ackedIds.length };
+      hostTunnel?: WorkHostTunnelEndpointDto;
+    }>('work_notify_room_sync', {
+      roomId: cleanRoomId,
+      reason,
+      ...(relPath ? { relPath } : {}),
+    });
+    return { ok: Boolean(res.ok), hostTunnel: res.hostTunnel };
   } catch {
-    return { ok: false, drainedCount: 0 };
-  } finally {
-    drainingPendingUploadsInFlight = false;
+    return { ok: false };
   }
 }
 
@@ -3502,15 +3435,6 @@ export async function fetchWorkRoomAuthedState(
     };
   }
 
-  if (
-    res.role === 'host' &&
-    zCoreBridge.isConnected &&
-    Array.isArray(res.pendingUploads) &&
-    res.pendingUploads.length > 0
-  ) {
-    void drainPendingWorkUploadsToLocalSDrive(roomId);
-  }
-
   const tombstones = normalizeWorkTombstoneMap(res.deletedTombstones);
   const sortedMembers = Array.isArray(res.members)
     ? sortWorkRoomServerMembers(res.members)
@@ -3527,15 +3451,6 @@ export async function fetchWorkRoomAuthedState(
       if (fromTunnel.ok) {
         tunnelDocs = fromTunnel.docs;
       }
-    }
-  }
-  if (Array.isArray(res.pendingUploads) && res.pendingUploads.length > 0 && res.myApprovalStatus !== 'pending') {
-    const existingRels = new Set(tunnelDocs.map((d) => d.relPath));
-    const stagedDocs = res.pendingUploads
-      .map((item, idx) => mapRawWorkFileToDto(item, idx))
-      .filter((d) => d.relPath && !existingRels.has(d.relPath));
-    if (stagedDocs.length > 0) {
-      tunnelDocs = [...stagedDocs, ...tunnelDocs];
     }
   }
 
@@ -3811,6 +3726,10 @@ export function connectWorkRoomRealtimeChannel(opts: {
         );
       })
       .on('broadcast', { event: 'WORK_PENDING_UPLOAD_STAGED' }, ({ payload }) => {
+        if (disposed) return;
+        opts.onRemotePendingUploadStaged?.((payload || {}) as Record<string, unknown>);
+      })
+      .on('broadcast', { event: 'WORK_ROOM_SYNC_SIGNAL' }, ({ payload }) => {
         if (disposed) return;
         opts.onRemotePendingUploadStaged?.((payload || {}) as Record<string, unknown>);
       })

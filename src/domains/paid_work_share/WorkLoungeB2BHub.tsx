@@ -28,7 +28,6 @@ import {
   consumePendingInvitedVaultPurge,
   deleteWorkFileShared,
   downloadWorkFileOriginal,
-  drainPendingWorkUploadsToLocalSDrive,
   ensureLocalHostOutboundTunnelAndRegister,
   ensureMyWorkRoomAndInvite,
   fetchLocalWorkFilesNative,
@@ -288,6 +287,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const [backupLowDiskMsg, setBackupLowDiskMsg] = useState<string>('');
   const lastBackupMirrorSigRef = useRef<string>('');
   const [nightPowerSaveEnabled, setNightPowerSaveEnabled] = useState<boolean>(false);
+  const [uploadSuccessBanner, setUploadSuccessBanner] = useState<string>('');
+  const uploadBannerTimerRef = useRef<number | null>(null);
   const [nightSleepBannerPhase, setNightSleepBannerPhase] = useState<'hidden' | 'visible' | 'fading'>('hidden');
   const [showMemberPermissions, setShowMemberPermissions] = useState<boolean>(
     () => desktopTab === 'sync' || mobileTab === 'settings' || !isMobileOrStoreRuntime()
@@ -1929,11 +1930,6 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
     let cancelled = false;
     const ensureTunnel = async () => {
-      void drainPendingWorkUploadsToLocalSDrive(activeWorkRoomId).then((drained) => {
-        if (!cancelled && drained.drainedCount > 0) {
-          void syncRealWorkFiles(true);
-        }
-      });
       const tRes = await ensureLocalHostOutboundTunnelAndRegister(activeWorkRoomId, {
         masterServerName: masterWorkPcName,
         backupServers,
@@ -2505,6 +2501,31 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const serverMembersRef = useRef<WorkRoomServerMemberDto[]>(serverMembers);
   serverMembersRef.current = serverMembers;
 
+  const resolveCleanHostTunnelRefresh = useCallback(
+    async (roomId: string) => {
+      const fromTunnel = await fetchWorkFilesFromHostTunnel();
+      if (fromTunnel.ok) {
+        setHasLiveTunnelSnapshot(true);
+        setHasCompletedFirstDocsFetch(true);
+        setRemoteDocs((prev) => (areWorkDocsEqual(prev, fromTunnel.docs) ? prev : fromTunnel.docs));
+        mergeAndPersistTombstones(fromTunnel.deletedTombstones);
+        if (roomId) {
+          void cacheWorkRoomPreviewLocally(roomId, fromTunnel.docs, merlinAuth?.email || undefined);
+        }
+        return;
+      }
+      const authed = await fetchWorkRoomAuthedState(roomId);
+      if (authed.ok && authed.docs.length > 0) {
+        setHasLiveTunnelSnapshot(true);
+        setHasCompletedFirstDocsFetch(true);
+        setRemoteDocs((prev) => (areWorkDocsEqual(prev, authed.docs) ? prev : authed.docs));
+        mergeAndPersistTombstones(authed.deletedTombstones);
+        void cacheWorkRoomPreviewLocally(roomId, authed.docs, merlinAuth?.email || undefined);
+      }
+    },
+    [merlinAuth?.email, mergeAndPersistTombstones]
+  );
+
   const onWorkRoomEventsRef = useRef<{
     onRemoteSnapshot: (incomingDocs: WorkLoungeDocDto[]) => void;
     onRemoteFileDeleted: (relPath: string, deletedAt: string) => void;
@@ -2517,7 +2538,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       backupServers?: WorkBackupServerNodeDto[];
     }) => void;
     onRemoteMembersUpdated: (incomingMembers: WorkRoomServerMemberDto[]) => void;
-    onRemotePendingUploadStaged: () => void;
+    onRemotePendingUploadStaged: (payload?: Record<string, unknown>) => void;
   }>({
     onRemoteSnapshot: () => {},
     onRemoteFileDeleted: () => {},
@@ -2679,28 +2700,31 @@ export const WorkLoungeB2BHub: React.FC = () => {
       setServerMembers((prev) => (areWorkServerMembersEqual(prev, sorted) ? prev : sorted));
       saveCachedServerMembers(activeWorkRoomId, sorted, cleanMyEmail || undefined);
     },
-    onRemotePendingUploadStaged: () => {
+    onRemotePendingUploadStaged: (payload) => {
+      const sigReason = String(payload?.reason || 'file_uploaded');
       if (isZCoreConnected && myRoomRole === 'host' && !isJoinedInvitedMember && activeWorkRoomId) {
-        void drainPendingWorkUploadsToLocalSDrive(activeWorkRoomId).then((res) => {
-          if (res.drainedCount > 0) {
-            void syncRealWorkFiles(true);
-          }
-        });
-        void ensureLocalHostOutboundTunnelAndRegister(activeWorkRoomId, {
-          masterServerName: masterWorkPcName,
-          backupServers,
-          verifyAlive: true,
-          forceRegister: true,
-        }).then((tRes) => {
-          if (tRes.tunnelUrl) {
-            realtimeRef.current?.broadcastTunnelEndpoint({
-              tunnelUrl: tRes.tunnelUrl,
-              accessKey: tRes.accessKey,
-              masterServerName: masterWorkPcName,
-              backupServers,
-            });
-          }
-        });
+        if (sigReason !== 'request_fresh_tunnel') {
+          void syncRealWorkFiles(true);
+        }
+        if (sigReason === 'request_fresh_tunnel') {
+          void ensureLocalHostOutboundTunnelAndRegister(activeWorkRoomId, {
+            masterServerName: masterWorkPcName,
+            backupServers,
+            verifyAlive: true,
+            forceRegister: true,
+          }).then((tRes) => {
+            if (tRes.tunnelUrl) {
+              realtimeRef.current?.broadcastTunnelEndpoint({
+                tunnelUrl: tRes.tunnelUrl,
+                accessKey: tRes.accessKey,
+                masterServerName: masterWorkPcName,
+                backupServers,
+              });
+            }
+          });
+        }
+      } else if (sigReason !== 'request_fresh_tunnel' && activeWorkRoomId) {
+        void resolveCleanHostTunnelRefresh(activeWorkRoomId);
       }
     },
   };
@@ -2732,7 +2756,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
       onRemoteTunnelEndpoint: (ep) => onWorkRoomEventsRef.current.onRemoteTunnelEndpoint(ep),
       onRemoteMembersUpdated: (incomingMembers) =>
         onWorkRoomEventsRef.current.onRemoteMembersUpdated(incomingMembers),
-      onRemotePendingUploadStaged: () => onWorkRoomEventsRef.current.onRemotePendingUploadStaged(),
+      onRemotePendingUploadStaged: (payload) =>
+        onWorkRoomEventsRef.current.onRemotePendingUploadStaged(payload),
     });
     realtimeRef.current = handle;
     return () => {
@@ -3252,19 +3277,6 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const selectedDoc =
     filteredDocs.find((d) => d.id === selectedDocId) || filteredDocs[0] || docs[0];
 
-  // PC·모바일 어디서든 문서를 열어 보고 있을 때(Side Peek) 팀원 전원에게 실시간 열람/편집 중 잠금 전파
-  const activePeekRelPath = isSidePeekOpen && selectedDoc?.relPath ? selectedDoc.relPath : '';
-  useEffect(() => {
-    if (!isWorkUnlocked || !activeWorkRoomId) return;
-    if (activePeekRelPath) {
-      realtimeRef.current?.broadcastLocks({ [activePeekRelPath]: actorNickname });
-      return () => {
-        realtimeRef.current?.broadcastLocks({ [activePeekRelPath]: null });
-      };
-    }
-    return undefined;
-  }, [isWorkUnlocked, activeWorkRoomId, activePeekRelPath, actorNickname]);
-
   const handleCopyWorkInviteLink = async () => {
     if (!hasAuthenticatedHubAccountSession()) {
       showToast('팀원 초대 링크를 발급하려면 먼저 이메일 로그인을 완료해 주세요!');
@@ -3521,7 +3533,6 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
     let okCount = 0;
     let lastError = '';
-    let anyRelayed = false;
     const uploadedRelPaths: string[] = [];
     const stagedDocs: WorkLoungeDocDto[] = [];
     const amHost = !isJoinedInvitedMember && myRoomRole === 'host';
@@ -3537,7 +3548,6 @@ export const WorkLoungeB2BHub: React.FC = () => {
         if (uploaded.ok) {
           okCount += 1;
           if (uploaded.relPath) uploadedRelPaths.push(uploaded.relPath);
-          if (uploaded.relayed) anyRelayed = true;
           if (uploaded.stagedDoc) stagedDocs.push(uploaded.stagedDoc);
         } else if (uploaded.error) {
           lastError = uploaded.error;
@@ -3547,6 +3557,18 @@ export const WorkLoungeB2BHub: React.FC = () => {
         if (uploadedRelPaths.length > 0) {
           mergeAndPersistTombstones({}, uploadedRelPaths);
         }
+        const firstName = files[0]?.name || '파일';
+        const doneBannerMsg = `✅ '${firstName}'${
+          okCount > 1 ? ` 외 ${okCount - 1}건` : ''
+        } 업로드 완료! 방장 PC S:\\ 폴더와 공유 목록에 반영되었습니다.`;
+        setUploadSuccessBanner(doneBannerMsg);
+        if (uploadBannerTimerRef.current) {
+          window.clearTimeout(uploadBannerTimerRef.current);
+        }
+        uploadBannerTimerRef.current = window.setTimeout(() => {
+          setUploadSuccessBanner('');
+        }, 6500);
+        showToast(doneBannerMsg);
         if (stagedDocs.length > 0 && !isZCoreConnected) {
           setHasLiveTunnelSnapshot(true);
           setRemoteDocs((prev) => {
@@ -3559,13 +3581,16 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 merlinAuth?.email || undefined
               );
             }
+            realtimeRef.current?.broadcastSnapshot(next);
             return next;
           });
         }
-        if (anyRelayed && effectiveRoomIdForUpload) {
-          realtimeRef.current?.broadcastPendingUploadStaged({ roomId: effectiveRoomIdForUpload });
+        if (effectiveRoomIdForUpload) {
+          realtimeRef.current?.broadcastPendingUploadStaged({
+            roomId: effectiveRoomIdForUpload,
+            reason: 'file_uploaded',
+          });
         }
-        showToast(`✅ 업무 파일 ${okCount}건이 방장 PC S:\\ 폴더 및 팀원 공유 목록에 즉시 반영되었습니다!`);
         if (isZCoreConnected) {
           await syncRealWorkFiles(true);
         } else if (getActiveHostTunnelSession()?.tunnelUrl) {
@@ -4414,13 +4439,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 <span className="text-[12px] text-teal-800 font-semibold">
                   {isZCoreConnected
                     ? `· 내 컴퓨터 연결됨 (탐색기 S:\\ 동기화 가동 중${(localDocs.length || lastSyncedToLocalCount) > 0 ? ` · ${localDocs.length || lastSyncedToLocalCount}건` : ''})`
-                    : '· 방장 PC 직통 연결됨 (웹 미리보기 & 실시간 열람 잠금 확인)'}
+                    : '· 방장 PC 직통 연결됨 (문서·표 즉시 미리보기)'}
                 </span>
               </div>
               <p className="text-[12px] text-slate-600 break-keep">
                 {isZCoreConnected
                   ? '방장과 팀원이 올린 업무 파일이 내 컴퓨터 [탐색기 S:\\] 폴더로 자동 동기화되며, 바탕화면·탐색기 빈 공간에서 Ctrl+0 단축키로 문서 본문을 바로 검색할 수 있습니다.'
-                  : '브라우저에서 공유 문서·표 미리보기와 누가 사용 중인지 확인할 수 있으며, 우측 버튼으로 PC 엔진을 켜면 내 윈도우 [탐색기 S:\\]로 파일이 동기화됩니다.'}
+                  : '브라우저에서 공유 문서·표를 바로 미리볼 수 있으며, 우측 버튼으로 PC 엔진을 켜면 내 윈도우 [탐색기 S:\\]로 파일이 자동 동기화됩니다.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -4670,28 +4695,46 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
         {/* Zone 2: 핵심 작업 버튼 (모바일은 2열 핵심 버튼만 깔끔 배치 / PC는 핵심 작업 + 보조 관리 줄 분리) */}
         {isMobileLayout ? (
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={uploadingFiles}
-              onClick={() => fileInputRef.current?.click()}
-              className="py-2.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50 transition-colors"
-            >
-              <span>{uploadingFiles ? '업로드 중...' : '+ 업무 파일 추가'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopyWorkInviteLink()}
-              className={`py-2.5 px-3 rounded-lg border text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1 transition-colors ${
-                inviteCopied
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
-              }`}
-            >
-              <span className="truncate">
-                {inviteCopied ? '✓ 초대 링크 복사됨!' : '팀원 초대 링크 복사'}
-              </span>
-            </button>
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={uploadingFiles}
+                onClick={() => fileInputRef.current?.click()}
+                className="py-2.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50 transition-colors"
+              >
+                <span>{uploadingFiles ? '업로드 중...' : '+ 업무 파일 추가'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyWorkInviteLink()}
+                className={`py-2.5 px-3 rounded-lg border text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1 transition-colors ${
+                  inviteCopied
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+                }`}
+              >
+                <span className="truncate">
+                  {inviteCopied ? '✓ 초대 링크 복사됨!' : '팀원 초대 링크 복사'}
+                </span>
+              </button>
+            </div>
+            {uploadSuccessBanner && (
+              <div
+                data-testid="work-upload-success-banner"
+                className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-[12px] font-semibold flex items-center justify-between gap-2"
+              >
+                <span className="break-keep">{uploadSuccessBanner}</span>
+                <button
+                  type="button"
+                  onClick={() => setUploadSuccessBanner('')}
+                  className="text-emerald-700 hover:text-emerald-950 px-1 shrink-0 cursor-pointer"
+                  aria-label="알림 닫기"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-2.5">
@@ -4737,6 +4780,22 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 <span>{inviteCopied ? '✓ 업무방 초대 링크 복사됨!' : '팀원 초대 링크 복사'}</span>
               </button>
             </div>
+            {uploadSuccessBanner && (
+              <div
+                data-testid="work-upload-success-banner"
+                className="px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-[12.5px] font-semibold flex items-center justify-between gap-2"
+              >
+                <span className="break-keep">{uploadSuccessBanner}</span>
+                <button
+                  type="button"
+                  onClick={() => setUploadSuccessBanner('')}
+                  className="text-emerald-700 hover:text-emerald-950 px-1 shrink-0 cursor-pointer"
+                  aria-label="알림 닫기"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
 
             <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
               <span className="text-[11.5px] font-semibold text-slate-400 mr-1 select-none">

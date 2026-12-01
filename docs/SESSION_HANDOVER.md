@@ -6,17 +6,22 @@
 
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-01 10:21 (KST · 작업 진행 중)
+- **최종 갱신 일시**: 2026-12-01 10:41 (KST · 작업 진행 중)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`Z-Core v2.14.58`** (MS 코드서명 빌드 & GitHub Releases `z-core-latest` 업로드 & 1~6호컴 동기화 완료), **`3대 모드 전환기 v1.6.1`**
+- **최신 커밋 & 버전**: **`Z-Core v2.14.79`** (무음 자동 업데이트 동반사·`.exe` 증발 근본 수정 및 MS 코드서명 빌드·GitHub Releases `z-core-latest` 업로드), **`3대 모드 전환기 v1.6.1`**
 - **노션 QA 상태**: `[1귀신]` 발견 버그 실시간 수정 및 `[재테스트 대기]` 전환 완료
 
 ---
 
 ## 🚀 완료 내역 (2026-12-01)
 
-### 0. 얼굴 인식키 타인 오병합 차단 · 등록 가족 목록 좌측 패널 표시 · 독립 `귀신검색창` 실시간 검색 동기화 (`48dff807` 후속)
+### 0. `Z-Core v2.14.79` 무음 자동 업데이트(`_bg_swap_worker`) 엔진 동반사 · `.exe` 증발 2대 버그 근본 수정 (`[즉시실행]` 완결)
+- **Job Object 동반사 차단 핸드오버 (`_spawn_detached_zcore_replacement`)**: Windows `CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW` 우선 분리 기동 + Job breakaway 거부 시 작업 스케줄러 단발 실행(`MerlinZCoreHandover`) 폴백 + `0.15초` 맹목 종료 대신 포트 `5199/__merlin/health` 생존 확인 후 종료 및 `MERLIN_ZCORE_HANDOVER_FROM_PID` 보호 반영.
+- **원자적 `Rename-Aside` 100% 롤백 & 정식 폴더(`MerlinFamily`) 동기화 락 보호**: `_internal` 잠금 시 `current_exe` 이동 전 즉시 폴백 및 모든 단계 `OSError` 시 `zombie_exe`/`zombie_int` 즉시 원복 보장, `core_win32.INSTALL_SYNC_LOCK`으로 `ensure_persistent_frozen_install()`과 `_self_purge_legacy_conflicts()` 간 경합(`.zombie_*.tmp`·`_internal.staging` 방치) 원천 제거.
+
+### 0-1. 온보딩 쇼룸 `PC 손보기 (4대 점검)` 3번 칸 전 항목 조치 선택 드롭다운 토글 제공 & 얼굴 인식키 무결성 완결 (`d3b81a6b`, `5c65e93a`)
+- **온보딩 쇼룸 `③ 용량 · 묵은 앱` 1·3번째 항목 조치 선택 드롭다운 추가 (`ShowroomSecretaryDemo.tsx`)**: 기존 단일 정적 배지로만 표시되던 `크롬 · 엣지 · 카카오톡 임시 캐시`(`임시파일만 비우기` ↔ `브라우저 캐시만 비우기` ↔ `건드리지 않고 유지`)와 `윈도우 최대절전 예약 파일`(`용량 바로 회수` ↔ `절반만 줄이기` ↔ `끄지 않고 그대로 유지`)에도 우측 조치 변경 선택 토글을 완비하고 선택 옵션별 확보 용량(`+3.1GB` / `+3.2GB`) 및 체크박스 연동 반영.
 - **타인 얼굴 오병합 원천 차단 (`validateClusterMergeCompatibility`)**: 가족 얼굴 후보에서 `[👤 내 사진이에요 (내 얼굴 인식키에 합치기)]` · `[이미 등록한 같은 분과 합치기]` 또는 동일 이름 입력 시, 같은 사진 동시 등장(`Cannot-Link`) 또는 `SFace 128D` 코사인 유사도 미달(`일반 < 0.42`, `선글라스·정면 상호보완 < 0.38`)인 타인 얼굴은 합쳐지지 않도록 즉시 차단하고 별도 가족 등록을 안내.
 - **좌측 패널 등록 가족 목록(`현재 등록된 가족 얼굴 인식키 N명`) 상시 확인 & 비서 선택지 개선**: `PassportRegistrationPanel.tsx` 상단에 `👤 내 얼굴 인식키` / `👨‍👩‍👧 가족 얼굴 인식키` 전환 탭과 등록된 가족별 확정 사진·개별 `🗑` 삭제·`+ 독사진 1장 추가` 섹션을 제공하고, 가족 등록 완료 후 새 후보가 0명일 때는 비서 선택지를 `[등록된 가족 얼굴 확인·추가]`로 전환해 중복 등록 권유를 제거.
 - **관계 호칭(`'엄마·아드님·따님'` 등) 실명 검증 & 독립 `귀신검색창` 0.001초 다중 창 검색 동기화**: `RELATION_TAG_RE`에 `'아드·따'` 등 존칭 변형을 보강하고 미입력 카드는 유령 확정 대신 건너뛰기로 처리하며, 수동 독사진 업로드의 `__폴더_해시6` 원본 파일명 매칭 + `ontologyPrimaryTags` 폴더명 노이즈 면역 + `storage` 이벤트 실시간 동기화로 이미 열려 있는 독립 `👻 귀신검색창`(`?ghostSearchWindow=1`)에서도 새로고침 없이 등록된 모든 실명·별명이 100% 검색 적중하도록 완결.
@@ -56,16 +61,22 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 02:03 (KST · 체크아웃 완료)
+- **최종 갱신 일시**: 2026-12-01 10:25 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
   - **데스크톱 Z-코어**: **`v2.14.54`** (MS 코드서명 빌드 · `Merlin_Z_Core.zip` & GitHub Releases `z-core-latest` 업로드 완료)
-  - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료 (`b688e2be`)
-  - **모바일 양대 스토어**: **`v1.0.131 (131)`** 기준 동기화 유지
+  - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료
+  - **모바일 양대 스토어**: **`v1.0.132 (132)`** 기준 동기화 유지
 
-## 최근 완료 내역 (2026-11-29 ~ 2026-11-30)
-1. **스마트 압축 다중 파일 분할 생성 레이스 컨디션 박멸 & `Ctrl+0` 미니바 1초 압축 풀기 직결 (`Z-Core v2.14.34 ~ v2.14.49`, `ffcc78b7`, `f0cfc0cb`, `3533a711`)**
+## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
+1. **Layer 0 한국어 형태·필드범위 통합 분석기 + 코퍼스 동적 BM25-IDF + `EmbeddingGemma 2` 하이브리드 검색 전면 교체 & 6대 레이어 문서 동기화 (`aiSharedRuntime.ts`, `aiPhotoFaceEngine.ts`, `aiDocumentEngine.ts`, `aiVideoEngine.ts`, `searchSlice.ts`, `docAndVideoFormatUtils.tsx`, `koreanPhotoOntology.json`)**
+   - 멀린님 승인 정공법으로 파일별 파편화된 불용어 세트·수동 한국어 문법 정규식을 전면 폐기하고 `aiSharedRuntime.ts` 단일 SSOT(`analyzeKoreanSearchQuery`, `expandUnifiedSearchTokenVariants`, `computeBm25TokenIdf`, `areTokensSemanticSiblings`)로 사진·동영상·문서·1ms 프리뷰·하이라이터를 100% 일원화.
+   - `'파일명에 파일이 들어간 거 찾아줘'` 등 `[필드명]+에` 슬롯을 `fieldScope='filename'|'body'`로 분리하고 포함 관계절 목적어(`'파일'`)를 보호해 본문 `'파일명'` 오검색 원천 차단 + `.gsheet` 웹 문서 기본 안내문(`'파일명으로 즉시 검색되며...'`) 및 오촬영 이미지 캡션 내 `'파일'`/ `'손상파일'` 메타 표현을 `'화면'`/`'화면손상'`으로 전면 정제.
+   - `'썬글라스'`↔`'선글라스'` 외래어 경음 정규화 및 콜드스타트 인코더 타임아웃 보완, `'웃는 사진'` 동의어(`웃는·웃고·미소·웃음`) 통합 및 무표정·옆모습·헬멧 가림 배제 대조 비전 앵커 적용, `'나무 사진'`에서 목재 구조물(`나무 데크·선착장·벤치` 등) 및 바다·해변·수영장 배경 혼입 원천 차단(`청라 보트` 0건 · `코타키나발루 보트` 등 회귀 기준 100% 통과).
+   - `AGENTS.md`, `docs/검색엔진_온톨로지_아키텍처.md`, `docs/기능명세.md`, `docs/README.md`, `docs/SESSION_HANDOVER_2.md` 동시 In-Place 업데이트 완료.
+
+2. **스마트 압축 다중 파일 분할 생성 레이스 컨디션 박멸 & `Ctrl+0` 미니바 1초 압축 풀기 직결 (`Z-Core v2.14.34 ~ v2.14.49`, `ffcc78b7`, `f0cfc0cb`, `3533a711`)**
    - `universal_z_core/os_agent/plugin_ghosti_archive.py` (`_cli_smart_zip_coalesced`): 안정화 대기 창 `0.8초` 확대 + `get_explorer_selected_paths_non_destructive()` 합집합 병합 + `smart_zip_done_*.json` 4.5초 중복 차단으로 이미지 3장 이상 드래그 ZIP 묶기 시 2개 분할 생성·누락 버그 원천 해결.
    - `universal_z_core/seq_paste_daemon.py` (SSOT 원본 직접 수정): `.zip/.7z/.rar/.tar/.gz/.tgz` 선택/복사 후 `Ctrl+0` 시 즉시 스마트 압축 해제 창 직행 및 미니바 `[📦 1초 압축 풀기]` 클릭 시 그 자리에서 `smart_extract_archive(fp)` 즉시 실행·새 폴더 열기 반영.
 
@@ -149,7 +160,7 @@
 - **최종 갱신 일시**: 2026-12-01 02:03 (KST · 체크아웃 완료)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.14.69`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.145 (145)`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.14.69`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.151 (151)`**
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
@@ -163,9 +174,8 @@
    - **원인 1 (휴지통 복원 재삭제)**: 과거 오삭제 기록(`deletedTombstones`)이 남은 상태에서 방장 PC 윈도우 `[휴지통]`에서 파일을 복원하면 예전 `mtime`이 유지되어 방장 자신이 `pullSyncRemoteWorkFilesToLocalSDrive`를 실행해 재삭제하고 목록에서 숨겨지던 연쇄 버그 확인 ➔ 방장 PC 정본에 실존하는 파일은 `mtime` 무관 목록 노출 및 로컬/엔진/서버 삭제 기록 자동 소거로 해결.
    - **원인 2 (2호컴 실명+직책 저장 화면 무한 루프 & 2호컴 탐색기 `S:\` 미동기화)**: `workRoomSyncService.ts`의 `sortWorkRoomServerMembers()`가 멤버 객체를 재구성할 때 `realName`·`jobTitle`·`approvalStatus` 필드를 복사하지 않고 누락시켜, 서버에 실명+직책을 저장해도 클라이언트 `myServerMemberRow.realName/jobTitle`이 항상 `undefined`가 되어 `needsExistingMemberProfile === true` 게이트 카드에 영구히 갇히고 문서함·탐색기 `S:\` 동기화로 넘어가지 못하던 치명적 버그 확인.
    - **근본 수정 (`workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `plugin_paid_work_sdrive.py`, `workAndDeviceBridgeOps.mjs`)**: ① `sortWorkRoomServerMembers`에서 `realName`·`jobTitle`·`approvalStatus`·`requestedAt` 100% 보존. ② `pullSyncRemoteWorkFilesToLocalSDrive`에서 2개 소용량 인라인 파일만 수신돼도 `inlineItems.length > 0`으로 조기 성공(`ok: true`) 처리해 나머지 파일 미러링이 영구 중단되던 버그를 `failedFetchCount === 0` 기준으로 교정해 2호컴 탐색기 `S:\`에 전체 파일 100% 동기화 보장. ③ `WorkLoungeB2BHub.tsx`에 미호출 상태였던 `syncPeerWorkLocksToLocalEngine`을 실시간 잠금·터널 수신에 직결하고, `plugin_paid_work_sdrive.py`(`v2.14.69`)에 한글(`hwpviewer.exe`/`hword.exe`/`파일명.hwp* - 한글`) 창 제목 매칭과 `60초` 잠금 캐시 유지를 반영해 3호컴 한글 파일 열람 중 2호컴 탐색기 열기 시 `[창 닫기 / 다른 이름으로 새로 만들기]` 토스트 안내창 100% 표시 보장.
-2. **업무 파일 추가 시 `04_현장시공_도면_미디어` 임의 폴더 자동 생성 원천 차단 & 모바일 LTE/5G 첫 업로드 100% 성공 보장 (`localhost.run` 95초 도메인 회전 실시간 캡처 + 502 좀비 터널 자가치유 + 0초 서버 릴레이 큐 무중단 직송 · `428f9ffd-2c1d-8078-8907-eef1324d8a72`)**
-   - **원인 실측 (`_diag/_latest_v1.json`)**: ① `[+ 업무 파일 추가]` 시 `relPath`를 비워 보내면 Z-코어가 구버전 확장자 자동분류(`04_현장시공_도면_미디어` 등)로 미존재 폴더를 자동 생성하던 경로를 제거해 **`S:\` 최상단 직저장**으로 통일. ② 사내 공유 공인 IP에서 `trycloudflare.com` `HTTP 429` 발생 시 자동 폴백되는 `nokey@localhost.run`(`*.app.lhr.life`)이 동일 `ssh.exe` 프로세스를 유지한 채 약 95초마다 도메인을 새 주소로 회전하고 이전 주소를 `HTTP 502 Bad Gateway`로 폐기하는데, `plugin_paid_work_sdrive.py` L4042의 `if m and not ever_connected:` 조건이 첫 번째 URL만 캡처한 뒤 이후 `stdout`에 출력되는 회전 URL을 무시해 서버에 죽은 URL(`9cb05264269ea4.app.lhr.life`, `TypeError: Load failed`)이 고정되어 있던 것을 실측 확인.
-   - **3중 근본 수정 (`plugin_paid_work_sdrive.py`, `workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `workAndDeviceBridgeOps.mjs`)**: ① Z-코어(`v2.14.60`)의 `_run_tunnel_cmd_and_stream`에서 `not ever_connected` 잠금을 해제해 `localhost.run`이 도메인을 회전할 때마다 0.1초 내로 새 URL을 캡처·서버 갱신(`work_refresh_tunnel_by_key` + Realtime `WORK_TUNNEL_ENDPOINT` 즉시 브로드캐스트)하고, 워치독 및 방장 브라우저(`ensureLocalHostOutboundTunnelAndRegister`)에서 외부 URL HTTP 200 생존 핑을 검증해 `502` 죽은 터널 감지 시 즉시 재기동. ② 설령 도메인 회전 1~2초 공백이나 방장 PC 업데이트 직전에 모바일 LTE에서 첫 업로드를 시도하더라도 실패 토스트 없이 같은 첫 시도 안에서 즉시 서버 Zero-Cloud 임시 릴레이 큐(`work_stage_pending_upload`)로 무중단 접수해 **첫 시도 100% 업로드 성공**을 보장하고, 방장 PC 브라우저(Realtime `WORK_PENDING_UPLOAD_STAGED`)와 Z-코어 데몬(`drainPending`)이 1~3초 내로 로컬 `S:\` 최상단에 저장 후 서버 임시 버퍼를 즉시 삭제(`0 Byte` 유지).
+2. **웹사이트·모바일 웹·모바일 앱 `사용 중` 배지·웹 팝업 전면 제거(오직 탐색기·귀신검색창 Z-코어 네이티브 팝업만 작동) · 모바일 업로드 완료 배너 & PC웹·모바일앱 0.3초 즉시 동시 반영 · `Zero-Cloud 0 Byte` 원안 복원 (`428f9ffd-2c1d-8078-8907-eef1324d8a72`)**
+   - **원인 & 근본 수정**: ① `WorkLoungeB2BHub.tsx`가 우측 미리보기(`activePeekRelPath`) 선택만으로 가짜 잠금을 전파해 아무도 안 연 파일에 `사용 중` 배지가 뜨던 경로를 제거하고, 확정 기획대로 **웹사이트·모바일 웹·모바일 앱 화면의 `OOO님 사용 중` 배지 및 웹 우측 충돌 안내 박스(`WorkLoungeDocListAndSidePeek.tsx`)를 전면 삭제**하여 오직 **파일탐색기(`S:\`)·`Ctrl+0` 귀신검색창에서 열 때만 `Z-코어` 네이티브 엔진이 `[창 닫기 / 다른 이름으로 새로 만들기]` 팝업**을 띄우도록 일원화. ② 모바일 업로드 완료 시 `[+ 업무 파일 추가]` 바로 아래 초록색 완료 안내 바(`work-upload-success-banner`)를 6.5초간 뚜렷하게 표시하고, `0 Byte` 순수 동기화 신호(`work_notify_room_sync` ➔ `WORK_ROOM_SYNC_SIGNAL`)로 방장 PC 웹사이트(`syncRealWorkFiles`)와 모바일 앱(`resolveCleanHostTunnelRefresh`) 모두 0.3초 내 목록이 즉시 갱신되도록 연결(서버 파일 임시 적재 제거로 `Zero-Cloud 0 Byte` 원안 100% 복원).
    - **감시병 누락 수정 (`notion_qa.py`)**: `is_ghosti_card` 판별 목록에 `[4귀신` / `4귀신]`을 추가해 본문에 `ghosti.sundreamer.app` URL이 들어간 `[4귀신]` 카드가 오필터링되지 않도록 수정.
 3. **PC·모바일 `업무 공유 (S:)` UI/UX 시각 위계 전면 정돈 · 모바일 상하단 중복 서브탭 제거 & 2개 탭 역할 분리 · iOS 하단 잘림 해결 · PC↔모바일 본인 `실명+직책` 100% 양방향 동기화 (`v1.0.145`, `428f9ffd-2c1d-80e6-acbd-c95cf8085f83`)**
    - **상태 텍스트 vs 클릭 버튼 시각 위계 분리**: 클릭 안 되는 상태 알약(`30일 무료체험`, `방장 PC 직통 연결됨`, `얼굴 인식키 제외` 등)과 클릭 버튼이 둥근 파스텔 알약으로 뒤섞이던 문제를 해소하여, 상태 정보는 평면 텍스트 정보 바(`bg-slate-50`) 1줄로 묶고 버튼은 PC에서 `1단 핵심 작업 줄`과 `2단 관리·폴더 설정 줄` 직사각 버튼으로 명확히 분리(다크 잔재 클래스 전면 제거).
