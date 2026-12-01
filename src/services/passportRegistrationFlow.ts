@@ -1970,10 +1970,15 @@ const STAGE_PROJECTED_PC_CARE_CARDS = new Set<string>([
  * PC 넓은 화면에서 우측 좁은 채팅창 대신 중앙 본문 해당 서브메뉴(PC 손보기 / 복원·되돌리기)로
  * 넓게 투사할 인터랙티브 카드 종류를 판별하는 단일 SSOT입니다.
  */
-export function resolveStageProjectionSubTab(cardKind?: string | null): 'pc_care' | 'restore' | null {
-  if (!cardKind) return null;
-  if (STAGE_PROJECTED_RESTORE_CARDS.has(cardKind)) return 'restore';
-  if (STAGE_PROJECTED_PC_CARE_CARDS.has(cardKind)) return 'pc_care';
+export function resolveStageProjectionSubTab(
+  cardKind?: string | null,
+  hasHealthRecordIssued = false
+): 'pc_care' | 'restore' | null {
+  if (cardKind) {
+    if (STAGE_PROJECTED_RESTORE_CARDS.has(cardKind)) return 'restore';
+    if (STAGE_PROJECTED_PC_CARE_CARDS.has(cardKind)) return 'pc_care';
+  }
+  if (hasHealthRecordIssued) return 'pc_care';
   return null;
 }
 

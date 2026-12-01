@@ -1318,7 +1318,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
       if (!m || m.role === 'user') continue;
-      const targetTab = resolveStageProjectionSubTab(m.cardKind);
+      const targetTab = resolveStageProjectionSubTab(m.cardKind, Boolean(m.healthRecordIssued));
       if (targetTab) {
         if (lastAutoProjectedCardMsgIdRef.current !== m.id) {
           lastAutoProjectedCardMsgIdRef.current = m.id;
@@ -2673,7 +2673,19 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 ) : (
                   <AnimatedSecretaryText
                     messageId={msg.id}
-                    text={msg.text}
+                    text={
+                      !isMobileOrStore &&
+                      sourceTab === 'trash' &&
+                      msg.healthRecordIssued &&
+                      !msg.cardKind
+                        ? String(msg.text ?? '')
+                            .split('\n')
+                            .map((l) => l.trim())
+                            .filter(Boolean)
+                            .slice(0, 2)
+                            .join('\n')
+                        : msg.text
+                    }
                     onProgressScroll={() => {
                       const el = scrollContainerRef.current;
                       if (el) el.scrollTop = el.scrollHeight;
@@ -2685,7 +2697,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 {!isUser && (() => {
                   const projectedTab =
                     !isMobileOrStore && sourceTab === 'trash'
-                      ? resolveStageProjectionSubTab(msg.cardKind)
+                      ? resolveStageProjectionSubTab(msg.cardKind, Boolean(msg.healthRecordIssued))
                       : null;
                   if (projectedTab) {
                     const tabLabel =
@@ -2833,11 +2845,11 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                     sticks.push(
                       {
                         label: '시작프로그램 목록 보기',
-                        query: '부팅할 때 켜지는 시작프로그램 목록도 보여줘',
+                        query: '부팅할 때 켜지는 시작프로그램 목록 보여줘',
                       },
                       {
                         label: '안 쓰는 은행 보안프로그램 자동 절전 설정',
-                        query: '응, 앞으로 알아서 재우고 깨워줘',
+                        query: '안 쓰는 은행·관공서 보안프로그램 자동 절전 설정해줘',
                       }
                     );
                   }

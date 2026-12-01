@@ -238,14 +238,16 @@ export const Stage1MinimalCarePreview: React.FC = () => {
       const focusedId = focusedProjectedByTab[tab];
       if (focusedId && !dismissedProjectedIds.has(focusedId)) {
         const found = sharedChatSnap.messages.find(
-          (m) => m.id === focusedId && resolveStageProjectionSubTab(m.cardKind) === tab
+          (m) =>
+            m.id === focusedId &&
+            resolveStageProjectionSubTab(m.cardKind, Boolean(m.healthRecordIssued)) === tab
         );
         if (found) return found;
       }
       for (let i = sharedChatSnap.messages.length - 1; i >= 0; i--) {
         const m = sharedChatSnap.messages[i];
         if (!m || m.role === 'user') continue;
-        if (resolveStageProjectionSubTab(m.cardKind) === tab) {
+        if (resolveStageProjectionSubTab(m.cardKind, Boolean(m.healthRecordIssued)) === tab) {
           return dismissedProjectedIds.has(m.id) ? null : m;
         }
       }
@@ -292,6 +294,11 @@ export const Stage1MinimalCarePreview: React.FC = () => {
       {stageActionToast && (
         <div className="px-3 py-2 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 text-[12px] font-medium">
           {stageActionToast}
+        </div>
+      )}
+      {msg.healthRecordIssued && !msg.cardKind && msg.text && (
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-[12.5px] leading-relaxed text-slate-800 whitespace-pre-line">
+          {String(msg.text).replace(/\*\*/g, '')}
         </div>
       )}
       <SecretarySubPanelErrorBoundary>
