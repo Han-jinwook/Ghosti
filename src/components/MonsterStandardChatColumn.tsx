@@ -2265,7 +2265,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       style={{
         background: 'linear-gradient(165deg, #0b1324 0%, #0f1b33 48%, #0a1426 100%)',
       }}
-      className="relative flex flex-col h-[545px] min-h-[500px] sm:h-[calc(100dvh-155px)] sm:min-h-[580px] max-h-[840px] rounded-2xl border border-teal-400/25 shadow-[0_18px_48px_-14px_rgba(15,23,42,0.55)] overflow-hidden text-slate-100"
+      className="relative flex flex-col h-[545px] min-h-[500px] sm:h-[calc(100dvh-104px)] sm:min-h-[700px] rounded-2xl border border-teal-400/25 shadow-[0_18px_48px_-14px_rgba(15,23,42,0.55)] overflow-hidden text-slate-100"
     >
       {/* 밤하늘 네온 오로라 & 반딧불 포인트 장식 */}
       <div
