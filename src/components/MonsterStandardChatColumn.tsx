@@ -128,7 +128,7 @@ function renderFormattedSecretaryLine(text: string): React.ReactNode {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={idx} className="font-bold text-slate-900">
+        <strong key={idx} className="font-bold text-teal-200">
           {part.slice(2, -2)}
         </strong>
       );
@@ -137,7 +137,7 @@ function renderFormattedSecretaryLine(text: string): React.ReactNode {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-teal-100/70 border border-teal-200/80 text-teal-900 font-semibold text-[12px]"
+          className="px-1.5 py-0.5 rounded bg-teal-400/15 border border-teal-400/30 text-teal-200 font-semibold text-[12px]"
         >
           {part.slice(1, -1)}
         </code>
@@ -2261,44 +2261,92 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
 
   return (
     <aside
-      className="flex flex-col h-[545px] min-h-[500px] sm:h-[calc(100dvh-155px)] sm:min-h-[580px] max-h-[840px] rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden"
+      style={{
+        background: 'linear-gradient(165deg, #0b1324 0%, #0f1b33 48%, #0a1426 100%)',
+      }}
+      className="relative flex flex-col h-[545px] min-h-[500px] sm:h-[calc(100dvh-155px)] sm:min-h-[580px] max-h-[840px] rounded-2xl border border-teal-400/25 shadow-[0_18px_48px_-14px_rgba(15,23,42,0.55)] overflow-hidden text-slate-100"
     >
-      {/* 상단 헤더 */}
+      {/* 밤하늘 네온 오로라 & 반딧불 포인트 장식 */}
       <div
-        className="px-3.5 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
-      >
-        <div className="flex items-center gap-2 shrink-0">
-          <img
-            src={GHOST_SECRETARY_AVATAR_SRC}
-            alt=""
-            aria-hidden="true"
-            className="w-6 h-6 rounded-full object-cover border border-slate-200 shrink-0"
-          />
-          <span className="text-[13.5px] font-semibold text-slate-900 tracking-tight whitespace-nowrap">
-            귀신비서 Ghosti
-          </span>
-          <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium whitespace-nowrap">
-            실행 취소 지원
-          </span>
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-14 -right-12 w-52 h-52 rounded-full blur-3xl opacity-35"
+        style={{
+          background: 'radial-gradient(circle, #2dd4bf 0%, #38bdf8 55%, transparent 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-20 -left-14 w-40 h-40 rounded-full blur-3xl opacity-20"
+        style={{
+          background: 'radial-gradient(circle, #34d399 0%, transparent 70%)',
+        }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none ghosti-star-twinkle absolute top-5 right-14 w-1.5 h-1.5 rounded-full bg-teal-300 shadow-[0_0_8px_#5eead4]"
+      />
+      <span
+        aria-hidden="true"
+        style={{ animationDelay: '1.1s' }}
+        className="pointer-events-none ghosti-star-twinkle absolute top-11 right-7 w-1 h-1 rounded-full bg-sky-300"
+      />
+
+      {/* 상단 헤더 */}
+      <div className="relative z-10 px-4 pt-3.5 pb-3 bg-white/[0.03] backdrop-blur-md border-b border-white/10 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+        <div className="flex items-center gap-2.5 shrink-0">
+          {/* 밤하늘에 빛나는 둥둥 애기귀신 아바타 */}
+          <div className="relative shrink-0">
+            <div
+              aria-hidden="true"
+              className="ghosti-halo-pulse absolute -inset-1.5 rounded-full blur-md"
+              style={{
+                background: 'radial-gradient(circle, rgba(45,212,191,0.62) 0%, transparent 72%)',
+              }}
+            />
+            <div
+              className={`${
+                busy ? 'ghosti-avatar-thinking' : 'ghosti-avatar-float'
+              } relative w-10 h-10 rounded-2xl bg-slate-900/90 border border-teal-400/45 shadow-[0_0_18px_rgba(45,212,191,0.3)] flex items-center justify-center overflow-hidden`}
+            >
+              <img
+                src={GHOST_SECRETARY_AVATAR_SRC}
+                alt=""
+                aria-hidden="true"
+                className="w-8 h-8 object-contain drop-shadow-[0_0_8px_rgba(94,234,212,0.6)]"
+              />
+            </div>
+            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-teal-400 ring-2 ring-slate-900 shadow-[0_0_8px_#2dd4bf]" />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[14.5px] font-extrabold text-white tracking-tight whitespace-nowrap">
+                귀신비서 Ghosti
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-teal-400/15 border border-teal-400/30 text-teal-300 text-[10.5px] font-semibold whitespace-nowrap">
+                실행 취소 지원
+              </span>
+            </div>
+            {!isMobileOrStore && (
+              <span className="text-[11px] font-medium text-slate-400 whitespace-normal break-keep leading-snug mt-0.5">
+                {careScheduleSummary}
+              </span>
+            )}
+          </div>
         </div>
-        <div className="flex items-center justify-end gap-1.5 min-w-0">
-          {isMobileOrStore ? (
+        {isMobileOrStore && (
+          <div className="flex items-center justify-end gap-1.5 min-w-0">
             <VoiceActorControlPill compact />
-          ) : (
-            <span className="text-[11px] font-medium text-slate-500 whitespace-normal break-keep leading-snug">
-              {careScheduleSummary}
-            </span>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* 상단 보조 바 */}
       {(!isMobileOrStore || isZCoreLive) && (
-        <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-[12px] text-slate-600">
+        <div className="relative z-10 px-4 py-2 bg-white/[0.02] border-b border-white/10 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-[11.5px] text-slate-300">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse shadow-[0_0_6px_#2dd4bf] shrink-0" />
             <span className="whitespace-normal break-keep leading-snug">
-              언제든 &lsquo;원래대로 돌려줘&rsquo;라고 입력하면 되돌릴 수 있습니다
+              언제든 <strong className="text-teal-200 font-semibold">&lsquo;원래대로 돌려줘&rsquo;</strong>라고 입력하면 되돌릴 수 있습니다
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
@@ -2308,9 +2356,9 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 disabled={busy}
                 onClick={() => void handleSend('최근 [복원 기록] 보여줘', 'text')}
                 title="최근 손보기·정리 내역 조회 및 되돌리기"
-                className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11.5px] font-medium transition cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 rounded-full border border-white/15 bg-white/10 hover:bg-white/15 text-slate-200 text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap"
               >
-                복원 기록
+                🕰️ 복원 기록
               </button>
             )}
             {!isMobileOrStore && (
@@ -2318,9 +2366,9 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('ghosti_navigate_showroom'))}
                 title="온보딩 체험관으로 이동"
-                className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11.5px] font-medium transition cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 rounded-full border border-white/15 bg-white/10 hover:bg-white/15 text-slate-200 text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap"
               >
-                체험관
+                ✨ 체험관
               </button>
             )}
           </div>
@@ -2330,7 +2378,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       {/* 대화 본문 */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto px-3.5 sm:px-4 py-4 space-y-3.5 bg-white"
+        className="relative z-10 flex-1 overflow-y-auto ghosti-dark-scroll px-3.5 sm:px-4 py-4 space-y-3.5 bg-transparent"
       >
         {(() => {
           const activePendingId =
@@ -2355,31 +2403,33 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 {isUser ? (
                   <>
                     <span className="text-[11px] text-slate-400">{msg.timestamp}</span>
-                    <span className="text-[12px] font-medium text-slate-600 flex items-center gap-1">
-                      <span>나</span> <User className="w-3.5 h-3.5" />
+                    <span className="text-[12px] font-medium text-slate-300 flex items-center gap-1">
+                      <span>나</span> <User className="w-3.5 h-3.5 text-teal-300" />
                     </span>
                   </>
                 ) : (
                   <>
-                    <span className="text-[12px] font-semibold text-slate-800 flex items-center gap-1.5">
-                      <img
-                        src={GHOST_SECRETARY_AVATAR_SRC}
-                        alt=""
-                        aria-hidden="true"
-                        className="w-5 h-5 rounded-full object-cover border border-slate-200"
-                      />
+                    <span className="text-[12px] font-bold text-teal-300 flex items-center gap-1.5">
+                      <span className="w-6 h-6 rounded-lg bg-slate-900/90 border border-teal-400/35 shadow-[0_0_10px_rgba(45,212,191,0.22)] flex items-center justify-center overflow-hidden shrink-0">
+                        <img
+                          src={GHOST_SECRETARY_AVATAR_SRC}
+                          alt=""
+                          aria-hidden="true"
+                          className="w-5 h-5 object-contain"
+                        />
+                      </span>
                       <span>{GHOST_SECRETARY_NAME}</span>
                     </span>
-                    <span className="text-[11px] text-slate-400">{msg.timestamp}</span>
+                    <span className="text-[11px] text-slate-500">{msg.timestamp}</span>
                   </>
                 )}
               </div>
 
               <div
-                className={`max-w-[95%] rounded-xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere] overflow-hidden ${
+                className={`max-w-[95%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere] overflow-hidden ${
                   isUser
-                    ? 'bg-teal-600 text-white rounded-tr-xs font-medium'
-                    : 'bg-teal-50/35 border border-teal-100/90 text-slate-800 rounded-tl-xs'
+                    ? 'bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 rounded-tr-sm font-semibold shadow-md'
+                    : 'bg-white/[0.08] backdrop-blur-md border border-teal-400/20 text-slate-100 rounded-tl-sm shadow-lg'
                 }`}
               >
                 {isUser ? (
@@ -2415,7 +2465,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 )}
 
                 {!isUser && msg.passportViralFamilyName && (
-                  <div className="mt-2.5 pt-2 border-t border-slate-200 flex flex-wrap gap-1.5">
+                  <div className="mt-2.5 pt-2 border-t border-white/15 flex flex-wrap gap-1.5">
                     <button
                       type="button"
                       onClick={async () => {
@@ -2447,7 +2497,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                           `『${famName}』 가족 사진방 미리보기 링크가 복사되었습니다.`,
                         );
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold transition cursor-pointer text-left"
+                      className="px-3 py-1.5 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 text-[12px] font-bold transition cursor-pointer text-left"
                     >
                       『{msg.passportViralFamilyName}』 가족 사진방 링크 공유
                     </button>
@@ -2455,7 +2505,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 )}
 
                 {!isUser && msg.showMobileToPcBridgeButton && (
-                  <div className="mt-2.5 pt-2 border-t border-slate-200 flex flex-wrap gap-1.5">
+                  <div className="mt-2.5 pt-2 border-t border-white/15 flex flex-wrap gap-1.5">
                     <button
                       type="button"
                       onClick={async () => {
@@ -2464,7 +2514,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                           '카카오톡(나에게 보내기) 및 클립보드에 PC 실행 링크를 저장했습니다.',
                         );
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold transition cursor-pointer text-left"
+                      className="px-3 py-1.5 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 text-[12px] font-bold transition cursor-pointer text-left"
                     >
                       카카오톡에 PC 실행 링크 저장 / 주소 복사
                     </button>
@@ -2495,7 +2545,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                     }) || [];
                   if (visibleSuggestions.length === 0) return null;
                   return (
-                    <div className="mt-2.5 pt-2 border-t border-slate-200 flex flex-wrap gap-1.5">
+                    <div className="mt-2.5 pt-2.5 border-t border-white/15 flex flex-wrap gap-1.5">
                       {visibleSuggestions.map((casualSug, sIdx) => (
                         <button
                           key={sIdx}
@@ -2507,7 +2557,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                             );
                             void handleSend(casualSug, 'text');
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[12.5px] font-medium text-slate-700 transition cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                          className="px-3 py-1.5 rounded-full bg-teal-400/15 hover:bg-teal-400/25 border border-teal-400/30 text-[12px] font-semibold text-teal-100 transition cursor-pointer text-left break-words [overflow-wrap:anywhere]"
                         >
                           {casualSug}
                         </button>
@@ -2525,7 +2575,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                   messages.length === 1 &&
                   !/별명\(닉네임\)/.test(msg.text) &&
                   msg.id === 'monster_welcome_init' && (
-                    <div className="mt-2.5 pt-2.5 border-t border-slate-200 flex flex-wrap gap-1.5">
+                    <div className="mt-2.5 pt-2.5 border-t border-white/15 flex flex-wrap gap-1.5">
                       {!isZCoreLive ? (
                         <>
                           <button
@@ -2535,7 +2585,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                               setWelcomeChipsDismissed(true);
                               void handleSend('응, 엔진 연결하고 1초 건강검진 해줘', 'text');
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-semibold transition cursor-pointer text-left break-words"
+                            className="px-3 py-1.5 rounded-full bg-gradient-to-r from-teal-400 to-cyan-400 hover:from-teal-300 hover:to-cyan-300 text-slate-950 text-[12px] font-bold transition cursor-pointer text-left break-words shadow-[0_0_12px_rgba(45,212,191,0.3)]"
                           >
                             내 컴퓨터 연결하고 상태 분석하기
                           </button>
@@ -2546,7 +2596,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                               setWelcomeChipsDismissed(true);
                               void handleSend('일단 눈으로 구경부터 할래', 'text');
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[12.5px] font-medium text-slate-700 transition cursor-pointer text-left break-words"
+                            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[12px] font-semibold text-slate-100 transition cursor-pointer text-left break-words"
                           >
                             일단 둘러보기
                           </button>
@@ -2560,7 +2610,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                               setWelcomeChipsDismissed(true);
                               void handleSend('부팅할 때 켜지는 시작프로그램 목록도 보여줘', 'text');
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-semibold transition cursor-pointer text-left break-words"
+                            className="px-3 py-1.5 rounded-full bg-gradient-to-r from-teal-400 to-cyan-400 hover:from-teal-300 hover:to-cyan-300 text-slate-950 text-[12px] font-bold transition cursor-pointer text-left break-words shadow-[0_0_12px_rgba(45,212,191,0.3)]"
                           >
                             시작프로그램 목록 보기
                           </button>
@@ -2571,7 +2621,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                               setWelcomeChipsDismissed(true);
                               void handleSend('응, 앞으로 알아서 재우고 깨워줘', 'text');
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[12.5px] font-medium text-slate-700 transition cursor-pointer text-left break-words"
+                            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[12px] font-semibold text-slate-100 transition cursor-pointer text-left break-words"
                           >
                             안 쓰는 은행 보안프로그램 자동 절전 설정
                           </button>
@@ -2580,31 +2630,78 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                     </div>
                   )}
               </div>
+
+              {/* 첫 진입 시 빈 여백을 채워주는 빠른 실행 네온 칩 */}
+              {!isUser &&
+                messages.length === 1 &&
+                msgIdx === 0 &&
+                !awaitingNickname &&
+                (!msg.followUpSuggestions || msg.followUpSuggestions.length === 0) &&
+                (!showWelcomeQuickCareActions || welcomeChipsDismissed || isMobileOrStore) && (
+                  <div className="flex flex-wrap gap-1.5 pt-2 pl-1">
+                    {!isMobileOrStore && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleSend('요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘', 'text')}
+                          className="px-3 py-1.5 rounded-full text-[11.5px] font-semibold bg-teal-400/15 hover:bg-teal-400/25 text-teal-200 border border-teal-400/30 transition cursor-pointer"
+                        >
+                          ⚡ PC 속도 진단
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleSend('은행·관공서 보안절전', 'text')}
+                          className="px-3 py-1.5 rounded-full text-[11.5px] font-semibold bg-sky-400/15 hover:bg-sky-400/25 text-sky-200 border border-sky-400/30 transition cursor-pointer"
+                        >
+                          🏦 보안앱 절전
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleSend('중복·연사 사진 정리해줘', 'text')}
+                      className="px-3 py-1.5 rounded-full text-[11.5px] font-semibold bg-indigo-400/15 hover:bg-indigo-400/25 text-indigo-200 border border-indigo-400/30 transition cursor-pointer"
+                    >
+                      🧹 사진 정리
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleSend('나와 가족 얼굴 인식키 보여줘', 'text')}
+                      className="px-3 py-1.5 rounded-full text-[11.5px] font-semibold bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/30 transition cursor-pointer"
+                    >
+                      🪪 얼굴 인식키
+                    </button>
+                  </div>
+                )}
             </div>
           );
           });
         })()}
 
         {busy && (
-          <div className="flex items-center gap-2 text-[12.5px] font-medium text-slate-500 px-2 py-1.5">
-            <span className="w-2 h-2 rounded-full bg-slate-400 animate-pulse" />
-            <span>확인하고 있습니다...</span>
+          <div className="flex items-center gap-2 text-[12.5px] font-medium text-teal-300 px-2 py-1.5">
+            <span className="w-2 h-2 rounded-full bg-teal-400 animate-pulse shadow-[0_0_8px_#2dd4bf]" />
+            <span>고스티가 확인하고 있습니다...</span>
           </div>
         )}
       </div>
 
       {/* 공유방 복귀 바 */}
       {pendingReturnShareRoom && (
-        <div className="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50 flex flex-col gap-1.5">
+        <div className="relative z-10 px-3.5 py-2.5 border-t border-white/10 bg-white/[0.04] flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[12px] font-semibold text-slate-800 break-words leading-snug">
+            <span className="text-[12px] font-semibold text-teal-200 break-words leading-snug">
               『{pendingReturnShareRoom.roomTitle}』 사진 추가 대기 중
             </span>
             {!isZCoreLive && (
               <button
                 type="button"
                 onClick={() => void returnToSharedRoomAndOpenUpload()}
-                className="text-[11px] font-medium text-slate-500 hover:text-slate-800 underline shrink-0 cursor-pointer"
+                className="text-[11px] font-medium text-slate-400 hover:text-white underline shrink-0 cursor-pointer"
               >
                 그냥 방으로 돌아가기
               </button>
@@ -2614,20 +2711,20 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
             <button
               type="button"
               onClick={() => void returnToSharedRoomAndOpenUpload()}
-              className="w-full py-2 px-3.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[12.5px] transition-colors cursor-pointer flex items-center justify-center"
+              className="w-full py-2 px-3.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 hover:from-teal-300 hover:to-cyan-300 text-slate-950 font-bold text-[12.5px] transition-colors cursor-pointer flex items-center justify-center"
             >
               &lsquo;{pendingReturnShareRoom.roomTitle}&rsquo;으로 가서 내 사진 올리기
             </button>
           ) : (
-            <p className="text-[11.5px] text-slate-600 leading-snug">
+            <p className="text-[11.5px] text-slate-400 leading-snug">
               위 채팅에서 내 컴퓨터 연결을 마치면 사진 올리기 버튼이 활성화됩니다.
             </p>
           )}
         </div>
       )}
 
-      {/* 하단 입력창 */}
-      <div className="px-3.5 py-3 border-t border-slate-200 bg-white">
+      {/* 하단 네온 글래스 입력 독 */}
+      <div className="relative z-10 px-3.5 py-3 border-t border-white/10 bg-[#091121]/85 backdrop-blur-md">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -2668,7 +2765,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               }}
               placeholder={isMicListening ? '듣고 있습니다...' : currentRollingPlaceholder}
               style={{ height: 38, minHeight: 38, maxHeight: 38 }}
-              className="flex-1 min-w-0 h-[38px] min-h-[38px] max-h-[38px] px-3 py-0 m-0 box-border appearance-none rounded-lg bg-white border border-slate-300 focus:border-slate-900 focus:outline-none text-[13px] leading-[36px] text-slate-900 placeholder:text-slate-400 transition-colors"
+              className="flex-1 min-w-0 h-[38px] min-h-[38px] max-h-[38px] px-3 py-0 m-0 box-border appearance-none rounded-xl bg-white/[0.08] border border-teal-400/30 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[13px] leading-[36px] text-white placeholder:text-slate-400 transition-colors"
             />
           ) : (
             <textarea
@@ -2685,7 +2782,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 }
               }}
               placeholder={`예) ${currentRollingPlaceholder}`}
-              className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-300 focus:border-slate-900 focus:outline-none text-[13px] leading-snug text-slate-900 placeholder:text-slate-400 resize-none transition-colors"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/[0.08] border border-teal-400/30 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[13px] leading-snug text-white placeholder:text-slate-400 resize-none transition-colors shadow-[0_6px_20px_-8px_rgba(45,212,191,0.22)]"
             />
           )}
           {isMobileOrStore && (
@@ -2695,10 +2792,10 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               disabled={busy}
               title="음성으로 말하기"
               style={{ height: 38, minHeight: 38, maxHeight: 38 }}
-              className={`h-[38px] min-h-[38px] max-h-[38px] px-2.5 sm:px-3 py-0 m-0 box-border rounded-lg text-[12px] leading-none font-medium flex items-center justify-center gap-1 transition shrink-0 cursor-pointer border ${
+              className={`h-[38px] min-h-[38px] max-h-[38px] px-2.5 sm:px-3 py-0 m-0 box-border rounded-xl text-[12px] leading-none font-semibold flex items-center justify-center gap-1 transition shrink-0 cursor-pointer border ${
                 isMicListening
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                  ? 'bg-rose-500 text-white border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.4)]'
+                  : 'bg-white/10 hover:bg-white/15 text-teal-200 border-teal-400/30'
               }`}
             >
               {isMicListening ? <MicOff className="w-4 h-4 shrink-0" /> : <Mic className="w-4 h-4 shrink-0" />}
@@ -2715,8 +2812,8 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 ? `h-[38px] min-h-[38px] max-h-[38px] ${
                     !inputText.trim() ? 'px-2.5' : 'px-3'
                   } py-0 m-0 box-border leading-none border border-transparent`
-                : 'px-3 py-2'
-            } rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-[12.5px] font-semibold flex items-center justify-center gap-1 transition shrink-0 cursor-pointer`}
+                : 'px-3.5 py-2.5'
+            } rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 hover:from-teal-300 hover:to-cyan-300 disabled:opacity-40 text-slate-950 text-[12.5px] font-extrabold shadow-[0_0_16px_rgba(45,212,191,0.35)] flex items-center justify-center gap-1 transition shrink-0 cursor-pointer`}
           >
             <Send className="w-4 h-4 shrink-0" />
             {(!isMobileOrStore || Boolean(inputText.trim())) && <span className="shrink-0">전송</span>}

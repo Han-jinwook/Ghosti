@@ -832,7 +832,88 @@ html.theme-warm-light .ghosti-signature-orange-cta:active {
 
 @media (prefers-reduced-motion: reduce) {
   .ghosti-signature-orange-cta,
-  .ghosti-signature-orange-cta .ghosti-cta-arrow {
+  .ghosti-signature-orange-cta .ghosti-cta-arrow,
+  .ghosti-avatar-float,
+  .ghosti-avatar-thinking,
+  .ghosti-halo-pulse,
+  .ghosti-star-twinkle {
     animation: none !important;
   }
+}
+
+/* 👻 귀신비서 Ghosti 미드나잇 고스트 라운지 전용 모션 & 스크롤바 */
+@keyframes ghostiAvatarFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-4.5px) rotate(-2deg);
+  }
+}
+
+@keyframes ghostiAvatarThinking {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  40% {
+    transform: translateY(-6.5px) scale(1.06);
+  }
+  70% {
+    transform: translateY(-1.5px) scale(0.98);
+  }
+}
+
+@keyframes ghostiHaloPulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes ghostiStarTwinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.22);
+  }
+}
+
+.ghosti-avatar-float {
+  animation: ghostiAvatarFloat 3.2s ease-in-out infinite;
+}
+
+.ghosti-avatar-thinking {
+  animation: ghostiAvatarThinking 0.7s ease-in-out infinite;
+}
+
+.ghosti-halo-pulse {
+  animation: ghostiHaloPulse 3.2s ease-in-out infinite;
+}
+
+.ghosti-star-twinkle {
+  animation: ghostiStarTwinkle 2.6s ease-in-out infinite;
+}
+
+.ghosti-dark-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.ghosti-dark-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ghosti-dark-scroll::-webkit-scrollbar-thumb {
+  background: rgba(45, 212, 191, 0.25);
+  border-radius: 9999px;
+}
+
+.ghosti-dark-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(45, 212, 191, 0.45);
 }
