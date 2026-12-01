@@ -1,0 +1,25 @@
+{
+	"appId": "app.sundreamer.ghosti",
+	"appName": "Ghosti",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https",
+		"allowNavigation": [
+			"sundreamer.app",
+			"*.sundreamer.app"
+		]
+	},
+	"plugins": {
+		"PushNotifications": {
+			"presentationOptions": [
+				"badge",
+				"sound",
+				"alert"
+			]
+		},
+		"SystemBars": {
+			"insetsHandling": "disable",
+			"style": "LIGHT"
+		}
+	}
+}

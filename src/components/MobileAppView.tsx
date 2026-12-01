@@ -591,15 +591,15 @@ export const MobileAppView: React.FC = () => {
         isIosMobileBrowserOrApp() && !isLandscapeCompact
           ? {
               paddingBottom: hasBottomSubNav
-                ? 'calc(var(--ghosti-kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 92px)'
-                : 'calc(var(--ghosti-kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 52px)',
+                ? 'calc(var(--ghosti-kb-inset, 0px) + max(env(safe-area-inset-bottom, 0px), var(--ghosti-safe-bottom, 34px)) + 96px)'
+                : 'calc(var(--ghosti-kb-inset, 0px) + max(env(safe-area-inset-bottom, 0px), var(--ghosti-safe-bottom, 34px)) + 68px)',
             }
           : undefined
       }
       className={`${activeLoungeType === 'personal' ? 'bg-white' : 'bg-[#D8E1EC]'} text-slate-900 flex flex-col min-h-screen min-h-dvh mx-auto relative ${
         isLandscapeCompact
           ? 'w-full max-w-5xl pb-6'
-          : `max-w-xl ${hasBottomSubNav ? 'pb-24' : 'pb-12'}`
+          : `max-w-xl ${hasBottomSubNav ? 'pb-24' : 'pb-16'}`
       }`}
     >
       <header className="sticky top-0 inset-x-0 z-50 pt-safe border-b bg-white border-slate-200">
@@ -987,7 +987,7 @@ export const MobileAppView: React.FC = () => {
             isLandscapeCompact
               ? 'pt-2 pb-5 gap-2.5'
               : activeLoungeType === 'work'
-              ? 'pt-3 pb-12 gap-3.5'
+              ? 'pt-3 pb-16 gap-3.5'
               : 'pt-3.5 pb-8 gap-4'
           }`}
         >
@@ -1935,7 +1935,7 @@ export const MobileAppView: React.FC = () => {
       )}
 
       {activeLoungeType !== 'personal' && mobileTab === 'settings' && (
-        <main className="flex-1 w-full px-safe pt-3.5 pb-12 flex flex-col gap-3.5">
+        <main className="flex-1 w-full px-safe pt-3.5 pb-16 flex flex-col gap-3.5">
           <LoungeCustomSettingsHeader />
         </main>
       )}
