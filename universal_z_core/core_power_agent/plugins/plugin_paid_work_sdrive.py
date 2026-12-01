@@ -2147,7 +2147,7 @@ def _match_editor_window_title_to_file(
     stem_low = file_path.stem.lower()
     for hwnd, raw_title, _exe in open_windows:
         t = raw_title.lstrip("*●• ").strip().lower()
-        if not t:
+        if not t or "[읽기전용]_" in t:
             continue
         if (
             t == fn_low
@@ -3763,6 +3763,18 @@ def verify_tunnel_access_key(provided_key: Optional[str], is_external_tunnel_req
         return False
 
 
+def _find_local_cloudflared_binary_only() -> Optional[Path]:
+    """네트워크 다운로드 차단 없이 이미 PC에 설치된 cloudflared.exe만 0ms 조회합니다."""
+    bin_dir = _get_merlin_appdata_dir() / "bin"
+    local_bin = bin_dir / "cloudflared.exe"
+    if local_bin.is_file() and local_bin.stat().st_size > 5 * 1024 * 1024:
+        return local_bin
+    which_p = shutil.which("cloudflared")
+    if which_p:
+        return Path(which_p)
+    return None
+
+
 def _find_or_download_cloudflared_binary() -> Optional[Path]:
     bin_dir = _get_merlin_appdata_dir() / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
@@ -3775,7 +3787,8 @@ def _find_or_download_cloudflared_binary() -> Optional[Path]:
     if os.name != "nt" or os.environ.get("GHOSTI_DISABLE_TUNNEL_DOWNLOAD") == "1":
         return None
     with _TUNNEL_LOCK:
-        _TUNNEL_STATE["status"] = "downloading_binary"
+        if _TUNNEL_STATE.get("status") not in ("connected", "starting"):
+            _TUNNEL_STATE["status"] = "downloading_binary"
     tmp_bin = bin_dir / f"cloudflared_{os.getpid()}.tmp"
     try:
         req = urllib.request.Request(
@@ -4183,9 +4196,19 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
         with _TUNNEL_LOCK:
             cf_cooldown_until = float(_TUNNEL_STATE.get("cfCooldownUntilMono") or 0.0)
 
-        # 1순위: Cloudflare QuickTunnel (쿨다운 중이 아닐 때 우선 시도)
+        # 1순위: 이미 PC에 설치된 cloudflared.exe가 있고 쿨다운 중이 아니면 즉시 기동.
+        # (아직 cloudflared.exe가 PC에 없으면 60초 다운로드 대기로 동기화·백업을 멈추지 않고,
+        #  백그라운드에서 조용히 다운로드만 예약한 뒤 즉시 2순위 Windows 내장 OpenSSH 터널을 1초 만에 개통합니다!)
         if time.monotonic() >= cf_cooldown_until:
-            bin_p = _find_or_download_cloudflared_binary()
+            bin_p = _find_local_cloudflared_binary_only()
+            if bin_p is None and _find_windows_openssh_binary():
+                threading.Thread(
+                    target=_find_or_download_cloudflared_binary,
+                    name="ghosti-bg-cloudflared-dl",
+                    daemon=True,
+                ).start()
+            elif bin_p is None:
+                bin_p = _find_or_download_cloudflared_binary()
             if bin_p is not None:
                 try:
                     ever_ok, hit_429 = _run_tunnel_cmd_and_stream(
@@ -5425,6 +5448,32 @@ def _create_and_open_new_named_work_copy(full_p: Path, vault_dir: Path) -> Optio
     return cand
 
 
+def _open_work_file_readonly_safe(full_p: Path) -> Optional[Path]:
+    """원본 S:\\ 파일 덮어쓰기 위험이 0%가 되도록 %LOCALAPPDATA%\\Merlin\\readonly_preview에
+    OS 읽기 전용 속성(FILE_ATTRIBUTE_READONLY)을 건 사본을 생성해 즉시 엽니다."""
+    try:
+        import stat
+
+        ro_dir = _get_merlin_appdata_dir() / "readonly_preview"
+        ro_dir.mkdir(parents=True, exist_ok=True)
+        ro_target = ro_dir / f"[읽기전용]_{full_p.name}"
+        if ro_target.exists():
+            try:
+                os.chmod(ro_target, stat.S_IWRITE | stat.S_IREAD)
+            except Exception:
+                pass
+        raw_bytes = read_work_file_bytes_safe(full_p)
+        ro_target.write_bytes(raw_bytes)
+        try:
+            os.chmod(ro_target, stat.S_IREAD)
+        except Exception:
+            pass
+        _open_path_in_windows_shell(ro_target)
+        return ro_target
+    except Exception:
+        return None
+
+
 def _show_work_conflict_choice_toast_async(
     full_p: Path,
     rel_p: str,
@@ -5432,7 +5481,7 @@ def _show_work_conflict_choice_toast_async(
     vault_dir: Path,
     editor_hwnd: Optional[int] = None,
 ) -> None:
-    """화면 우측 하단/중앙 최상단(TopMost)에 타인 사용 중 안내 토스트창([창 닫기] / [다른 이름으로 새로 만들기])을 띄웁니다."""
+    """화면 우측 하단 최상단(TopMost)에 타인 사용 중 안내 토스트창([창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기])을 띄웁니다."""
     if os.name != "nt" or full_p.suffix.lower() in _GOOGLE_COWORK_EXTS:
         return
     low_rp = rel_p.lower()
@@ -5482,7 +5531,7 @@ def _show_work_conflict_choice_toast_async(
 
             lbl_desc = tk.Label(
                 outer,
-                text="동시 수정으로 내용이 덮어써지는 것을 막기 위해\n창을 닫거나, 이 파일을 다른 이름으로 새로 만들어 작업해 주세요.",
+                text="동시 수정으로 내용이 덮어써지는 것을 막기 위해\n창을 닫거나, 읽기 전용으로 열거나, 다른 이름으로 새로 만들어 작업해 주세요.",
                 font=("Malgun Gothic", 9),
                 fg="#451A03",
                 bg="#FFFBEB",
@@ -5498,6 +5547,16 @@ def _show_work_conflict_choice_toast_async(
             def _on_close_win() -> None:
                 try:
                     _close_editor_window_for_file(full_p, editor_hwnd)
+                finally:
+                    with _PEER_LOCK_HUB_LOCK:
+                        _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = time.monotonic()
+                    root.destroy()
+
+            def _on_open_readonly() -> None:
+                try:
+                    _close_editor_window_for_file(full_p, editor_hwnd)
+                    time.sleep(0.15)
+                    _open_work_file_readonly_safe(full_p)
                 finally:
                     with _PEER_LOCK_HUB_LOCK:
                         _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = time.monotonic()
@@ -5523,11 +5582,27 @@ def _show_work_conflict_choice_toast_async(
                 activebackground="#F1F5F9",
                 relief="solid",
                 bd=1,
-                padx=14,
+                padx=12,
                 pady=6,
                 cursor="hand2",
             )
-            btn_close.pack(side="left", expand=True, fill="x", padx=(0, 6))
+            btn_close.pack(side="left", expand=True, fill="x", padx=(0, 5))
+
+            btn_readonly = tk.Button(
+                btn_row,
+                text="읽기 전용으로 열기",
+                command=_on_open_readonly,
+                font=("Malgun Gothic", 9, "bold"),
+                fg="#0F172A",
+                bg="#FEF3C7",
+                activebackground="#FDE68A",
+                relief="solid",
+                bd=1,
+                padx=12,
+                pady=6,
+                cursor="hand2",
+            )
+            btn_readonly.pack(side="left", expand=True, fill="x", padx=(0, 5))
 
             btn_copy = tk.Button(
                 btn_row,
@@ -5540,7 +5615,7 @@ def _show_work_conflict_choice_toast_async(
                 activeforeground="#FFFFFF",
                 relief="flat",
                 bd=0,
-                padx=14,
+                padx=12,
                 pady=7,
                 cursor="hand2",
             )
@@ -5548,8 +5623,8 @@ def _show_work_conflict_choice_toast_async(
 
             root.protocol("WM_DELETE_WINDOW", _on_close_win)
             root.update_idletasks()
-            w = max(root.winfo_reqwidth(), 410)
-            h = max(root.winfo_reqheight(), 165)
+            w = max(root.winfo_reqwidth(), 490)
+            h = max(root.winfo_reqheight(), 170)
             sw = root.winfo_screenwidth()
             sh = root.winfo_screenheight()
             x = max(20, sw - w - 32)
