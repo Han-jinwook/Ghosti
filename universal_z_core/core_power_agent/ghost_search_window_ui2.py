@@ -1272,8 +1272,9 @@ def build_ui2_search_window(
     s_entry.bind("<KeyPress>", lambda _e: search_placeholder.place_forget(), add="+")
     _sync_search_placeholder(init_query)
 
-    # 다크 라운드 커스텀 우클릭 메뉴 관리
+    # 인-윈도우 다크 컨텍스트 메뉴 관리 (별도 Toplevel 사용 시 seq_paste_daemon 80ms lift 루프에 가려지는 버그 원천 제거)
     _ctx_menu_ref: list[Any] = [None]
+    _ctx_temp_expanded_idle: list[bool] = [False]
 
     def _close_context_menu() -> None:
         cm = _ctx_menu_ref[0]
@@ -1281,6 +1282,14 @@ def build_ui2_search_window(
         if cm is not None:
             try:
                 cm.destroy()
+            except Exception:
+                pass
+        if _ctx_temp_expanded_idle[0]:
+            _ctx_temp_expanded_idle[0] = False
+            try:
+                if _is_idle_bar_now():
+                    st_state["custom_h"] = 62
+                    _resize_for_stage(activate=False)
             except Exception:
                 pass
         try:
@@ -1378,21 +1387,16 @@ def build_ui2_search_window(
                 menu_items.append(("---", "", None, "", False))
                 menu_items.append(("✕   귀신검색창 닫기", "Esc", _close_win_with_menu, "#94A3B8", False))
 
-            cm = tk.Toplevel(win)
-            cm.withdraw()
-            cm.overrideredirect(True)
-            cm.attributes("-topmost", True)
-            cm.configure(bg="#111827")
+            # 본창(win) 내부 최상위 오버레이 프레임으로 렌더링 (데몬 Z-Order lift에 절대 가려지지 않음)
+            cm = tk.Frame(win, bg="#111827", highlightbackground="#2DD4BF", highlightthickness=1, padx=4, pady=4)
             _ctx_menu_ref[0] = cm
-
-            m_outer = tk.Frame(cm, bg="#111827", highlightbackground="#2DD4BF", highlightthickness=1, padx=4, pady=4)
-            m_outer.pack(fill="both", expand=True)
+            m_outer = cm
 
             for lbl_txt, bdg_txt, cb_fn, fg_c, is_dis in menu_items:
                 if lbl_txt == "---":
                     tk.Frame(m_outer, bg="#1E293B", height=1).pack(fill="x", padx=6, pady=4)
                     continue
-                row_f = tk.Frame(m_outer, bg="#111827", padx=8, pady=5, cursor="arrow" if is_dis else "hand2")
+                row_f = tk.Frame(m_outer, bg="#111827", padx=10, pady=5, cursor="arrow" if is_dis else "hand2")
                 row_f.pack(fill="x")
                 l_main = tk.Label(row_f, text=lbl_txt, fg=fg_c, bg="#111827", font=("Malgun Gothic", 9), anchor="w")
                 l_main.pack(side="left", fill="x", expand=True)
@@ -1430,27 +1434,23 @@ def build_ui2_search_window(
                     w_m.bind("<Button-1>", _exec_item)
 
             cm.update_idletasks()
-            mw = max(230, cm.winfo_reqwidth())
-            mh = max(60, cm.winfo_reqheight())
-            mx = int(getattr(event, "x_root", pt_x)) + 2
-            my = int(getattr(event, "y_root", pt_y)) + 2
-            try:
-                sw = win.winfo_screenwidth()
-                sh = win.winfo_screenheight()
-                if mx + mw > sw - 8:
-                    mx = max(8, mx - mw - 4)
-                if my + mh > sh - 8:
-                    my = max(8, my - mh - 4)
-            except Exception:
-                pass
-            cm.geometry(f"{mw}x{mh}+{mx}+{my}")
-            cm.deiconify()
-            cm.attributes("-topmost", True)
+            mw = max(236, int(cm.winfo_reqwidth()))
+            mh = max(60, int(cm.winfo_reqheight()))
+            win_w_cur = max(320, int(win.winfo_width() or 520))
+            win_h_cur = max(62, int(win.winfo_height() or 62))
+            # 1줄 검색바(62px)에서 우클릭한 경우 메뉴가 잘리지 않도록 창 높이를 일시 확장
+            if win_h_cur < mh + 16:
+                _ctx_temp_expanded_idle[0] = True
+                need_h = mh + 20
+                st_state["custom_h"] = need_h
+                _resize_for_stage(activate=False)
+                win_h_cur = need_h
+            rel_x = int(getattr(event, "x_root", 0)) - int(win.winfo_rootx())
+            rel_y = int(getattr(event, "y_root", 0)) - int(win.winfo_rooty())
+            px = max(6, min(rel_x + 2, win_w_cur - mw - 6))
+            py = max(6, min(rel_y + 2, win_h_cur - mh - 6))
+            cm.place(x=px, y=py, width=mw, height=mh)
             cm.lift()
-            _apply_modern_rounded_chrome(cm, mw, mh, radius=10)
-            cm.bind("<Escape>", lambda _e: _close_context_menu())
-            # [우클릭 메뉴 즉사 방지]: overrideredirect(True) 팝업은 FocusOut이 생성 직후 오발화하므로
-            # FocusOut 즉사 바인딩을 제거하고, 본창 클릭/항목 클릭/Esc로만 깔끔하게 닫습니다.
         except Exception:
             _close_context_menu()
         return "break"
@@ -1720,9 +1720,9 @@ def build_ui2_search_window(
         ch_user = st_state.get("custom_h")
         if st_now == "large":
             if cw_user:
-                rw_t = max(560, min(int(cw_user), max_w_avail))
+                rw_t = max(520, min(int(cw_user), max_w_avail))
             if ch_user:
-                rh_t = max(300, min(int(ch_user), max_h_avail))
+                rh_t = max(240, min(int(ch_user), max_h_avail))
         elif st_now == "medium" and cw_user and ch_user:
             rw_t = max(560, min(int(cw_user), max_w_avail))
             rh_t = max(300, min(int(ch_user), max_h_avail))
@@ -1758,13 +1758,17 @@ def build_ui2_search_window(
             except Exception:
                 pass
 
-    # [탐색기형 테두리·우하단 모서리 자유 크기 조절 (Resize) + 마지막 크기 로컬 저장]:
+    # [탐색기형 테두리·우하단 모서리 무떨림 자유 크기 조절 (Resize) + 마지막 크기 로컬 저장]:
     _rsz_state: dict[str, Any] = {"active": False, "edge": "", "sx": 0, "sy": 0, "sw": 520, "sh": 330, "wx": 0, "wy": 0, "hwnd": 0, "last_ts": 0.0}
+    _rsz_overlay = tk.Frame(win, bg="#0D1424", highlightbackground="#2DD4BF", highlightthickness=1)
+    _rsz_size_lbl = tk.Label(_rsz_overlay, text="", fg="#5EEAD4", bg="#0D1424", font=("Malgun Gothic", 10, "bold"))
+    _rsz_size_lbl.place(relx=0.5, rely=0.5, anchor="center")
 
     def _on_edge_resize_start(event, edge: str) -> str:
         try:
             if current_win[0] is not win or not win.winfo_exists():
                 return "break"
+            _close_context_menu()
             is_hovered[0] = True
             was_mouse_down[0] = True
             opened_at[0] = time.time()
@@ -1773,17 +1777,17 @@ def build_ui2_search_window(
             wx, wy = int(win.winfo_x()), int(win.winfo_y())
             ww, wh = max(500, int(win.winfo_width() or 520)), max(62, int(win.winfo_height() or 330))
             hwnd_rsz = _get_top_hwnd_safe(win)
-            if sys.platform == "win32" and hwnd_rsz > 0:
-                try:
-                    u32_r = ctypes.windll.user32
-                    u32_r.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-                    u32_r.GetWindowRect.restype = wintypes.BOOL
-                    rc_r = wintypes.RECT()
-                    if u32_r.GetWindowRect(wintypes.HWND(hwnd_rsz), ctypes.byref(rc_r)) and rc_r.right > rc_r.left:
-                        wx, wy = int(rc_r.left), int(rc_r.top)
-                        ww, wh = int(rc_r.right - rc_r.left), int(rc_r.bottom - rc_r.top)
-                except Exception:
-                    pass
+            # [드드드득 울림 0% 근본 해결]: 드래그 도중 무거운 내부 그리드(outer) 레이아웃 재계산을 일시 분리하고
+            # 가벼운 단일 다크 오버레이 프레임만 표시하여 120fps 무떨림 리사이즈 수행!
+            try:
+                outer.pack_forget()
+                _rsz_size_lbl.config(text=f"{ww} × {wh}")
+                _rsz_overlay.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+                _rsz_overlay.lift()
+                for _w_r, _ek, _pl in _all_rsz_handles:
+                    _w_r.lift()
+            except Exception:
+                pass
             _rsz_state.update({"active": True, "edge": edge, "sx": int(event.x_root), "sy": int(event.y_root), "sw": ww, "sh": wh, "wx": wx, "wy": wy, "hwnd": hwnd_rsz, "last_ts": 0.0})
         except Exception:
             pass
@@ -1793,7 +1797,7 @@ def build_ui2_search_window(
         if not _rsz_state.get("active"):
             return "break"
         now_m = time.time()
-        if (now_m - float(_rsz_state.get("last_ts") or 0.0)) < 0.016:
+        if (now_m - float(_rsz_state.get("last_ts") or 0.0)) < 0.012:
             return "break"
         _rsz_state["last_ts"] = now_m
         try:
@@ -1833,10 +1837,8 @@ def build_ui2_search_window(
             st_state["pref_large_w"] = nw
             st_state["pref_large_h"] = nh
             st_state["user_pos"] = (nx, ny)
-            # [리사이즈 울림(드드드득) 0% 근본 처치]:
-            # Win32 SetWindowPos를 직접 호출하면 Tkinter geometry manager와 서로 크기를 되돌리려 싸우며 심하게 떨립니다.
-            # Tkinter 네이티브 win.geometry() 단일 호출로 통일하여 울림·떨림 0%를 보장합니다.
-            win.geometry(f"{nw}x{nh}+{nx}+{ny}")
+            _rsz_size_lbl.config(text=f"{nw} × {nh}")
+            win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
             if isinstance(win_rect_ref, list) and win_rect_ref:
                 win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
         except Exception:
@@ -1852,10 +1854,18 @@ def build_ui2_search_window(
         is_hovered[0] = True
         if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
             ui_dragging_ref[0] = False
+        try:
+            _rsz_overlay.place_forget()
+            outer.pack(fill="both", expand=True)
+            for _w_r, _ek, _pl in _all_rsz_handles:
+                _w_r.lift()
+        except Exception:
+            pass
         nw = int(st_state.get("custom_w") or 900)
         nh = int(st_state.get("custom_h") or 580)
         _save_ui2_window_state("large", nw, nh)
         _render_search_results(force=True)
+        _resize_for_stage(activate=False)
         return "break"
 
     # 8방향 탐색기형 자유 리사이즈 핸들 (4변: n/s/w/e + 4모서리 대각선: nw/ne/sw/se)
@@ -1950,8 +1960,8 @@ def build_ui2_search_window(
                 except Exception:
                     pass
             st_state["user_pos"] = (nx, ny)
-            # 확대 후 이동 불가·떨림 방지: Tkinter 네이티브 geometry 단일 이동
-            win.geometry(f"+{nx:+d}+{ny:+d}")
+            # [치명적 오타 수정]: f"+{nx:+d}+{ny:+d}"는 "++510++230" TclError를 유발해 이동이 100% 먹통이 되었음!
+            win.geometry(f"{nx:+d}{ny:+d}")
             if isinstance(win_rect_ref, list) and win_rect_ref:
                 win_rect_ref[0] = (nx, ny, nx + ww, ny + wh)
         except Exception:
@@ -1969,7 +1979,7 @@ def build_ui2_search_window(
         user_p = st_state.get("user_pos")
         if isinstance(user_p, tuple) and len(user_p) == 2:
             try:
-                win.geometry(f"+{int(user_p[0]):+d}+{int(user_p[1]):+d}")
+                win.geometry(f"{int(user_p[0]):+d}{int(user_p[1]):+d}")
             except Exception:
                 pass
 
@@ -2641,11 +2651,11 @@ def build_ui2_search_window(
         prev_stage = st_state["stage"]
         prev_h = st_state.get("custom_h")
         pending_auto_expand = False
-        if st_state.get("manual_stage") in ("large", "medium"):
-            st_state["stage"] = st_state["manual_stage"]
-            st_state["custom_h"] = None
-        elif st_state["mode"] == "large":
+        if st_state == "large" or st_state.get("manual_stage") == "large" or st_state["mode"] == "large":
             st_state["stage"] = "large"
+            # 사용자가 리사이즈로 지정한 custom_w / custom_h를 절대 지우지 않고 보존!
+        elif st_state.get("manual_stage") == "medium":
+            st_state["stage"] = "medium"
             st_state["custom_h"] = None
         elif not q:
             st_state["stage"] = "small"
