@@ -196,6 +196,7 @@ const Stage1IsolatedSearchInputForm: React.FC<{
     useEffect(() => {
       if (isInputFocused || textInput.trim().length > 0) return;
       const timer = window.setInterval(() => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         setRollingSearchIdx((prev) => (prev + 1) % searchPlaceholderPool.length);
       }, STAGE1_ROLLING_INTERVAL_MS);
       return () => window.clearInterval(timer);

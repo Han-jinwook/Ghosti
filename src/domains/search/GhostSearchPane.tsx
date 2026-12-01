@@ -147,6 +147,7 @@ export const GhostSearchPane: React.FC<{
       if (connected) void probeWatchSig();
     });
     const intervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void probeWatchSig();
     }, 650);
     const onImmediateWake = () => {

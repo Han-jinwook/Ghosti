@@ -3661,7 +3661,11 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
   const ident = getThisDeviceIdentity(normEmail);
 
   let localBus: BroadcastChannel | null = null;
-  let osClipTicker: { stop: () => void } | null = null;
+  let osClipTicker: {
+    stop: () => void;
+    pauseForBackground?: () => void;
+    resumeForForeground?: () => void;
+  } | null = null;
   let mobileMailboxTicker: { stop: () => void } | null = null;
   let checkingOsClip = false;
 
@@ -4504,8 +4508,9 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       }
     }
 
-    // PC 마스터: 다른 앱(메모장·카톡·다른 크롬 탭)에서 Ctrl+C / Ctrl+V 할 때도 크롬 백그라운드 탭 60초 절전(Throttling)에 걸리지 않도록
-    // 전용 Web Worker 800ms 타이머로 송신(/__sync/clipboard 0.2ms)과 수신(Realtime 점검 + 우체통 폴링)을 동시에 무중단 구동!
+    // PC 마스터: 탭이 포그라운드(visible)일 때는 Web Worker 800ms 타이머로 UI와 OS 클립보드를 즉각 동기화하고,
+    // 다른 크롬 탭(유튜브 등)을 볼 때(hidden)는 로컬 Z-코어 네이티브 데몬(0.12s/1.2s)이 백그라운드 Ctrl+C/Ctrl+V를 100% 독립 전담하므로
+    // Web Worker를 즉시 일시정지(terminate)하여 크롬의 '브라우저 속도를 저하시키는 탭' 오탐 경고를 원천 차단합니다!
     let mailboxTickCounter = 0;
     if (osClipTicker) osClipTicker.stop();
     if (mobileMailboxTicker) mobileMailboxTicker.stop();
@@ -4513,11 +4518,15 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       let pcWorkerTickCount = 0;
       const onPcWorkerTick = () => {
         if (disposed || thisDeviceRevokedLocally) return;
+        const isHiddenNow = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        if (isHiddenNow && zCoreBridge.isConnected) {
+          return;
+        }
         pcWorkerTickCount += 1;
         if (zCoreBridge.isConnected) {
           void inspectAndPushLocalOsClipboard(false, false);
         }
-        // 매 3틱(약 2.4초)마다 원격 우체통·Realtime 건강성 점검 (다른 앱에서 Ctrl+V 대기 중에도 2.4초 내 100% 도착 보장)
+        // 매 3틱(약 2.4초)마다 원격 우체통·Realtime 건강성 점검
         if (pcWorkerTickCount % 3 === 0) {
           mailboxTickCounter += 1;
           const rtHealthy = isRealtimeChannelActuallyHealthy();
@@ -4527,8 +4536,7 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
           } else if (mailboxTickCounter % 15 === 0) {
             void syncRemoteMailboxToUi(true);
           }
-          const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-          if (!isHidden) {
+          if (!isHiddenNow) {
             const cachedDevCount = loadCachedDeviceIntegrationSnapshot(normEmail)?.devices?.length || 0;
             const shouldSyncDevicesNow = cachedDevCount <= 1 ? true : mailboxTickCounter % 125 === 0;
             if (shouldSyncDevicesNow) {
@@ -4547,84 +4555,119 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
         }
       };
 
-      // [무중단 이중 안전망]:
-      // 1) Blob URL은 반드시 워커가 첫 틱(onmessage)을 정상 수신한 뒤에만 revoke하여 비동기 스크립트 로드 전 파기 결함을 원천 차단합니다.
-      // 2) 보조 setInterval(900ms)도 항상 함께 가동하여, 워커가 정상 작동 중일 때는 0비용 스킵하고
-      //    브라우저 정책/확장프로그램 등으로 워커가 응답하지 않을 때만 즉시 자동 인계합니다.
       let lastWorkerHeartbeatMs = 0;
       let workerInstance: Worker | null = null;
       let pendingBlobUrlToRevoke: string | null = null;
+      let backupTimerId: number | null = null;
 
-      if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-        try {
-          const workerCode = 'postMessage(0); setInterval(function(){ postMessage(1); }, 800);';
-          const blob = new Blob([workerCode], { type: 'application/javascript' });
-          const blobUrl = URL.createObjectURL(blob);
-          pendingBlobUrlToRevoke = blobUrl;
-          const w = new Worker(blobUrl);
-          w.onmessage = (ev) => {
-            lastWorkerHeartbeatMs = Date.now();
-            if (pendingBlobUrlToRevoke) {
-              const urlToFree = pendingBlobUrlToRevoke;
-              pendingBlobUrlToRevoke = null;
-              try {
-                URL.revokeObjectURL(urlToFree);
-              } catch {
-                /* ignore */
-              }
-            }
-            if (ev.data === 1) {
-              onPcWorkerTick();
-            }
-          };
-          w.onerror = () => {
-            lastWorkerHeartbeatMs = 0;
-            if (pendingBlobUrlToRevoke) {
-              const urlToFree = pendingBlobUrlToRevoke;
-              pendingBlobUrlToRevoke = null;
-              try {
-                URL.revokeObjectURL(urlToFree);
-              } catch {
-                /* ignore */
-              }
-            }
-          };
-          workerInstance = w;
-          activeClipboardWorker = w;
-        } catch {
+      const terminateClipboardWorker = () => {
+        if (pendingBlobUrlToRevoke) {
+          try {
+            URL.revokeObjectURL(pendingBlobUrlToRevoke);
+          } catch {
+            /* ignore */
+          }
+          pendingBlobUrlToRevoke = null;
+        }
+        if (workerInstance) {
+          try {
+            workerInstance.terminate();
+          } catch {
+            /* ignore */
+          }
+          if (activeClipboardWorker === workerInstance) {
+            activeClipboardWorker = null;
+          }
           workerInstance = null;
         }
-      }
+        lastWorkerHeartbeatMs = 0;
+      };
 
-      const backupTimerId = window.setInterval(() => {
-        if (lastWorkerHeartbeatMs > 0 && Date.now() - lastWorkerHeartbeatMs < 1800) {
-          return;
+      const ensureClipboardWorkerStarted = () => {
+        if (disposed || workerInstance) return;
+        const isHiddenNow = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        if (isHiddenNow && zCoreBridge.isConnected) return;
+        if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+          try {
+            const workerCode = 'postMessage(0); setInterval(function(){ postMessage(1); }, 800);';
+            const blob = new Blob([workerCode], { type: 'application/javascript' });
+            const blobUrl = URL.createObjectURL(blob);
+            pendingBlobUrlToRevoke = blobUrl;
+            const w = new Worker(blobUrl);
+            w.onmessage = (ev) => {
+              lastWorkerHeartbeatMs = Date.now();
+              if (pendingBlobUrlToRevoke) {
+                const urlToFree = pendingBlobUrlToRevoke;
+                pendingBlobUrlToRevoke = null;
+                try {
+                  URL.revokeObjectURL(urlToFree);
+                } catch {
+                  /* ignore */
+                }
+              }
+              if (ev.data === 1) {
+                onPcWorkerTick();
+              }
+            };
+            w.onerror = () => {
+              lastWorkerHeartbeatMs = 0;
+              if (pendingBlobUrlToRevoke) {
+                const urlToFree = pendingBlobUrlToRevoke;
+                pendingBlobUrlToRevoke = null;
+                try {
+                  URL.revokeObjectURL(urlToFree);
+                } catch {
+                  /* ignore */
+                }
+              }
+            };
+            workerInstance = w;
+            activeClipboardWorker = w;
+          } catch {
+            workerInstance = null;
+          }
         }
-        onPcWorkerTick();
-      }, 900);
+      };
+
+      const startBackupTimerIfNeeded = () => {
+        if (disposed || backupTimerId !== null) return;
+        const isHiddenNow = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        if (isHiddenNow && zCoreBridge.isConnected) return;
+        backupTimerId = window.setInterval(() => {
+          const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+          if (hidden && zCoreBridge.isConnected) return;
+          if (lastWorkerHeartbeatMs > 0 && Date.now() - lastWorkerHeartbeatMs < 1800) {
+            return;
+          }
+          onPcWorkerTick();
+        }, 900);
+      };
+
+      const stopBackupTimer = () => {
+        if (backupTimerId !== null) {
+          window.clearInterval(backupTimerId);
+          backupTimerId = null;
+        }
+      };
+
+      ensureClipboardWorkerStarted();
+      startBackupTimerIfNeeded();
 
       osClipTicker = {
         stop: () => {
-          window.clearInterval(backupTimerId);
-          if (pendingBlobUrlToRevoke) {
-            try {
-              URL.revokeObjectURL(pendingBlobUrlToRevoke);
-            } catch {
-              /* ignore */
-            }
-            pendingBlobUrlToRevoke = null;
+          stopBackupTimer();
+          terminateClipboardWorker();
+        },
+        pauseForBackground: () => {
+          if (zCoreBridge.isConnected) {
+            pushNativeClipboardAuthContext();
+            stopBackupTimer();
+            terminateClipboardWorker();
           }
-          if (workerInstance) {
-            try {
-              workerInstance.terminate();
-            } catch {
-              /* ignore */
-            }
-            if (activeClipboardWorker === workerInstance) {
-              activeClipboardWorker = null;
-            }
-            workerInstance = null;
-          }
+        },
+        resumeForForeground: () => {
+          ensureClipboardWorkerStarted();
+          startBackupTimerIfNeeded();
         },
       };
     } else {
@@ -4698,11 +4741,18 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
   };
 
   const onVisibility = () => {
-    if (document.visibilityState === 'visible' && !disposed) {
+    if (disposed) return;
+    if (document.visibilityState === 'hidden') {
+      osClipTicker?.pauseForBackground?.();
+      return;
+    }
+    if (document.visibilityState === 'visible') {
+      osClipTicker?.resumeForForeground?.();
       if (!isRealtimeChannelActuallyHealthy()) {
         void setupRealtimeChannel(true);
       }
       if (ident.deviceKind === 'pc_master') {
+        pushNativeClipboardAuthContext();
         void inspectAndPushLocalOsClipboard(false, false);
         void syncRemoteMailboxToUi(true);
       } else {

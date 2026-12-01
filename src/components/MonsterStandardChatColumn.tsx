@@ -677,6 +677,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
 
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setPlaceholderIndex((prev) => (prev + 1) % activePlaceholderPool.length);
     }, PLACEHOLDER_ROLLING_INTERVAL_MS);
     return () => window.clearInterval(timer);
@@ -1191,9 +1192,12 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       });
     };
 
-    // 첫 진입 2.5초 후 1회 점검 + 이후 60초마다 슬라이딩 윈도우(10분 지속 조건) 점검
+    // 첫 진입 2.5초 후 1회 점검 + 이후 60초마다 슬라이딩 윈도우(10분 지속 조건) 점검 (백그라운드 탭 숨김 상태에서는 크롬 리소스 절약)
     const initTimer = window.setTimeout(() => void runProactiveCheck(), 2500);
-    const pollTimer = window.setInterval(() => void runProactiveCheck(), 60_000);
+    const pollTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void runProactiveCheck();
+    }, 60_000);
     // [모바일 남은 옛날 사진 '저녁에 쉴 때 조용히 해줘' 재진입 자동 기동]
     let eveningTimer: number | undefined;
     if (isMobileOrStore) {

@@ -173,6 +173,7 @@ export const VoiceHeroStage: React.FC = () => {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setRollingSearchIdx((prev) => (prev + 1) % searchPlaceholderPool.length);
     }, PLACEHOLDER_ROLLING_INTERVAL_MS);
     return () => window.clearInterval(timer);

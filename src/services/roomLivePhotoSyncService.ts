@@ -388,6 +388,7 @@ export function startRoomLivePhotoSyncSession(options: {
     document.addEventListener('visibilitychange', onVisibilityOrOnline);
     heartbeatTimer = window.setInterval(() => {
       if (stopped) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       emitPeersSummary();
       if (channelReady) {
         sendRealtimeEvent('PHOTO_SYNC_PEER_ACK', {

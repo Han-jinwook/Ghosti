@@ -1940,7 +1940,10 @@ export const GhostSearchTrainingPage: React.FC = () => {
       }
     };
     void pollTelemetry();
-    const timer = window.setInterval(() => void pollTelemetry(), 1200);
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void pollTelemetry();
+    }, 1200);
     return () => {
       window.clearInterval(timer);
     };

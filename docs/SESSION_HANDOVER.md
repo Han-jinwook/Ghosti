@@ -97,7 +97,7 @@
 - **최종 갱신 일시**: 2026-12-01 02:08 (KST)
 - **담당 역할**: `[3귀신]` (`3. 사진 공유` · `4. 내 기기 통합 Pro` · 모바일 웹 브릿지 · 양대 스토어 앱)
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · 3·4귀신 테스터는 해나라님이 아닌 달나라님으로 호칭)
-- **최신 배포 버전**: **Merlin Z-Core `v2.14.41`** · 양대 스토어 **`v1.0.140 (140)`** (Google Play & Apple TestFlight 모두 `success`)
+- **최신 배포 버전**: **Merlin Z-Core `v2.14.41`** · 양대 스토어 **`v1.0.142 (142)`** (Google Play & Apple TestFlight 동시 출시)
 - **세션 창 제목**: `3귀신`
 
 ## 최근 완료 내역 (최근 5건 핵심 요약)
@@ -116,9 +116,9 @@
    - **우체국 협업 (`6aecc41`)**: `4귀신`에 `5. 업무 공유` 실명·직책 2칸 강제 + 방장 합류 알림 + `[🔒 방장 승인 후 열람]` 토글 `[즉시실행]` 통보 ➔ 4귀신 구현 완료 회신 접수.
 2. **PC 웹 클립보드 게시판 완전 철거 · 모바일 OS 1탭 양방향(`PC ⇄ 폰`) 행동 통일 · 접기형 사용법 가이드 UI 배포 (`b6b5e019`~`6f613993`, `v1.0.140`) (2026-11-30)**
    - **PC 웹 게시판 철거**: `CrossDeviceClipboardAndPairingBar.tsx`에서 입력창·전송 버튼·로그 게시판 완전 삭제, 평소 1줄 접기 버튼(`[📋 폰 ↔ PC 복사·붙여넣기 사용법 보기 ▾]`) + iOS `[10초 설정법 보기 ▾]` 토글 탑재, 쇼룸·Before/After·기획서 구버전 잔재 `0건` 박멸.
-   - **Android / iOS 양방향 OS 1탭 통일 (`v1.0.140`, 양대 스토어 `success`)**:
-     - Android: 상단 빠른 설정 타일 `[PC 복사]`(`GhostiPcClipboardTileService`) + `[PC로 보내기]`(`GhostiSendToPcTileService`) + 0ms 투명 브릿지(`GhostiClipboardReadBridgeActivity`) + 앱 내 원탭 타일 추가 버튼.
-     - iOS: Apple 공식 `AppIntents`(`PullPcClipboardIntent` `「PC 복사 가져오기」` + `SendToPcClipboardIntent` `「PC로 보내기」`)로 제어센터·뒷면 2번 탭 지원.
+   - **Android / iOS 양방향 OS 1탭 통일 (`v1.0.142`)**:
+     - Android: 상단 빠른 설정 타일 `[PC에서 가져오기]`(`GhostiPcClipboardTileService`) + `[PC로 보내기]`(`GhostiSendToPcTileService`) + 0ms 투명 브릿지(`GhostiClipboardReadBridgeActivity`) + 앱 내 2열 그리드 원탭 타일 추가 버튼.
+     - iOS: Apple 공식 `AppIntents`(`PullPcClipboardIntent` `「PC에서 가져오기」` + `SendToPcClipboardIntent` `「PC로 보내기」`, `openAppWhenRun = true`로 iOS `UIPasteboard.general` 포그라운드 접근 보장)로 제어센터·뒷면 2번 탭 지원.
    - **기획서 로그인 선행 원칙 정정 (`eebbd68c`)**: `docs/귀신같이_기획서.md` L60·L184·L201을 현행 확정 스펙(비로그인 시 웹 샘플 구경·사진 공유방 초대 링크 읽기 구경만 허용 / 내 PC 연결·Z-코어 설치부터 로그인 필수)으로 정정.
 3. **`4. 내 기기 통합` 구버전 클라우드(`mirror_blobs` · `shadow_catalog`) 전면 제거 & 100% Zero-Cloud Z-코어 직통 터널 전환 (`98c679d3`~`47b8e0bd`, `Z-Core v2.14.41`) (2026-11-30)**
    - `plugin_paid_sync_ghostwin.py` · `merlin_z_core_daemon.py`(`v2.14.41` GitHub Releases 업로드)에 `POST /__sync/tunnel` · `/__sync/catalog-exchange` · `/__sync/push-original`(`X-Ghosti-Device-Key` 256-bit) 구축.
@@ -129,7 +129,7 @@
    - `3. 사진 공유`는 14일 TTL 경량 썸네일 Supabase 버퍼 + 고화질 원본 방장 PC 직통 터널(`/__club/*`) 구조 유지(절대 변경 금지).
 
 ## 핵심 확정 원칙 (기억 유지)
-- **PC ⇄ 폰 복사·붙여넣기**: PC 웹에 입력창·전송 버튼·기록 게시판 **영구 금지**. PC는 평소대로 `Ctrl+C`/`Ctrl+V`만, 모바일은 Android 상단바 `[PC 복사]`/`[PC로 보내기]` 1탭 · iPhone 제어센터/뒷면 2번 탭(`AppIntents`) · 사진 `[공유 ➔ 귀신같이]` 2탭으로 통일.
+- **PC ⇄ 폰 복사·붙여넣기**: PC 웹에 입력창·전송 버튼·기록 게시판 **영구 금지**. PC는 평소대로 `Ctrl+C`/`Ctrl+V`만, 모바일은 Android 상단바 `[PC에서 가져오기]`/`[PC로 보내기]` 1탭 · iPhone 제어센터/뒷면 2번 탭(`AppIntents` `「PC에서 가져오기」`/`「PC로 보내기」`) · 사진 `[공유 ➔ 귀신같이]` 2탭으로 통일.
 - **비로그인 허용 경계**: 웹 샘플 구경 + `3. 사진 공유` 초대 링크 읽기 구경만 비로그인 허용. 내 PC 연결(Z-코어 설치) 및 `5. 업무 공유`는 100% 로그인 필수.
 - **모바일 스토어 출시**: `git push`만으로 스토어에 올라가지 않으며, 네이티브 수정 시 반드시 `python D:\Secretary\tools\release_mobile_stores.py --version X.Y.Z --build N --cloud-android --notes "..."` 실행.
 - **Z-Core 공용 수정**: `universal_z_core/` 수정 시 `zcore_board.py claim --role 3` ➔ 완료 즉시 `release --role 3`.
@@ -148,8 +148,11 @@
 - **최신 배포 버전**: **`Merlin Z-Core v2.14.58`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.141 (141)`**
 - **세션 창 제목**: `4귀신`
 
-## 1. 금일(2026-11-30) 주요 확정 정책 및 해결 내역
-0. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
+## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
+0. **크롬 『브라우저 속도를 저하시키는 탭 수정』 경고 원천 박멸 — 백그라운드(`hidden`) 시 800ms Web Worker 종료 및 전 타이머 0% 휴면 (`deviceIntegrationService.ts` 외 9개 파일)**
+   - **원인**: 사용자가 유튜브 등 다른 크롬 탭을 볼 때(`document.visibilityState === 'hidden'`), `deviceIntegrationService.ts`의 `800ms` Web Worker와 `900ms` 백업 타이머, 그리고 일부 UI 타이머(`DesktopDashboard`, `MonsterStandardChatColumn`, `GhostSearchPane` 등)가 백그라운드에서 계속 깨어나 크롬의 Performance Intervention(성능 감지기) 팝업을 유발함.
+   - **기능 저하 0% 근본 조치**: PC에 `Z-코어`가 연결되어 있을 때는 이미 네이티브 데몬(`plugin_paid_sync_ghostwin.py` `0.12s`/`1.2s`)이 크롬과 무관하게 OS 클립보드를 100% 독립 동기화하므로, 웹 탭이 `hidden`이 되는 즉시 `/__sync/auth-context` 최신화를 보장한 뒤 **Web Worker를 `terminate()`하고 모든 백그라운드 폴링 타이머를 `hidden` 상태에서 즉시 양보**하도록 수정(탭 복귀 `visible` 즉시 `0.01초` 재가동 및 최신 동기화). 1·2·3귀신에 우체국 통보 완료.
+1. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
    - **SQL·서버 (`ghosti_zero_cloud_schema.sql`, `workAndDeviceBridgeOps.mjs`)**: `ghosti_lounge_rooms.require_host_approval`(기본 `false`) 및 `ghosti_lounge_members.real_name`/`job_title`/`approval_status` 정식 컬럼 반영, `work_set_room_settings` / `work_update_member_profile` / `work_review_member_approval` 엔드포인트 신설 및 `pending` 상태 멤버에 대한 터널 주소·문서 목록·`S:` 마운트 서버 원천 차단.
    - **프론트 UI (`workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `WorkLoungeHostAdminPanels.tsx`)**: 첫 입장 및 실명·직책 미입력 기존 팀원 진입 시 2칸 필수 입력 카드(`work-invite-profile-gate-card` / `work-existing-profile-gate-card`), 내 카드 `[✏️ 이름 변경]` 2칸 편집, 방장 상단 합류·승인 요청 즉시 알림 배너(`work-host-join-alert-banner`) 및 `[🔒 방장 승인 후 열람]` 토글 + 승인 대기 요청 목록(`[✓ 승인]`/`[✕ 거절]`), 대기 팀원 5초 자동 해금 폴링까지 완결.
 1. **방장 PC `S:` 휴지통 복원 파일 재삭제 무한 루프 및 목록 미노출 근본 해결 (`428f9ffd-2c1d-802a-ab1d-ce4011c8eb9a`)**

@@ -163,7 +163,10 @@ function useInstantSummonTrigger(
     };
 
     void checkDaemonTelemetry();
-    const pollTimer = window.setInterval(() => void checkDaemonTelemetry(), 300);
+    const pollTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void checkDaemonTelemetry();
+    }, 300);
 
     window.addEventListener('keydown', onWinKeyDown, true);
     window.addEventListener('keyup', onWinKeyUp, true);

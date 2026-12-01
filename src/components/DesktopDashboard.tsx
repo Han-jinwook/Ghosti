@@ -109,7 +109,10 @@ export const DesktopDashboard: React.FC = () => {
     // heartbeat/closing을 보내면 매 2.5초마다 새 귀신검색창을 무한 기동하는 치명적 역호환 버그를 원천 제거합니다.
     // 싱글톤 방어는 localStorage 1초 하트비트 + BroadcastChannel + Z-코어 HWND 추적으로 100% 완결됩니다.
     writeLocalHeartbeat();
-    const localHbTimer = window.setInterval(writeLocalHeartbeat, 1000);
+    const localHbTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      writeLocalHeartbeat();
+    }, 1000);
     const onUnloadCleanup = () => {
       clearLocalHeartbeat();
     };

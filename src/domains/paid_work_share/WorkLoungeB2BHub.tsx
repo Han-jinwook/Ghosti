@@ -1283,10 +1283,22 @@ export const WorkLoungeB2BHub: React.FC = () => {
         showToast('🎉 방장님이 입장을 승인했습니다! 이제 업무 공유방(S:)을 바로 이용할 수 있습니다.');
       }
     };
-    const timer = window.setInterval(() => void pollApproval(), 5000);
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void pollApproval();
+    }, 5000);
+    const onWakeApproval = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void pollApproval();
+      }
+    };
+    window.addEventListener('focus', onWakeApproval);
+    document.addEventListener('visibilitychange', onWakeApproval);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener('focus', onWakeApproval);
+      document.removeEventListener('visibilitychange', onWakeApproval);
     };
   }, [
     activeWorkRoomId,

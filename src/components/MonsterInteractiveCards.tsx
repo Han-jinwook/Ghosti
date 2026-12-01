@@ -91,6 +91,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
     }
     let cancelled = false;
     const timer = window.setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const st = await fetchDefenderGuardState('defender_scan_status');
       if (cancelled || !st.raw) return;
       const stillRunning = Boolean(st.raw.running);

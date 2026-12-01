@@ -6,8 +6,11 @@
 - **최신 배포 버전**: **`Merlin Z-Core v2.14.58`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.141 (141)`**
 - **세션 창 제목**: `4귀신`
 
-## 1. 금일(2026-11-30) 주요 확정 정책 및 해결 내역
-0. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
+## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
+0. **크롬 『브라우저 속도를 저하시키는 탭 수정』 경고 원천 박멸 — 백그라운드(`hidden`) 시 800ms Web Worker 종료 및 전 타이머 0% 휴면 (`deviceIntegrationService.ts` 외 9개 파일)**
+   - **원인**: 사용자가 유튜브 등 다른 크롬 탭을 볼 때(`document.visibilityState === 'hidden'`), `deviceIntegrationService.ts`의 `800ms` Web Worker와 `900ms` 백업 타이머, 그리고 일부 UI 타이머(`DesktopDashboard`, `MonsterStandardChatColumn`, `GhostSearchPane` 등)가 백그라운드에서 계속 깨어나 크롬의 Performance Intervention(성능 감지기) 팝업을 유발함.
+   - **기능 저하 0% 근본 조치**: PC에 `Z-코어`가 연결되어 있을 때는 이미 네이티브 데몬(`plugin_paid_sync_ghostwin.py` `0.12s`/`1.2s`)이 크롬과 무관하게 OS 클립보드를 100% 독립 동기화하므로, 웹 탭이 `hidden`이 되는 즉시 `/__sync/auth-context` 최신화를 보장한 뒤 **Web Worker를 `terminate()`하고 모든 백그라운드 폴링 타이머를 `hidden` 상태에서 즉시 양보**하도록 수정(탭 복귀 `visible` 즉시 `0.01초` 재가동 및 최신 동기화). 1·2·3귀신에 우체국 통보 완료.
+1. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
    - **SQL·서버 (`ghosti_zero_cloud_schema.sql`, `workAndDeviceBridgeOps.mjs`)**: `ghosti_lounge_rooms.require_host_approval`(기본 `false`) 및 `ghosti_lounge_members.real_name`/`job_title`/`approval_status` 정식 컬럼 반영, `work_set_room_settings` / `work_update_member_profile` / `work_review_member_approval` 엔드포인트 신설 및 `pending` 상태 멤버에 대한 터널 주소·문서 목록·`S:` 마운트 서버 원천 차단.
    - **프론트 UI (`workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `WorkLoungeHostAdminPanels.tsx`)**: 첫 입장 및 실명·직책 미입력 기존 팀원 진입 시 2칸 필수 입력 카드(`work-invite-profile-gate-card` / `work-existing-profile-gate-card`), 내 카드 `[✏️ 이름 변경]` 2칸 편집, 방장 상단 합류·승인 요청 즉시 알림 배너(`work-host-join-alert-banner`) 및 `[🔒 방장 승인 후 열람]` 토글 + 승인 대기 요청 목록(`[✓ 승인]`/`[✕ 거절]`), 대기 팀원 5초 자동 해금 폴링까지 완결.
 1. **방장 PC `S:` 휴지통 복원 파일 재삭제 무한 루프 및 목록 미노출 근본 해결 (`428f9ffd-2c1d-802a-ab1d-ce4011c8eb9a`)**
