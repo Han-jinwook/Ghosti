@@ -307,6 +307,15 @@ const AnimatedSecretaryText: React.FC<{
   );
 };
 
+function summarizeProjectedChatMent(raw: string): string {
+  const lines = String(raw ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !/^[•\-*]/.test(l) && !/^🛡️/.test(l));
+  if (lines.length === 0) return String(raw ?? '');
+  return lines.slice(0, 2).join('\n');
+}
+
 function nowTimeKo(): string {
   return new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
@@ -2676,14 +2685,8 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                     text={
                       !isMobileOrStore &&
                       sourceTab === 'trash' &&
-                      msg.healthRecordIssued &&
-                      !msg.cardKind
-                        ? String(msg.text ?? '')
-                            .split('\n')
-                            .map((l) => l.trim())
-                            .filter(Boolean)
-                            .slice(0, 2)
-                            .join('\n')
+                      Boolean(resolveStageProjectionSubTab(msg.cardKind, Boolean(msg.healthRecordIssued)))
+                        ? summarizeProjectedChatMent(msg.text)
                         : msg.text
                     }
                     onProgressScroll={() => {
