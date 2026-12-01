@@ -45,14 +45,14 @@ const PLAN_LABELS: Record<PricingPlanId, string> = {
   club_large_year_149000: '사진 공유 · 동호회·동창회 (무료)',
   student_sub_900: '사진 공유 · 동창회 (무료)',
   student_year_9000: '사진 공유 · 동창회 (무료)',
-  work_soho_9900: '업무 공유 · 소호 ~5인 (월 9,900원)',
-  work_soho_year_99000: '업무 공유 · 소호 ~5인 (연 99,000원)',
-  work_biz_19000: '업무 공유 · 소기업 ~20인 (월 19,000원)',
-  work_biz_year_190000: '업무 공유 · 소기업 ~20인 (연 190,000원)',
-  work_biz_19900: '업무 공유 · 소기업 ~20인 (월 19,000원)',
-  work_biz_year_199000: '업무 공유 · 소기업 ~20인 (연 190,000원)',
-  work_pro_29000: '업무 공유 · 중소기업 ~50인 (월 29,000원)',
-  work_pro_year_290000: '업무 공유 · 중소기업 ~50인 (연 290,000원)',
+  work_soho_9900: '업무 공유 Team · 소호 ~5인 (월 9,900원)',
+  work_soho_year_99000: '업무 공유 Team · 소호 ~5인 (연 99,000원)',
+  work_biz_19000: '업무 공유 Team · 소기업 ~20인 (월 19,000원)',
+  work_biz_year_190000: '업무 공유 Team · 소기업 ~20인 (연 190,000원)',
+  work_biz_19900: '업무 공유 Team · 소기업 ~20인 (월 19,000원)',
+  work_biz_year_199000: '업무 공유 Team · 소기업 ~20인 (연 190,000원)',
+  work_pro_29000: '업무 공유 Team · 중소기업 ~50인 (월 29,000원)',
+  work_pro_year_290000: '업무 공유 Team · 중소기업 ~50인 (연 290,000원)',
 };
 
 export const PricingModal: React.FC = () => {
@@ -251,11 +251,11 @@ export const PricingModal: React.FC = () => {
           </div>
         </div>
 
-        {/* 3. 팀·기업 유료 확장: 업무 공유 (S:) */}
+        {/* 3. 팀·기업 유료 확장: 업무 공유 Team (S:) */}
         <div className="p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-[16.5px] text-slate-900 font-bold">업무 공유 (공용 폴더 S:)</h3>
+              <h3 className="text-[16.5px] text-slate-900 font-bold">업무 공유 Team (공용 폴더 S:)</h3>
               <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">
                 30일 무료체험 · 팀원 무료
               </span>

@@ -662,6 +662,19 @@ export const DesktopSidebarContainer: React.FC<{
                     </span>
                     <span className="truncate">업무 공유 (S:)</span>
                   </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {!isStoreAppMode ? (
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold ${
+                          isWorkShareActive
+                            ? 'bg-[#FFF3E6] text-[#EA580C] border-[#FDBA74]'
+                            : 'bg-white/80 text-slate-500 border-slate-200/80'
+                        }`}
+                      >
+                        Team
+                      </span>
+                    ) : null}
+                  </span>
                 </button>
               </div>
             </div>
