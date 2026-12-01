@@ -2,6 +2,7 @@ import React from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import type { PricingPlanId } from '../types/saysee';
 import { GhostiBrandLogo } from './GhostiBrandLogo';
+import { ExpiredTrialScorecardBox } from './ExpiredTrialScorecardBox';
 import { PcMasterQuickSendPanel } from './pricing/PricingAuxiliaryPanels';
 
 export {
@@ -63,6 +64,7 @@ export const PricingModal: React.FC = () => {
     setDesktopTab,
     isStoreAppMode,
     merlinAuth,
+    deviceEntitlement,
   } = useSaySeeStore();
 
   if (!showProModal) return null;
@@ -148,6 +150,11 @@ export const PricingModal: React.FC = () => {
             ✕
           </button>
         </div>
+
+        {/* 무료체험 종료 계정 기능별 절약 성적표 (1회 이상 실제 사용한 기능만 노출) */}
+        {!deviceEntitlement?.isPaidUnlimited && deviceEntitlement?.trialExpired && (
+          <ExpiredTrialScorecardBox targetAction="feat_6_screen_ocr" compact />
+        )}
 
         {/* 1. 기본 무료 플랜 요약 */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

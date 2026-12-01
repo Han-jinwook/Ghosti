@@ -14,6 +14,11 @@ import {
 } from '../../services/mobilePhotoPicker';
 import { markLocalPhotoUnreachable } from '../../services/ai/aiPhotoFaceEngine';
 import {
+  NON_WORN_EYEWEAR_CAPTION_RX,
+  sanitizeRuntimePhotoEyewearFields,
+  staticCaptionedPhotoIds,
+} from '../../services/ai/aiSharedRuntime';
+import {
   isCapacitorNativeMobileRuntime,
   openNativeMobileVideoPlayerModal,
   shareMobileFileToKakaoOneTap,
@@ -1681,32 +1686,57 @@ export const createSearchSlice: StateCreator<
           .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '')
           .replace(/\.[^.]+$/, '')
           .toLowerCase();
-        const cleanTags = p.tags.filter(
+        const normEyewear = sanitizeRuntimePhotoEyewearFields(p);
+        const cleanTags = normEyewear.tags.filter(
           (t) => !folderNoise.has(String(t || '').replace(/^#/, '').trim().toLowerCase())
         );
-        const cleanKws = (p.keywordsKo || []).filter(
+        const cleanKws = (normEyewear.keywordsKo || []).filter(
           (k) => k && !folderNoise.has(k.trim().toLowerCase())
         );
-        const cleanOnPrimary = p.ontologyPrimaryTags || [];
+        const cleanOnPrimary = normEyewear.ontologyPrimaryTags || [];
         const isLocalOrMobilePhoto =
           Boolean(p.fullPath) ||
           String(p.id || '').startsWith('local_') ||
           String(p.id || '').startsWith('mobile_');
-        let cleanCap = sanitizeCapForInstant(p.captionKo).toLowerCase();
+        const rawNormCapLower = sanitizeCapForInstant(normEyewear.captionKo).toLowerCase();
+        const isStaticVisualCapForInstant =
+          staticCaptionedPhotoIds.has(p.id) ||
+          (Boolean(rawNormCapLower) &&
+            !/^ocr:/i.test(rawNormCapLower) &&
+            !/\(\d+x\d+\s*·\s*선명도/.test(rawNormCapLower));
+        let cleanCap = rawNormCapLower;
         if (
+          !isStaticVisualCapForInstant &&
           isLocalOrMobilePhoto &&
           (isInstantSunglassesOnly || isInstantEyeglassesOnly)
         ) {
           cleanCap = cleanCap.replace(/(?:^|\s*\|\s*)ocr:\s*.*$/i, '').trim();
         }
-        if (!isLocalOrMobilePhoto && cleanCap) {
-          if (isInstantSunglassesOnly && !/선글라스|썬글라스|\bsunglasses\b/.test(cleanCap)) {
-            continue;
+        if (isInstantSunglassesOnly || isInstantEyeglassesOnly) {
+          cleanCap = cleanCap
+            .replace(
+              /(?:선글라스|썬글라스|안경)를?\s*벗은|(?:음료\s*캔과\s*)?(?:선글라스|썬글라스|안경)[이가]?\s*놓인\s*(?:테이블|책상|선반|바닥|의자)|(?:선글라스|썬글라스|안경)\s*없이/gi,
+              ''
+            )
+            .trim();
+        }
+        if (isStaticVisualCapForInstant && rawNormCapLower) {
+          if (isInstantSunglassesOnly) {
+            if (
+              NON_WORN_EYEWEAR_CAPTION_RX.test(rawNormCapLower) ||
+              !/선글라스|썬글라스|\bsunglasses\b/.test(cleanCap)
+            ) {
+              continue;
+            }
           }
           if (isInstantEyeglassesOnly) {
             const hasInstantClearGlasses =
               /(?<!물|보|쌍|망원|현미|내시)안경|뿔테|\b(?:eyeglasses|spectacles)\b/.test(cleanCap);
-            if (!hasInstantClearGlasses || /선글라스|썬글라스|\bsunglasses\b/.test(cleanCap)) {
+            if (
+              NON_WORN_EYEWEAR_CAPTION_RX.test(rawNormCapLower) ||
+              !hasInstantClearGlasses ||
+              /선글라스|썬글라스|\bsunglasses\b/.test(cleanCap)
+            ) {
               continue;
             }
           }

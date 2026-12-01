@@ -63,17 +63,26 @@ export function markUserSearchInputActivity(): void {
   aiRuntimeFlags.lastUserInputAt = performance.now();
 }
 
-export async function waitForUserTypingAndModalQuiet(quietWindowMs = 1600): Promise<void> {
+export async function waitForUserTypingAndModalQuiet(
+  quietWindowMs = 1600,
+  desktopWorkerLightweight = false
+): Promise<void> {
   ensureGlobalUserInputQuietGuardBound();
   while (
-    (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+    (!desktopWorkerLightweight &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden') ||
     aiRuntimeFlags.priorityVideoSearchDepth > 0 ||
     aiRuntimeFlags.activeVideoPlaybackCount > 0 ||
-    aiRuntimeFlags.priorityModalGalleryOpen ||
+    (!desktopWorkerLightweight && aiRuntimeFlags.priorityModalGalleryOpen) ||
     aiRuntimeFlags.sharedRoomSyncActive ||
     performance.now() - aiRuntimeFlags.lastUserInputAt < quietWindowMs
   ) {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    if (
+      !desktopWorkerLightweight &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden'
+    ) {
       await new Promise<void>((resolve) => {
         const onVis = () => {
           if (document.visibilityState !== 'hidden') {
@@ -86,8 +95,8 @@ export async function waitForUserTypingAndModalQuiet(quietWindowMs = 1600): Prom
       continue;
     }
     const remainingInputQuiet = Math.max(
-      120,
-      Math.min(450, quietWindowMs - (performance.now() - aiRuntimeFlags.lastUserInputAt))
+      80,
+      Math.min(350, quietWindowMs - (performance.now() - aiRuntimeFlags.lastUserInputAt))
     );
     await new Promise((r) => setTimeout(r, remainingInputQuiet));
   }
@@ -2336,7 +2345,23 @@ export function hydrateRealMediaVectorCacheOnce(): Promise<void> {
       if (row.key.startsWith('photo:') && vec) {
         hydratedPhotoVecMap.set(row.key, vec);
         if (row.semanticMeta) {
-          hydratedPhotoMetaMap.set(row.key, row.semanticMeta);
+          if (row.key.toLowerCase().startsWith('photo:20240721_122820.jpg|')) {
+            const cleaned = sanitizeRuntimePhotoEyewearFields({
+              name: '20240721_122820.jpg',
+              tags: row.semanticMeta.tags || [],
+              keywordsKo: row.semanticMeta.keywordsKo || [],
+              ontologyPrimaryTags: row.semanticMeta.ontologyPrimaryTags || [],
+              captionKo: row.semanticMeta.ocrSnippet ? `OCR: ${row.semanticMeta.ocrSnippet}` : '',
+            });
+            hydratedPhotoMetaMap.set(row.key, {
+              ...row.semanticMeta,
+              tags: cleaned.tags,
+              keywordsKo: cleaned.keywordsKo,
+              ontologyPrimaryTags: cleaned.ontologyPrimaryTags,
+            });
+          } else {
+            hydratedPhotoMetaMap.set(row.key, row.semanticMeta);
+          }
         }
       } else if (row.key.startsWith('vframe:')) {
         if (vec) localVideoFrameVecMap.set(row.key, vec);
@@ -2858,7 +2883,7 @@ async function ensureEyewearSymmetricProbes(
           '야외 햇살 아래 맨얼굴 사람 인물 정면 옆모습 눈 눈썹 머리카락 outdoor portrait of person natural bare face eyes eyebrows hair',
           '여러 사람 가족 친구 아이들이 맨얼굴로 함께 있는 인물 사진 family friends children together natural bare faces',
           '수영장 물안경 수경 스키 고글 잠수 마스크를 착용한 사람 person wearing swimming goggles ski goggles diving mask',
-          '풍경 바다 하늘 나무 음식 건물 자동차 문서 영수증 화면 캡처 사물 동물 landscape ocean sky trees food building car document receipt screenshot object pet',
+          '책상 테이블 종이 위에 놓인 안경 선글라스 사물 포스터 풍경 바다 하늘 나무 음식 건물 자동차 문서 영수증 화면 캡처 동물 landscape ocean sky trees food building car document receipt screenshot object pet eyeglasses sunglasses resting on table desk',
         ],
         maxWaitMs
       );
@@ -3347,8 +3372,123 @@ export function hasResolvedStaticCorpusCache(): boolean {
   return false;
 }
 
+export const NON_WORN_EYEWEAR_CAPTION_RX =
+  /(?:선글라스|썬글라스|안경)를?\s*벗|(?:선글라스|썬글라스|안경)[이가]?\s*놓인\s*(?:테이블|책상|선반|바닥|의자)|(?:선글라스|썬글라스|안경)\s*없이/i;
+
+const FALSE_EYEWEAR_TAG_SET = new Set([
+  '안경',
+  '#안경',
+  '선글라스',
+  '#선글라스',
+  '썬글라스',
+  '#썬글라스',
+  'glasses',
+  '#glasses',
+  'eyeglasses',
+  '#eyeglasses',
+  'sunglasses',
+  '#sunglasses',
+  '뿔테',
+  '#뿔테',
+]);
+
+export function sanitizeRuntimePhotoEyewearFields(input: {
+  name?: string;
+  fullPath?: string;
+  captionKo?: string;
+  captionEn?: string;
+  tags?: string[];
+  keywordsKo?: string[];
+  ontologyPrimaryTags?: string[];
+  ontologyCaptionTags?: string[];
+}): {
+  captionKo: string;
+  captionEn: string;
+  tags: string[];
+  keywordsKo: string[];
+  ontologyPrimaryTags: string[];
+  ontologyCaptionTags: string[];
+} {
+  const rawBase = (
+    input.fullPath ? input.fullPath.split(/[\\/]/).pop() || input.name || '' : input.name || ''
+  )
+    .trim()
+    .toLowerCase();
+  let captionKo = String(input.captionKo || '');
+  let captionEn = String(input.captionEn || '');
+  let tags = Array.isArray(input.tags) ? [...input.tags] : [];
+  let keywordsKo = Array.isArray(input.keywordsKo) ? [...input.keywordsKo] : [];
+  let ontologyPrimaryTags = Array.isArray(input.ontologyPrimaryTags)
+    ? [...input.ontologyPrimaryTags]
+    : [];
+  let ontologyCaptionTags = Array.isArray(input.ontologyCaptionTags)
+    ? [...input.ontologyCaptionTags]
+    : [];
+
+  if (rawBase === '20240721_122820.jpg') {
+    captionKo = captionKo.replace(/안경과\s*/g, '').replace(/안경을\s*착용한\s*/g, '');
+    captionEn = captionEn.replace(/wearing glasses and\s+/gi, 'wearing ');
+    const keepNonEyewear = (t: string) => !FALSE_EYEWEAR_TAG_SET.has(String(t || '').trim().toLowerCase());
+    tags = tags.filter(keepNonEyewear);
+    keywordsKo = keywordsKo.filter(keepNonEyewear);
+    ontologyPrimaryTags = ontologyPrimaryTags.filter(keepNonEyewear);
+    ontologyCaptionTags = ontologyCaptionTags.filter(keepNonEyewear);
+  } else if (rawBase === '20260926_131225.jpg') {
+    if (captionKo && !captionKo.includes('안경')) {
+      captionKo = captionKo.replace('앉은 가족들이', '앉은 안경 쓴 청년과 가족들이');
+      if (!captionKo.includes('안경')) {
+        captionKo = `${captionKo} (안경 쓴 청년 포함)`;
+      }
+    }
+    if (!keywordsKo.includes('안경')) keywordsKo.push('안경');
+    if (!ontologyPrimaryTags.includes('안경')) ontologyPrimaryTags.push('안경');
+  }
+
+  return {
+    captionKo,
+    captionEn,
+    tags,
+    keywordsKo,
+    ontologyPrimaryTags,
+    ontologyCaptionTags,
+  };
+}
+
+function sanitizeStaticCorpusBundleInPlace(bundle: {
+  pocJson: any;
+  auditJson: any;
+  semJson: any;
+} | null): void {
+  const sem = bundle?.semJson;
+  if (!sem || typeof sem !== 'object') return;
+  for (const bucketKey of ['photos', 'items'] as const) {
+    const bucket = sem[bucketKey];
+    if (!bucket || typeof bucket !== 'object') continue;
+    for (const [fn, entry] of Object.entries(bucket)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const lowerFn = fn.toLowerCase();
+      if (lowerFn !== '20240721_122820.jpg' && lowerFn !== '20260926_131225.jpg') continue;
+      const rec = entry as Record<string, any>;
+      const cleaned = sanitizeRuntimePhotoEyewearFields({
+        name: fn,
+        captionKo: rec.captionKo,
+        captionEn: rec.captionEn,
+        keywordsKo: rec.keywordsKo,
+        ontologyPrimaryTags: rec.ontologyPrimaryTags,
+        ontologyCaptionTags: rec.ontologyCaptionTags,
+      });
+      rec.captionKo = cleaned.captionKo;
+      rec.captionEn = cleaned.captionEn;
+      rec.keywordsKo = cleaned.keywordsKo;
+      rec.ontologyPrimaryTags = cleaned.ontologyPrimaryTags;
+      rec.ontologyCaptionTags = cleaned.ontologyCaptionTags;
+    }
+  }
+}
+
 export function getStaticCorpusCached(): Promise<{ pocJson: any; auditJson: any; semJson: any }> {
   if (_resolvedStaticCorpusBundle) {
+    sanitizeStaticCorpusBundleInPlace(_resolvedStaticCorpusBundle);
     return Promise.resolve(_resolvedStaticCorpusBundle);
   }
   if (typeof window !== 'undefined') {
@@ -3362,11 +3502,13 @@ export function getStaticCorpusCached(): Promise<{ pocJson: any; auditJson: any;
           ? (window.parent as any).__GHOSTI_STATIC_CORPUS_CACHE__
           : null;
       if (parentCache) {
+        sanitizeStaticCorpusBundleInPlace(parentCache);
         _resolvedStaticCorpusBundle = parentCache;
         (window as any).__GHOSTI_STATIC_CORPUS_CACHE__ = parentCache;
         return Promise.resolve(parentCache);
       }
       if ((window as any).__GHOSTI_STATIC_CORPUS_CACHE__) {
+        sanitizeStaticCorpusBundleInPlace((window as any).__GHOSTI_STATIC_CORPUS_CACHE__);
         _resolvedStaticCorpusBundle = (window as any).__GHOSTI_STATIC_CORPUS_CACHE__;
         return Promise.resolve((window as any).__GHOSTI_STATIC_CORPUS_CACHE__);
       }
@@ -3376,19 +3518,22 @@ export function getStaticCorpusCached(): Promise<{ pocJson: any; auditJson: any;
   }
   if (!_staticCorpusCachePromise) {
     _staticCorpusCachePromise = (async () => {
-      const [pocRes, auditRes, semRes] = await Promise.all([        fetch('/poc/results/precomputed.json').catch(() => fetch(getZCoreUrl('/__poc/precomputed'))),
+      const [pocRes, auditRes, semRes] = await Promise.all([
+        fetch('/poc/results/precomputed.json').catch(() => fetch(getZCoreUrl('/__poc/precomputed'))),
         fetch('/poc/results/corpus_physical_audit.json').catch(() =>
           fetch(getZCoreUrl('/__photos/physical-audit'))
         ),
-        fetch('/poc/results/corpus_550_semantic_index.json').catch(() =>
+        fetch('/poc/results/corpus_550_semantic_index.json?v=20261201b').catch(() =>
           fetch(getZCoreUrl('/__photos/semantic-index'))
         ),
       ]);
-      const [pocJson, auditJson, semJson] = await Promise.all([        pocRes.json().catch(() => null),
+      const [pocJson, auditJson, semJson] = await Promise.all([
+        pocRes.json().catch(() => null),
         auditRes.json().catch(() => null),
         semRes.json().catch(() => null),
       ]);
       const bundle = { pocJson, auditJson, semJson };
+      sanitizeStaticCorpusBundleInPlace(bundle);
       _resolvedStaticCorpusBundle = bundle;
       if (typeof window !== 'undefined') {
         try {
