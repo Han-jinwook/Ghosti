@@ -88,7 +88,7 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 17:55 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **최종 갱신 일시**: 2026-12-01 18:41 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `얼굴인식키·검색직결`
 - **배포 버전 현황**:
@@ -99,7 +99,7 @@
 ## 최근 완료 내역 (2026-12-01 · 최근 5건 핵심 요약)
 1. **노션 카드 `429f9ffd-8099` (`[멀린님 기획 승인]` `1. 귀신비서` 중앙 4대 서브메뉴 개편 · `[🪪 나와 가족·지인 얼굴 인식키]` 통합 · 비서 대화 주제별 자동 탭 전환 · `[🔍 검색 결과 보기]` 독립 `귀신검색창` 인물 직결) 완결**
    - **원인**: ① 기존 `PassportRegistrationPanel.tsx`의 `[🔍 검색 결과 보기]`가 독립 `귀신검색창`을 띄우는 대신 본 탭을 `2. 귀신검색` 수련장(`GhostSearchTrainingPage`)으로 전환했고, 이후 `[귀신검색창 열기]`를 누르면 빈 질의로 열려 전체 파일이 노출되었으며 다른 메뉴 이동 시 비서 화면의 얼굴 확인 상태가 초기화됨, ② `내 얼굴 인식키`가 우측 상단 `[내 프로필]` 안에 숨겨져 있고 가족 확인은 채팅창 명령으로만 열려 찾기 어려웠음, ③ 독립 `귀신검색창`이 이미 떠 있을 때 입력창 포커스 가드로 인해 외부 `FOCUS_AND_QUERY` 텍스트 반영이 막힐 수 있었음.
-   - **해결**: ① `[내 프로필]` 모달 내 중복 진입 버튼을 제거(`GhostiHubInfraBridge.tsx`)하고 `1. 귀신비서` 좌·중앙 본문을 **`🛠️ PC 손보기`[PC 전용] · `🧹 사진 정리` · `🪪 나와 가족·지인 얼굴 인식키` · `🕰️ 복원 · 되돌리기` 4대 서브메뉴 탭**(`Stage1MinimalCarePreview.tsx`, `sessionStorage` 유지)으로 개편하여 채팅 입력 없이 탭 클릭 한 번으로 본인·가족·친구·지인 얼굴 인식키를 통합 확인·실명 수정·1인 독사진 추가·개별 `🗑` 삭제 지원, ② 우측 `귀신비서 Ghosti` 대화 주제에 맞춰 중앙 서브메뉴를 자동 전환(`routeSecretarySubTabByUtterance`), ③ 인물 옆 `[🔍 검색 결과 보기]` 클릭 시 `openRealGhostSearchWindowViaDaemon('large', name)` + `DesktopDashboard.tsx`/`Stage1MinimalSearchPreview.tsx` `FOCUS_AND_QUERY`(`ghosti_external_force_query` 콜드·웜 양쪽 지원)로 독립 `👻 귀신검색창`에 해당 인물의 사진만 즉시 표시하도록 직결 및 6대 전 레이어 문서(`AGENTS.md`, `기능명세.md`, `귀신같이_기획서.md`, `귀신같이_가치명세서.md`, `귀신비서_FAQ_원본.md`, `멀린_Z_코어_통합_아키텍처_명세서.md`, `README.md`) 100% In-Place 동기화 완료.
+   - **해결**: ① `[내 프로필]` 모달 내 중복 진입 버튼을 제거(`GhostiHubInfraBridge.tsx`)하고 `1. 귀신비서` 좌·중앙 본문을 **`🛠️ PC 손보기`[PC 전용] · `🧹 사진 정리` · `🪪 나와 가족·지인 얼굴 인식키` · `🕰️ 복원 · 되돌리기` 4대 서브메뉴 탭**(`Stage1MinimalCarePreview.tsx`, `sessionStorage` 유지)으로 개편하여 채팅 입력 없이 탭 클릭 한 번으로 본인·가족·친구·지인 얼굴 인식키를 통합 확인·실명 수정·1인 독사진 추가·개별 `🗑` 삭제 지원, ② 우측 `귀신비서 Ghosti` 대화 주제에 맞춰 중앙 서브메뉴를 자동 전환(`routeSecretarySubTabByUtterance`), ③ 인물 옆 `[🔍 검색 결과 보기]` 클릭 시 `openRealGhostSearchWindowViaDaemon('large', name)` + `DesktopDashboard.tsx`/`Stage1MinimalSearchPreview.tsx` `FOCUS_AND_QUERY`(`ghosti_external_force_query` 콜드·웜 양쪽 지원)로 독립 `👻 귀신검색창`에 해당 인물의 사진만 즉시 표시하도록 직결 및 6대 전 레이어 문서(`AGENTS.md`, `기능명세.md`, `귀신같이_기획서.md`, `귀신같이_가치명세서.md`, `귀신비서_FAQ_원본.md`, `멀린_Z_코어_통합_아키텍처_명세서.md`, `README.md`) 100% In-Place 동기화 완료. ④ 멀린님 지시에 따라 해당 카드(`429f9ffd-8099`)는 제목을 `🟢 [1귀신]`으로 변경 후 `[발견된 버그]`로 이관하고 `D:\Secretary\post_office\Ghosti1_Ghosti2_귀신비서4대서브메뉴및얼굴인식키통합_인계및노션카드추가요청_20261201_1836.md` 공문 및 `SESSION_HANDOVER_1.md` Todo로 `[1귀신]`에 공식 인계 완료.
 
 2. **노션 카드 `429f9ffd-806c` (`귀신검색창 예시 검색('바다 패러세일링') 및 '패러세일링' 검색 시 사진·영상 일부 누락 오류`) 5중 근본 해결 (`363c57b5`)**
    - `aiPhotoFaceEngine.ts` `isBeachQuery`에 `#해변·물놀이` 태그 및 해양 스포츠(`패러세일링`·`해양액티비티`) 반영 + `'패러세일링'`/`'바다'` 동의어 확장 및 주 시각 개념 고신뢰 적중(`>= 0.675`) 시 보조 배경 슬롯 완화(`0.535~0.54`)로 하늘 구도 패러세일링 사진·클립 전량 검출, `aiVideoEngine.ts` 선행 예열 `vid.thumbUrl` 1프레임 즉시 임베딩 및 `searchSlice.ts` 115건+ 전체 동영상 청크 보강 완료.
