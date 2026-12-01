@@ -12,19 +12,44 @@ export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']
 
 export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v15';
 
+let activeFaceAccountScopeOverride = '';
+
+export function setActiveFaceAccountScope(emailOrGuest: string): void {
+  const norm = String(emailOrGuest || '').trim().toLowerCase();
+  activeFaceAccountScopeOverride = norm && norm !== 'guest' ? norm : '__guest__';
+  invalidateOnDeviceFaceClusterMemoryCache();
+}
+
 export function resolveActiveFaceAccountScope(): string {
   if (typeof window === 'undefined') return '__guest__';
   try {
     const tok = (localStorage.getItem('merlin_session_token') || '').trim();
-    if (!tok) return '__guest__';
-    const email = (
+    if (!tok) {
+      return '__guest__';
+    }
+    if (activeFaceAccountScopeOverride && activeFaceAccountScopeOverride !== '__guest__') {
+      return activeFaceAccountScopeOverride;
+    }
+    const directEmail = (
       localStorage.getItem('ghosti_hub_user_email') ||
       localStorage.getItem('userEmail') ||
       ''
     )
       .trim()
       .toLowerCase();
-    return email || '__guest__';
+    if (directEmail) return directEmail;
+    const rawCached =
+      localStorage.getItem('merlin_hub_user') || localStorage.getItem('merlin_cached_user') || '';
+    if (rawCached) {
+      try {
+        const parsed = JSON.parse(rawCached) as { email?: string };
+        const cachedEmail = String(parsed?.email || '').trim().toLowerCase();
+        if (cachedEmail) return cachedEmail;
+      } catch {
+        /* ignore */
+      }
+    }
+    return '__guest__';
   } catch {
     return '__guest__';
   }

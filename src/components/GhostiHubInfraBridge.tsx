@@ -29,7 +29,9 @@ import { hasCompletedOrRunningConnectedInitApp } from '../store/slices/assistant
 import {
   invalidateOnDeviceFaceClusterMemoryCache,
   loadCachedOnDeviceFaceClusters,
+  setActiveFaceAccountScope,
 } from '../services/ai/onDeviceFacePassportEngine';
+import { PASSPORT_REG_STATE_EVENT } from '../services/passportRegistrationFlow';
 import { storeSharedRefs } from '../store/slices/storeSharedRefs';
 import { zCoreBridge } from '../services/zCoreBridge';
 import {
@@ -390,7 +392,9 @@ const GhostiHubGlobalModals: React.FC = () => {
         },
       };
     });
+    setActiveFaceAccountScope('__guest__');
     if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(PASSPORT_REG_STATE_EVENT));
       window.dispatchEvent(new CustomEvent('merlinSessionExpired'));
       window.dispatchEvent(new CustomEvent('ghosti_jump_to_secretary'));
       detachPendingLogoutWipe();
@@ -424,6 +428,14 @@ const GhostiHubGlobalModals: React.FC = () => {
       detachPendingLogoutWipe();
       clearGhostiLogoutLock();
       const cleanUserEmail = user.email.trim().toLowerCase();
+      // [얼굴 인식키 스코프 선행 고정]: 이후 loadCachedOnDeviceFaceClusters/loadPassportRegState 호출이
+      // 비동기 syncHubUserToLocalSupabase 완료 전에도 100% 정확한 현재 계정 이메일 스코프를 읽도록 동기 기록합니다.
+      try {
+        localStorage.setItem('ghosti_hub_user_email', cleanUserEmail);
+      } catch {
+        /* ignore */
+      }
+      setActiveFaceAccountScope(cleanUserEmail);
       const didTransitionFromGuest = !wasLoggedInRef.current;
       const didSwitchAccountDirectly = Boolean(
         lastAuthedEmailRef.current && lastAuthedEmailRef.current !== cleanUserEmail
@@ -479,13 +491,16 @@ const GhostiHubGlobalModals: React.FC = () => {
 
       if (isAccountTransition) {
         // [얼굴 인식키 계정별 완전 분리]: A➔B 계정 교대 로그인 시 이전 계정의 얼굴 인식키가 남지 않도록
-        // 메모리 캐시를 즉시 무효화하고 새 계정의 전용 스코프 캐시만 로드합니다.
+        // 현재 계정 이메일 스코프가 이미 고정된 상태에서 새 계정의 전용 캐시만 로드하고 UI에 즉시 알립니다.
         invalidateOnDeviceFaceClusterMemoryCache();
         const nextAccountFaceCache = loadCachedOnDeviceFaceClusters();
-        useSaySeeStore.setState({
-          faceClusters: nextAccountFaceCache.clusters,
-          latestCorpusYear: nextAccountFaceCache.latestCorpusYear,
-        });
+        if (didSwitchAccountDirectly || nextAccountFaceCache.clusters.length > 0) {
+          useSaySeeStore.setState({
+            faceClusters: nextAccountFaceCache.clusters,
+            latestCorpusYear: nextAccountFaceCache.latestCorpusYear,
+          });
+        }
+        window.dispatchEvent(new Event(PASSPORT_REG_STATE_EVENT));
         resetSharedMonsterChatToWelcome();
         // [4귀신 근본 수정] F5 새로고침 시 세션 복원(didTransitionFromGuest) 때마다 'ghosti_jump_to_secretary'를 쏘면
         // DesktopSidebarAndHeader가 현재 탭(업무 공유·귀신검색·사진 공유·내 기기 통합)을 무조건 귀신비서 탭으로 강제 이동시킴.
