@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.70"
+CORE_VERSION = "2.14.79"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -2051,31 +2051,49 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             cur_internal = cur_dir / "_internal"
             launch_exe: Path | None = None
 
-            # 1순위: 현재 폴더에서 Rename-Aside 즉시 교체 시도
+            # 1순위: 현재 폴더에서 원자적 Rename-Aside 즉시 교체 시도 (실패 시 100% 즉시 롤백하여 .exe 증발 원천 차단!)
+            zombie_int: Path | None = None
+            zombie_exe: Path | None = None
             try:
                 if is_onedir_update and cur_internal.exists():
-                    zombie_int = cur_dir / f"_internal.zombie_{ts_tag}"
-                    os.replace(cur_internal, zombie_int)
-                if current_exe.exists():
-                    zombie_exe = cur_dir / f"{current_exe.name}.zombie_{ts_tag}.tmp"
-                    os.replace(current_exe, zombie_exe)
+                    cand_z_int = cur_dir / f"_internal.zombie_{ts_tag}"
+                    os.replace(cur_internal, cand_z_int)
+                    zombie_int = cand_z_int
                 if is_onedir_update and extracted_internal.is_dir():
                     try:
                         os.replace(extracted_internal, cur_internal)
                     except OSError:
                         _shutil_u.copytree(extracted_internal, cur_internal, dirs_exist_ok=True)
+                if current_exe.exists():
+                    cand_z_exe = cur_dir / f"{current_exe.name}.zombie_{ts_tag}.tmp"
+                    os.replace(current_exe, cand_z_exe)
+                    zombie_exe = cand_z_exe
                 try:
                     os.replace(extracted_exe, current_exe)
                 except OSError:
                     _shutil_u.copy2(extracted_exe, current_exe)
                 if current_exe.exists() and (not is_onedir_update or cur_internal.is_dir()):
                     launch_exe = current_exe
-            except OSError:
+                else:
+                    raise OSError("Incomplete primary swap")
+            except Exception:
                 launch_exe = None
+                try:
+                    if zombie_exe is not None and zombie_exe.exists() and not current_exe.exists():
+                        os.replace(zombie_exe, current_exe)
+                except Exception:
+                    pass
+                try:
+                    if zombie_int is not None and zombie_int.exists():
+                        if cur_internal.exists():
+                            _shutil_u.rmtree(cur_internal, ignore_errors=True)
+                        os.replace(zombie_int, cur_internal)
+                except Exception:
+                    pass
 
             # 2순위: 실행 중인 프로세스가 _internal 폴더 핸들을 잡고 있어 폴더 rename이 거부된 경우,
             # 교대 정식 폴더(MerlinFamily <-> MerlinFamily_live)에 서명된 새 바이너리를 배치해 즉시 기동하고
-            # 기동 직후 _self_purge_legacy_conflicts()가 이전 폴더를 자동 철거합니다.
+            # 기동 직후 구 프로세스 종료 뒤 정식 폴더(MerlinFamily)로 무경합 동기화합니다.
             if launch_exe is None or not launch_exe.exists():
                 programs_root = cur_dir.parent
                 alt_dir_name = "MerlinFamily" if cur_dir.name.lower() != "merlinfamily" else "MerlinFamily_live"
@@ -2110,14 +2128,27 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             # 새 프로세스(--replace)를 띄우기 직전에 내 5199 포트 소켓부터 먼저 닫아 커널 좀비 포트 점유를 원천 차단!
             _release_active_http_server_socket()
             remove_win32_tray_icon()
-            subprocess.Popen(
-                [str(launch_exe), "--replace"],
-                cwd=str(launch_exe.parent),
-                env=clean_child_env,
-                creationflags=0x08000000 if sys.platform == "win32" else 0,
-                close_fds=True,
+            handover_ok = _spawn_detached_zcore_replacement(
+                launch_exe=launch_exe,
+                child_env=clean_child_env,
+                expected_ver=extracted_ver,
+                port=STANDARD_PORT,
             )
-            time.sleep(0.15)
+            if handover_ok:
+                os._exit(0)
+            # 만일 새 프로세스가 전혀 살아나지 못했다면 0개 프로세스 증발을 막기 위해 현행 정식 exe를 복구 기동 후 종료
+            fallback_exe = current_exe if current_exe.exists() else launch_exe
+            try:
+                subprocess.Popen(
+                    [str(fallback_exe), "--replace"],
+                    cwd=str(fallback_exe.parent),
+                    env=clean_child_env,
+                    creationflags=(0x08000000 | 0x00000008 | 0x00000200) if sys.platform == "win32" else 0,
+                    close_fds=True,
+                )
+                time.sleep(1.2)
+            except Exception:
+                pass
             os._exit(0)
         except Exception:
             _SELF_UPDATE_IN_PROGRESS = False
@@ -2129,6 +2160,147 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
         "currentVersion": CORE_VERSION,
         "targetVersion": target_version or "latest",
     }
+
+
+def _spawn_detached_zcore_replacement(
+    launch_exe: Path,
+    child_env: Dict[str, str],
+    expected_ver: str,
+    port: int = STANDARD_PORT,
+) -> bool:
+    """
+    [Job Object 동반사 원천 차단 + 포트 5199 헬스 핸드오버 확인]:
+    1) CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW 플래그로
+       부모 Job Object(KILL_ON_JOB_CLOSE)에서 완전히 분리된 자식 프로세스를 기동합니다.
+    2) 만약 부모 Job 정책이 breakaway를 거부(ERROR_ACCESS_DENIED)하면 Windows 작업 스케줄러 단발 실행(MerlinZCoreHandover)으로
+       독립 세션 기동을 보장하고, 그마저 불가한 환경에서만 일반 DETACHED_PROCESS로 폴백합니다.
+    3) 0.15초 맹목 종료 대신 새 프로세스가 살아 있고 5199 헬스 응답(또는 프로세스 안착)이 확인된 뒤에만 True를 반환합니다.
+    """
+    env_copy = dict(child_env)
+    my_pid = os.getpid()
+    env_copy["MERLIN_ZCORE_HANDOVER_FROM_PID"] = str(my_pid)
+
+    proc: subprocess.Popen | None = None
+    used_schtasks = False
+    _CREATE_NO_WINDOW = 0x08000000
+    _DETACHED_PROCESS = 0x00000008
+    _CREATE_NEW_PROCESS_GROUP = 0x00000200
+    _CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+    def _try_schtasks_launch() -> bool:
+        if sys.platform != "win32":
+            return False
+        try:
+            task_tr = f'"{launch_exe}" --replace'
+            c_res = subprocess.run(
+                [
+                    "schtasks",
+                    "/Create",
+                    "/TN",
+                    "MerlinZCoreHandover",
+                    "/TR",
+                    task_tr,
+                    "/SC",
+                    "ONCE",
+                    "/ST",
+                    "00:00",
+                    "/F",
+                ],
+                capture_output=True,
+                timeout=5,
+                creationflags=_CREATE_NO_WINDOW,
+            )
+            if c_res.returncode == 0:
+                r_res = subprocess.run(
+                    ["schtasks", "/Run", "/TN", "MerlinZCoreHandover"],
+                    capture_output=True,
+                    timeout=5,
+                    creationflags=_CREATE_NO_WINDOW,
+                )
+                return r_res.returncode == 0
+        except Exception:
+            pass
+        return False
+
+    def _cleanup_handover_task() -> None:
+        if sys.platform != "win32" or not used_schtasks:
+            return
+        try:
+            subprocess.run(
+                ["schtasks", "/Delete", "/TN", "MerlinZCoreHandover", "/F"],
+                capture_output=True,
+                timeout=3,
+                creationflags=_CREATE_NO_WINDOW,
+            )
+        except Exception:
+            pass
+
+    if sys.platform == "win32":
+        try:
+            proc = subprocess.Popen(
+                [str(launch_exe), "--replace"],
+                cwd=str(launch_exe.parent),
+                env=env_copy,
+                creationflags=_CREATE_NO_WINDOW | _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP | _CREATE_BREAKAWAY_FROM_JOB,
+                close_fds=True,
+            )
+        except OSError:
+            if _try_schtasks_launch():
+                used_schtasks = True
+            else:
+                proc = subprocess.Popen(
+                    [str(launch_exe), "--replace"],
+                    cwd=str(launch_exe.parent),
+                    env=env_copy,
+                    creationflags=_CREATE_NO_WINDOW | _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP,
+                    close_fds=True,
+                )
+    else:
+        proc = subprocess.Popen(
+            [str(launch_exe), "--replace"],
+            cwd=str(launch_exe.parent),
+            env=env_copy,
+            close_fds=True,
+            start_new_session=True,
+        )
+
+    for _ in range(40):
+        time.sleep(0.25)
+        if proc is not None and proc.poll() is not None and not used_schtasks:
+            if _try_schtasks_launch():
+                used_schtasks = True
+                proc = None
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/__merlin/health", timeout=0.45) as resp:
+                hdata = json.loads(resp.read().decode("utf-8", errors="replace"))
+                hver = str(hdata.get("version") or "").strip()
+                if hdata.get("ok") and (hver == expected_ver or _is_remote_version_newer(hver, CORE_VERSION)):
+                    _cleanup_handover_task()
+                    return True
+        except Exception:
+            pass
+
+    if proc is not None and proc.poll() is None:
+        _cleanup_handover_task()
+        return True
+
+    try:
+        import psutil
+
+        for p in psutil.process_iter(["pid", "name"]):
+            try:
+                pid = int(p.info.get("pid") or 0)
+                pname = str(p.info.get("name") or "").lower()
+                if pid > 4 and pid != my_pid and "merlin_z_core_setup" in pname:
+                    _cleanup_handover_task()
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    _cleanup_handover_task()
+    return False
 
 
 def _is_remote_version_newer(remote_ver: str, local_ver: str) -> bool:
@@ -2223,6 +2395,12 @@ def _collect_protected_self_pids() -> set[int]:
     """자기 자신 및 PyInstaller onefile 부모 부트스트래퍼 PID 체인을 보호 목록으로 수집합니다."""
     protected: set[int] = {os.getpid()}
     try:
+        handover_ppid = int(os.environ.get("MERLIN_ZCORE_HANDOVER_FROM_PID") or 0)
+        if handover_ppid > 4:
+            protected.add(handover_ppid)
+    except Exception:
+        pass
+    try:
         ppid = os.getppid()
         if ppid and ppid > 4:
             protected.add(int(ppid))
@@ -2249,6 +2427,7 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
     safe_targets: set[int] = set()
     procs_to_wait = []
 
+    psutil_expanded = False
     try:
         import psutil
 
@@ -2260,7 +2439,7 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
                 pname = (p.name() or "").lower()
                 if "sensetalk_engine" in pname:
                     continue
-                # 자식 프로세스 트리까지 모두 수집
+                # 자식 프로세스 트리까지 모두 수집 (protected_pids에 속한 새 교체 프로세스는 엄격히 보호!)
                 for child in p.children(recursive=True):
                     if child.pid > 4 and child.pid not in protected_pids:
                         cname = (child.name() or "").lower()
@@ -2271,14 +2450,16 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
                 procs_to_wait.append(p)
             except Exception:
                 safe_targets.add(int(pid))
+        psutil_expanded = True
     except Exception:
         safe_targets = {p for p in target_pids if p > 4 and p not in protected_pids}
 
     for pid in sorted(safe_targets):
         if sys.platform == "win32":
             try:
+                tk_cmd = ["taskkill", "/F", "/PID", str(pid)] if psutil_expanded else ["taskkill", "/F", "/T", "/PID", str(pid)]
                 subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(pid)],
+                    tk_cmd,
                     capture_output=True,
                     timeout=3,
                     creationflags=0x08000000,
@@ -2368,23 +2549,59 @@ def _self_purge_legacy_conflicts() -> None:
     if legacy_pids:
         _kill_pids_tree_and_wait(legacy_pids, protected, timeout_sec=2.5)
 
-    # 2) 정식 설치 폴더 및 임시 업데이트 폴더 내 이전 버전 잔재(_bak_dir, _staging_dir, *.zombie_*, *.old.*, *.bak.*, *.staging.*) 일반화 청소
+    # 2) 정식 설치 폴더 무결성 복구 및 이전 버전 잔재(_bak_dir, _staging_dir, _internal.staging, *.zombie_*, *.tmp) 무경합 청소
     try:
-        if canonical_dir.is_dir():
-            for item in canonical_dir.iterdir():
-                iname = item.name.lower()
-                if (
-                    iname in ("_bak_dir", "_staging_dir", "_internal.staging")
-                    or ".zombie_" in iname
-                    or iname.endswith((".old.exe", ".bak.exe", ".staging.exe", ".staging.zip", ".tmp"))
-                ):
-                    try:
-                        if item.is_dir():
-                            _sh_clean.rmtree(item, ignore_errors=True)
-                        else:
-                            item.unlink(missing_ok=True)
-                    except Exception:
-                        pass
+        try:
+            subprocess.run(
+                ["schtasks", "/Delete", "/TN", "MerlinZCoreHandover", "/F"],
+                capture_output=True,
+                timeout=3,
+                creationflags=0x08000000,
+            )
+        except Exception:
+            pass
+
+        programs_parent = canonical_dir.parent
+        active_exe_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else canonical_dir
+        active_dir_norm = os.path.normcase(str(active_exe_dir))
+        canonical_dir_norm = os.path.normcase(str(canonical_dir.resolve())) if canonical_dir.exists() else os.path.normcase(str(canonical_dir))
+
+        # 교대 폴더(MerlinFamily_live)에서 기동되었거나 정식 폴더(MerlinFamily)에 exe가 비어 있는 경우,
+        # 구 프로세스 종료 직후 INSTALL_SYNC_LOCK 보호 하에 정식 폴더(MerlinFamily)를 먼저 완전 동기화·복구합니다!
+        if getattr(sys, "frozen", False) and (
+            active_dir_norm != canonical_dir_norm or not (canonical_dir / "Merlin_Z_Core_Setup.exe").exists()
+        ):
+            try:
+                w32.set_autostart_enabled(True)
+            except Exception:
+                pass
+
+        with w32.INSTALL_SYNC_LOCK:
+            if canonical_dir.is_dir():
+                canonical_main_exe = canonical_dir / "Merlin_Z_Core_Setup.exe"
+                # 만일 이전 장애로 정식 exe가 비어 있고 .zombie_*.tmp만 남아 있다면 삭제 전 원복 시도
+                if not canonical_main_exe.exists():
+                    zombies = sorted(canonical_dir.glob("Merlin_Z_Core_Setup.exe.zombie_*"), reverse=True)
+                    if zombies:
+                        try:
+                            os.replace(zombies[0], canonical_main_exe)
+                        except Exception:
+                            pass
+                for item in canonical_dir.iterdir():
+                    iname = item.name.lower()
+                    if (
+                        iname in ("_bak_dir", "_staging_dir", "_internal.staging")
+                        or ".zombie_" in iname
+                        or iname.endswith((".old.exe", ".bak.exe", ".staging.exe", ".staging.zip", ".tmp"))
+                    ):
+                        try:
+                            if item.is_dir():
+                                _sh_clean.rmtree(item, ignore_errors=True)
+                            else:
+                                item.unlink(missing_ok=True)
+                        except Exception:
+                            pass
+
         legacy_merlin_exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Merlin" / "Merlin_Z_Core_Setup.exe"
         if legacy_merlin_exe.exists():
             legacy_merlin_exe.unlink(missing_ok=True)
@@ -2392,10 +2609,8 @@ def _self_purge_legacy_conflicts() -> None:
         if upd_tmp_dir.is_dir():
             _sh_clean.rmtree(upd_tmp_dir, ignore_errors=True)
 
-        # 2-A) %LOCALAPPDATA%\Programs 내 버려진 헌 집(MerlinFamily.old_*, MerlinFamily_v2, MerlinFamily_live_* 등) 자동 철거
-        programs_parent = canonical_dir.parent
-        active_exe_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else canonical_dir
-        active_dir_norm = os.path.normcase(str(active_exe_dir))
+        # 2-A) %LOCALAPPDATA%\Programs 내 버려진 헌 집(MerlinFamily.old_*, MerlinFamily_v2, MerlinFamily_live 등) 자동 철거
+        # 🚨 절대 원칙: 정식 영구 경로(canonical_dir = Programs\MerlinFamily)와 현재 실행 폴더(active_exe_dir)는 절대 철거 대상에 넣지 않음!
         if programs_parent.is_dir():
             for sib in programs_parent.iterdir():
                 if not sib.is_dir():
@@ -2404,9 +2619,8 @@ def _self_purge_legacy_conflicts() -> None:
                 if not sname_low.startswith("merlinfamily"):
                     continue
                 sib_norm = os.path.normcase(str(sib.resolve()))
-                if sib_norm == active_dir_norm:
+                if sib_norm == active_dir_norm or sib_norm == canonical_dir_norm:
                     continue
-                # 현재 실행 중인 폴더가 아닌 모든 이전/백업 MerlinFamily* 폴더는 구버전 exe를 먼저 무력화 후 폴더 전체 철거
                 try:
                     for old_exe in sib.glob("*.exe"):
                         try:

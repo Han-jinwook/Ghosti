@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.70"
+CORE_VERSION = "2.14.79"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -2040,19 +2040,44 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             cur_internal = cur_dir / "_internal"
             launch_exe: Path | None = None
 
+            zombie_int: Path | None = None
+            zombie_exe: Path | None = None
             try:
                 if is_onedir_update and cur_internal.exists():
-                    zombie_int = cur_dir / f"_internal.zombie_{ts_tag}"
-                    os.replace(cur_internal, zombie_int)
-                if current_exe.exists():
-                    zombie_exe = cur_dir / f"{current_exe.name}.zombie_{ts_tag}.tmp"
-                    os.replace(current_exe, zombie_exe)
+                    cand_z_int = cur_dir / f"_internal.zombie_{ts_tag}"
+                    os.replace(cur_internal, cand_z_int)
+                    zombie_int = cand_z_int
                 if is_onedir_update and extracted_internal.is_dir():
-                    os.replace(extracted_internal, cur_internal)
-                os.replace(extracted_exe, current_exe)
-                launch_exe = current_exe
-            except OSError:
+                    try:
+                        os.replace(extracted_internal, cur_internal)
+                    except OSError:
+                        _shutil_u.copytree(extracted_internal, cur_internal, dirs_exist_ok=True)
+                if current_exe.exists():
+                    cand_z_exe = cur_dir / f"{current_exe.name}.zombie_{ts_tag}.tmp"
+                    os.replace(current_exe, cand_z_exe)
+                    zombie_exe = cand_z_exe
+                try:
+                    os.replace(extracted_exe, current_exe)
+                except OSError:
+                    _shutil_u.copy2(extracted_exe, current_exe)
+                if current_exe.exists() and (not is_onedir_update or cur_internal.is_dir()):
+                    launch_exe = current_exe
+                else:
+                    raise OSError("Incomplete primary swap")
+            except Exception:
                 launch_exe = None
+                try:
+                    if zombie_exe is not None and zombie_exe.exists() and not current_exe.exists():
+                        os.replace(zombie_exe, current_exe)
+                except Exception:
+                    pass
+                try:
+                    if zombie_int is not None and zombie_int.exists():
+                        if cur_internal.exists():
+                            _shutil_u.rmtree(cur_internal, ignore_errors=True)
+                        os.replace(zombie_int, cur_internal)
+                except Exception:
+                    pass
 
             if launch_exe is None or not launch_exe.exists():
                 programs_root = cur_dir.parent
@@ -2087,14 +2112,26 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 pass
             _release_active_http_server_socket()
             remove_win32_tray_icon()
-            subprocess.Popen(
-                [str(launch_exe), "--replace"],
-                cwd=str(launch_exe.parent),
-                env=clean_child_env,
-                creationflags=0x08000000 if sys.platform == "win32" else 0,
-                close_fds=True,
+            handover_ok = _spawn_detached_zcore_replacement(
+                launch_exe=launch_exe,
+                child_env=clean_child_env,
+                expected_ver=extracted_ver,
+                port=STANDARD_PORT,
             )
-            time.sleep(0.15)
+            if handover_ok:
+                os._exit(0)
+            fallback_exe = current_exe if current_exe.exists() else launch_exe
+            try:
+                subprocess.Popen(
+                    [str(fallback_exe), "--replace"],
+                    cwd=str(fallback_exe.parent),
+                    env=clean_child_env,
+                    creationflags=(0x08000000 | 0x00000008 | 0x00000200) if sys.platform == "win32" else 0,
+                    close_fds=True,
+                )
+                time.sleep(1.2)
+            except Exception:
+                pass
             os._exit(0)
         except Exception:
             _SELF_UPDATE_IN_PROGRESS = False
@@ -2106,6 +2143,139 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
         "currentVersion": CORE_VERSION,
         "targetVersion": target_version or "latest",
     }
+
+
+def _spawn_detached_zcore_replacement(
+    launch_exe: Path,
+    child_env: Dict[str, str],
+    expected_ver: str,
+    port: int = STANDARD_PORT,
+) -> bool:
+    env_copy = dict(child_env)
+    my_pid = os.getpid()
+    env_copy["MERLIN_ZCORE_HANDOVER_FROM_PID"] = str(my_pid)
+
+    proc: subprocess.Popen | None = None
+    used_schtasks = False
+    _CREATE_NO_WINDOW = 0x08000000
+    _DETACHED_PROCESS = 0x00000008
+    _CREATE_NEW_PROCESS_GROUP = 0x00000200
+    _CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+    def _try_schtasks_launch() -> bool:
+        if sys.platform != "win32":
+            return False
+        try:
+            task_tr = f'"{launch_exe}" --replace'
+            c_res = subprocess.run(
+                [
+                    "schtasks",
+                    "/Create",
+                    "/TN",
+                    "MerlinZCoreHandover",
+                    "/TR",
+                    task_tr,
+                    "/SC",
+                    "ONCE",
+                    "/ST",
+                    "00:00",
+                    "/F",
+                ],
+                capture_output=True,
+                timeout=5,
+                creationflags=_CREATE_NO_WINDOW,
+            )
+            if c_res.returncode == 0:
+                r_res = subprocess.run(
+                    ["schtasks", "/Run", "/TN", "MerlinZCoreHandover"],
+                    capture_output=True,
+                    timeout=5,
+                    creationflags=_CREATE_NO_WINDOW,
+                )
+                return r_res.returncode == 0
+        except Exception:
+            pass
+        return False
+
+    def _cleanup_handover_task() -> None:
+        if sys.platform != "win32" or not used_schtasks:
+            return
+        try:
+            subprocess.run(
+                ["schtasks", "/Delete", "/TN", "MerlinZCoreHandover", "/F"],
+                capture_output=True,
+                timeout=3,
+                creationflags=_CREATE_NO_WINDOW,
+            )
+        except Exception:
+            pass
+
+    if sys.platform == "win32":
+        try:
+            proc = subprocess.Popen(
+                [str(launch_exe), "--replace"],
+                cwd=str(launch_exe.parent),
+                env=env_copy,
+                creationflags=_CREATE_NO_WINDOW | _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP | _CREATE_BREAKAWAY_FROM_JOB,
+                close_fds=True,
+            )
+        except OSError:
+            if _try_schtasks_launch():
+                used_schtasks = True
+            else:
+                proc = subprocess.Popen(
+                    [str(launch_exe), "--replace"],
+                    cwd=str(launch_exe.parent),
+                    env=env_copy,
+                    creationflags=_CREATE_NO_WINDOW | _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP,
+                    close_fds=True,
+                )
+    else:
+        proc = subprocess.Popen(
+            [str(launch_exe), "--replace"],
+            cwd=str(launch_exe.parent),
+            env=env_copy,
+            close_fds=True,
+            start_new_session=True,
+        )
+
+    for _ in range(40):
+        time.sleep(0.25)
+        if proc is not None and proc.poll() is not None and not used_schtasks:
+            if _try_schtasks_launch():
+                used_schtasks = True
+                proc = None
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/__merlin/health", timeout=0.45) as resp:
+                hdata = json.loads(resp.read().decode("utf-8", errors="replace"))
+                hver = str(hdata.get("version") or "").strip()
+                if hdata.get("ok") and (hver == expected_ver or _is_remote_version_newer(hver, CORE_VERSION)):
+                    _cleanup_handover_task()
+                    return True
+        except Exception:
+            pass
+
+    if proc is not None and proc.poll() is None:
+        _cleanup_handover_task()
+        return True
+
+    try:
+        import psutil
+
+        for p in psutil.process_iter(["pid", "name"]):
+            try:
+                pid = int(p.info.get("pid") or 0)
+                pname = str(p.info.get("name") or "").lower()
+                if pid > 4 and pid != my_pid and "merlin_z_core_setup" in pname:
+                    _cleanup_handover_task()
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    _cleanup_handover_task()
+    return False
 
 
 def _is_remote_version_newer(remote_ver: str, local_ver: str) -> bool:
@@ -2154,6 +2324,12 @@ def _collect_protected_self_pids() -> set[int]:
     """자기 자신 및 PyInstaller onefile 부모 부트스트래퍼 PID 체인을 보호 목록으로 수집합니다."""
     protected: set[int] = {os.getpid()}
     try:
+        handover_ppid = int(os.environ.get("MERLIN_ZCORE_HANDOVER_FROM_PID") or 0)
+        if handover_ppid > 4:
+            protected.add(handover_ppid)
+    except Exception:
+        pass
+    try:
         ppid = os.getppid()
         if ppid and ppid > 4:
             protected.add(int(ppid))
@@ -2180,6 +2356,7 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
     safe_targets: set[int] = set()
     procs_to_wait = []
 
+    psutil_expanded = False
     try:
         import psutil
 
@@ -2191,7 +2368,6 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
                 pname = (p.name() or "").lower()
                 if "sensetalk_engine" in pname:
                     continue
-                # 자식 프로세스 트리까지 모두 수집
                 for child in p.children(recursive=True):
                     if child.pid > 4 and child.pid not in protected_pids:
                         cname = (child.name() or "").lower()
@@ -2202,14 +2378,16 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
                 procs_to_wait.append(p)
             except Exception:
                 safe_targets.add(int(pid))
+        psutil_expanded = True
     except Exception:
         safe_targets = {p for p in target_pids if p > 4 and p not in protected_pids}
 
     for pid in sorted(safe_targets):
         if sys.platform == "win32":
             try:
+                tk_cmd = ["taskkill", "/F", "/PID", str(pid)] if psutil_expanded else ["taskkill", "/F", "/T", "/PID", str(pid)]
                 subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(pid)],
+                    tk_cmd,
                     capture_output=True,
                     timeout=3,
                     creationflags=0x08000000,

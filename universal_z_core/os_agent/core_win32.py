@@ -18,6 +18,7 @@ import ctypes
 import io
 import os
 import sys
+import threading
 import time
 from ctypes import wintypes
 from typing import Optional
@@ -53,6 +54,7 @@ GMEM_MOVEABLE = 0x0002
 
 AUTOSTART_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 AUTOSTART_VALUE_NAME = "MerlinZCoreDaemon"
+INSTALL_SYNC_LOCK = threading.Lock()
 
 
 def get_persistent_zcore_exe_path() -> str:
@@ -95,38 +97,67 @@ def ensure_persistent_frozen_install() -> str:
                 except Exception:
                     need_copy = True
             if need_copy:
-                if has_onedir_internal:
+                with INSTALL_SYNC_LOCK:
                     staging_internal = os.path.join(target_dir, "_internal.staging")
-                    if os.path.exists(staging_internal):
-                        shutil.rmtree(staging_internal, ignore_errors=True)
-                    shutil.copytree(cur_internal, staging_internal, dirs_exist_ok=True)
-                    if os.path.exists(dst_internal):
-                        zombie_int = os.path.join(target_dir, f"_internal.zombie_{int(time.time())}")
+                    tmp_exe = target_exe + ".tmp"
+                    zombie_int: Optional[str] = None
+                    zombie_exe: Optional[str] = None
+                    try:
+                        if has_onedir_internal:
+                            if os.path.exists(staging_internal):
+                                shutil.rmtree(staging_internal, ignore_errors=True)
+                            shutil.copytree(cur_internal, staging_internal, dirs_exist_ok=True)
+                            if os.path.exists(dst_internal):
+                                cand_z_int = os.path.join(target_dir, f"_internal.zombie_{int(time.time())}")
+                                try:
+                                    os.replace(dst_internal, cand_z_int)
+                                    zombie_int = cand_z_int
+                                except OSError:
+                                    pass
+                            try:
+                                if not os.path.exists(dst_internal):
+                                    os.replace(staging_internal, dst_internal)
+                                else:
+                                    shutil.copytree(staging_internal, dst_internal, dirs_exist_ok=True)
+                            except OSError:
+                                if zombie_int and os.path.exists(zombie_int) and not os.path.exists(dst_internal):
+                                    try:
+                                        os.replace(zombie_int, dst_internal)
+                                    except OSError:
+                                        pass
+                                raise
+                        shutil.copy2(cur_exe, tmp_exe)
                         try:
-                            os.replace(dst_internal, zombie_int)
+                            os.replace(tmp_exe, target_exe)
+                        except OSError:
+                            try:
+                                cand_z_exe = f"{target_exe}.zombie_{int(time.time())}.tmp"
+                                if os.path.exists(target_exe):
+                                    os.replace(target_exe, cand_z_exe)
+                                    zombie_exe = cand_z_exe
+                                os.replace(tmp_exe, target_exe)
+                            except OSError:
+                                if zombie_exe and os.path.exists(zombie_exe) and not os.path.exists(target_exe):
+                                    try:
+                                        os.replace(zombie_exe, target_exe)
+                                    except OSError:
+                                        pass
+                                raise
+                        if zombie_int and os.path.exists(zombie_int):
                             shutil.rmtree(zombie_int, ignore_errors=True)
-                        except OSError:
-                            shutil.rmtree(dst_internal, ignore_errors=True)
-                    try:
-                        os.replace(staging_internal, dst_internal)
-                    except OSError:
-                        shutil.copytree(staging_internal, dst_internal, dirs_exist_ok=True)
-                        shutil.rmtree(staging_internal, ignore_errors=True)
-                tmp_exe = target_exe + ".tmp"
-                shutil.copy2(cur_exe, tmp_exe)
-                try:
-                    os.replace(tmp_exe, target_exe)
-                except OSError:
-                    try:
-                        # target_exe가 잠겨 있으면 옆으로 치운 뒤 교체 시도
-                        zombie_exe = f"{target_exe}.zombie_{int(time.time())}.tmp"
-                        os.replace(target_exe, zombie_exe)
-                        os.replace(tmp_exe, target_exe)
-                    except OSError:
-                        try:
-                            os.remove(tmp_exe)
-                        except OSError:
-                            pass
+                        if zombie_exe and os.path.exists(zombie_exe):
+                            try:
+                                os.remove(zombie_exe)
+                            except OSError:
+                                pass
+                    finally:
+                        if os.path.exists(staging_internal):
+                            shutil.rmtree(staging_internal, ignore_errors=True)
+                        if os.path.exists(tmp_exe):
+                            try:
+                                os.remove(tmp_exe)
+                            except OSError:
+                                pass
     except Exception:
         pass
 
