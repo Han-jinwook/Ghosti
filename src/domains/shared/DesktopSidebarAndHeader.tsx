@@ -751,7 +751,6 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
     !isSharedPhotoLoungeHeader ||
     searchResults.length > 0 ||
     Boolean(activeJoinedRoomMeta) ||
-    Boolean(activeSharedRoomId) ||
     isGuestPreviewMode ||
     desktopTab !== 'dashboard' ||
     Object.keys(sharedRoomSoftDeletedMap || {}).some(
@@ -919,10 +918,12 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                       type="button"
                       data-create-shared-room={activeLoungeType}
                       onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                      className={`px-3.5 py-1.5 rounded-xl text-[12.5px] font-bold border transition-all shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-2 active:scale-[0.98] ${activeTheme.createBtn}`}
+                      className={`px-3.5 py-1.5 rounded-xl text-[12.5px] font-extrabold transition-all shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-2 active:scale-[0.98] ${activeTheme.createBtn}`}
                     >
                       <span>{activeTheme.createLabel}</span>
-                      <span className="w-4.5 h-4.5 rounded-full bg-white/20 flex items-center justify-center text-[13px] font-extrabold leading-none">
+                      <span
+                        className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[13px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
+                      >
                         +
                       </span>
                     </button>

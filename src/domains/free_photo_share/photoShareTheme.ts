@@ -7,6 +7,7 @@ export interface PhotoShareTheme {
   sidebarActiveUnderline: string;
   sidebarActiveDot: string;
   createBtn: string;
+  createBtnPlusBadge: string;
   activeTab: string;
   mobileActivePill: string;
 }
@@ -19,9 +20,10 @@ export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
     sidebarActiveUnderline: 'border-b-[2.5px] border-teal-600 pb-0.5',
     sidebarActiveDot: 'bg-teal-600 ring-2 ring-teal-600/20',
     createBtn:
-      'bg-gradient-to-b from-teal-500 to-teal-700 hover:from-teal-600 hover:to-teal-800 text-white border-teal-700 shadow-[0_3px_10px_rgba(13,148,136,0.28)]',
-    activeTab: 'bg-teal-600 text-white border-teal-700 font-semibold',
-    mobileActivePill: 'bg-teal-600 border-teal-600 text-white font-semibold',
+      'bg-white hover:bg-teal-50 text-teal-700 border-[1.5px] border-teal-500 hover:border-teal-600 shadow-2xs',
+    createBtnPlusBadge: 'bg-teal-50 text-teal-700 border border-teal-200',
+    activeTab: 'bg-white text-teal-700 border-[1.5px] border-teal-500 font-extrabold shadow-2xs',
+    mobileActivePill: 'bg-white border-[1.5px] border-teal-500 text-teal-700 font-extrabold',
   },
   club: {
     id: 'club',
@@ -30,9 +32,10 @@ export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
     sidebarActiveUnderline: 'border-b-[2.5px] border-blue-600 pb-0.5',
     sidebarActiveDot: 'bg-blue-600 ring-2 ring-blue-600/20',
     createBtn:
-      'bg-gradient-to-b from-blue-500 to-blue-700 hover:from-blue-600 hover:to-blue-800 text-white border-blue-700 shadow-[0_3px_10px_rgba(37,99,235,0.28)]',
-    activeTab: 'bg-blue-600 text-white border-blue-700 font-semibold',
-    mobileActivePill: 'bg-blue-600 border-blue-600 text-white font-semibold',
+      'bg-white hover:bg-blue-50 text-blue-700 border-[1.5px] border-blue-500 hover:border-blue-600 shadow-2xs',
+    createBtnPlusBadge: 'bg-blue-50 text-blue-700 border border-blue-200',
+    activeTab: 'bg-white text-blue-700 border-[1.5px] border-blue-500 font-extrabold shadow-2xs',
+    mobileActivePill: 'bg-white border-[1.5px] border-blue-500 text-blue-700 font-extrabold',
   },
   student: {
     id: 'student',
@@ -41,9 +44,10 @@ export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
     sidebarActiveUnderline: 'border-b-[2.5px] border-violet-600 pb-0.5',
     sidebarActiveDot: 'bg-violet-600 ring-2 ring-violet-600/20',
     createBtn:
-      'bg-gradient-to-b from-violet-500 to-violet-700 hover:from-violet-600 hover:to-violet-800 text-white border-violet-700 shadow-[0_3px_10px_rgba(124,58,237,0.28)]',
-    activeTab: 'bg-violet-600 text-white border-violet-700 font-semibold',
-    mobileActivePill: 'bg-violet-600 border-violet-600 text-white font-semibold',
+      'bg-white hover:bg-violet-50 text-violet-700 border-[1.5px] border-violet-500 hover:border-violet-600 shadow-2xs',
+    createBtnPlusBadge: 'bg-violet-50 text-violet-700 border border-violet-200',
+    activeTab: 'bg-white text-violet-700 border-[1.5px] border-violet-500 font-extrabold shadow-2xs',
+    mobileActivePill: 'bg-white border-[1.5px] border-violet-500 text-violet-700 font-extrabold',
   },
 };
 

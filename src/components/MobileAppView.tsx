@@ -792,7 +792,6 @@ export const MobileAppView: React.FC = () => {
                     activeLoungeType === 'student') && (
                     <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                       {!activeJoinedRoomMeta &&
-                      !activeSharedRoomId &&
                       !isGuestPreviewMode &&
                       searchResults.length === 0 ? (() => {
                         const activeTheme = getPhotoShareTheme(activeLoungeType);
@@ -801,10 +800,12 @@ export const MobileAppView: React.FC = () => {
                             type="button"
                             data-create-shared-room={activeLoungeType}
                             onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                            className={`px-3 py-1 rounded-lg border text-[11.5px] font-bold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
+                            className={`px-3 py-1 rounded-lg text-[11.5px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
                           >
                             <span>{activeTheme.createLabel}</span>
-                            <span className="w-4 h-4 rounded-full bg-white/20 flex items-center justify-center text-[12px] font-extrabold leading-none">
+                            <span
+                              className={`w-4 h-4 rounded-full flex items-center justify-center text-[12px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
+                            >
                               +
                             </span>
                           </button>
@@ -962,7 +963,6 @@ export const MobileAppView: React.FC = () => {
                   activeLoungeType === 'club' ||
                   activeLoungeType === 'student') && (
                   !activeJoinedRoomMeta &&
-                  !activeSharedRoomId &&
                   !isGuestPreviewMode &&
                   searchResults.length === 0 ? (() => {
                     const activeTheme = getPhotoShareTheme(activeLoungeType);
@@ -972,10 +972,12 @@ export const MobileAppView: React.FC = () => {
                           type="button"
                           data-create-shared-room={activeLoungeType}
                           onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                          className={`px-2.5 py-0.5 rounded-lg border text-[10.5px] font-bold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
+                          className={`px-2.5 py-0.5 rounded-lg text-[10.5px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
                         >
                           <span>{activeTheme.createLabel}</span>
-                          <span className="w-3.5 h-3.5 rounded-full bg-white/20 flex items-center justify-center text-[11px] font-extrabold leading-none">
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[11px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
+                          >
                             +
                           </span>
                         </button>
