@@ -27,7 +27,7 @@ const PERSONAL_BENEFITS: string[] = [
 
 const WORK_SOHO_BENEFITS: string[] = [
   '5인 이하 팀원 무료 · 윈도우 탐색기 S: 공용 드라이브 연결',
-  '엑셀·한글·PDF·워드 본문 검색 및 열람 중 표시',
+  '엑셀·한글·PDF·워드 본문 검색 및 동시 편집 충돌 방지',
   '예비 백업 서버 연결 및 퇴근 시간 절전 모드 지원',
 ];
 
