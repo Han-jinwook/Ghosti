@@ -3483,11 +3483,57 @@ export async function startSilentRealMediaVisionIndexing(params: {
       0,
       totalTrackCount - unindexedCandidates.length - allUnindexedLocalVids.length
     );
+    const extractDriveLabel = (rawPath?: string): string | null => {
+      const m = String(rawPath || '').trim().match(/^([A-Za-z]:)[\\/]/);
+      return m ? m[1].toUpperCase() : null;
+    };
+    const extractDriveTopFolder = (rawPath?: string): string => {
+      const clean = String(rawPath || '').trim().replace(/\//g, '\\');
+      const m = clean.match(/^([A-Za-z]:)\\(.+)$/);
+      if (!m) return '';
+      const drive = m[1].toUpperCase();
+      const parts = m[2].split('\\').filter(Boolean);
+      if (parts.length <= 1) return `${drive}\\`;
+      // 파일명(마지막 세그먼트)을 제외한 폴더 경로만 사용
+      const dirParts = parts.slice(0, -1);
+      if (
+        dirParts.length >= 3 &&
+        /^users$/i.test(dirParts[0])
+      ) {
+        return `${drive}\\${dirParts[2]}`;
+      }
+      return `${drive}\\${dirParts[0]}`;
+    };
+
+    const driveSet = new Set<string>();
+    for (const p of params.photos) {
+      if (p.quarantined || p.cloudOnly) continue;
+      const d = extractDriveLabel(p.fullPath);
+      if (d) driveSet.add(d);
+    }
+    for (const v of params.videos) {
+      if (v.isAllBlack) continue;
+      const d = extractDriveLabel(v.fullPath);
+      if (d) driveSet.add(d);
+    }
+    const targetDrives = Array.from(driveSet).sort();
+
     let cumulativeUnits = trulyDoneAtStart;
     let highestReportedDone = Math.min(totalTrackCount - 1, Math.floor(cumulativeUnits));
     let progressBarActivated = true;
+    let lastMediaKind: 'photo' | 'video' | null =
+      localVids.length > 0 ? 'video' : unindexedPhotos.length > 0 ? 'photo' : null;
+    let lastTopFolder =
+      localVids.length > 0
+        ? extractDriveTopFolder(localVids[0]?.fullPath)
+        : extractDriveTopFolder(unindexedPhotos[0]?.fullPath);
 
-    const emitMonotonicProgress = () => {
+    const emitMonotonicProgress = (meta?: {
+      currentMediaKind?: 'photo' | 'video' | null;
+      currentTopFolder?: string;
+    }) => {
+      if (meta?.currentMediaKind !== undefined) lastMediaKind = meta.currentMediaKind;
+      if (meta?.currentTopFolder !== undefined) lastTopFolder = meta.currentTopFolder;
       const nextDone = Math.max(
         highestReportedDone,
         Math.min(totalTrackCount - 1, Math.floor(cumulativeUnits))
@@ -3498,6 +3544,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
           active: true,
           processedCount: nextDone,
           totalCount: totalTrackCount,
+          targetDrives,
+          currentMediaKind: lastMediaKind,
+          currentTopFolder: lastTopFolder,
         });
       }
     };
@@ -3535,6 +3584,10 @@ export async function startSilentRealMediaVisionIndexing(params: {
       const vidItem = localVids[i];
       const vKey = `${vidItem.videoFileName || String(vidItem.id || '')}|${vidItem.sizeMB || 0}`;
       attemptedSessionVideoKeys.add(vKey);
+      emitMonotonicProgress({
+        currentMediaKind: 'video',
+        currentTopFolder: extractDriveTopFolder(vidItem.fullPath),
+      });
       await raceWithTimeoutOrNull(
         embedSingleLocalVideoIfNeeded(
           vidItem,
@@ -3567,6 +3620,10 @@ export async function startSilentRealMediaVisionIndexing(params: {
       await silentIndexingBrake.waitForIndexingSlot(i);
       const item = unindexedPhotos[i];
       const pKey = getPhotoMediaCacheKey(item.name, item.size);
+      emitMonotonicProgress({
+        currentMediaKind: 'photo',
+        currentTopFolder: extractDriveTopFolder(item.fullPath),
+      });
       let vec = hydratedPhotoVecMap.get(pKey) || null;
       let decodedThumb = item.thumbUrl || item.fullUrl;
       let queuedForPass2Ocr = false;

@@ -86,6 +86,12 @@ export interface SilentIndexingBrakeSnapshot {
   archiveProgressPercent: number;
   /** 실제 로컬 사진·영상·문서 비전/OCR 인덱싱이 현재 진행 중인지 여부 (100% 완료 시 false) */
   isIndexingActive: boolean;
+  /** 분석 대상 로컬 드라이브 목록 (예: ['C:', 'D:'], USB 외장 제외) */
+  targetDrives: string[];
+  /** 현재 분석 중인 미디어 유형 */
+  currentMediaKind: 'photo' | 'video' | 'doc' | null;
+  /** 현재 분석 중인 1차 폴더 경로 (파일명 제외, 예: D:\여행사진) */
+  currentTopFolder: string;
   /** [레드팀 보완 1] 과거 10년 전체 파일의 1초 메타데이터(파일명·폴더·날짜) 선개방 완료 여부 */
   allMetadataInstantReady: boolean;
   /** [레드팀 보완 1] 유저가 옛날 키워드 검색 시 즉시 새치기(Priority Jump)된 검색어 및 건수 */
@@ -125,6 +131,9 @@ class SilentIndexingBrakeManager {
     archiveProcessedCount: 0,
     archiveProgressPercent: 100,
     isIndexingActive: false,
+    targetDrives: [],
+    currentMediaKind: null,
+    currentTopFolder: '',
     allMetadataInstantReady: true,
     lastPriorityJump: null,
     hardwareGuard: {
@@ -392,6 +401,9 @@ class SilentIndexingBrakeManager {
     active: boolean;
     processedCount: number;
     totalCount: number;
+    targetDrives?: string[];
+    currentMediaKind?: 'photo' | 'video' | 'doc' | null;
+    currentTopFolder?: string;
   }): void {
     const total = Math.max(1, opts.totalCount);
     const processed = opts.active
@@ -404,6 +416,20 @@ class SilentIndexingBrakeManager {
     this.state.archiveTotalCount = total;
     this.state.archiveProcessedCount = processed;
     this.state.archiveProgressPercent = pct;
+    if (Array.isArray(opts.targetDrives)) {
+      this.state.targetDrives = opts.targetDrives;
+    }
+    if (!this.state.isIndexingActive) {
+      this.state.currentMediaKind = null;
+      this.state.currentTopFolder = '';
+    } else {
+      if (opts.currentMediaKind !== undefined) {
+        this.state.currentMediaKind = opts.currentMediaKind;
+      }
+      if (opts.currentTopFolder !== undefined) {
+        this.state.currentTopFolder = opts.currentTopFolder;
+      }
+    }
     this.emit();
   }
 

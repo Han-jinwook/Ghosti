@@ -150,11 +150,6 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                   ({effectivePct}% ·{' '}
                   {effectiveDone.toLocaleString('ko-KR')}/{effectiveTotal.toLocaleString('ko-KR')}건)
                 </span>
-                <span className="text-slate-600 truncate hidden sm:inline">
-                  {includeLocalDocs
-                    ? '— 분석된 파일부터 바로 검색'
-                    : '— 분석된 사진부터 바로 검색'}
-                </span>
                 {guard.thermalOrBatteryPaused && guard.pauseReason && (
                   <span className="text-amber-700 font-medium truncate hidden md:inline">
                     · {guard.pauseReason}
@@ -201,6 +196,26 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                 className="h-full rounded-full bg-teal-600 transition-all duration-300"
                 style={{ width: `${effectivePct}%` }}
               />
+            </div>
+
+            <div className="flex items-center gap-1.5 min-h-[17px] text-[11px] text-slate-600 flex-nowrap overflow-hidden whitespace-nowrap">
+              <span className="font-semibold text-slate-700 shrink-0">
+                {snap.targetDrives.length > 0
+                  ? `대상 ${snap.targetDrives.join(' · ')} (USB 제외)`
+                  : '대상 내 기기 사진첩'}
+              </span>
+              {snap.currentMediaKind && (
+                <>
+                  <span className="text-slate-300 shrink-0">·</span>
+                  <span className="font-semibold text-teal-800 shrink-0">
+                    현재 {snap.currentMediaKind === 'video' ? '🎬 동영상' : snap.currentMediaKind === 'doc' ? '📄 문서' : '📷 사진'}
+                    {snap.currentTopFolder ? ` (${snap.currentTopFolder})` : ''}
+                  </span>
+                </>
+              )}
+              <span className="text-slate-500 truncate hidden md:inline">
+                — {includeLocalDocs ? '분석된 파일부터 바로 검색' : '분석된 사진부터 바로 검색'}
+              </span>
             </div>
           </div>
         )}
