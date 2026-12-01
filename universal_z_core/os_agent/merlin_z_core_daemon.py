@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.89"
+CORE_VERSION = "2.15.9"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -434,6 +434,28 @@ def is_trusted_origin(origin: str | None) -> bool:
 
 _TRAY_HWND: int = 0
 _ACTIVE_HTTP_SERVER: ThreadingHTTPServer | None = None
+
+
+def _self_update_diag_log(msg: str) -> None:
+    """[자가 업데이트 블랙박스 로그]: %LOCALAPPDATA%\\Ghosti\\data\\self_update_diag.log에 단계별 실측 기록"""
+    try:
+        base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+        log_dir = Path(base) / "Ghosti" / "data"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / "self_update_diag.log"
+        if log_path.exists() and log_path.stat().st_size > 524288:
+            try:
+                old_tail = log_path.read_text(encoding="utf-8", errors="replace")[-131072:]
+                log_path.write_text(old_tail, encoding="utf-8")
+            except Exception:
+                pass
+        ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        line = f"[{ts} pid={os.getpid()} v={CORE_VERSION}] {msg}\n"
+        with log_path.open("a", encoding="utf-8") as fp:
+            fp.write(line)
+            fp.flush()
+    except Exception:
+        pass
 
 
 def _release_active_http_server_socket() -> None:
@@ -1966,7 +1988,24 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
         global _SELF_UPDATE_IN_PROGRESS
         try:
             current_exe = Path(sys.executable).resolve() if is_frozen_exe else fallback_installed_exe.resolve()
-            update_dir = Path(tempfile.gettempdir()) / "merlin_zcore_silent_update"
+            sess_id = -1
+            if sys.platform == "win32":
+                try:
+                    import ctypes as _ct_s
+                    _sid = _ct_s.c_ulong(0)
+                    _ct_s.windll.kernel32.ProcessIdToSessionId(os.getpid(), _ct_s.byref(_sid))
+                    sess_id = int(_sid.value)
+                except Exception:
+                    sess_id = -1
+            _self_update_diag_log(
+                f"START target={target_version} current_exe={current_exe} frozen={is_frozen_exe} session={sess_id} url={download_url}"
+            )
+            update_dir = (
+                Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+                / "Ghosti"
+                / "data"
+                / "self_update_staging"
+            )
             update_dir.mkdir(parents=True, exist_ok=True)
             zip_path = update_dir / "Merlin_Z_Core_latest.zip"
             part_path = update_dir / "Merlin_Z_Core_latest.zip.part"
@@ -1976,6 +2015,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             for dl_attempt in range(2):
                 if dl_attempt > 0:
                     time.sleep(2.5)
+                update_dir.mkdir(parents=True, exist_ok=True)
                 bust_url = f"{download_url}{sep}v={target_version}&ts={int(time.time())}"
                 req = urllib.request.Request(
                     bust_url,
@@ -1990,6 +2030,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                     dl_started_mono = time.monotonic()
                     bytes_written = 0
                     expected_len = 0
+                    _self_update_diag_log(f"DOWNLOAD_BEGIN attempt={dl_attempt + 1} url={bust_url}")
                     with urllib.request.urlopen(req, timeout=180) as resp:
                         try:
                             expected_len = int(resp.headers.get("Content-Length") or 0)
@@ -2010,13 +2051,18 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                         raise IOError("INVALID_ZIP_PAYLOAD")
                     os.replace(part_path, zip_path)
                     downloaded_ok = True
+                    _self_update_diag_log(
+                        f"DOWNLOAD_OK attempt={dl_attempt + 1} bytes={bytes_written} expected={expected_len} elapsed={time.monotonic() - dl_started_mono:.2f}s"
+                    )
                     break
-                except Exception:
+                except Exception as dl_err:
+                    _self_update_diag_log(f"DOWNLOAD_FAIL attempt={dl_attempt + 1} err={type(dl_err).__name__}: {dl_err}")
                     try:
                         part_path.unlink(missing_ok=True)
                     except Exception:
                         pass
             if not downloaded_ok:
+                _self_update_diag_log("ABORT_DOWNLOAD_FAILED")
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
 
@@ -2040,6 +2086,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                         break
 
             if not extracted_exe or not extracted_exe.exists():
+                _self_update_diag_log("ABORT_EXTRACTED_EXE_NOT_FOUND")
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
 
@@ -2056,10 +2103,11 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                         and hashlib.sha256(extracted_exe.read_bytes()).hexdigest()
                         == hashlib.sha256(current_exe.read_bytes()).hexdigest()
                     ):
+                        _self_update_diag_log("ABORT_IDENTICAL_EXE_SHA256")
                         _SELF_UPDATE_IN_PROGRESS = False
                         return
-                except Exception:
-                    pass
+                except Exception as hash_err:
+                    _self_update_diag_log(f"HASH_CHECK_WARN err={type(hash_err).__name__}: {hash_err}")
 
             # [무한 자살 & 깨진 바이너리 방어 2]: 교체 전 extracted_exe --selftest를 실행하여
             # 1) NameError 등 크래시 없이 정상 실행되는지 확인하고,
@@ -2080,14 +2128,20 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                     creationflags=0x08000000 if sys.platform == "win32" else 0,
                 )
                 if st_res.returncode != 0:
+                    _self_update_diag_log(
+                        f"ABORT_SELFTEST_NONZERO rc={st_res.returncode} stderr={(st_res.stderr or '')[:240]}"
+                    )
                     _SELF_UPDATE_IN_PROGRESS = False
                     return
                 st_json = json.loads(st_res.stdout or "{}")
                 extracted_ver = str((st_json.get("unifiedHealth") or {}).get("version") or "").strip()
+                _self_update_diag_log(f"SELFTEST_OK rc=0 extracted_ver={extracted_ver} onedir={is_onedir_update}")
                 if not extracted_ver or not _is_remote_version_newer(extracted_ver, CORE_VERSION):
+                    _self_update_diag_log(f"ABORT_NOT_NEWER extracted={extracted_ver} current={CORE_VERSION}")
                     _SELF_UPDATE_IN_PROGRESS = False
                     return
-            except Exception:
+            except Exception as st_err:
+                _self_update_diag_log(f"ABORT_SELFTEST_EXC err={type(st_err).__name__}: {st_err}")
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
 
@@ -2129,22 +2183,24 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                     _shutil_u.copy2(extracted_exe, current_exe)
                 if current_exe.exists() and (not is_onedir_update or cur_internal.is_dir()):
                     launch_exe = current_exe
+                    _self_update_diag_log(f"SWAP_PRIMARY_OK launch_exe={launch_exe}")
                 else:
                     raise OSError("Incomplete primary swap")
-            except Exception:
+            except Exception as swap1_err:
+                _self_update_diag_log(f"SWAP_PRIMARY_FAIL_ROLLBACK err={type(swap1_err).__name__}: {swap1_err}")
                 launch_exe = None
                 try:
                     if zombie_exe is not None and zombie_exe.exists() and not current_exe.exists():
                         os.replace(zombie_exe, current_exe)
-                except Exception:
-                    pass
+                except Exception as rb1_err:
+                    _self_update_diag_log(f"ROLLBACK_EXE_WARN err={type(rb1_err).__name__}: {rb1_err}")
                 try:
                     if zombie_int is not None and zombie_int.exists():
                         if cur_internal.exists():
                             _shutil_u.rmtree(cur_internal, ignore_errors=True)
                         os.replace(zombie_int, cur_internal)
-                except Exception:
-                    pass
+                except Exception as rb2_err:
+                    _self_update_diag_log(f"ROLLBACK_INT_WARN err={type(rb2_err).__name__}: {rb2_err}")
 
             # 2순위: 실행 중인 프로세스가 _internal 폴더 핸들을 잡고 있어 폴더 rename이 거부된 경우,
             # 교대 정식 폴더(MerlinFamily <-> MerlinFamily_live)에 서명된 새 바이너리를 배치해 즉시 기동하고
@@ -2169,18 +2225,23 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                         _shutil_u.copy2(extracted_exe, alt_exe)
                     if alt_exe.exists():
                         launch_exe = alt_exe
-                except Exception:
+                        _self_update_diag_log(f"SWAP_ALT_OK launch_exe={launch_exe}")
+                except Exception as swap2_err:
+                    _self_update_diag_log(f"SWAP_ALT_FAIL err={type(swap2_err).__name__}: {swap2_err}")
                     launch_exe = None
 
             if not launch_exe or not launch_exe.exists():
+                _self_update_diag_log("ABORT_NO_LAUNCH_EXE")
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
 
             try:
                 plugin_ghosti_superpowers.shutdown_superpower_daemon_for_update()
-            except Exception:
-                pass
+            except Exception as sp_err:
+                _self_update_diag_log(f"SUPERPOWER_SHUTDOWN_WARN err={type(sp_err).__name__}: {sp_err}")
             # 새 프로세스(--replace)를 띄우기 직전에 내 5199 포트 소켓부터 먼저 닫아 커널 좀비 포트 점유를 원천 차단!
+            # (주의: 메인 스레드 serve_forever 루프가 _SELF_UPDATE_IN_PROGRESS=True를 보고 대기하므로 스레드가 조기 종료되지 않습니다.)
+            _self_update_diag_log(f"RELEASE_SOCKET_AND_SPAWN launch_exe={launch_exe} expected_ver={extracted_ver}")
             _release_active_http_server_socket()
             remove_win32_tray_icon()
             handover_ok = _spawn_detached_zcore_replacement(
@@ -2190,25 +2251,23 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 port=STANDARD_PORT,
             )
             if handover_ok:
+                _self_update_diag_log(f"HANDOVER_VERIFIED_EXIT old_ver={CORE_VERSION} new_ver={extracted_ver}")
                 os._exit(0)
-            # 만일 새 프로세스가 전혀 살아나지 못했다면 0개 프로세스 증발을 막기 위해 현행 정식 exe를 복구 기동 후 종료
-            fallback_exe = current_exe if current_exe.exists() else launch_exe
+            # [무패 안전장치 — 핸드오버 실패 시 절대 자살 금지!]:
+            # 새 프로세스가 :5199에 실제 안착하지 못했다면 구 프로세스가 os._exit(0)으로 자살하지 않고,
+            # _SELF_UPDATE_IN_PROGRESS=False로 전환하여 메인 스레드가 :5199 HTTP 서버와 트레이를 즉시 재바인딩해 무중단 생존합니다!
+            _self_update_diag_log("HANDOVER_FAILED_SELF_RECOVERING_NO_SUICIDE")
             try:
-                subprocess.Popen(
-                    [str(fallback_exe), "--replace"],
-                    cwd=str(fallback_exe.parent),
-                    env=clean_child_env,
-                    creationflags=(0x08000000 | 0x00000008 | 0x00000200) if sys.platform == "win32" else 0,
-                    close_fds=True,
-                )
-                time.sleep(1.2)
-            except Exception:
-                pass
-            os._exit(0)
-        except Exception:
+                plugin_ghosti_superpowers.ensure_superpower_daemon_running()
+            except Exception as sp_rec_err:
+                _self_update_diag_log(f"SUPERPOWER_RECOVER_WARN err={type(sp_rec_err).__name__}: {sp_rec_err}")
+            _SELF_UPDATE_IN_PROGRESS = False
+        except Exception as fatal_err:
+            _self_update_diag_log(f"BG_SWAP_WORKER_FATAL err={type(fatal_err).__name__}: {fatal_err}")
             _SELF_UPDATE_IN_PROGRESS = False
 
-    threading.Thread(target=_bg_swap_worker, daemon=True).start()
+    # daemon=False: 메인 스레드가 소켓 close 직후 종료하더라도 자가 업데이트 워커가 중간에 강제 절단되지 않도록 보장!
+    threading.Thread(target=_bg_swap_worker, name="zcore-self-update-worker", daemon=False).start()
     return {
         "ok": True,
         "status": "SILENT_SELF_UPDATE_STARTED",
@@ -2224,23 +2283,60 @@ def _spawn_detached_zcore_replacement(
     port: int = STANDARD_PORT,
 ) -> bool:
     """
-    [Job Object 동반사 원천 차단 + 포트 5199 헬스 핸드오버 확인]:
-    1) CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW 플래그로
-       부모 Job Object(KILL_ON_JOB_CLOSE)에서 완전히 분리된 자식 프로세스를 기동합니다.
-    2) 만약 부모 Job 정책이 breakaway를 거부(ERROR_ACCESS_DENIED)하면 Windows 작업 스케줄러 단발 실행(MerlinZCoreHandover)으로
-       독립 세션 기동을 보장하고, 그마저 불가한 환경에서만 일반 DETACHED_PROCESS로 폴백합니다.
-    3) 0.15초 맹목 종료 대신 새 프로세스가 살아 있고 5199 헬스 응답(또는 프로세스 안착)이 확인된 뒤에만 True를 반환합니다.
+    [Job Object 완전 탈출 3중 무패 핸드오버 + 포트 5199 헬스 실측 검증]:
+    1순위(Windows): explorer.exe 데스크톱 COM(IShellWindows -> Document.Application.ShellExecute)으로
+        Task Scheduler(RunLevel Limited) Job Object 바깥 Session 1(Normal Priority)에 직접 기동합니다.
+    2순위(Windows): CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+    3순위(Windows): schtasks 단발 실행(MerlinZCoreHandover, /IT 우선)으로 독립 세션 기동
+    - 모든 단계의 명령어·rc·stdout/stderr·예외 원문을 self_update_diag.log에 기록하며,
+      새 버전이 :5199/__merlin/health에 실제 응답할 때만 True를 반환합니다.
     """
     env_copy = dict(child_env)
     my_pid = os.getpid()
     env_copy["MERLIN_ZCORE_HANDOVER_FROM_PID"] = str(my_pid)
 
     proc: subprocess.Popen | None = None
+    used_external_launcher = False
     used_schtasks = False
     _CREATE_NO_WINDOW = 0x08000000
     _DETACHED_PROCESS = 0x00000008
     _CREATE_NEW_PROCESS_GROUP = 0x00000200
     _CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+    def _try_explorer_com_launch() -> bool:
+        if sys.platform != "win32":
+            return False
+        try:
+            import pythoncom  # type: ignore
+            import win32com.client  # type: ignore
+
+            pythoncom.CoInitialize()
+            try:
+                shell_windows = win32com.client.Dispatch("{9BA05972-F6A8-11CF-A442-00A0C90A8F39}")
+                # FindWindowSW(0, 0, SWC_DESKTOP=8, hwnd=0, SWFO_NEEDDISPATCH=1)
+                desktop_disp = shell_windows.FindWindowSW(0, 0, 8, 0, 1)
+                if desktop_disp is None:
+                    _self_update_diag_log("SPAWN_1_EXPLORER_COM_FAIL desktop_disp=None")
+                    return False
+                desktop_disp.Document.Application.ShellExecute(
+                    str(launch_exe),
+                    "--replace",
+                    str(launch_exe.parent),
+                    "open",
+                    0,
+                )
+                _self_update_diag_log(
+                    f"SPAWN_1_EXPLORER_COM_OK exe={launch_exe} cwd={launch_exe.parent}"
+                )
+                return True
+            finally:
+                try:
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
+        except Exception as ex_err:
+            _self_update_diag_log(f"SPAWN_1_EXPLORER_COM_EXC err={type(ex_err).__name__}: {ex_err}")
+            return False
 
     def _try_schtasks_launch() -> bool:
         if sys.platform != "win32":
@@ -2263,61 +2359,75 @@ def _spawn_detached_zcore_replacement(
             c_res = subprocess.run(
                 [*base_create_cmd, "/IT", "/F"],
                 capture_output=True,
-                timeout=5,
+                timeout=6,
                 creationflags=_CREATE_NO_WINDOW,
             )
+            c_out = (c_res.stdout or b"").decode("cp949", errors="replace").strip()
+            c_err = (c_res.stderr or b"").decode("cp949", errors="replace").strip()
+            _self_update_diag_log(f"SPAWN_3_SCHTASKS_CREATE_IT rc={c_res.returncode} out={c_out} err={c_err}")
             if c_res.returncode != 0:
                 c_res = subprocess.run(
                     [*base_create_cmd, "/F"],
                     capture_output=True,
-                    timeout=5,
+                    timeout=6,
                     creationflags=_CREATE_NO_WINDOW,
                 )
+                c_out = (c_res.stdout or b"").decode("cp949", errors="replace").strip()
+                c_err = (c_res.stderr or b"").decode("cp949", errors="replace").strip()
+                _self_update_diag_log(f"SPAWN_3_SCHTASKS_CREATE_FALLBACK rc={c_res.returncode} out={c_out} err={c_err}")
             if c_res.returncode == 0:
                 r_res = subprocess.run(
                     ["schtasks", "/Run", "/TN", "MerlinZCoreHandover"],
                     capture_output=True,
-                    timeout=5,
+                    timeout=6,
                     creationflags=_CREATE_NO_WINDOW,
                 )
+                r_out = (r_res.stdout or b"").decode("cp949", errors="replace").strip()
+                r_err = (r_res.stderr or b"").decode("cp949", errors="replace").strip()
+                _self_update_diag_log(f"SPAWN_3_SCHTASKS_RUN rc={r_res.returncode} out={r_out} err={r_err}")
                 return r_res.returncode == 0
-        except Exception:
-            pass
+        except Exception as sch_err:
+            _self_update_diag_log(f"SPAWN_3_SCHTASKS_EXC err={type(sch_err).__name__}: {sch_err}")
         return False
 
     def _cleanup_handover_task() -> None:
         if sys.platform != "win32" or not used_schtasks:
             return
         try:
-            subprocess.run(
+            d_res = subprocess.run(
                 ["schtasks", "/Delete", "/TN", "MerlinZCoreHandover", "/F"],
                 capture_output=True,
-                timeout=3,
+                timeout=4,
                 creationflags=_CREATE_NO_WINDOW,
             )
-        except Exception:
-            pass
+            _self_update_diag_log(f"SCHTASKS_CLEANUP rc={d_res.returncode}")
+        except Exception as cl_err:
+            _self_update_diag_log(f"SCHTASKS_CLEANUP_EXC err={type(cl_err).__name__}: {cl_err}")
 
     if sys.platform == "win32":
-        try:
-            proc = subprocess.Popen(
-                [str(launch_exe), "--replace"],
-                cwd=str(launch_exe.parent),
-                env=env_copy,
-                creationflags=_CREATE_NO_WINDOW | _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP | _CREATE_BREAKAWAY_FROM_JOB,
-                close_fds=True,
-            )
-        except OSError:
-            if _try_schtasks_launch():
-                used_schtasks = True
-            else:
+        # 1순위: explorer.exe COM ShellExecute (Job Object 완전 바깥, Session 1, Normal Priority, cwd 보장)
+        if _try_explorer_com_launch():
+            used_external_launcher = True
+        else:
+            # 2순위: CREATE_BREAKAWAY_FROM_JOB
+            try:
                 proc = subprocess.Popen(
                     [str(launch_exe), "--replace"],
                     cwd=str(launch_exe.parent),
                     env=env_copy,
-                    creationflags=_CREATE_NO_WINDOW | _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP,
+                    creationflags=_CREATE_NO_WINDOW | _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP | _CREATE_BREAKAWAY_FROM_JOB,
                     close_fds=True,
                 )
+                _self_update_diag_log(f"SPAWN_2_BREAKAWAY_OK pid={proc.pid}")
+            except OSError as brk_err:
+                _self_update_diag_log(f"SPAWN_2_BREAKAWAY_FAIL err={type(brk_err).__name__}: {brk_err}")
+                # 3순위: schtasks /IT 독립 세션 기동
+                if _try_schtasks_launch():
+                    used_schtasks = True
+                    used_external_launcher = True
+                else:
+                    _self_update_diag_log("SPAWN_ALL_DETACHED_FAILED_NO_SAME_JOB_FALLBACK")
+                    return False
     else:
         proc = subprocess.Popen(
             [str(launch_exe), "--replace"],
@@ -2327,41 +2437,38 @@ def _spawn_detached_zcore_replacement(
             start_new_session=True,
         )
 
-    for _ in range(40):
+    poll_started = time.monotonic()
+    last_health_err = ""
+    for attempt in range(48):  # 최대 12초 대기 (PyInstaller onedir 언팩 + 모듈 로드 충분 보장)
         time.sleep(0.25)
-        if proc is not None and proc.poll() is not None and not used_schtasks:
+        if proc is not None and proc.poll() is not None and not used_external_launcher:
+            _self_update_diag_log(f"SPAWN_2_CHILD_EXITED_EARLY rc={proc.returncode} -> TRY_SCHTASKS")
             if _try_schtasks_launch():
                 used_schtasks = True
+                used_external_launcher = True
                 proc = None
+        if attempt == 16 and used_external_launcher and not used_schtasks:
+            # explorer.exe COM 호출 후 4초 경과에도 :5199 응답이 없으면 schtasks /IT 백업 발사
+            _self_update_diag_log("HEALTH_WAIT_4S_NO_RESPONSE_YET -> TRY_SCHTASKS_BACKUP")
+            if _try_schtasks_launch():
+                used_schtasks = True
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/__merlin/health", timeout=0.45) as resp:
                 hdata = json.loads(resp.read().decode("utf-8", errors="replace"))
                 hver = str(hdata.get("version") or "").strip()
                 if hdata.get("ok") and (hver == expected_ver or _is_remote_version_newer(hver, CORE_VERSION)):
+                    _self_update_diag_log(
+                        f"HEALTH_HANDOVER_OK hver={hver} expected={expected_ver} elapsed={time.monotonic() - poll_started:.2f}s"
+                    )
                     _cleanup_handover_task()
                     return True
-        except Exception:
-            pass
+                last_health_err = f"unexpected_ver={hver}"
+        except Exception as h_err:
+            last_health_err = f"{type(h_err).__name__}: {h_err}"
 
-    if proc is not None and proc.poll() is None:
-        _cleanup_handover_task()
-        return True
-
-    try:
-        import psutil
-
-        for p in psutil.process_iter(["pid", "name"]):
-            try:
-                pid = int(p.info.get("pid") or 0)
-                pname = str(p.info.get("name") or "").lower()
-                if pid > 4 and pid != my_pid and "merlin_z_core_setup" in pname:
-                    _cleanup_handover_task()
-                    return True
-            except Exception:
-                continue
-    except Exception:
-        pass
-
+    _self_update_diag_log(
+        f"HEALTH_HANDOVER_TIMEOUT elapsed={time.monotonic() - poll_started:.2f}s last_err={last_health_err}"
+    )
     _cleanup_handover_task()
     return False
 
@@ -3328,7 +3435,31 @@ def main() -> None:
         name="sdrive-boot-automount",
         daemon=True,
     ).start()
-    srv.serve_forever()
+    while True:
+        try:
+            srv.serve_forever()
+        except Exception as _srv_err:
+            if not _SELF_UPDATE_IN_PROGRESS:
+                _self_update_diag_log(f"HTTP_SERVE_EXITED_UNEXPECTED err={type(_srv_err).__name__}: {_srv_err}")
+                break
+            _self_update_diag_log(f"HTTP_SERVE_PAUSED_FOR_HANDOVER err={type(_srv_err).__name__}: {_srv_err}")
+        if not _SELF_UPDATE_IN_PROGRESS:
+            break
+        # 자가 업데이트 핸드오버 진행 중에는 메인 스레드가 절대 먼저 종료하지 않고 대기합니다!
+        while _SELF_UPDATE_IN_PROGRESS:
+            time.sleep(0.2)
+        # 핸드오버가 실패해 구 프로세스가 생존 복구하기로 결정된 경우 :5199 소켓·트레이 즉시 재바인딩!
+        if _ACTIVE_HTTP_SERVER is None:
+            try:
+                srv = ReusableThreadingHTTPServer(("127.0.0.1", args.port), MerlinUnifiedHTTPHandler)
+                _ACTIVE_HTTP_SERVER = srv
+                start_win32_tray_icon(args.port)
+                _self_update_diag_log(f"HTTP_SERVER_REBOUND_OK port={args.port}")
+            except Exception as _rebind_err:
+                _self_update_diag_log(f"HTTP_SERVER_REBIND_FAILED err={type(_rebind_err).__name__}: {_rebind_err}")
+                break
+        else:
+            srv = _ACTIVE_HTTP_SERVER
 
 
 if __name__ == "__main__":
