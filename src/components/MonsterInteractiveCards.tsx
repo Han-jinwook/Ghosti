@@ -1324,9 +1324,18 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           </div>
 
           {message.proactiveCareBriefing.executed ? (
-            <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              정리 및 정기 점검 예약 완료 ({message.proactiveCareBriefing.createdRestoreId || '#1'})
+            <div className="px-3 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span>
+                  실제 정리 완료 및 정기 손보기 예약 ({message.proactiveCareBriefing.createdRestoreId || '완료'})
+                </span>
+              </div>
+              {message.proactiveCareBriefing.approvedTypedText && (
+                <div className="text-[11.5px] text-emerald-800/95 leading-relaxed whitespace-pre-line pl-5.5">
+                  {message.proactiveCareBriefing.approvedTypedText}
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -1344,11 +1353,12 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                     saveWeeklyCareSchedule({ enabled: true });
                     onUpdateMessage({
                       ...message,
+                      followUpSuggestions: [],
                       proactiveCareBriefing: {
                         ...message.proactiveCareBriefing!,
                         executed: true,
                         scheduleConfirmed: true,
-                        approvedTypedText: '모바일 사진 정리 탭 열기 및 정기 점검 예약',
+                        approvedTypedText: '사진 정리 탭을 열어드리고 정기 손보기 알림을 켰습니다.',
                         createdRestoreId: '모바일 정리',
                       },
                     });
@@ -1358,7 +1368,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                         window.dispatchEvent(new CustomEvent('ghosti_trigger_mobile_cleaner_scan'));
                       }
                     }
-                    onToast?.('아래 4대 사진 정리 탭을 열어드렸으며 주간 정기 점검을 켰습니다.');
+                    onToast?.('사진 정리 탭을 열어드리고 정기 손보기를 켰습니다.');
                     return;
                   }
                   setBusyId('weekly_care_exec');
@@ -1367,24 +1377,44 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                     '정기 청소 및 예약 승인'
                   );
                   setBusyId(null);
-                  const restoreId = String((osRes as any).restoreId || '#1');
+                  const isActuallyOk = Boolean(osRes?.ok);
+                  const realDetailText = [osRes?.summary, osRes?.detail]
+                    .map((v) => String(v || '').trim())
+                    .filter(Boolean)
+                    .join('\n');
+                  if (!isActuallyOk) {
+                    onToast?.(
+                      realDetailText ||
+                        '현재 바로 정리할 상주 보안프로그램이 없거나 관리자 권한 승인이 취소되어 실행되지 않았습니다.'
+                    );
+                    return;
+                  }
+                  const restoreId = String((osRes as any).restoreId || '').trim() || '정리 완료';
                   recordCareCompletionTimestamp(message.proactiveCareBriefing?.ramUsedPercent ?? undefined);
                   saveWeeklyCareSchedule({ enabled: true });
                   onUpdateMessage({
                     ...message,
+                    followUpSuggestions: [],
                     proactiveCareBriefing: {
                       ...message.proactiveCareBriefing!,
                       executed: true,
                       scheduleConfirmed: true,
-                      approvedTypedText: '정리 및 정기 예약 승인',
+                      approvedTypedText:
+                        realDetailText ||
+                        '상주 보안프로그램 및 백그라운드 절전 정리를 실제로 실행했습니다.',
                       createdRestoreId: restoreId,
                     },
                   });
-                  onToast?.('상주 보안프로그램 정리를 완료하고 주간 정기 점검을 설정했습니다.');
+                  onToast?.(
+                    String(osRes?.summary || '').trim() ||
+                      '상주 보안프로그램 정리를 실제로 완료하고 정기 손보기를 켰습니다.'
+                  );
                 }}
-                className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
               >
-                정리 후 매주 정기 점검 켜기
+                {busyId === 'weekly_care_exec'
+                  ? '실제 PC 상주 앱 정리 실행 중...'
+                  : '지금 정리하고 정기 손보기 켜기'}
               </button>
             </div>
           )}

@@ -2570,40 +2570,15 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         </div>
       )}
 
-      {/* 상단 보조 바 */}
-      {(!isMobileOrStore || isZCoreLive) && (
-        <div className="relative z-10 px-4 py-2 bg-white/[0.02] border-b border-white/10 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-[11.5px] text-slate-300">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse shadow-[0_0_6px_#2dd4bf] shrink-0" />
-            <span className="whitespace-normal break-keep leading-snug">
-              언제든 <strong className="text-teal-200 font-semibold">&lsquo;원래대로 돌려줘&rsquo;</strong>라고 입력하면 되돌릴 수 있습니다
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
-            {!(isMobileOrStore && !isZCoreLive) && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleSend('최근 [복원 기록] 보여줘', 'text')}
-                title="최근 손보기·정리 내역 조회 및 되돌리기"
-                className="px-2.5 py-1 rounded-full border border-white/15 bg-white/10 hover:bg-white/15 text-slate-200 text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap"
-              >
-                🕰️ 복원 기록
-              </button>
-            )}
-            {!isMobileOrStore && (
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('ghosti_navigate_showroom'))}
-                title="온보딩 체험관으로 이동"
-                className="px-2.5 py-1 rounded-full border border-white/15 bg-white/10 hover:bg-white/15 text-slate-200 text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap"
-              >
-                ✨ 체험관
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {/* 상단 보조 바 — 고스티 활용 1줄 안내 */}
+      <div className="relative z-10 px-4 py-2 bg-white/[0.02] border-b border-white/10 flex items-center gap-1.5 text-[11.5px] text-slate-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse shadow-[0_0_6px_#2dd4bf] shrink-0" />
+        <span className="whitespace-normal break-keep leading-snug">
+          {isMobileOrStore
+            ? '사진 정리 · 얼굴 인식키 · 앱 사용법까지 무엇이든 편하게 물어보세요'
+            : 'PC 손보기 · 보안앱 절전 · 사진 정리 · 앱 사용법까지 무엇이든 편하게 물어보세요'}
+        </span>
+      </div>
 
       {/* 대화 본문 */}
       <div
