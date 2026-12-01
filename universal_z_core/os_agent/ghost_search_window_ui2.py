@@ -973,12 +973,80 @@ def build_ui2_search_window(
     _local_names_cache = _UI2_LOCAL_NAMES_CACHE
     _ext_exists_cache: dict[str, tuple[float, bool]] = {}
 
-    init_mode = "large" if init_stage in ("large", "gallery") else "compact"
+    _UI2_WIN_STATE_FILE = Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "Merlin" / "ui2_window_state.json"
+
+    def _get_os_boot_epoch() -> int:
+        try:
+            if sys.platform == "win32":
+                k32 = ctypes.windll.kernel32
+                k32.GetTickCount64.restype = ctypes.c_uint64
+                uptime_sec = float(k32.GetTickCount64()) / 1000.0
+                return int(time.time() - uptime_sec)
+        except Exception:
+            pass
+        return 0
+
+    def _load_ui2_window_state() -> dict[str, Any]:
+        cur_boot = _get_os_boot_epoch()
+        out = {"same_boot": False, "mode": "compact", "width": None, "height": None, "pref_large_w": 1060, "pref_large_h": 680}
+        try:
+            if _UI2_WIN_STATE_FILE.exists():
+                raw = json.loads(_UI2_WIN_STATE_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    pw = int(raw.get("pref_large_w") or 1060)
+                    ph = int(raw.get("pref_large_h") or 680)
+                    out["pref_large_w"] = max(560, min(pw, 1800))
+                    out["pref_large_h"] = max(320, min(ph, 1020))
+                    saved_boot = int(raw.get("boot_epoch") or 0)
+                    # 같은 부팅 세션(±45초 오차 허용)일 때만 마지막 크기·모드 복원, 재부팅 후 최초 호출은 작은 놈으로 시작
+                    if cur_boot > 0 and saved_boot > 0 and abs(cur_boot - saved_boot) <= 45:
+                        out["same_boot"] = True
+                        out["mode"] = "large" if raw.get("mode") == "large" else "compact"
+                        if raw.get("width") and raw.get("height"):
+                            out["width"] = max(500, min(int(raw["width"]), 1800))
+                            out["height"] = max(240, min(int(raw["height"]), 1020))
+        except Exception:
+            pass
+        return out
+
+    def _save_ui2_window_state(mode_v: str, w_v: int | None = None, h_v: int | None = None) -> None:
+        try:
+            _UI2_WIN_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            prev: dict[str, Any] = {}
+            if _UI2_WIN_STATE_FILE.exists():
+                try:
+                    prev = json.loads(_UI2_WIN_STATE_FILE.read_text(encoding="utf-8")) or {}
+                except Exception:
+                    prev = {}
+            pref_w = int(prev.get("pref_large_w") or 1060)
+            pref_h = int(prev.get("pref_large_h") or 680)
+            if mode_v == "large" and w_v and h_v and w_v >= 560 and h_v >= 300:
+                pref_w, pref_h = int(w_v), int(h_v)
+            payload = {
+                "boot_epoch": _get_os_boot_epoch(),
+                "mode": "large" if mode_v == "large" else "compact",
+                "width": int(w_v) if (w_v and mode_v == "large") else None,
+                "height": int(h_v) if (h_v and mode_v == "large") else None,
+                "pref_large_w": pref_w,
+                "pref_large_h": pref_h,
+                "updated_at": time.time(),
+            }
+            _UI2_WIN_STATE_FILE.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    _saved_ui2_st = _load_ui2_window_state()
+    init_mode = "large" if (init_stage in ("large", "gallery") or (_saved_ui2_st["same_boot"] and _saved_ui2_st["mode"] == "large")) else "compact"
+    _init_custom_w = _saved_ui2_st["width"] if (init_mode == "large" and _saved_ui2_st["width"]) else (_saved_ui2_st["pref_large_w"] if init_mode == "large" else None)
+    _init_custom_h = _saved_ui2_st["height"] if (init_mode == "large" and _saved_ui2_st["height"]) else (_saved_ui2_st["pref_large_h"] if init_mode == "large" else (None if pinned_sel_file else 330))
     st_state: dict[str, Any] = {
         "mode": init_mode,
         "stage": "large" if init_mode == "large" else ("medium" if pinned_sel_file or init_stage == "medium" or init_query.strip() else "small"),
         "manual_stage": "large" if init_mode == "large" else ("medium" if pinned_sel_file else None),
-        "custom_h": None if (init_mode == "large" or pinned_sel_file) else 330,
+        "custom_w": _init_custom_w,
+        "custom_h": _init_custom_h,
+        "pref_large_w": _saved_ui2_st["pref_large_w"],
+        "pref_large_h": _saved_ui2_st["pref_large_h"],
         "filter": "all",
         "sel_idx": 0,
         "items": [],
@@ -1628,10 +1696,26 @@ def build_ui2_search_window(
             margin_px=16,
             custom_height=st_state.get("custom_h"),
         )
+        wa_l, wa_t, wa_r, wa_b = work_area
+        max_w_avail = max(520, (wa_r - wa_l) - 32)
+        max_h_avail = max(240, (wa_b - wa_t) - 32)
         rw_t = int(r3["width"])
         rh_t = int(r3["height"])
+        cw_user = st_state.get("custom_w")
+        ch_user = st_state.get("custom_h")
+        if st_now == "large":
+            if cw_user:
+                rw_t = max(560, min(int(cw_user), max_w_avail))
+            if ch_user:
+                rh_t = max(300, min(int(ch_user), max_h_avail))
+        elif st_now == "medium" and cw_user and ch_user:
+            rw_t = max(560, min(int(cw_user), max_w_avail))
+            rh_t = max(300, min(int(ch_user), max_h_avail))
         tx = int(r3["x"])
         ty = int(r3["y"])
+        if st_now == "large" and not isinstance(st_state.get("user_pos"), tuple):
+            tx = wa_l + max(16, (wa_r - wa_l - rw_t) // 2)
+            ty = wa_t + max(16, (wa_b - wa_t - rh_t) // 2)
         # 사용자가 드래그로 옮겨놓은 위치가 있으면 열려 있는 동안 확장/필터 전환 시 옮긴 자리를 유지
         user_pos = st_state.get("user_pos")
         if isinstance(user_pos, tuple) and len(user_pos) == 2:
@@ -1658,6 +1742,108 @@ def build_ui2_search_window(
                 s_entry.focus_force()
             except Exception:
                 pass
+
+    # [탐색기형 테두리·우하단 모서리 자유 크기 조절 (Resize) + 마지막 크기 로컬 저장]:
+    _rsz_state: dict[str, Any] = {"active": False, "edge": "", "sx": 0, "sy": 0, "sw": 520, "sh": 330, "wx": 0, "wy": 0, "hwnd": 0}
+
+    def _on_edge_resize_start(event, edge: str) -> str:
+        try:
+            if current_win[0] is not win or not win.winfo_exists():
+                return "break"
+            is_hovered[0] = True
+            was_mouse_down[0] = True
+            opened_at[0] = time.time()
+            if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
+                ui_dragging_ref[0] = True
+            wx, wy = int(win.winfo_x()), int(win.winfo_y())
+            ww, wh = max(500, int(win.winfo_width() or 520)), max(62, int(win.winfo_height() or 330))
+            hwnd_rsz = 0
+            if sys.platform == "win32":
+                try:
+                    u32_r = ctypes.windll.user32
+                    wid_r = int(win.winfo_id() or 0)
+                    hwnd_rsz = int(u32_r.GetParent(wid_r) or wid_r) if wid_r else 0
+                    if hwnd_rsz and u32_r.IsWindow(hwnd_rsz):
+                        rc_r = wintypes.RECT()
+                        if u32_r.GetWindowRect(hwnd_rsz, ctypes.byref(rc_r)) and rc_r.right > rc_r.left:
+                            wx, wy = int(rc_r.left), int(rc_r.top)
+                            ww, wh = int(rc_r.right - rc_r.left), int(rc_r.bottom - rc_r.top)
+                except Exception:
+                    hwnd_rsz = 0
+            _rsz_state.update({"active": True, "edge": edge, "sx": int(event.x_root), "sy": int(event.y_root), "sw": ww, "sh": wh, "wx": wx, "wy": wy, "hwnd": hwnd_rsz})
+        except Exception:
+            pass
+        return "break"
+
+    def _on_edge_resize_motion(event) -> str:
+        if not _rsz_state.get("active"):
+            return "break"
+        try:
+            is_hovered[0] = True
+            was_mouse_down[0] = True
+            edge = str(_rsz_state.get("edge") or "se")
+            dx = int(event.x_root) - int(_rsz_state["sx"])
+            dy = int(event.y_root) - int(_rsz_state["sy"])
+            wa_l, wa_t, wa_r, wa_b = work_area
+            max_w = max(560, (wa_r - wa_l) - 24)
+            max_h = max(300, (wa_b - wa_t) - 24)
+            nw = int(_rsz_state["sw"]) + (dx if "e" in edge else 0)
+            nh = int(_rsz_state["sh"]) + (dy if "s" in edge else 0)
+            nw = max(520, min(nw, max_w))
+            nh = max(240, min(nh, max_h))
+            wx, wy = int(_rsz_state["wx"]), int(_rsz_state["wy"])
+            st_state["mode"] = "large"
+            st_state["manual_stage"] = "large"
+            st_state["stage"] = "large"
+            st_state["custom_w"] = nw
+            st_state["custom_h"] = nh
+            st_state["pref_large_w"] = nw
+            st_state["pref_large_h"] = nh
+            st_state["user_pos"] = (wx, wy)
+            hwnd_rsz = int(_rsz_state.get("hwnd") or 0)
+            if sys.platform == "win32" and hwnd_rsz:
+                try:
+                    ctypes.windll.user32.SetWindowPos(hwnd_rsz, -1, wx, wy, nw, nh, 0x0010 | 0x0040)
+                except Exception:
+                    win.geometry(f"{nw}x{nh}+{wx}+{wy}")
+            else:
+                win.geometry(f"{nw}x{nh}+{wx}+{wy}")
+            _apply_modern_rounded_chrome(win, nw, nh, radius=16)
+            if isinstance(win_rect_ref, list) and win_rect_ref:
+                win_rect_ref[0] = (wx, wy, wx + nw, wy + nh)
+        except Exception:
+            pass
+        return "break"
+
+    def _on_edge_resize_end(_event=None) -> str:
+        if not _rsz_state.get("active"):
+            return "break"
+        _rsz_state["active"] = False
+        opened_at[0] = time.time()
+        was_mouse_down[0] = True
+        is_hovered[0] = True
+        if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
+            ui_dragging_ref[0] = False
+        nw = int(st_state.get("custom_w") or 1060)
+        nh = int(st_state.get("custom_h") or 680)
+        _save_ui2_window_state("large", nw, nh)
+        _render_search_results(force=True)
+        return "break"
+
+    # 우측/하단 보이지 않는 리사이즈 테두리(6px) + 우하단 빗금 그립 핸들(14×14px)
+    rsz_right = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
+    rsz_right.place(relx=1.0, rely=0.0, relheight=1.0, anchor="ne")
+    rsz_bottom = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
+    rsz_bottom.place(relx=0.0, rely=1.0, relwidth=1.0, anchor="sw")
+    rsz_grip = tk.Canvas(win, width=14, height=14, bg="#0D1424", highlightthickness=0, cursor="size_nw_se")
+    rsz_grip.create_line(4, 12, 12, 4, fill="#475569", width=1.4)
+    rsz_grip.create_line(8, 12, 12, 8, fill="#64748B", width=1.4)
+    rsz_grip.place(relx=1.0, rely=1.0, anchor="se", x=-3, y=-3)
+
+    for _rw_w, _edge_k in ((rsz_right, "e"), (rsz_bottom, "s"), (rsz_grip, "se")):
+        _rw_w.bind("<ButtonPress-1>", lambda e, ek=_edge_k: _on_edge_resize_start(e, ek))
+        _rw_w.bind("<B1-Motion>", _on_edge_resize_motion)
+        _rw_w.bind("<ButtonRelease-1>", _on_edge_resize_end)
 
     # [상단 헤더·필터바 드래그 자유 이동 (멀티모니터 지원 · 바깥 클릭 오닫힘 0%)]:
     # 버튼·검색 입력칸을 제외한 헤더(로고·배지·빈 공간)·필터바 빈 공간을 좌클릭 드래그해 원하는 위치로 즉시 이동합니다.
@@ -1779,9 +1965,18 @@ def build_ui2_search_window(
         st_state["mode"] = "large" if is_large else "compact"
         st_state["manual_stage"] = "large" if is_large else None
         st_state["stage"] = "large" if is_large else "small"
-        st_state["custom_h"] = None if is_large else 330
+        if is_large:
+            pw = int(st_state.get("pref_large_w") or 1060)
+            ph = int(st_state.get("pref_large_h") or 680)
+            st_state["custom_w"] = pw
+            st_state["custom_h"] = ph
+            _save_ui2_window_state("large", pw, ph)
+        else:
+            st_state["custom_w"] = None
+            st_state["custom_h"] = 330
+            _save_ui2_window_state("compact", None, None)
         record_feature_telemetry(f"ghost_search_window_{'large' if is_large else 'small'}")
-        _render_search_results()
+        _render_search_results(force=True)
         _resize_for_stage(activate=True)
         return "break"
 
@@ -1969,14 +2164,24 @@ def build_ui2_search_window(
                     _hf.pack_forget()
                 except Exception:
                     pass
+            try:
+                rsz_grip.place_forget()
+            except Exception:
+                pass
             st_state["stage"] = "small"
+            st_state["custom_w"] = None
             st_state["custom_h"] = 62
             st_state["items"] = []
             if st_state.get("initial_mapped"):
                 _resize_for_stage(activate=True)
             return
 
-        # 검색어 입력·필터 선택·크게 보기 시 숨겨둔 영역 복원
+        # 검색어 입력·필터 선택·크게 보기 시 숨겨둔 영역 및 리사이즈 그립 복원
+        try:
+            rsz_grip.place(relx=1.0, rely=1.0, anchor="se", x=-3, y=-3)
+            rsz_grip.lift()
+        except Exception:
+            pass
         try:
             if not fbar.winfo_manager():
                 fbar.pack(fill="x", pady=(4, 4))
