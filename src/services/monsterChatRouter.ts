@@ -5099,11 +5099,20 @@ export async function processUnifiedMonsterChatQuery(params: {
   // [1. 귀신비서 첫 진입 시 로컬 문서 인덱스 지연 로딩 보완 + 바탕화면 사진(종이세금계산서.jpg/png 등) 통합 검색]
   const loadSearchableLocalDocsAndPhotos = async () => {
     const st0 = useSaySeeStore.getState();
-    if (zCoreBridge.isConnected && st0.localDocuments.length === 0) {
-      try {
-        await st0.ensureLocalDocsAndVideosLoaded();
-      } catch {
-        /* ignore */
+    if (zCoreBridge.isConnected) {
+      if (st0.localDocuments.length === 0) {
+        try {
+          await st0.ensureLocalDocsAndVideosLoaded();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (useSaySeeStore.getState().photos.length === 0) {
+        try {
+          await st0.initApp();
+        } catch {
+          /* ignore */
+        }
       }
     }
     const st = useSaySeeStore.getState();
@@ -5113,15 +5122,18 @@ export async function processUnifiedMonsterChatQuery(params: {
     );
     for (const p of st.photos || []) {
       if (p.quarantined) continue;
-      const pName = (p.name || '').trim();
+      const rawName = (p.name || '').trim();
+      const realBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || rawName : rawName;
+      const pName = realBaseName.replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '').trim();
       if (!pName || existingNames.has(pName.toLowerCase())) continue;
+      existingNames.add(pName.toLowerCase());
       const baseTitle = pName.replace(/\.[^.]+$/, '');
       const extMatch = pName.match(/\.([^.]+)$/);
       docs.push({
         id: `photo_doc_${p.id}`,
         title: baseTitle,
         fileName: pName,
-        path: p.fullPath || pName,
+        path: p.fullPath || rawName,
         ext: extMatch ? extMatch[1].toUpperCase() : 'JPG',
         categoryBadge: '사진·스캔 문서',
         deviceSource: 'PC 바탕화면',
@@ -5136,7 +5148,7 @@ export async function processUnifiedMonsterChatQuery(params: {
     return docs;
   };
 
-  // 직전 대화 맥락에서 사용자가 방금 찾았던 문서/검색어 추론 ("종이세금계산서" 검색 후 "카톡으로 김대리님한테 보내")
+  // 직전 대화 맥락에서 사용자가 방금 찾았던 문서/검색어 추론 ("종이세금계산서" 검색 후 "카톡으로 김대리님한테 보내" / "카톡 보내기")
   const resolveContextLastDocKeyword = (): string => {
     const history = [...(getSharedMonsterChatState().messages || [])].reverse();
     for (const m of history) {
@@ -5153,7 +5165,26 @@ export async function processUnifiedMonsterChatQuery(params: {
 
   const voiceDocCmd = parseZeroLlmVoiceDocCommand(clean);
   if (voiceDocCmd.targetDocKeyword === '__CONTEXT_LAST_DOC__') {
-    voiceDocCmd.targetDocKeyword = resolveContextLastDocKeyword() || '계약서';
+    const ctxDocKw = resolveContextLastDocKeyword();
+    if (voiceDocCmd.intentType === 'KAKAO_REAL_CHATROOM_SEND' && !ctxDocKw) {
+      const recipGuide =
+        voiceDocCmd.kakaoRecipientName === '나'
+          ? '나와의 채팅방'
+          : `'${voiceDocCmd.kakaoRecipientName}' 대화방`;
+      const askTargetMsg =
+        `어떤 문서나 사진을 카카오톡 ${recipGuide}으로 보내드릴까요?\n` +
+        `먼저 **『종이세금계산서 찾아줘』**처럼 보낼 파일을 찾은 뒤 **『카톡 보내기』**라고 말씀하시거나, ` +
+        `**『종이세금계산서 카톡 나에게 보내기』** · **『사무실 계약서 김 대리님한테 카톡 보내기』**처럼 파일 이름을 함께 적어 주시면 실제 파일을 바로 준비해 드려요!`;
+      if (ttsEnabled) void speakWithHyunsuOrSunhi('어떤 문서나 사진을 카카오톡으로 보내드릴까요? 파일 이름을 함께 말씀해 주세요!', 'hyunsu_briefing');
+      return reply(sourceTab, ` **[카카오톡 파일 보내기 안내]**\n${askTargetMsg}`, {
+        followUpSuggestions: [
+          '종이세금계산서 찾아줘',
+          '종이세금계산서 카톡 나에게 보내기',
+          '사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘',
+        ],
+      });
+    }
+    voiceDocCmd.targetDocKeyword = ctxDocKw || '계약서';
   }
   if (voiceDocCmd.intentType === 'KAKAO_REAL_CHATROOM_SEND') {
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
@@ -5162,11 +5193,11 @@ export async function processUnifiedMonsterChatQuery(params: {
       voiceDocCmd.targetDocKeyword
     );
     if (!matchedDoc) {
-      const notFoundMsg = `내 문서함에서 '${voiceDocCmd.targetDocKeyword}' 문서를 찾지 못해 카카오톡으로 전달할 수 없어요. 사진으로 찍은 영수증이나 이미지라면 귀신검색에서 먼저 확인해 보세요!`;
+      const notFoundMsg = `내 문서함·사진함에서 '${voiceDocCmd.targetDocKeyword}' 파일을 찾지 못해 카카오톡으로 전달할 수 없어요. 파일 이름을 다시 확인하시거나 귀신검색에서 먼저 찾아 보세요!`;
       if (ttsEnabled) void speakWithHyunsuOrSunhi(notFoundMsg, 'hyunsu_briefing');
       return reply(
         sourceTab,
-        ` **[카카오톡 전달 대상 문서 확인]**\n ${notFoundMsg}`,
+        ` **[카카오톡 전달 대상 파일 확인]**\n ${notFoundMsg}`,
         {
           cardKind: 'SEARCH_ROUTING',
           searchKeyword: voiceDocCmd.targetDocKeyword,
@@ -5186,15 +5217,18 @@ export async function processUnifiedMonsterChatQuery(params: {
       filePath,
       extractedText: matchedDoc.extractedText,
     });
+    const recipLabel = kakaoRes.recipientName === '나' ? '나와의 채팅' : `'${kakaoRes.recipientName}'`;
     const kakaoHeader = kakaoRes.ok
-      ? ` **[양방향 자동 토스  카카오톡 '${kakaoRes.recipientName}' 대화방 파일 장전 완료]**`
-      : ` **[카카오톡 '${kakaoRes.recipientName}' 전달용 문서 클립보드 복사 완료]**`;
+      ? ` **[양방향 자동 토스 · 카카오톡 ${recipLabel} 대화방 파일 장전 완료]**`
+      : kakaoRes.fileClipCopied
+      ? ` **[카카오톡 ${recipLabel} 전달용 실제 파일 클립보드 복사 완료]**`
+      : ` **[카카오톡 ${recipLabel} 전달용 문서 안내 복사 완료]**`;
     const refLabel = matchedDoc.title || matchedDoc.fileName || voiceDocCmd.targetDocKeyword;
     return reply(
       sourceTab,
       `${kakaoHeader}\n` +
         `${kakaoRes.hyunsuAnnouncement}\n` +
-        `• 대상 서류: **${kakaoRes.fileName}** (스마트 서류함 자동 매칭)`,
+        `• 대상 파일: **${kakaoRes.fileName}**`,
       {
         cardKind: 'SEARCH_ROUTING',
         searchKeyword: voiceDocCmd.targetDocKeyword,

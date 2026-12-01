@@ -1237,15 +1237,20 @@ def find_and_focus_image_popup():
     return None
 
 def set_clipboard_hdrop_file_senstalk(file_path_str: str, label_text: str | None = None) -> bool:
-    """실물 파일(.pdf, .xlsx, .hwp, .docx, .png 등) 경로를 Windows 탐색기 파일 복사 규격(CF_HDROP=15)으로 클립보드에 장전"""
+    """실물 파일(.pdf, .xlsx, .hwp, .docx, .jpg, .png 등) 경로를 Windows 탐색기 Ctrl+C 표준 포맷(CF_HDROP + Shell IDList Array + Preferred DropEffect + FileNameW)으로 클립보드에 장전"""
     if not file_path_str or not os.path.isfile(file_path_str):
         return False
+    ensure_desktop_attached()
     try:
         import seq_paste_daemon as _spd_hd
         if hasattr(_spd_hd, "set_clipboard_hdrop_files"):
-            return bool(_spd_hd.set_clipboard_hdrop_files([str(Path(file_path_str).resolve())], label_text=label_text))
+            ok_spd = bool(_spd_hd.set_clipboard_hdrop_files([str(Path(file_path_str).resolve())], label_text=label_text))
+            if ok_spd:
+                return True
         if hasattr(_spd_hd, "set_clipboard_hdrop_file"):
-            return bool(_spd_hd.set_clipboard_hdrop_file(str(Path(file_path_str).resolve())))
+            ok_spd1 = bool(_spd_hd.set_clipboard_hdrop_file(str(Path(file_path_str).resolve())))
+            if ok_spd1:
+                return True
     except Exception:
         pass
     try:
@@ -2970,14 +2975,24 @@ def open_or_focus_chat_window(
             existing_chat = find_open_chat_window(fb_q, target_name)
             if existing_chat:
                 break
-    # ⭐️ [나에게 보내기 ('나' / '나와의 채팅') 특별 매칭]:
-    # 카카오톡 PC에서 '나와의 채팅' 창 제목은 '나'가 아니라 유저 본인의 카톡 닉네임(예: '해나라', '진욱')이므로,
-    # target_name이 '나'('나에게', '나와의 채팅')이고 현재 화면에 열린 카톡 1:1 대화창이 있으면 그 창을 즉시 매칭!
-    if not existing_chat and primary_query in ("나", "나에게", "나와의채팅", "나와의 채팅"):
-        existing_chat = find_open_chat_window("", "")
+    # ⭐️ [나에게 보내기 ('나' / '나와의 채팅') 안전 처리]:
+    # - 카카오톡 PC에서 '나와의 채팅' 창 제목은 '나'가 아니라 유저 본인의 카톡 닉네임이므로,
+    #   임의의 열린 대화창(find_open_chat_window("", ""))을 매칭하면 타인 대화방에 문서를 잘못 붙여넣을 위험이 있고,
+    #   친구 탭에서 '나'를 검색하면 이름에 '나'가 포함된 친구들(복수 매칭)로 인해 180초 대기 및 클립보드 오염이 발생합니다.
+    # - 따라서 제목이 명시적으로 '나와의 채팅'인 창만 자동 매칭하고, 그 외에는 친구 검색 없이 즉시 실물 파일 클립보드 복사 모드로 반환합니다.
+    is_self_chat_target = primary_query in ("나", "나에게", "나한테", "내게", "나와의채팅", "나와의 채팅")
+    if not existing_chat and is_self_chat_target:
+        existing_chat = (
+            find_open_chat_window("나와의 채팅", "나와의 채팅")
+            or find_open_chat_window("나와의채팅", "나와의채팅")
+        )
     if existing_chat:
         force_foreground(existing_chat)
         return existing_chat, True
+
+    if is_self_chat_target:
+        _LAST_OPEN_FAIL_REASON = "self_chat_clipboard_ready"
+        return None, False
 
     # 2. 카카오톡 메인창 탐색 및 활성화
     kakao_hwnd = find_kakaotalk_window()
@@ -4843,6 +4858,7 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
         condition = body.get("condition", None)
         mode = body.get("mode", "classic")
         channel = body.get("channel", SYNCED_STATE.get("channel", "kakao"))
+        quick_single_file = bool(body.get("quickSingleFile"))
 
         if not target_name or (not message and not blocks):
             return {
@@ -4851,18 +4867,28 @@ def handle_post(subpath: str, data: Dict[str, Any] | None = None) -> Dict[str, A
                 "message": "name과 message(또는 blocks)는 필수입니다.",
             }
 
-        result = execute_dispatch(target_name, message, mode, blocks, target_rec, condition, channel)
+        prev_skip_amb = SYNCED_STATE.get("autoSkipAmbiguous")
+        if quick_single_file:
+            SYNCED_STATE["autoSkipAmbiguous"] = True
+        try:
+            result = execute_dispatch(target_name, message, mode, blocks, target_rec, condition, channel)
+        finally:
+            if quick_single_file:
+                if prev_skip_amb is None:
+                    SYNCED_STATE.pop("autoSkipAmbiguous", None)
+                else:
+                    SYNCED_STATE["autoSkipAmbiguous"] = prev_skip_amb
         result["ok"] = result.get("status") == "success"
         # ⭐️ [핵심 방어]: 카톡 친구 검색 도중 클립보드(set_clipboard_text)가 검색어 또는 빈 문자열로 덮어써지므로,
-        # 대화방 자동 오픈이 실패했거나 유저가 수동으로 Ctrl+V를 누를 때를 대비해 반환 직전 반드시 순수 실물 파일(CF_HDROP 단독)을 클립보드에 최종 복원!
-        # (🚨 카카오톡 RICHEDIT50W 입력창은 CF_UNICODETEXT와 CF_HDROP이 동시 존재하면 텍스트만 붙여넣고 파일을 무시하므로 label_text=None 고정)
-        if not result["ok"]:
-            if resolved_fp and os.path.isfile(resolved_fp):
-                set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=None)
-            elif message:
-                set_clipboard_text(message)
-        elif resolved_fp and os.path.isfile(resolved_fp):
-            set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=None)
+        # 대화방 자동 오픈이 실패했거나 유저가 수동으로 Ctrl+V를 누를 때를 대비해 반환 직전 반드시 탐색기 실물 파일 포맷(CF_HDROP + Shell IDList Array + Preferred DropEffect)을 클립보드에 최종 복원!
+        clip_file_ready = False
+        if resolved_fp and os.path.isfile(resolved_fp):
+            clip_file_ready = bool(set_clipboard_hdrop_file_senstalk(resolved_fp, label_text=None))
+        if not result["ok"] and not clip_file_ready and message:
+            set_clipboard_text(message)
+        result["clipboardFileReady"] = clip_file_ready
+        if resolved_fp and os.path.isfile(resolved_fp):
+            result["resolvedFilePath"] = str(Path(resolved_fp).resolve())
         return result
 
     if sub == "self-update":

@@ -7089,43 +7089,131 @@ def get_clipboard_hdrop_files(timeout_sec: float = 0.8) -> list[str]:
 _SELF_HDROP_UNTIL: float = 0.0
 
 
+def _ensure_clip_thread_desktop() -> None:
+    """HTTP 워커 스레드 등 새로 생성된 스레드가 현재 입력 데스크톱(WinSta0\\Default) 클립보드에 100% 접근하도록 보장"""
+    try:
+        h_desk = u32.OpenInputDesktop(0, False, 0x01FF)
+        if h_desk:
+            u32.SetThreadDesktop(h_desk)
+            u32.CloseDesktop(h_desk)
+    except Exception:
+        pass
+
+
+def _build_shell_idlist_array_bytes(valid_paths: list[str]) -> bytes | None:
+    """Windows 탐색기 Ctrl+C 표준 포맷(CFSTR_SHELLIDLIST / CIDA 구조체) 생성 — 카카오톡·메신저 파일 붙여넣기 호환성 보장"""
+    try:
+        sh32 = ctypes.windll.shell32
+        sh32.ILCreateFromPathW.argtypes = [wintypes.LPCWSTR]
+        sh32.ILCreateFromPathW.restype = ctypes.c_void_p
+        sh32.ILGetSize.argtypes = [ctypes.c_void_p]
+        sh32.ILGetSize.restype = wintypes.UINT
+        sh32.ILFree.argtypes = [ctypes.c_void_p]
+        sh32.ILFree.restype = None
+
+        pidl_blobs: list[bytes] = []
+        for p in valid_paths:
+            pidl = sh32.ILCreateFromPathW(p)
+            if not pidl:
+                continue
+            try:
+                sz = int(sh32.ILGetSize(pidl) or 0)
+                if sz >= 2:
+                    pidl_blobs.append(ctypes.string_at(pidl, sz))
+            finally:
+                sh32.ILFree(pidl)
+        if not pidl_blobs:
+            return None
+        cidl = len(pidl_blobs)
+        header_size = 4 * (1 + cidl + 1)
+        offsets = [header_size]
+        cur_off = header_size + 2
+        for b in pidl_blobs:
+            offsets.append(cur_off)
+            cur_off += len(b)
+        hdr = struct.pack(f"<{1 + len(offsets)}I", cidl, *offsets)
+        return hdr + b"\x00\x00" + b"".join(pidl_blobs)
+    except Exception:
+        return None
+
+
+def _alloc_global_clip_mem(raw_bytes: bytes):
+    """GMEM_MOVEABLE | GMEM_ZEROINIT(0x0042) 전역 클립보드 메모리 할당"""
+    if not raw_bytes:
+        return None
+    hm = k32.GlobalAlloc(0x0042, len(raw_bytes))
+    if not hm:
+        return None
+    ptr = k32.GlobalLock(hm)
+    if not ptr:
+        k32.GlobalFree(hm)
+        return None
+    ctypes.memmove(ptr, raw_bytes, len(raw_bytes))
+    k32.GlobalUnlock(hm)
+    return hm
+
+
 def set_clipboard_hdrop_files(filepaths: list[str], label_text: str | None = None) -> bool:
-    """다중 실물 파일 경로를 윈도우 탐색기 파일 복사 포맷(CF_HDROP)으로 클립보드에 주입 (label_text 제공 시 CF_UNICODETEXT도 동시 주입)"""
+    """다중 실물 파일 경로를 윈도우 탐색기 Ctrl+C 완벽 호환 포맷(CF_HDROP + Shell IDList Array + Preferred DropEffect + FileNameW/A)으로 클립보드에 주입"""
     global _SELF_HDROP_UNTIL
-    valid_paths = [str(Path(fp).resolve()) for fp in filepaths if fp]
+    valid_paths = [str(Path(fp).resolve()) for fp in filepaths if fp and Path(fp).is_file()]
     if not valid_paths:
         return False
+    _ensure_clip_thread_desktop()
     header = struct.pack("<IiiII", 20, 0, 0, 0, 1)
     encoded_body = b"".join(p.encode("utf-16-le") + b"\x00\x00" for p in valid_paths) + b"\x00\x00"
     payload = header + encoded_body
+    cida_bytes = _build_shell_idlist_array_bytes(valid_paths)
 
-    for _ in range(8):
+    u32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+    u32.RegisterClipboardFormatW.restype = wintypes.UINT
+    cf_idlist = u32.RegisterClipboardFormatW("Shell IDList Array")
+    cf_drop_effect = u32.RegisterClipboardFormatW("Preferred DropEffect")
+    cf_fnw = u32.RegisterClipboardFormatW("FileNameW")
+    cf_fn = u32.RegisterClipboardFormatW("FileName")
+
+    copied_ok = False
+    for _ in range(12):
         if u32.OpenClipboard(None):
             try:
                 u32.EmptyClipboard()
-                hmem = k32.GlobalAlloc(GMEM_MOVEABLE, len(payload))
+                hmem = _alloc_global_clip_mem(payload)
                 if hmem:
-                    ptr = k32.GlobalLock(hmem)
-                    if ptr:
-                        ctypes.memmove(ptr, payload, len(payload))
-                        k32.GlobalUnlock(hmem)
-                        _SELF_HDROP_UNTIL = time.time() + 1.2
-                        u32.SetClipboardData(CF_HDROP, hmem)
-                        if label_text:
-                            raw_txt_b = (str(label_text) + "\x00").encode("utf-16-le")
-                            hmem_t = k32.GlobalAlloc(GMEM_MOVEABLE, len(raw_txt_b))
-                            if hmem_t:
-                                ptr_t = k32.GlobalLock(hmem_t)
-                                if ptr_t:
-                                    ctypes.memmove(ptr_t, raw_txt_b, len(raw_txt_b))
-                                    k32.GlobalUnlock(hmem_t)
-                                    u32.SetClipboardData(CF_UNICODETEXT, hmem_t)
-                        return True
+                    _SELF_HDROP_UNTIL = time.time() + 1.5
+                    if not u32.SetClipboardData(CF_HDROP, hmem):
+                        k32.GlobalFree(hmem)
+                        return False
+                    if cida_bytes and cf_idlist:
+                        h_cida = _alloc_global_clip_mem(cida_bytes)
+                        if h_cida and not u32.SetClipboardData(cf_idlist, h_cida):
+                            k32.GlobalFree(h_cida)
+                    if cf_drop_effect:
+                        # DROPEFFECT_COPY(1) | DROPEFFECT_LINK(4) = 5 (Windows Explorer Ctrl+C 표준값)
+                        h_de = _alloc_global_clip_mem(struct.pack("<I", 5))
+                        if h_de and not u32.SetClipboardData(cf_drop_effect, h_de):
+                            k32.GlobalFree(h_de)
+                    first_p = valid_paths[0]
+                    if cf_fnw:
+                        h_fnw = _alloc_global_clip_mem(first_p.encode("utf-16-le") + b"\x00\x00")
+                        if h_fnw and not u32.SetClipboardData(cf_fnw, h_fnw):
+                            k32.GlobalFree(h_fnw)
+                    if cf_fn:
+                        try:
+                            h_fn = _alloc_global_clip_mem(first_p.encode("mbcs", errors="replace") + b"\x00")
+                            if h_fn and not u32.SetClipboardData(cf_fn, h_fn):
+                                k32.GlobalFree(h_fn)
+                        except Exception:
+                            pass
+                    if label_text:
+                        hmem_t = _alloc_global_clip_mem((str(label_text) + "\x00").encode("utf-16-le"))
+                        if hmem_t and not u32.SetClipboardData(CF_UNICODETEXT, hmem_t):
+                            k32.GlobalFree(hmem_t)
+                    copied_ok = True
             finally:
                 u32.CloseClipboard()
             break
-        time.sleep(0.015)
-    return False
+        time.sleep(0.02)
+    return bool(copied_ok and u32.IsClipboardFormatAvailable(CF_HDROP))
 
 
 def set_clipboard_hdrop_file(filepath: str) -> bool:

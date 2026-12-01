@@ -152,67 +152,49 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     };
   }
 
-  // 1) 카톡 실채팅방 파일 전달 ("사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘", "종이세금계산서 카톡 나에게 보내기", "카톡으로 김대리님한테 보내", "카톡으로 파일 보내기")
-  const kakaoMatchWithFinderA = raw.match(
-    /^(.+?)\s+찾아서\s*(?:카톡|카카오톡)(?:으로)?\s*['"]?([가-힣a-zA-Z0-9_\s]{1,15}?)['"]?(?:에게|한테|님께|방에)\s*(?:바로\s*)?(?:전달|보내|전송)/i
-  );
-  const kakaoMatchWithFinderB = raw.match(
-    /^(.+?)\s+찾아서\s*['"]?([가-힣a-zA-Z0-9_\s]{1,15}?)['"]?(?:에게|한테|님께|방에)\s*(?:카톡|카카오톡)(?:으로)?\s*(?:바로\s*)?(?:전달|보내|전송)/i
-  );
-  const kakaoMatchDirectA = raw.match(
-    /^(.+?)\s+(?:카톡|카카오톡)(?:으로)?\s*['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:바로\s*)?(?:전달|보내|전송)/i
-  );
-  const kakaoMatchDirectB = raw.match(
-    /^(.+?)\s+['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:카톡|카카오톡)(?:으로)?\s*(?:바로\s*)?(?:전달|보내|전송)/i
-  );
-  // 직전 대화 문서 생략형: "카톡으로 김대리님한테 보내", "김대리님에게 카톡으로 보내줘", "카톡 나에게 보내기"
-  const kakaoMatchContextOnlyA = raw.match(
-    /^(?:이거|그거|방금\s*찾은\s*(?:파일|문서|서류)|파일|문서|서류)?\s*(?:카톡|카카오톡)(?:으로)?\s*['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:바로\s*)?(?:전달|보내|전송)/i
-  );
-  const kakaoMatchContextOnlyB = raw.match(
-    /^(?:이거|그거|방금\s*찾은\s*(?:파일|문서|서류)|파일|문서|서류)?\s*['"]?([가-힣a-zA-Z0-9_]+(?:\s+(?:대리님|팀장님|과장님|부장님|사장님|실장님|님))?)['"]?(?:에게|한테|님께|방에)\s*(?:카톡|카카오톡)(?:으로)?\s*(?:바로\s*)?(?:전달|보내|전송)/i
-  );
-  // 수신자+문서명 모두 생략형: "카톡으로 파일 보내기", "카톡으로 보내줘"
-  const kakaoMatchGeneric = raw.match(
-    /^(?:(.+?)\s+)?(?:카톡|카카오톡)(?:으로)?\s*(?:파일|문서|서류|사진)?\s*(?:바로\s*)?(?:전달|보내|전송)(?:하기|해\s*줘|해|줘)?$/i
-  );
+  // 1) 카톡 실채팅방 파일 전달 — 어순 무관 통합 슬롯 파서 (SSOT)
+  //    ("카톡 보내기", "카톡으로 보내기", "카톡 나에게 보내기", "카톡 대리님한테 보내기",
+  //     "사무실 계약서 찾아서 김 대리님에게 카톡 전달해줘", "카톡 김 대리님한테 사무실 계약서 보내줘", "종이세금계산서 카톡 보내기")
+  const hasKakaoMention = /(?:카톡|카카오톡)/.test(raw);
+  const hasSendAction = /(?:전달|보내|전송|공유|첨부|올려)(?:기|하기|줘|주라|주세요|줄래|줄래요|드릴까요|해\s*줘|해\s*주세요|해\s*주라|해|달라|달라고|자|볼까|봐)?(?:\s*[?.!~]*)?$/i.test(
+    raw
+  ) || /(?:전달|보내|전송|공유)(?:기|하기|줘|주세요|해\s*줘|해\s*주세요|해)/i.test(raw);
+  const isKakaoMaintenanceOrQuestion =
+    /(?:임시\s*캐시|캐시\s*비우|용량|정리|삭제|지워|청소|안\s*열|안\s*켜|오류|에러|알림|차단|설치|로그인|업데이트|어떻게|왜\s*안)/.test(raw);
 
-  const kakaoMatch =
-    kakaoMatchWithFinderA || kakaoMatchWithFinderB || kakaoMatchDirectA || kakaoMatchDirectB;
-  if (kakaoMatch) {
-    const cleanTarget = kakaoMatch[1]
-      .replace(/^(?:이거|그거|방금\s*찾은)\s*/, '')
-      .replace(/(?:파일|문서|서류|좀|을|를)\s*$/, '')
+  if (hasKakaoMention && hasSendAction && !isKakaoMaintenanceOrQuestion) {
+    let working = raw.trim();
+    let recipientName = '나';
+
+    const selfRecipRe = /(?:^|\s)['"]?(?:나|내|저|나와의\s*채팅|내\s*채팅방?)['"]?\s*(?:에게|한테|께|방에|으로|로)(?=\s|$)|(?:^|\s)(?:나와의\s*채팅)(?=\s|$)/i;
+    const namedRecipRe =
+      /(?:^|\s)['"]?((?!(?:카톡|카카오톡|파일|문서|서류|사진|이미지|이거|그거|저거)$)[가-힣a-zA-Z0-9_]{1,12}(?:\s+(?:대리님?|팀장님?|과장님?|부장님?|차장님?|사장님?|대표님?|실장님?|원장님?|선생님|교수님|매니저님?|주임님?|계장님?|소장님?|본부장님?|이사님?|상무님?|전무님?|선배님?|후배님?|언니|오빠|누나|형|엄마|아빠|어머니|아버지|아내|남편|님|씨))?)['"]?\s*(?:에게|한테|님께|께|방에|채팅방에|대화방에|단톡방에)(?=\s|$)/i;
+
+    const selfMatch = working.match(selfRecipRe);
+    const namedMatch = !selfMatch ? working.match(namedRecipRe) : null;
+    if (selfMatch) {
+      recipientName = '나';
+      working = working.replace(selfMatch[0], ' ');
+    } else if (namedMatch && namedMatch[1]) {
+      recipientName = namedMatch[1].replace(/^찾아서\s*/, '').trim() || '나';
+      working = working.replace(namedMatch[0], ' ');
+    }
+
+    const cleanedTargetDoc = working
+      .replace(/(?:카톡|카카오톡)(?:으로|에다|에|방에|창에|에서|을|를)?/gi, ' ')
+      .replace(/(?:찾아서|찾은\s*뒤|찾은\s*다음|찾아\s*가지고|찾고)/gi, ' ')
+      .replace(/^(?:이거|그거|저거|방금\s*찾은\s*(?:파일|문서|서류|사진|이미지)?|위\s*(?:파일|문서|서류|사진|이미지))\s*/gi, ' ')
+      .replace(/(?:바로|즉시|빨리|얼른|일단|좀)?\s*(?:전달|보내|전송|공유|첨부|올려)[가-힣\s?.!~]*$/gi, ' ')
+      .replace(/^(?:파일|문서|서류|사진|이미지)(?:을|를)?$/gi, '')
+      .replace(/(?:\s+(?:파일|문서|서류)|(?:을|를|좀))\s*$/gi, '')
+      .replace(/\s+/g, ' ')
       .trim();
+
     return {
       intentType: 'KAKAO_REAL_CHATROOM_SEND',
-      targetDocKeyword: cleanTarget || '__CONTEXT_LAST_DOC__',
+      targetDocKeyword: cleanedTargetDoc || '__CONTEXT_LAST_DOC__',
       extractKeywords: [],
-      kakaoRecipientName: kakaoMatch[2].replace(/^찾아서\s*/, '').trim() || '나',
-      rawQuestion: raw,
-      serverTokenCostWon: 0,
-    };
-  }
-  const kakaoCtxMatch = kakaoMatchContextOnlyA || kakaoMatchContextOnlyB;
-  if (kakaoCtxMatch) {
-    return {
-      intentType: 'KAKAO_REAL_CHATROOM_SEND',
-      targetDocKeyword: '__CONTEXT_LAST_DOC__',
-      extractKeywords: [],
-      kakaoRecipientName: kakaoCtxMatch[1].replace(/^찾아서\s*/, '').trim() || '나',
-      rawQuestion: raw,
-      serverTokenCostWon: 0,
-    };
-  }
-  if (kakaoMatchGeneric) {
-    const rawTarget = (kakaoMatchGeneric[1] || '')
-      .replace(/(?:파일|문서|서류|좀|을|를)\s*$/, '')
-      .trim();
-    return {
-      intentType: 'KAKAO_REAL_CHATROOM_SEND',
-      targetDocKeyword: rawTarget || '__CONTEXT_LAST_DOC__',
-      extractKeywords: [],
-      kakaoRecipientName: '나',
+      kakaoRecipientName: recipientName,
       rawQuestion: raw,
       serverTokenCostWon: 0,
     };
@@ -736,19 +718,22 @@ export async function dispatchFileToKakaoRealChatroom(params: {
   extractedText?: string;
 }): Promise<{
   ok: boolean;
+  fileClipCopied: boolean;
   recipientName: string;
   fileName: string;
   hyunsuAnnouncement: string;
   floatingReturnPillLabel: string;
 }> {
   let delivered = false;
-  let engineAlive = zCoreBridge.isConnected;
+  let engineAlive = false;
+  let fileClipCopied = false;
   const clipPayload = `[귀신같이 문서 공유] ${params.fileName}${
     params.extractedText ? `\n${params.extractedText.slice(0, 400)}` : ''
   }${params.filePath ? `\n경로: ${params.filePath}` : ''}`;
 
-  // 0) 항상 먼저 브라우저 클립보드에도 텍스트 요약본을 즉시 복사 (웹 단독 환경이나 로컬 파일 경로 불일치 시에도 Ctrl+V가 절대 빈칸이 되지 않도록 1차 안전망 확보)
-  void copyTextToClipboardDirectly(clipPayload);
+  // 0) 사용자 클릭 제스처(User Activation)가 살아있는 즉시 브라우저 클립보드에 1차 텍스트 백업을 동기 완료
+  //    (만약 PC 엔진이 꺼져 있거나 실물 파일 경로가 없을 때도 빈 클립보드 사고가 절대 발생하지 않도록 보장)
+  await copyTextToClipboardDirectly(clipPayload);
 
   try {
     const res = await fetch(getZCoreUrl('/api/senstalk/dispatch'), {
@@ -759,57 +744,75 @@ export async function dispatchFileToKakaoRealChatroom(params: {
         channel: 'kakao',
         filePath: params.filePath || params.fileName,
         msg: clipPayload,
+        quickSingleFile: true,
       }),
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(5500),
     });
     engineAlive = true;
     if (res.ok) {
       const data = await res.json().catch(() => null);
-      delivered = Boolean(data?.ok !== false);
+      delivered = Boolean(data?.ok === true);
+      if (data?.clipboardFileReady) {
+        fileClipCopied = true;
+      }
     }
   } catch {
     delivered = false;
   }
 
-  // 1) 카톡 자동 검색/장전(dispatch)이 끝난 직후 마지막으로 Windows OS 클립보드에 순수 실물 파일(CF_HDROP 단독)을 확정 주입!
-  //    (🚨 카카오톡 RICHEDIT50W 입력창은 클립보드에 CF_UNICODETEXT와 CF_HDROP이 동시에 있으면 텍스트만 붙여넣고 파일을 무시하므로,
-  //     실물 파일 복사 시에는 text를 함께 보내지 않고 오직 filePath만 전달하여 CF_HDROP 단독으로 장전해야 Ctrl+V 시 실제 파일이 100% 첨부됩니다)
-  let fileClipCopied = false;
+  // 1) 카톡 자동 검색/장전(dispatch)이 끝난 직후 마지막으로 Windows OS 클립보드에 탐색기 실물 파일 포맷(CF_HDROP + Shell IDList Array + Preferred DropEffect)을 확정 주입!
+  //    (🚨 카카오톡 입력창은 CF_UNICODETEXT와 CF_HDROP이 동시 존재하면 텍스트만 붙여넣고 파일을 무시하므로 실물 파일 존재 시에는 파일 포맷만 단독 장전하며,
+  //     실물 파일이 디스크에 없을 때만 textFallback을 OS 클립보드에 넣어 글자·파일 모두 안 붙는 현상을 원천 차단합니다)
+  let clipMode: 'file' | 'text_fallback' | 'none' = fileClipCopied ? 'file' : 'none';
   try {
     const clipRes = await fetch(getZCoreUrl('/__merlin/clipboard'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         filePath: params.filePath || params.fileName,
+        textFallback: clipPayload,
       }),
       signal: AbortSignal.timeout(2500),
     });
+    engineAlive = true;
     if (clipRes.ok) {
       const clipJson = await clipRes.json().catch(() => null);
-      fileClipCopied = Boolean(clipJson?.ok);
+      if (clipJson?.ok && clipJson?.mode === 'file') {
+        fileClipCopied = true;
+        clipMode = 'file';
+      } else if (clipJson?.ok && clipJson?.mode === 'text_fallback') {
+        fileClipCopied = false;
+        clipMode = 'text_fallback';
+      }
     }
   } catch {
     /* ignore */
   }
-  if (!fileClipCopied) {
+  if (!fileClipCopied && clipMode === 'none') {
     await copyTextToClipboardDirectly(clipPayload);
   }
 
+  const recipientDisp = params.recipientName === '나' ? '나와의 채팅' : `'${params.recipientName}'`;
   const announcement = delivered
-    ? `찾으신 '${params.fileName}' 실제 파일과 안내 메시지를 카카오톡 '${params.recipientName}' 대화방에 바로 올려두었어요! 실제 카톡 화면에서 대화방을 확인하신 뒤 엔터만 눌러 전송해 주세요!`
+    ? `찾으신 '${params.fileName}' 실제 파일을 카카오톡 ${recipientDisp} 대화방에 바로 올려두었어요! 카톡 화면에서 확인하신 뒤 엔터(전송)만 눌러 주세요!`
+    : fileClipCopied
+    ? `찾으신 '${params.fileName}' 실제 파일을 탐색기 파일 복사 형식으로 클립보드에 준비해 두었어요! 카카오톡 PC에서 ${recipientDisp} 대화방 입력창을 클릭하고 붙여넣기(Ctrl+V)를 누르시면 글자가 아닌 실제 파일이 바로 첨부됩니다.`
     : engineAlive
-    ? `찾으신 '${params.fileName}' 실제 파일을 클립보드에 바로 복사해 두었어요! 카카오톡 PC에서 '${params.recipientName}' 대화방을 열고 붙여넣기(Ctrl+V)만 누르시면 실제 파일이 바로 첨부됩니다.`
-    : `찾으신 '${params.fileName}' 문서 내용을 클립보드에 복사해 두었어요! 카카오톡 대화방에서 붙여넣기(Ctrl+V)로 바로 전달하실 수 있습니다.`;
+    ? `'${params.fileName}'의 내 컴퓨터 원본 파일 경로를 찾지 못해 문서 요약 텍스트를 클립보드에 복사해 두었어요. 카카오톡 대화방에서 붙여넣기(Ctrl+V)로 내용을 바로 전달하실 수 있습니다.`
+    : `현재 PC 엔진 연결이 확인되지 않아 '${params.fileName}' 문서 안내 내용을 클립보드에 복사해 두었어요! 실제 파일 첨부를 원하시면 PC 엔진 실행 후 다시 말씀해 주세요.`;
   void speakWithHyunsuOrSunhi(announcement, 'hyunsu_briefing');
 
   return {
     ok: delivered,
+    fileClipCopied,
     recipientName: params.recipientName,
     fileName: params.fileName,
     hyunsuAnnouncement: announcement,
     floatingReturnPillLabel: delivered
       ? '⬅️ 전송 완료 후 귀신같이 화면으로 즉시 복귀'
-      : '클립보드 복사 완료 (카톡에서 Ctrl+V)',
+      : fileClipCopied
+      ? '실물 파일 복사 완료 (카톡에서 Ctrl+V)'
+      : '텍스트 복사 완료 (카톡에서 Ctrl+V)',
   };
 }
 

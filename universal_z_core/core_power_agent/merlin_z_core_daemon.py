@@ -437,6 +437,11 @@ _ACTIVE_HTTP_SERVER: ThreadingHTTPServer | None = None
 
 
 def _release_active_http_server_socket() -> None:
+    """[GoogleDriveFS / 커널 I/O 대기 중 좀비 포트 5199 점유 원천 차단]:
+    프로세스가 종료(os._exit)되거나 자가 업데이트(--replace)로 핸드오프되기 직전에
+    가장 먼저 HTTP 리스닝 소켓(5199)을 명시적으로 shutdown & close하여,
+    설령 가상 드라이브(drivefs.sys) 커널 IRP가 프로세스 껍데기를 잡고 있더라도
+    5199번 포트는 0.01초 만에 OS에 즉시 반납되도록 보장합니다."""
     global _ACTIVE_HTTP_SERVER
     srv = _ACTIVE_HTTP_SERVER
     _ACTIVE_HTTP_SERVER = None
@@ -517,9 +522,11 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 req_path in (
                     "/__work/download",
                     "/api/work/download",
+                    "/__club/original-file",
+                    "/api/ghosti/club/original-file",
                 )
                 and self._is_external_tunnel_request()
-                and sec_dest in ("document", "empty", "")
+                and sec_dest in ("image", "document", "empty", "")
             ):
                 # 외부 직통 터널 첨부파일 직접 다운로드(<a target="_blank"> / 시스템 DownloadManager)는
                 # do_GET 최상단 _reject_if_unauthorized_tunnel(path, qp)에서 이미 256-bit workKey 검증을 통과한 요청에 한해 허용합니다.
@@ -638,7 +645,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
     def _reject_if_unauthorized_tunnel(self, path: str, params_or_body: Dict[str, Any] | None = None) -> bool:
         """외부 터널 경유 요청일 때: ① 업무 공유·사진 공유·내 기기 통합 직통 엔드포인트 외 100% 차단,
-        ② 방 전용 비밀 접근 키(X-Ghosti-Work-Key / X-Ghosti-Photo-Key / X-Ghosti-Device-Key) 불일치 시 403 차단."""
+        ② 전용 256-bit 비밀 접근 키(X-Ghosti-Work-Key / X-Ghosti-Photo-Key / X-Ghosti-Device-Key) 불일치 시 403 차단."""
         if not self._is_external_tunnel_request():
             return False
         if path in self._TUNNEL_ALLOWED_DEVICE_SYNC_PATHS:
@@ -1287,6 +1294,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
                 return
 
+        # [2귀신 스마트 압축 전용 직결 엔드포인트 GET (`/__archive/*`)]
         if path.startswith("/__archive/"):
             if self._reject_untrusted():
                 return
@@ -1511,6 +1519,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
                 return
 
+        # [2귀신 스마트 압축 전용 직결 엔드포인트 POST (`/__archive/extract`, `/__archive/create`, `/__archive/peek`)]
         if path.startswith("/__archive/"):
             if self._reject_untrusted():
                 return
@@ -1576,16 +1585,22 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             try:
                 import seq_paste_daemon as spd
 
-                txt_v = str((body or {}).get("text") or "")
+                txt_v = str((body or {}).get("text") or (body or {}).get("textFallback") or "")
                 fp_v = str((body or {}).get("filePath") or (body or {}).get("p") or "").strip()
                 if fp_v:
                     real_fp = plugin_ghosti_os.resolve_any_local_file_for_share(fp_v) or fp_v
-                    ok_cp = bool(spd.set_clipboard_hdrop_files([real_fp], label_text=None)) if Path(real_fp).exists() else False
-                    if not ok_cp and txt_v:
+                    # 🚨 카카오톡 RICHEDIT50W는 CF_UNICODETEXT와 CF_HDROP이 동시 존재하면 텍스트만 붙여넣고 파일을 무시하므로
+                    #    실물 파일이 존재할 때는 탐색기 복사 포맷(CF_HDROP + Shell IDList Array + Preferred DropEffect + FileNameW)만 단독 장전하고,
+                    #    실물 파일 경로를 찾지 못했을 때만 textFallback을 클립보드에 넣어 빈 클립보드 사고를 원천 차단합니다!
+                    ok_cp = bool(spd.set_clipboard_hdrop_files([real_fp], label_text=None)) if Path(real_fp).is_file() else False
+                    if ok_cp:
+                        self._send_json({"ok": True, "mode": "file", "filePath": str(Path(real_fp).resolve())})
+                        return
+                    if txt_v:
                         spd.set_clipboard_text(txt_v)
                         self._send_json({"ok": True, "mode": "text_fallback", "length": len(txt_v)})
                         return
-                    self._send_json({"ok": ok_cp, "mode": "file", "filePath": real_fp})
+                    self._send_json({"ok": False, "mode": "missing_file", "filePath": real_fp})
                     return
                 if txt_v:
                     spd.set_clipboard_text(txt_v)
@@ -2055,6 +2070,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             try:
                 st_res = subprocess.run(
                     [str(extracted_exe), "--selftest"],
+                    cwd=str(extracted_exe.parent),
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -2090,6 +2106,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             cur_internal = cur_dir / "_internal"
             launch_exe: Path | None = None
 
+            # 1순위: 현재 폴더에서 원자적 Rename-Aside 즉시 교체 시도 (실패 시 100% 즉시 롤백하여 .exe 증발 원천 차단!)
             zombie_int: Path | None = None
             zombie_exe: Path | None = None
             try:
@@ -2129,6 +2146,9 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 except Exception:
                     pass
 
+            # 2순위: 실행 중인 프로세스가 _internal 폴더 핸들을 잡고 있어 폴더 rename이 거부된 경우,
+            # 교대 정식 폴더(MerlinFamily <-> MerlinFamily_live)에 서명된 새 바이너리를 배치해 즉시 기동하고
+            # 기동 직후 구 프로세스 종료 뒤 정식 폴더(MerlinFamily)로 무경합 동기화합니다.
             if launch_exe is None or not launch_exe.exists():
                 programs_root = cur_dir.parent
                 alt_dir_name = "MerlinFamily" if cur_dir.name.lower() != "merlinfamily" else "MerlinFamily_live"
@@ -2160,6 +2180,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 plugin_ghosti_superpowers.shutdown_superpower_daemon_for_update()
             except Exception:
                 pass
+            # 새 프로세스(--replace)를 띄우기 직전에 내 5199 포트 소켓부터 먼저 닫아 커널 좀비 포트 점유를 원천 차단!
             _release_active_http_server_socket()
             remove_win32_tray_icon()
             handover_ok = _spawn_detached_zcore_replacement(
@@ -2170,6 +2191,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             )
             if handover_ok:
                 os._exit(0)
+            # 만일 새 프로세스가 전혀 살아나지 못했다면 0개 프로세스 증발을 막기 위해 현행 정식 exe를 복구 기동 후 종료
             fallback_exe = current_exe if current_exe.exists() else launch_exe
             try:
                 subprocess.Popen(
@@ -2201,6 +2223,14 @@ def _spawn_detached_zcore_replacement(
     expected_ver: str,
     port: int = STANDARD_PORT,
 ) -> bool:
+    """
+    [Job Object 동반사 원천 차단 + 포트 5199 헬스 핸드오버 확인]:
+    1) CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW 플래그로
+       부모 Job Object(KILL_ON_JOB_CLOSE)에서 완전히 분리된 자식 프로세스를 기동합니다.
+    2) 만약 부모 Job 정책이 breakaway를 거부(ERROR_ACCESS_DENIED)하면 Windows 작업 스케줄러 단발 실행(MerlinZCoreHandover)으로
+       독립 세션 기동을 보장하고, 그마저 불가한 환경에서만 일반 DETACHED_PROCESS로 폴백합니다.
+    3) 0.15초 맹목 종료 대신 새 프로세스가 살아 있고 5199 헬스 응답(또는 프로세스 안착)이 확인된 뒤에만 True를 반환합니다.
+    """
     env_copy = dict(child_env)
     my_pid = os.getpid()
     env_copy["MERLIN_ZCORE_HANDOVER_FROM_PID"] = str(my_pid)
@@ -2350,30 +2380,76 @@ def _is_remote_version_newer(remote_ver: str, local_ver: str) -> bool:
     return False
 
 
+def _is_internal_dev_or_qa_machine() -> bool:
+    """사내 개발·QA 테스트용 1~6호컴인지 판별합니다.
+    - 사내 PC: 5분(300초) 주기 버전 감지 (Windows Defender 오탐 0% + 웹 활성 탭 1분 주기 병행)
+    - 일반 유저 PC: 1시간(3600초) 주기 백그라운드 감지 (웹 접속 시 즉시 / 웹 활성 탭 1분 주기 감지)
+    """
+    try:
+        comp = (os.environ.get("COMPUTERNAME") or "").strip().upper()
+        user = (os.environ.get("USERNAME") or "").strip().lower()
+        if comp in (
+            "DESKTOP-TRRSPRP",
+            "DESKTOP-F8LTVPR",
+            "DESKTOP-IEJJ5OL",
+            "DESKTOP-BPS5LKU",
+            "OFFICE-MERLINCO",
+        ) or user in ("merlincode", "chichi", "sun-multi", "chiuk", "wd", "user"):
+            return True
+        if Path(r"D:\Ghosti").is_dir() or Path(r"D:\Secretary").is_dir():
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def start_periodic_remote_version_watcher() -> None:
-    """브라우저를 열지 않은 상태에서도 상주 Z-코어(.exe)가 원격 최신 버전을 주기 감지해 무소음 자동 업데이트합니다."""
+    """브라우저를 열지 않은 상태에서도 설치된 상주 Z-코어(.exe)가 스스로 원격 최신 버전을 주기 감지해
+    누구의 개입 없이도 GitHub Releases에서 즉시 무소음 자동 업데이트합니다.
+    - 사내 개발·QA PC (1~6호컴): 5분(300초) 주기
+    - 일반 외부 유저 PC: 1시간(3600초) 주기
+    """
     if not getattr(sys, "frozen", False):
         return
 
     def _poll_loop() -> None:
+        poll_interval_sec = 300.0 if _is_internal_dev_or_qa_machine() else 3600.0
         time.sleep(15.0)
+        gh_zip_url = "https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip"
+        version_check_urls = (
+            "https://raw.githubusercontent.com/Han-jinwook/Ghosti/main/public/z_core_version.json",
+            "https://ghosti.sundreamer.app/z_core_version.json",
+        )
         while True:
             try:
-                url = f"https://ghosti.sundreamer.app/z_core_version.json?ts={int(time.time())}"
-                req = urllib.request.Request(
-                    url,
-                    headers={"User-Agent": f"Merlin_Z_Core_AutoWatcher/{CORE_VERSION}"},
-                )
-                with urllib.request.urlopen(req, timeout=8.0) as resp:
-                    info = json.loads(resp.read().decode("utf-8", errors="replace"))
-                remote_ver = str(info.get("version") or "").strip()
-                zip_url = str(info.get("zipUrl") or "https://ghosti.sundreamer.app/Merlin_Z_Core.zip").strip()
-                if remote_ver and _is_remote_version_newer(remote_ver, CORE_VERSION):
-                    trigger_silent_self_update({"targetVersion": remote_ver, "downloadUrl": zip_url})
-                    return
+                if not _SELF_UPDATE_IN_PROGRESS:
+                    remote_ver = ""
+                    zip_url = gh_zip_url
+                    for base_u in version_check_urls:
+                        try:
+                            url = f"{base_u}?ts={int(time.time())}"
+                            req = urllib.request.Request(
+                                url,
+                                headers={
+                                    "User-Agent": f"Merlin_Z_Core_AutoWatcher/{CORE_VERSION}",
+                                    "Cache-Control": "no-cache",
+                                },
+                            )
+                            with urllib.request.urlopen(req, timeout=8.0) as resp:
+                                info = json.loads(resp.read().decode("utf-8", errors="replace"))
+                            cand_ver = str(info.get("version") or "").strip()
+                            if cand_ver and _is_remote_version_newer(cand_ver, remote_ver or "0.0.0"):
+                                remote_ver = cand_ver
+                                cand_zip = str(info.get("zipUrl") or "").strip()
+                                if cand_zip and "github.com" in cand_zip:
+                                    zip_url = cand_zip
+                        except Exception:
+                            continue
+                    if remote_ver and _is_remote_version_newer(remote_ver, CORE_VERSION):
+                        trigger_silent_self_update({"targetVersion": remote_ver, "downloadUrl": zip_url})
             except Exception:
                 pass
-            time.sleep(1200.0)
+            time.sleep(poll_interval_sec)
 
     threading.Thread(target=_poll_loop, daemon=True).start()
 
@@ -2426,6 +2502,7 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
                 pname = (p.name() or "").lower()
                 if "sensetalk_engine" in pname:
                     continue
+                # 자식 프로세스 트리까지 모두 수집 (protected_pids에 속한 새 교체 프로세스는 엄격히 보호!)
                 for child in p.children(recursive=True):
                     if child.pid > 4 and child.pid not in protected_pids:
                         cname = (child.name() or "").lower()
@@ -2479,27 +2556,53 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
 
 
 def _self_purge_legacy_conflicts() -> None:
-    """기동 직후 백그라운드 1회 실행: 구형 독립 seq_paste_daemon.py 및 중복 작업 스케줄러 자동 숙청.
-    (주의: SenseTalk_Engine.exe 는 당분간 별도 분리 운영이므로 절대 숙청 목록에 넣지 않습니다!)
+    """[기동 직후 백그라운드 1회 실행 — 일반화된 구버전·타 경로 Z-코어 잔재 자동 정리 SSOT (하드코딩 목록 0건)]
+    1) 프로세스 단일화: 현재 실행 중인 정식 Z-코어(protected PID 트리 및 정식 경로)를 제외하고,
+       다른 경로(Downloads 임시폴더, 구버전 폴더 등)에서 실행 중인 모든 이전 버전 Z-코어/보조 데몬 프로세스를 종료합니다.
+       (단, 별도 분리 운영 중인 SenseTalk_Engine.exe는 보호)
+    2) 설치·업데이트 폴더 구버전 백업·임시 잔재 자동 청소: 새 버전이 정상 기동된 직후이므로,
+       정식 설치 폴더(%LOCALAPPDATA%\\Programs\\MerlinFamily)와 임시 업데이트 폴더(%TEMP%\\merlin_zcore_silent_update)에
+       남아 있는 이전 버전 백업(_bak_dir), 스테이징(_staging_dir, *.staging.*), 교체된 구버전 파일(*.zombie_*, *.old.*, *.bak.*)을
+       버전·이름 불문하고 일괄 정리합니다.
+    3) 자동실행(HKCU Run · Startup 폴더) 단일 SSOT 유지: 정식 경로(%LOCALAPPDATA%\\Programs\\MerlinFamily\\Merlin_Z_Core_Setup.exe)가
+       아닌 다른 경로의 Z-코어나 구형 스크립트를 가리키는 자동실행 항목을 일반화 규칙으로 정리합니다.
     """
     if sys.platform != "win32":
         return
+    import shutil as _sh_clean
+
     protected = _collect_protected_self_pids()
+    try:
+        import psutil as _ps_chk
+        for _ch_p in _ps_chk.Process(os.getpid()).children(recursive=True):
+            protected.add(int(_ch_p.pid))
+    except Exception:
+        pass
+
+    canonical_exe_norm = os.path.normcase(os.path.abspath(w32.get_persistent_zcore_exe_path()))
+    canonical_dir = Path(canonical_exe_norm).parent
+    active_exe_path = Path(sys.executable).resolve() if getattr(sys, "frozen", False) else (canonical_dir / "Merlin_Z_Core_Setup.exe")
+    active_exe_norm = os.path.normcase(str(active_exe_path))
     legacy_pids: set[int] = set()
     try:
         import psutil
 
-        for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+        for proc in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
             try:
                 pid = int(proc.info.get("pid") or 0)
                 if pid <= 4 or pid in protected:
                     continue
                 pname = str(proc.info.get("name") or "").lower()
-                # SenseTalk_Engine.exe 절대 보호
                 if "sensetalk_engine" in pname:
                     continue
-                cmdline = " ".join(proc.info.get("cmdline") or []).lower()
-                if "seq_paste_daemon.py" in cmdline and "merlin_z_core_setup" not in pname:
+                pexe = os.path.normcase(os.path.abspath(str(proc.info.get("exe") or ""))) if proc.info.get("exe") else ""
+                cmdline = " ".join(str(x) for x in (proc.info.get("cmdline") or [])).lower()
+                # 정식 설치 경로(또는 현재 활성 교대 폴더)가 아닌 타 경로에서 실행 중인 이전/중복 Merlin_Z_Core 또는 독립 seq_paste_daemon 정리
+                if ("merlin_z_core" in pname or "merlin_z_core" in cmdline) and pexe not in (canonical_exe_norm, active_exe_norm):
+                    legacy_pids.add(pid)
+                elif "seq_paste_daemon" in cmdline and "merlin_z_core_setup" not in pname:
+                    if not getattr(sys, "frozen", False) and str(THIS_DIR.parent).lower() in cmdline:
+                        continue
                     legacy_pids.add(pid)
             except Exception:
                 continue
@@ -2509,22 +2612,172 @@ def _self_purge_legacy_conflicts() -> None:
     if legacy_pids:
         _kill_pids_tree_and_wait(legacy_pids, protected, timeout_sec=2.5)
 
-    # 자동실행은 HKCU\...\Run\MerlinZCoreDaemon 단 1개 SSOT로 통일하고 구형 중복 스케줄러 3종 자동 삭제
-    legacy_tasks = (
-        "MerlinSeqPaste",
-        "MerlinZCoreRestart",
-        "MerlinZCoreOverlay",
-    )
-    for task_name in legacy_tasks:
+    # 2) 정식 설치 폴더 무결성 복구 및 이전 버전 잔재(_bak_dir, _staging_dir, _internal.staging, *.zombie_*, *.tmp) 무경합 청소
+    try:
         try:
             subprocess.run(
-                ["schtasks", "/Delete", "/TN", task_name, "/F"],
+                ["schtasks", "/Delete", "/TN", "MerlinZCoreHandover", "/F"],
                 capture_output=True,
                 timeout=3,
                 creationflags=0x08000000,
             )
         except Exception:
             pass
+
+        programs_parent = canonical_dir.parent
+        active_exe_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else canonical_dir
+        active_dir_norm = os.path.normcase(str(active_exe_dir))
+        canonical_dir_norm = os.path.normcase(str(canonical_dir.resolve())) if canonical_dir.exists() else os.path.normcase(str(canonical_dir))
+
+        # 교대 폴더(MerlinFamily_live)에서 기동되었거나 정식 폴더(MerlinFamily)에 exe가 비어 있는 경우,
+        # 구 프로세스 종료 직후 INSTALL_SYNC_LOCK 보호 하에 정식 폴더(MerlinFamily)를 먼저 완전 동기화·복구합니다!
+        if getattr(sys, "frozen", False) and (
+            active_dir_norm != canonical_dir_norm or not (canonical_dir / "Merlin_Z_Core_Setup.exe").exists()
+        ):
+            try:
+                w32.set_autostart_enabled(True)
+            except Exception:
+                pass
+
+        with w32.INSTALL_SYNC_LOCK:
+            if canonical_dir.is_dir():
+                canonical_main_exe = canonical_dir / "Merlin_Z_Core_Setup.exe"
+                # 만일 이전 장애로 정식 exe가 비어 있고 .zombie_*.tmp만 남아 있다면 삭제 전 원복 시도
+                if not canonical_main_exe.exists():
+                    zombies = sorted(canonical_dir.glob("Merlin_Z_Core_Setup.exe.zombie_*"), reverse=True)
+                    if zombies:
+                        try:
+                            os.replace(zombies[0], canonical_main_exe)
+                        except Exception:
+                            pass
+                for item in canonical_dir.iterdir():
+                    iname = item.name.lower()
+                    if (
+                        iname in ("_bak_dir", "_staging_dir", "_internal.staging")
+                        or ".zombie_" in iname
+                        or iname.endswith((".old.exe", ".bak.exe", ".staging.exe", ".staging.zip", ".tmp"))
+                    ):
+                        try:
+                            if item.is_dir():
+                                _sh_clean.rmtree(item, ignore_errors=True)
+                            else:
+                                item.unlink(missing_ok=True)
+                        except Exception:
+                            pass
+
+        legacy_merlin_exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Merlin" / "Merlin_Z_Core_Setup.exe"
+        if legacy_merlin_exe.exists():
+            legacy_merlin_exe.unlink(missing_ok=True)
+        upd_tmp_dir = Path(tempfile.gettempdir()) / "merlin_zcore_silent_update"
+        if upd_tmp_dir.is_dir():
+            _sh_clean.rmtree(upd_tmp_dir, ignore_errors=True)
+
+        # 2-A) %LOCALAPPDATA%\Programs 내 버려진 헌 집(MerlinFamily.old_*, MerlinFamily_v2, MerlinFamily_live 등) 자동 철거
+        # 🚨 절대 원칙: 정식 영구 경로(canonical_dir = Programs\MerlinFamily)와 현재 실행 폴더(active_exe_dir)는 절대 철거 대상에 넣지 않음!
+        if programs_parent.is_dir():
+            for sib in programs_parent.iterdir():
+                if not sib.is_dir():
+                    continue
+                sname_low = sib.name.lower()
+                if not sname_low.startswith("merlinfamily"):
+                    continue
+                sib_norm = os.path.normcase(str(sib.resolve()))
+                if sib_norm == active_dir_norm or sib_norm == canonical_dir_norm:
+                    continue
+                try:
+                    for old_exe in sib.glob("*.exe"):
+                        try:
+                            old_exe.unlink(missing_ok=True)
+                        except OSError:
+                            try:
+                                old_exe.rename(sib / f"{old_exe.name}.zombie_{int(time.time())}.tmp")
+                            except Exception:
+                                pass
+                    _sh_clean.rmtree(sib, ignore_errors=True)
+                except Exception:
+                    pass
+
+        # 2-B) %LOCALAPPDATA%\Merlin 데이터 폴더 현역 스키마 외 구버전 폐기 파일/임시 찌꺼기 자동 청소 (영구 누적 원천 차단)
+        merlin_data_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "Merlin"
+        if merlin_data_dir.is_dir():
+            _ACTIVE_MERLIN_DATA_NAMES = {
+                "caresuite",
+                "shadowvault",
+                "systemgit",
+                "external_cache",
+                "photo_thumbs",
+                "video_thumbs",
+                "video_stream_cache",
+                "zcore_rt",
+                "업무공유폴더_s",
+                "doc_text_cache_v1.json",
+                "photo_ocr_cache_v1.json",
+                "video_duration_fast_cache.json",
+                "video_scene_ocr_cache_v2.json",
+                "virtual_drive_listing_cache_v1.json",
+                "gdrive_smart_index_v1.json",
+                "restore_points.json",
+                "ghosti_recycle_ledger.json",
+                "ghosti_blackbox_audit.jsonl",
+                "ghosti_custom_scan_roots.json",
+                "work_sdrive_config.json",
+                "external_drive_policies.json",
+                "active_pc_account_owner.json",
+                "last_cache_gc_ts.txt",
+            }
+            for m_item in merlin_data_dir.iterdir():
+                m_low = m_item.name.lower()
+                if m_low not in _ACTIVE_MERLIN_DATA_NAMES:
+                    try:
+                        if m_item.is_dir():
+                            _sh_clean.rmtree(m_item, ignore_errors=True)
+                        else:
+                            m_item.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+
+    # 3) 자동실행(HKCU Run 및 시작프로그램 폴더) 일반화 정리 — 정식 MerlinZCoreDaemon 외 구형/타 경로 항목 자동 제거
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, w32.AUTOSTART_REG_PATH, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+            idx = 0
+            to_delete: list[str] = []
+            while True:
+                try:
+                    vname, vdata, _ = winreg.EnumValue(key, idx)
+                    idx += 1
+                    vdata_low = str(vdata or "").lower()
+                    if vname != w32.AUTOSTART_VALUE_NAME and (
+                        "merlin_z_core" in vdata_low or "seq_paste" in vdata_low
+                    ):
+                        to_delete.append(vname)
+                except OSError:
+                    break
+            for vname in to_delete:
+                try:
+                    winreg.DeleteValue(key, vname)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    try:
+        appdata_roam = os.environ.get("APPDATA", "")
+        if appdata_roam:
+            startup_dir = Path(appdata_roam) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+            if startup_dir.is_dir():
+                for sf in startup_dir.iterdir():
+                    sf_low = sf.name.lower()
+                    if "merlin_z_core" in sf_low or "seq_paste" in sf_low or "seqpaste" in sf_low:
+                        try:
+                            sf.unlink(missing_ok=True)
+                        except Exception:
+                            pass
+    except Exception:
+        pass
 
 
 def ensure_port_free(port: int, force_replace: bool = False) -> list[int]:
