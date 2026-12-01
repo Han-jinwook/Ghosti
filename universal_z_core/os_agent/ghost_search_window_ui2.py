@@ -1071,39 +1071,39 @@ def build_ui2_search_window(
     except Exception:
         pass
 
+    def _get_top_hwnd_safe(target_w: tk.Toplevel) -> int:
+        """64-bit Windows에서 HWND 상위 비트 절단 없이 최상위 Toplevel HWND를 안전하게 조회합니다."""
+        if sys.platform != "win32":
+            return 0
+        try:
+            u32_h = ctypes.windll.user32
+            u32_h.GetParent.argtypes = [wintypes.HWND]
+            u32_h.GetParent.restype = wintypes.HWND
+            wid_h = int(target_w.winfo_id() or 0)
+            if wid_h <= 0:
+                return 0
+            par_h = int(u32_h.GetParent(wintypes.HWND(wid_h)) or 0)
+            return par_h if par_h > 0 else wid_h
+        except Exception:
+            return 0
+
     def _apply_modern_rounded_chrome(target_w: tk.Toplevel, w_px: int, h_px: int, radius: int = 16) -> None:
-        """Win11 DWM 라운드+그림자 및 Win10/11 공용 CreateRoundRectRgn 둥근 모서리를 최상위 HWND에 적용합니다."""
+        """Win11 네이티브 DWM 둥근 모서리+그림자만 적용합니다 (SetWindowRgn·update_idletasks 재진입 제거로 마우스/커서 먹통 0%)."""
         if sys.platform != "win32":
             return
         try:
-            target_w.update_idletasks()
-            u32_r = ctypes.windll.user32
-            wid_r = int(target_w.winfo_id() or 0)
-            if wid_r <= 0:
-                return
-            # Tkinter Toplevel의 실제 최상위 HWND (GetParent 우선)에만 적용해야 내부 Entry 포커스/클릭이 정상 작동함
-            hwnd_r = int(u32_r.GetParent(wid_r) or wid_r)
+            hwnd_r = _get_top_hwnd_safe(target_w)
             if hwnd_r <= 0:
                 return
-            try:
-                dwm = ctypes.windll.dwmapi
-                # DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
-                pref = ctypes.c_int(2)
-                dwm.DwmSetWindowAttribute(hwnd_r, 33, ctypes.byref(pref), ctypes.sizeof(pref))
-                # DWMWA_BORDER_COLOR = 34 (BGR: #1E3A4C -> 0x004C3A1E)
-                bcol = ctypes.c_uint32(0x004C3A1E)
-                dwm.DwmSetWindowAttribute(hwnd_r, 34, ctypes.byref(bcol), ctypes.sizeof(bcol))
-            except Exception:
-                pass
-            try:
-                gdi32 = ctypes.windll.gdi32
-                rw_i = max(60, int(w_px))
-                rh_i = max(40, int(h_px))
-                rgn = gdi32.CreateRoundRectRgn(0, 0, rw_i + 1, rh_i + 1, radius * 2, radius * 2)
-                if rgn:
-                    u32_r.SetWindowRgn(hwnd_r, rgn, True)
-            except Exception:
-                pass
+            dwm = ctypes.windll.dwmapi
+            dwm.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+            dwm.DwmSetWindowAttribute.restype = ctypes.c_long
+            # DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+            pref = ctypes.c_int(2)
+            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd_r), 33, ctypes.byref(pref), ctypes.sizeof(pref))
+            # DWMWA_BORDER_COLOR = 34 (BGR: #1E3A4C -> 0x004C3A1E)
+            bcol = ctypes.c_uint32(0x004C3A1E)
+            dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd_r), 34, ctypes.byref(bcol), ctypes.sizeof(bcol))
         except Exception:
             pass
 
@@ -1216,14 +1216,19 @@ def build_ui2_search_window(
             pass
         try:
             if sys.platform == "win32":
-                u32_f = ctypes.windll.user32
-                wid_f = int(win.winfo_id() or 0)
-                hwnd_f = int(u32_f.GetParent(wid_f) or wid_f) if wid_f else 0
-                if hwnd_f:
-                    ex_f = u32_f.GetWindowLongW(hwnd_f, -20)
+                hwnd_f = _get_top_hwnd_safe(win)
+                if hwnd_f > 0:
+                    u32_f = ctypes.windll.user32
+                    u32_f.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+                    u32_f.GetWindowLongW.restype = ctypes.c_long
+                    u32_f.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+                    u32_f.SetWindowLongW.restype = ctypes.c_long
+                    u32_f.SetForegroundWindow.argtypes = [wintypes.HWND]
+                    u32_f.SetForegroundWindow.restype = wintypes.BOOL
+                    ex_f = u32_f.GetWindowLongW(wintypes.HWND(hwnd_f), -20)
                     if ex_f & 0x08000000:  # WS_EX_NOACTIVATE 해제
-                        u32_f.SetWindowLongW(hwnd_f, -20, ex_f & ~0x08000000)
-                    u32_f.SetForegroundWindow(hwnd_f)
+                        u32_f.SetWindowLongW(wintypes.HWND(hwnd_f), -20, ex_f & ~0x08000000)
+                    u32_f.SetForegroundWindow(wintypes.HWND(hwnd_f))
             win.focus_force()
             s_entry.focus_force()
             s_entry.icursor(tk.END)
@@ -1749,7 +1754,7 @@ def build_ui2_search_window(
                 pass
 
     # [탐색기형 테두리·우하단 모서리 자유 크기 조절 (Resize) + 마지막 크기 로컬 저장]:
-    _rsz_state: dict[str, Any] = {"active": False, "edge": "", "sx": 0, "sy": 0, "sw": 520, "sh": 330, "wx": 0, "wy": 0, "hwnd": 0}
+    _rsz_state: dict[str, Any] = {"active": False, "edge": "", "sx": 0, "sy": 0, "sw": 520, "sh": 330, "wx": 0, "wy": 0, "hwnd": 0, "last_ts": 0.0}
 
     def _on_edge_resize_start(event, edge: str) -> str:
         try:
@@ -1762,20 +1767,19 @@ def build_ui2_search_window(
                 ui_dragging_ref[0] = True
             wx, wy = int(win.winfo_x()), int(win.winfo_y())
             ww, wh = max(500, int(win.winfo_width() or 520)), max(62, int(win.winfo_height() or 330))
-            hwnd_rsz = 0
-            if sys.platform == "win32":
+            hwnd_rsz = _get_top_hwnd_safe(win)
+            if sys.platform == "win32" and hwnd_rsz > 0:
                 try:
                     u32_r = ctypes.windll.user32
-                    wid_r = int(win.winfo_id() or 0)
-                    hwnd_rsz = int(u32_r.GetParent(wid_r) or wid_r) if wid_r else 0
-                    if hwnd_rsz and u32_r.IsWindow(hwnd_rsz):
-                        rc_r = wintypes.RECT()
-                        if u32_r.GetWindowRect(hwnd_rsz, ctypes.byref(rc_r)) and rc_r.right > rc_r.left:
-                            wx, wy = int(rc_r.left), int(rc_r.top)
-                            ww, wh = int(rc_r.right - rc_r.left), int(rc_r.bottom - rc_r.top)
+                    u32_r.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+                    u32_r.GetWindowRect.restype = wintypes.BOOL
+                    rc_r = wintypes.RECT()
+                    if u32_r.GetWindowRect(wintypes.HWND(hwnd_rsz), ctypes.byref(rc_r)) and rc_r.right > rc_r.left:
+                        wx, wy = int(rc_r.left), int(rc_r.top)
+                        ww, wh = int(rc_r.right - rc_r.left), int(rc_r.bottom - rc_r.top)
                 except Exception:
-                    hwnd_rsz = 0
-            _rsz_state.update({"active": True, "edge": edge, "sx": int(event.x_root), "sy": int(event.y_root), "sw": ww, "sh": wh, "wx": wx, "wy": wy, "hwnd": hwnd_rsz})
+                    pass
+            _rsz_state.update({"active": True, "edge": edge, "sx": int(event.x_root), "sy": int(event.y_root), "sw": ww, "sh": wh, "wx": wx, "wy": wy, "hwnd": hwnd_rsz, "last_ts": 0.0})
         except Exception:
             pass
         return "break"
@@ -1783,6 +1787,10 @@ def build_ui2_search_window(
     def _on_edge_resize_motion(event) -> str:
         if not _rsz_state.get("active"):
             return "break"
+        now_m = time.time()
+        if (now_m - float(_rsz_state.get("last_ts") or 0.0)) < 0.016:
+            return "break"
+        _rsz_state["last_ts"] = now_m
         try:
             is_hovered[0] = True
             was_mouse_down[0] = True
@@ -1820,15 +1828,18 @@ def build_ui2_search_window(
             st_state["pref_large_w"] = nw
             st_state["pref_large_h"] = nh
             st_state["user_pos"] = (nx, ny)
+            # B1-Motion 내부에서는 update_idletasks/SetWindowRgn 절대 호출 금지 (재진입 프리징 0%)
             hwnd_rsz = int(_rsz_state.get("hwnd") or 0)
-            if sys.platform == "win32" and hwnd_rsz:
+            if sys.platform == "win32" and hwnd_rsz > 0:
                 try:
-                    ctypes.windll.user32.SetWindowPos(hwnd_rsz, -1, nx, ny, nw, nh, 0x0010 | 0x0040)
+                    u32_s = ctypes.windll.user32
+                    u32_s.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+                    u32_s.SetWindowPos.restype = wintypes.BOOL
+                    u32_s.SetWindowPos(wintypes.HWND(hwnd_rsz), wintypes.HWND(-1), nx, ny, nw, nh, 0x0010 | 0x0040)
                 except Exception:
                     win.geometry(f"{nw}x{nh}+{nx}+{ny}")
             else:
                 win.geometry(f"{nw}x{nh}+{nx}+{ny}")
-            _apply_modern_rounded_chrome(win, nw, nh, radius=16)
             if isinstance(win_rect_ref, list) and win_rect_ref:
                 win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
         except Exception:
