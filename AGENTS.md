@@ -383,7 +383,7 @@
 
    - **상황**: 한국어 검색어 토큰화가 `aiDocumentEngine.ts`, `aiVideoEngine.ts`, `aiPhotoFaceEngine.ts`, `ghosti_setup_parity.py`, `ghost_search_window_ui2.py` 5곳에 복사·파편화되어 있었고, 오탐이 보고될 때마다 그때그때 테스트 단어 1개만 예외 세트에 끼워 넣는 땜빵을 반복함. 그 결과 1어절 명사의 끝 글자(`~이`, `~가`, `~도`, `~로`)가 조사로 잘려 `'고양이'` ➔ `'고양'` ➔ `'고양시'` 문서가 튀어나오고, 네이티브 검색창에서 일반 한글 단어에 초성 부분일치(`'강아지'` `ㄱㅇㅈ` ⊂ `'개인정보'` `ㄱㅇㅈㅂ`)가 돌아 오탐이 터졌으며, 동영상 검색에서 `matchedPhotoResults = []`(`사진 (0)`)일 때 raw `contextPhotos` 우회 스캔 및 낮은 코사인 컷오프(`0.622`)로 인물 영상이 동물 검색에 노출됨.
 
-   - **근본 처방 완결**: 5곳에 흩어진 개별 조사 정규식을 전면 폐기하고 `aiSharedRuntime.ts`(Layer 0)의 단일 SSOT(`stripKoSearchParticle` — `koreanPhotoOntology.json` 710어휘 자동 적재 + 1어절 단음절 조사 박리 원천 금지 + 형태소 접미 규칙 보호, `matchKoTokenInStems` — 한국어 복합명사·행정구역 경계 가드, `getContrastiveNonAnimalAnchorVecs` — 동물 질의 대조 비동물 앵커 마진)와 Z-코어 명시적 자음(`[ㄱ-ㅎ]`) 전용 초성 매칭으로 구조적 일원화함.
+   - **근본 처방 완결**: 다중 파일에 흩어진 개별 조사·불용어·문장 정규식을 전면 폐기하고 `aiSharedRuntime.ts`(Layer 0)의 단일 SSOT(`analyzeKoreanSearchQuery` — 한국어 용언 어간+어미 형태 분석 · `'파일명에/본문에 ~'` 필드 범위 슬롯 분리 · `'~이 들어간/포함된'` 관계절 목적어 보호, `expandUnifiedSearchTokenVariants` — 외래어 경음·동의어 정규화(`'썬글라스'↔'선글라스'`, `'웃는'↔'미소'`), `stripKoSearchParticle` — `koreanPhotoOntology.json` 710+어휘 자동 적재 + 1어절 단음절 조사 박리 원천 금지, `matchKoTokenInStems` — 한국어 복합명사·행정구역·목재시설(`'나무'≠'나무데크/선착장'`) 경계 가드, `computeBm25TokenIdf` + `areTokensSemanticSiblings` — 코퍼스 동적 BM25-IDF 및 온톨로지 직교/형제 도메인 판별, `getContrastiveNonAnimalAnchorVecs`/`getContrastiveNonSmileAnchorVecs`/`getContrastiveBeachWaterAnchorVecs` — 대조 비전 앵커 마진)와 Z-코어 명시적 자음(`[ㄱ-ㅎ]`) 전용 초성 매칭으로 구조적 일원화함 (유저 말투별 수동 문장 정규식 추가 영구 금지).
 
 3. **6대 필수 행동 지침 (1·2·3귀신 전원 예외 없이 준수)**:
 

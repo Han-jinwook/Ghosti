@@ -1,15 +1,21 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 02:03 (KST · 체크아웃 완료)
+- **최종 갱신 일시**: 2026-12-01 10:25 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
   - **데스크톱 Z-코어**: **`v2.14.54`** (MS 코드서명 빌드 · `Merlin_Z_Core.zip` & GitHub Releases `z-core-latest` 업로드 완료)
-  - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료 (`b688e2be`)
-  - **모바일 양대 스토어**: **`v1.0.131 (131)`** 기준 동기화 유지
+  - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료
+  - **모바일 양대 스토어**: **`v1.0.132 (132)`** 기준 동기화 유지
 
-## 최근 완료 내역 (2026-11-29 ~ 2026-11-30)
-1. **스마트 압축 다중 파일 분할 생성 레이스 컨디션 박멸 & `Ctrl+0` 미니바 1초 압축 풀기 직결 (`Z-Core v2.14.34 ~ v2.14.49`, `ffcc78b7`, `f0cfc0cb`, `3533a711`)**
+## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
+1. **Layer 0 한국어 형태·필드범위 통합 분석기 + 코퍼스 동적 BM25-IDF + `EmbeddingGemma 2` 하이브리드 검색 전면 교체 & 6대 레이어 문서 동기화 (`aiSharedRuntime.ts`, `aiPhotoFaceEngine.ts`, `aiDocumentEngine.ts`, `aiVideoEngine.ts`, `searchSlice.ts`, `docAndVideoFormatUtils.tsx`, `koreanPhotoOntology.json`)**
+   - 멀린님 승인 정공법으로 파일별 파편화된 불용어 세트·수동 한국어 문법 정규식을 전면 폐기하고 `aiSharedRuntime.ts` 단일 SSOT(`analyzeKoreanSearchQuery`, `expandUnifiedSearchTokenVariants`, `computeBm25TokenIdf`, `areTokensSemanticSiblings`)로 사진·동영상·문서·1ms 프리뷰·하이라이터를 100% 일원화.
+   - `'파일명에 파일이 들어간 거 찾아줘'` 등 `[필드명]+에` 슬롯을 `fieldScope='filename'|'body'`로 분리하고 포함 관계절 목적어(`'파일'`)를 보호해 본문 `'파일명'` 오검색 원천 차단 + `.gsheet` 웹 문서 기본 안내문(`'파일명으로 즉시 검색되며...'`) 및 오촬영 이미지 캡션 내 `'파일'`/ `'손상파일'` 메타 표현을 `'화면'`/`'화면손상'`으로 전면 정제.
+   - `'썬글라스'`↔`'선글라스'` 외래어 경음 정규화 및 콜드스타트 인코더 타임아웃 보완, `'웃는 사진'` 동의어(`웃는·웃고·미소·웃음`) 통합 및 무표정·옆모습·헬멧 가림 배제 대조 비전 앵커 적용, `'나무 사진'`에서 목재 구조물(`나무 데크·선착장·벤치` 등) 및 바다·해변·수영장 배경 혼입 원천 차단(`청라 보트` 0건 · `코타키나발루 보트` 등 회귀 기준 100% 통과).
+   - `AGENTS.md`, `docs/검색엔진_온톨로지_아키텍처.md`, `docs/기능명세.md`, `docs/README.md`, `docs/SESSION_HANDOVER_2.md` 동시 In-Place 업데이트 완료.
+
+2. **스마트 압축 다중 파일 분할 생성 레이스 컨디션 박멸 & `Ctrl+0` 미니바 1초 압축 풀기 직결 (`Z-Core v2.14.34 ~ v2.14.49`, `ffcc78b7`, `f0cfc0cb`, `3533a711`)**
    - `universal_z_core/os_agent/plugin_ghosti_archive.py` (`_cli_smart_zip_coalesced`): 안정화 대기 창 `0.8초` 확대 + `get_explorer_selected_paths_non_destructive()` 합집합 병합 + `smart_zip_done_*.json` 4.5초 중복 차단으로 이미지 3장 이상 드래그 ZIP 묶기 시 2개 분할 생성·누락 버그 원천 해결.
    - `universal_z_core/seq_paste_daemon.py` (SSOT 원본 직접 수정): `.zip/.7z/.rar/.tar/.gz/.tgz` 선택/복사 후 `Ctrl+0` 시 즉시 스마트 압축 해제 창 직행 및 미니바 `[📦 1초 압축 풀기]` 클릭 시 그 자리에서 `smart_extract_archive(fp)` 즉시 실행·새 폴더 열기 반영.
 
