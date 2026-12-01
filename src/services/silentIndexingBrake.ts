@@ -362,30 +362,22 @@ class SilentIndexingBrakeManager {
 
     this.recalculateHardwareMetrics();
 
-    // 백그라운드 과거 파일 정리 진행 (일시정지 상태가 아닐 때만)
+    // 백그라운드 과거 파일 정리 진행:
+    // 실제 인덱싱 파이프라인(reportRealIndexingProgress)이 processedCount를 직접 제어하므로,
+    // 가짜 타이머로 processedCount를 매 2.5초마다 임의 증가시켜 검색창 재검색(깜빡임)을 유발하던 시뮬레이션 증가를 제거하고
+    // 실제 진행 카운트 기준 GC 체크만 수행합니다.
     if (
       this.state.isIndexingActive &&
       !this.state.hardwareGuard.thermalOrBatteryPaused &&
       this.state.archiveProcessedCount < this.state.archiveTotalCount
     ) {
-      const step =
-        this.state.speedMode === 'turbo'
-          ? 45
-          : this.state.activityState === 'idle'
-          ? 14
-          : 3;
-
-      const prevCount = this.state.archiveProcessedCount;
-      const nextCount = Math.min(this.state.archiveTotalCount, prevCount + step);
-      this.state.archiveProcessedCount = nextCount;
-      this.state.archiveProgressPercent = Math.min(
-        100,
-        Math.max(1, Math.round((nextCount / Math.max(1, this.state.archiveTotalCount)) * 100))
-      );
-
-      // 20개 파일 단위 메모리 캐시 강제 해제 및 GC 실행 (RAM 500MB 상한 방어)
-      if (Math.floor(nextCount / GC_BATCH_INTERVAL) > Math.floor(prevCount / GC_BATCH_INTERVAL)) {
-        this.executeMemoryReleaseGc500MB(nextCount);
+      const curCount = this.state.archiveProcessedCount;
+      if (
+        curCount > 0 &&
+        Math.floor(curCount / GC_BATCH_INTERVAL) >
+          Math.floor(this.state.hardwareGuard.lastGcFileCount / GC_BATCH_INTERVAL)
+      ) {
+        this.executeMemoryReleaseGc500MB(curCount);
       }
     }
 

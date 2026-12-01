@@ -31,13 +31,19 @@ function extractDocHighlightTokens(query: string, fallbackKeywords: string[] = [
     .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
     .split(/\s+/)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 1 && !DOC_SNIPPET_STOP_WORDS.has(t));
-  const isSingleWord = rawWords.length === 1;
+    .filter((t) => t.length >= 1);
+  const filteredWords = rawWords.filter((t) => !DOC_SNIPPET_STOP_WORDS.has(t));
+  const candidateWords = filteredWords.length > 0 ? filteredWords : rawWords;
+  const isSingleWord = candidateWords.length === 1;
 
   const out: string[] = [];
-  for (const w of rawWords) {
+  for (const w of candidateWords) {
     const stem = stripKoSearchParticle(w, isSingleWord);
-    if (stem && !DOC_SNIPPET_STOP_WORDS.has(stem) && (stem.length >= 2 || isSingleWord)) {
+    if (
+      stem &&
+      (filteredWords.length === 0 || !DOC_SNIPPET_STOP_WORDS.has(stem)) &&
+      (stem.length >= 2 || isSingleWord)
+    ) {
       out.push(stem);
       const koPart = stem.match(/^[가-힣]{2,}(?=[a-zA-Z0-9]+)/)?.[0];
       if (koPart && koPart.length >= 2) {

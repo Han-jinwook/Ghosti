@@ -739,7 +739,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
       (searchSpace === 'vault' && matchedLocalDocs.length === 0 && matchedVaultPhotos.length === 0);
 
     if (justFinished || (currentTabEmpty && stepDelta >= 4) || stepDelta >= 16) {
-      void runTextQuery(qTrim);
+      void runTextQuery(qTrim, { preserveCurrentSpace: true });
     }
   }, [
     forceSampleOnly,

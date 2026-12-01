@@ -635,9 +635,10 @@ export const createSearchSlice: StateCreator<
       ),
     ]);
 
-    const [freshPhotoDataset, docsRes] = await Promise.all([
+    const [freshPhotoDataset, docsRes, videosRes] = await Promise.all([
       loadInitialPhotoDataset(),
       fetchIndexedDocumentsSafe(),
+      videosPromise,
     ]);
     const photoFetchOk = wasLastPhotoDatasetFetchOk();
     const docsFetchOk = docsRes.ok;
@@ -730,12 +731,61 @@ export const createSearchSlice: StateCreator<
       }
     }
 
+    const newlyAddedVideos: VideoSceneItem[] = [];
+    let nextVideos = cur.videoSceneItems;
+    let shouldCloseStaleVideoModal = false;
+    let deletedVideoToast: string | null = null;
+
+    if (videosRes && videosRes.ok && Array.isArray(videosRes.videos)) {
+      const freshVideos = videosRes.videos;
+      const existingVideoByName = new Map<string, VideoSceneItem>();
+      for (const v of cur.videoSceneItems) {
+        if (v.videoFileName) {
+          existingVideoByName.set(v.videoFileName, v);
+        }
+      }
+      nextVideos = freshVideos.map((fv) => {
+        const prevV = existingVideoByName.get(fv.videoFileName);
+        if (!prevV) {
+          newlyAddedVideos.push(fv);
+          return fv;
+        }
+        const hasFreshOcr = Array.isArray(fv.ocrLines) && fv.ocrLines.length > 0;
+        return {
+          ...fv,
+          id: prevV.id,
+          thumbUrl: fv.thumbUrl || prevV.thumbUrl,
+          hasScreenOcrText: hasFreshOcr ? fv.hasScreenOcrText : (prevV.hasScreenOcrText ?? fv.hasScreenOcrText),
+          ocrLineCount: hasFreshOcr ? fv.ocrLineCount : (prevV.ocrLineCount ?? fv.ocrLineCount),
+          ocrLines: hasFreshOcr ? fv.ocrLines : (prevV.ocrLines?.length ? prevV.ocrLines : fv.ocrLines),
+          ocrFullText: hasFreshOcr ? fv.ocrFullText : (prevV.ocrFullText || fv.ocrFullText),
+          keywords: Array.from(new Set([...(fv.keywords || []), ...(prevV.keywords || [])])),
+        };
+      });
+      if (cur.selectedVideoModal) {
+        const openVid = cur.selectedVideoModal;
+        const openVPath = (openVid.fullPath || '').trim().toLowerCase();
+        const stillHasVid = nextVideos.some((v) => {
+          const vp = (v.fullPath || '').trim().toLowerCase();
+          if (openVPath && vp) return vp === openVPath;
+          return v.videoFileName === openVid.videoFileName;
+        });
+        if (!stillHasVid) {
+          shouldCloseStaleVideoModal = true;
+          deletedVideoToast = `[${openVid.videoFileName || openVid.title}] 영상이 삭제되어 상세 창을 닫고 목록을 갱신했습니다.`;
+        }
+      }
+    }
+
+    const effectiveToast = deletedOpenFileToast || deletedVideoToast;
     set({
       photos: nextPhotos,
       localDocuments: effectiveDocs,
+      videoSceneItems: nextVideos,
       ...(shouldCloseStaleDocModal ? { selectedDocModal: null } : {}),
       ...(shouldCloseStalePhotoModal ? { selectedPhoto: null, selectedBurstGroup: null } : {}),
-      ...(deletedOpenFileToast ? { lastQuarantineToast: deletedOpenFileToast } : {}),
+      ...(shouldCloseStaleVideoModal ? { selectedVideoModal: null } : {}),
+      ...(effectiveToast ? { lastQuarantineToast: effectiveToast } : {}),
     });
 
     const afterDocsSet = get();
@@ -756,121 +806,55 @@ export const createSearchSlice: StateCreator<
           matchPercentage: 98,
           matchedBy: 'text-direct' as const,
         }));
-      const curVideos = afterDocsSet.videoSceneItems;
-      const totalFramesNow = curVideos.reduce((a, v) => a + v.timelineFrames.length, 0);
+      const totalFramesNow = nextVideos.reduce((a, v) => a + v.timelineFrames.length, 0);
       set({
         searchResults: galleryPhotos,
         matchedLocalDocs: effectiveDocs,
         matchedVaultPhotos: vaultPhotos,
+        matchedVideoScenes: nextVideos,
         activeQuery:
           afterDocsSet.searchSpace === 'video'
-            ? `동영상 ${curVideos.length}개 전 구간(총 ${totalFramesNow}개 타임라인 프레임) 자동 해부`
+            ? `동영상 ${nextVideos.length}개 전 구간(총 ${totalFramesNow}개 타임라인 프레임) 자동 해부`
             : afterDocsSet.searchSpace === 'vault'
             ? `최근 서류 ${effectiveDocs.length + vaultPhotos.length}건 통합 (로컬 문서 ${effectiveDocs.length}건 + 촬영 서류 ${vaultPhotos.length}장)`
             : `전체 갤러리 사진 (${galleryPhotos.length}장)`,
       });
     }
 
-    void videosPromise.then(async (videosRes) => {
-      const newlyAddedVideos: VideoSceneItem[] = [];
-      if (videosRes && videosRes.ok && Array.isArray(videosRes.videos)) {
-        const freshVideos = videosRes.videos;
-        const curVState = get();
-        const existingVideoByName = new Map<string, VideoSceneItem>();
-        for (const v of curVState.videoSceneItems) {
-          if (v.videoFileName) {
-            existingVideoByName.set(v.videoFileName, v);
-          }
-        }
-        const nextVideos: VideoSceneItem[] = freshVideos.map((fv) => {
-          const prevV = existingVideoByName.get(fv.videoFileName);
-          if (!prevV) {
-            newlyAddedVideos.push(fv);
-            return fv;
-          }
-          const hasFreshOcr = Array.isArray(fv.ocrLines) && fv.ocrLines.length > 0;
-          return {
-            ...fv,
-            id: prevV.id,
-            thumbUrl: fv.thumbUrl || prevV.thumbUrl,
-            hasScreenOcrText: hasFreshOcr ? fv.hasScreenOcrText : (prevV.hasScreenOcrText ?? fv.hasScreenOcrText),
-            ocrLineCount: hasFreshOcr ? fv.ocrLineCount : (prevV.ocrLineCount ?? fv.ocrLineCount),
-            ocrLines: hasFreshOcr ? fv.ocrLines : (prevV.ocrLines?.length ? prevV.ocrLines : fv.ocrLines),
-            ocrFullText: hasFreshOcr ? fv.ocrFullText : (prevV.ocrFullText || fv.ocrFullText),
-            keywords: Array.from(new Set([...(fv.keywords || []), ...(prevV.keywords || [])])),
-          };
-        });
-        let shouldCloseStaleVideoModal = false;
-        let deletedVideoToast: string | null = null;
-        if (curVState.selectedVideoModal) {
-          const openVid = curVState.selectedVideoModal;
-          const openVPath = (openVid.fullPath || '').trim().toLowerCase();
-          const stillHasVid = nextVideos.some((v) => {
-            const vp = (v.fullPath || '').trim().toLowerCase();
-            if (openVPath && vp) return vp === openVPath;
-            return v.videoFileName === openVid.videoFileName;
-          });
-          if (!stillHasVid) {
-            shouldCloseStaleVideoModal = true;
-            deletedVideoToast = `[${openVid.videoFileName || openVid.title}] 영상이 삭제되어 상세 창을 닫고 목록을 갱신했습니다.`;
-          }
-        }
-        set({
-          videoSceneItems: nextVideos,
-          ...(shouldCloseStaleVideoModal ? { selectedVideoModal: null } : {}),
-          ...(deletedVideoToast ? { lastQuarantineToast: deletedVideoToast } : {}),
-        });
-        const afterVidSet = get();
-        if (afterVidSet.hasExecutedUserSearch && afterVidSet.activeQuery.trim()) {
-          await get().runTextQuery(afterVidSet.activeQuery, { preserveCurrentSpace: true });
-        } else {
-          const totalFrames = nextVideos.reduce((a, v) => a + v.timelineFrames.length, 0);
-          set({
-            matchedVideoScenes: nextVideos,
-            ...(afterVidSet.searchSpace === 'video'
-              ? {
-                  activeQuery: `동영상 ${nextVideos.length}개 전 구간(총 ${totalFrames}개 타임라인 프레임) 자동 해부`,
-                }
-              : {}),
-          });
-        }
-      }
-
-      if (newlyAddedPhotos.length > 0 || newlyAddedVideos.length > 0) {
-        void startSilentRealMediaVisionIndexing({
-          photos: newlyAddedPhotos,
-          videos: newlyAddedVideos,
-          onPhotoVisionHydrated: (photoId, patch) => {
-            set((s) => ({
-              photos: s.photos.map((p) => (p.id === photoId ? { ...p, ...patch } : p)),
-              searchResults: s.searchResults.map((sr) =>
-                sr.photo.id === photoId ? { ...sr, photo: { ...sr.photo, ...patch } } : sr
-              ),
-            }));
-          },
-          onVideoThumbHydrated: (videoFileName, thumbUrl) => {
-            set((s) => ({
-              videoSceneItems: s.videoSceneItems.map((v) =>
-                v.videoFileName === videoFileName ? { ...v, thumbUrl: v.thumbUrl || thumbUrl } : v
-              ),
-              matchedVideoScenes: s.matchedVideoScenes.map((v) =>
-                v.videoFileName === videoFileName ? { ...v, thumbUrl: v.thumbUrl || thumbUrl } : v
-              ),
-            }));
-          },
-          onVideoOcrHydrated: (videoFileName, ocrMeta) => {
-            set((s) => ({
-              videoSceneItems: s.videoSceneItems.map((v) =>
-                v.videoFileName === videoFileName ? { ...v, ...ocrMeta } : v
-              ),
-              matchedVideoScenes: s.matchedVideoScenes.map((v) =>
-                v.videoFileName === videoFileName ? { ...v, ...ocrMeta } : v
-              ),
-            }));
-          },
-        });
-      }
-    });
+    if (newlyAddedPhotos.length > 0 || newlyAddedVideos.length > 0) {
+      void startSilentRealMediaVisionIndexing({
+        photos: newlyAddedPhotos,
+        videos: newlyAddedVideos,
+        onPhotoVisionHydrated: (photoId, patch) => {
+          set((s) => ({
+            photos: s.photos.map((p) => (p.id === photoId ? { ...p, ...patch } : p)),
+            searchResults: s.searchResults.map((sr) =>
+              sr.photo.id === photoId ? { ...sr, photo: { ...sr.photo, ...patch } } : sr
+            ),
+          }));
+        },
+        onVideoThumbHydrated: (videoFileName, thumbUrl) => {
+          set((s) => ({
+            videoSceneItems: s.videoSceneItems.map((v) =>
+              v.videoFileName === videoFileName ? { ...v, thumbUrl: v.thumbUrl || thumbUrl } : v
+            ),
+            matchedVideoScenes: s.matchedVideoScenes.map((v) =>
+              v.videoFileName === videoFileName ? { ...v, thumbUrl: v.thumbUrl || thumbUrl } : v
+            ),
+          }));
+        },
+        onVideoOcrHydrated: (videoFileName, ocrMeta) => {
+          set((s) => ({
+            videoSceneItems: s.videoSceneItems.map((v) =>
+              v.videoFileName === videoFileName ? { ...v, ...ocrMeta } : v
+            ),
+            matchedVideoScenes: s.matchedVideoScenes.map((v) =>
+              v.videoFileName === videoFileName ? { ...v, ...ocrMeta } : v
+            ),
+          }));
+        },
+      });
+    }
 
     return Boolean(photoFetchOk && docsFetchOk);
   },
@@ -1304,18 +1288,27 @@ export const createSearchSlice: StateCreator<
       !isExplicitPhotoOnlyQuery &&
       /문서|서류|파일|계약|견적|영수증|전표|엑셀|시트|한글|워드|피디에프|pdf|xlsx|xls|docx|hwp|txt/i.test(query);
 
-    const wordsForVault = query
+    const VAULT_STOP_WORDS = new Set(['서류', '문서', '파일', '사본', '사진', '및']);
+    const rawWordsForVault = query
       .toLowerCase()
       .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
       .split(/\s+/)
       .map((t) => t.trim())
-      .filter((t) => t.length >= 1 && !['서류', '문서', '파일', '사본', '사진', '및'].includes(t));
+      .filter((t) => t.length >= 1);
+    const filteredWordsForVault = rawWordsForVault.filter((t) => !VAULT_STOP_WORDS.has(t));
+    // 2어절 이상에서는 '파일/문서/서류'를 불용어로 제거하되, '파일' 등 1단어 단독 검색 시에는 해당 단어를 그대로 보존해 0장 깜빡임을 원천 차단합니다.
+    const wordsForVault =
+      filteredWordsForVault.length > 0 ? filteredWordsForVault : rawWordsForVault;
     const isSingleVaultWord = wordsForVault.length === 1;
     const rawTokens = Array.from(
       new Set(
         wordsForVault
           .map((t) => stripKoSearchParticle(t, isSingleVaultWord))
-          .filter((t) => t.length >= 1 && !['서류', '문서', '파일', '사본', '사진', '및'].includes(t))
+          .filter(
+            (t) =>
+              t.length >= 1 &&
+              (filteredWordsForVault.length === 0 || !VAULT_STOP_WORDS.has(t))
+          )
       )
     );
 
@@ -1326,12 +1319,41 @@ export const createSearchSlice: StateCreator<
         ? localDocuments
         : searchLocalDocumentFiles(cleanedSearchQuery || query, localDocuments);
 
+    const extractFolderSetForInstant = (p: PhotoItem): Set<string> => {
+      const out = new Set<string>();
+      const addSeg = (raw?: string) => {
+        if (!raw) return;
+        const norm = raw
+          .replace(/^[A-Za-z]:/g, ' ')
+          .replace(/[\\/·•—–_.,()[\]#-]+/g, ' ')
+          .trim();
+        for (const part of norm.split(/\s+/)) {
+          const tk = part.trim().toLowerCase();
+          if (tk.length >= 2) out.add(tk);
+        }
+      };
+      if (p.fullPath) {
+        const segs = p.fullPath.split(/[\\/]+/);
+        for (let i = 0; i < Math.max(0, segs.length - 1); i++) addSeg(segs[i]);
+      }
+      addSeg(p.locationKo);
+      return out;
+    };
+
     const instantVaultMap = new Map<string, SearchResultItem>();
     if (!sharedMode && !isExplicitPhotoOnlyQuery && rawTokens.length > 0) {
       for (const p of photosForSearch) {
         if (p.quarantined || !p.isVaultDocument) continue;
+        const folderNoise = extractFolderSetForInstant(p);
         const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
-        const corpus = `${rawBaseName} ${p.name} ${p.tags.join(' ')} ${(p.keywordsKo || []).join(' ')} ${p.captionKo ?? ''} ${p.vaultCategoryLabel ?? ''}`.toLowerCase();
+        const cleanFileName = rawBaseName.replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '');
+        const cleanTags = p.tags.filter(
+          (t) => !folderNoise.has(String(t || '').replace(/^#/, '').trim().toLowerCase())
+        );
+        const cleanKws = (p.keywordsKo || []).filter(
+          (k) => k && !folderNoise.has(k.trim().toLowerCase())
+        );
+        const corpus = `${cleanFileName} ${cleanTags.join(' ')} ${cleanKws.join(' ')} ${p.captionKo ?? ''} ${p.vaultCategoryLabel ?? ''}`.toLowerCase();
         if (rawTokens.some((tk) => corpus.includes(tk))) {
           instantVaultMap.set(p.id, {
             photo: p,
@@ -1345,12 +1367,21 @@ export const createSearchSlice: StateCreator<
     const instantVaultPhotos = Array.from(instantVaultMap.values());
 
     // 사진(searchResults) 개수도 동영상·문서와 똑같이 0.001초 만에 즉시 반영되도록 1차 어휘 매칭 즉시 계산
+    // 단, 백그라운드 재검색(preserveCurrentSpace) 시에는 이미 비전/어휘 평가가 끝난 현재 searchResults를 유지해 16 -> 0 -> 16 깜빡임을 원천 차단합니다!
     const instantPhotoResults: SearchResultItem[] = [];
     if (!isPureBrowseVideoIntent && !isPureBrowseDocIntent && rawTokens.length > 0) {
       for (const p of photosForSearch) {
         if (p.quarantined) continue;
+        const folderNoise = extractFolderSetForInstant(p);
         const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
-        const corpus = `${rawBaseName} ${p.name} ${p.tags.join(' ')} ${(p.keywordsKo || []).join(' ')} ${p.captionKo ?? ''}`.toLowerCase();
+        const cleanFileName = rawBaseName.replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '');
+        const cleanTags = p.tags.filter(
+          (t) => !folderNoise.has(String(t || '').replace(/^#/, '').trim().toLowerCase())
+        );
+        const cleanKws = (p.keywordsKo || []).filter(
+          (k) => k && !folderNoise.has(k.trim().toLowerCase())
+        );
+        const corpus = `${cleanFileName} ${cleanTags.join(' ')} ${cleanKws.join(' ')} ${p.captionKo ?? ''}`.toLowerCase();
         if (rawTokens.every((tk) => corpus.includes(tk))) {
           instantPhotoResults.push({
             photo: p,
@@ -1361,6 +1392,13 @@ export const createSearchSlice: StateCreator<
         }
       }
     }
+    const prevStateForInstant = get();
+    const keepPrevPhotoResultsDuringRefresh =
+      preserveCurrentSpace &&
+      prevStateForInstant.hasExecutedUserSearch &&
+      prevStateForInstant.activeQuery.trim() === query &&
+      prevStateForInstant.searchResults.length > 0 &&
+      instantPhotoResults.length === 0;
 
     const instantVideoLexical =
       isExplicitPhotoOnlyQuery || sharedMode
@@ -1395,7 +1433,9 @@ export const createSearchSlice: StateCreator<
       searchSpace: immediateSpace,
       hasExecutedUserSearch: true,
       activeQuery: query,
-      searchResults: instantPhotoResults,
+      searchResults: keepPrevPhotoResultsDuringRefresh
+        ? prevStateForInstant.searchResults
+        : instantPhotoResults,
       matchedLocalDocs: instantDocMatches,
       matchedVaultPhotos: instantVaultPhotos,
       matchedVideoScenes: instantVideoLexical,
@@ -1721,7 +1761,26 @@ export const createSearchSlice: StateCreator<
         if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
         const latest = get();
         if (!latest.hasExecutedUserSearch || latest.activeQuery !== query) return;
-        const nextResults = !isTimeRangeOrAlumniQuery ? refreshedPhotoOut.results : latest.searchResults;
+        let refreshedResults = refreshedPhotoOut.results;
+        if (isDirectPersonNameQuery && refreshedResults.length > 0) {
+          const matchedClusterFiles = new Set(
+            latest.faceClusters
+              .filter((c) => {
+                const names = [
+                  c.registeredName,
+                  ...Object.values(c.roomPersonas || {}),
+                ]
+                  .map((v) => String(v || '').trim().toLowerCase())
+                  .filter(Boolean);
+                return names.some((n) => strippedPersonQuery.includes(n));
+              })
+              .flatMap((c) => c.matchedPhotoFiles || [])
+          );
+          refreshedResults = refreshedResults.filter(
+            (item) => (item.lexicalHits ?? 0) > 0 || matchedClusterFiles.has(item.photo.name)
+          );
+        }
+        const nextResults = !isTimeRangeOrAlumniQuery ? refreshedResults : latest.searchResults;
         const nextVaultMap = new Map<string, SearchResultItem>();
         if (!sharedMode && !isExplicitPhotoOnlyQuery) {
           for (const vr of nextResults) {
@@ -1734,7 +1793,7 @@ export const createSearchSlice: StateCreator<
           matchedVideoScenes: refreshedVideos,
           ...(!isTimeRangeOrAlumniQuery
             ? {
-                searchResults: refreshedPhotoOut.results,
+                searchResults: refreshedResults,
                 matchedVaultPhotos: Array.from(nextVaultMap.values()),
               }
             : {}),
