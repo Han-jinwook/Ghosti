@@ -902,7 +902,23 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
           <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pt-5 pb-1 flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
-                {activeLoungeType === 'family' ? (
+                {isSharedPhotoLoungeHeader && !hasAnySharedRoomActivity ? (
+                  <button
+                    type="button"
+                    data-create-shared-room={activeLoungeType}
+                    onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                    className="px-3.5 py-1.5 rounded-lg text-[12.5px] font-semibold border bg-teal-600 hover:bg-teal-700 text-white border-teal-700 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs inline-flex items-center gap-1.5"
+                  >
+                    <span>
+                      {activeLoungeType === 'family'
+                        ? '가족방 만들기'
+                        : activeLoungeType === 'club'
+                        ? '동호회방 만들기'
+                        : '동창회방 만들기'}
+                    </span>
+                    <span className="text-[14px] font-bold leading-none">+</span>
+                  </button>
+                ) : activeLoungeType === 'family' ? (
                   <>
                     {familyRoomSlots.map((slot) => {
                       const roomActive =

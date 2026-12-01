@@ -785,41 +785,70 @@ export const MobileAppView: React.FC = () => {
                     })}
                   </div>
 
-                  {activeLoungeType === 'family' && (
+                  {(activeLoungeType === 'family' ||
+                    activeLoungeType === 'club' ||
+                    activeLoungeType === 'student') && (
                     <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                      <span className="text-[11px] font-semibold text-slate-500 shrink-0 whitespace-nowrap">
-                        내 가족방
-                      </span>
-                      {familyRoomSlots.map((room) => {
-                        const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
-                        return (
-                          <button
-                            key={room.id}
-                            type="button"
-                            data-own-room={room.id}
-                            onClick={() => {
-                              selectOwnSharedRoom('family', room.id);
-                            }}
-                            className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
-                              roomActive
-                                ? 'bg-teal-600 border-teal-600 text-white font-semibold'
-                                : 'bg-white border-slate-200 text-slate-600 font-medium'
-                            }`}
-                          >
-                            {room.label}
-                          </button>
-                        );
-                      })}
-                      {canAddMoreFamilyRooms && (
+                      {!activeJoinedRoomMeta &&
+                      !activeSharedRoomId &&
+                      !isGuestPreviewMode &&
+                      searchResults.length === 0 ? (
                         <button
                           type="button"
-                          onClick={() => setShowAddFamilyRoomModal(true)}
-                          title="가족방 추가 (최대 3개)"
-                          aria-label="가족방 추가"
-                          className="w-6 h-6 rounded-md bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-700 hover:text-teal-700 text-[14px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                          data-create-shared-room={activeLoungeType}
+                          onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                          className="px-3 py-1 rounded-md border bg-teal-600 border-teal-600 text-white text-[11.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
                         >
-                          +
+                          <span>
+                            {activeLoungeType === 'family'
+                              ? '가족방 만들기'
+                              : activeLoungeType === 'club'
+                              ? '동호회방 만들기'
+                              : '동창회방 만들기'}
+                          </span>
+                          <span className="text-[13px] font-bold leading-none">+</span>
                         </button>
+                      ) : activeLoungeType === 'family' ? (
+                        <>
+                          <span className="text-[11px] font-semibold text-slate-500 shrink-0 whitespace-nowrap">
+                            내 가족방
+                          </span>
+                          {familyRoomSlots.map((room) => {
+                            const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
+                            return (
+                              <button
+                                key={room.id}
+                                type="button"
+                                data-own-room={room.id}
+                                onClick={() => {
+                                  selectOwnSharedRoom('family', room.id);
+                                }}
+                                className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
+                                  roomActive
+                                    ? 'bg-teal-600 border-teal-600 text-white font-semibold'
+                                    : 'bg-white border-slate-200 text-slate-600 font-medium'
+                                }`}
+                              >
+                                {room.label}
+                              </button>
+                            );
+                          })}
+                          {canAddMoreFamilyRooms && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAddFamilyRoomModal(true)}
+                              title="가족방 추가 (최대 3개)"
+                              aria-label="가족방 추가"
+                              className="w-6 h-6 rounded-md bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-700 hover:text-teal-700 text-[14px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              +
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-slate-600 shrink-0 whitespace-nowrap">
+                          {activeLoungeType === 'club' ? '내 동호회·모임 앨범' : '내 동창회 앨범'}
+                        </span>
                       )}
                     </div>
                   )}
@@ -927,39 +956,64 @@ export const MobileAppView: React.FC = () => {
                     </button>
                   );
                 })}
-                {activeLoungeType === 'family' && (
-                  <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
-                    {familyRoomSlots.map((room) => {
-                      const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
-                      return (
-                        <button
-                          key={room.id}
-                          type="button"
-                          onClick={() => {
-                            selectOwnSharedRoom('family', room.id);
-                          }}
-                          className={`px-2 py-0.5 rounded-md border text-[10.5px] shrink-0 whitespace-nowrap cursor-pointer ${
-                            roomActive
-                              ? 'bg-teal-600 border-teal-600 text-white font-semibold'
-                              : 'bg-white border-slate-200 text-slate-600 font-medium'
-                          }`}
-                        >
-                          {room.label}
-                        </button>
-                      );
-                    })}
-                    {canAddMoreFamilyRooms && (
+                {(activeLoungeType === 'family' ||
+                  activeLoungeType === 'club' ||
+                  activeLoungeType === 'student') && (
+                  !activeJoinedRoomMeta &&
+                  !activeSharedRoomId &&
+                  !isGuestPreviewMode &&
+                  searchResults.length === 0 ? (
+                    <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
                       <button
                         type="button"
-                        onClick={() => setShowAddFamilyRoomModal(true)}
-                        title="가족방 추가 (최대 3개)"
-                        aria-label="가족방 추가"
-                        className="w-6 h-6 rounded-md bg-white hover:bg-teal-50 border border-slate-300 text-slate-700 text-[13px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                        data-create-shared-room={activeLoungeType}
+                        onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                        className="px-2.5 py-0.5 rounded-md border bg-teal-600 border-teal-600 text-white text-[10.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
                       >
-                        +
+                        <span>
+                          {activeLoungeType === 'family'
+                            ? '가족방 만들기'
+                            : activeLoungeType === 'club'
+                            ? '동호회방 만들기'
+                            : '동창회방 만들기'}
+                        </span>
+                        <span className="text-[12px] font-bold leading-none">+</span>
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  ) : activeLoungeType === 'family' ? (
+                    <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
+                      {familyRoomSlots.map((room) => {
+                        const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
+                        return (
+                          <button
+                            key={room.id}
+                            type="button"
+                            onClick={() => {
+                              selectOwnSharedRoom('family', room.id);
+                            }}
+                            className={`px-2 py-0.5 rounded-md border text-[10.5px] shrink-0 whitespace-nowrap cursor-pointer ${
+                              roomActive
+                                ? 'bg-teal-600 border-teal-600 text-white font-semibold'
+                                : 'bg-white border-slate-200 text-slate-600 font-medium'
+                            }`}
+                          >
+                            {room.label}
+                          </button>
+                        );
+                      })}
+                      {canAddMoreFamilyRooms && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAddFamilyRoomModal(true)}
+                          title="가족방 추가 (최대 3개)"
+                          aria-label="가족방 추가"
+                          className="w-6 h-6 rounded-md bg-white hover:bg-teal-50 border border-slate-300 text-slate-700 text-[13px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          +
+                        </button>
+                      )}
+                    </div>
+                  ) : null
                 )}
               </div>
             )}
