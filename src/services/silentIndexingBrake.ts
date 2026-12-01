@@ -528,35 +528,55 @@ class SilentIndexingBrakeManager {
   }
 
   /**
-   * 1단계: 수정일(mtimeMs) 기준 최근 90일(3개월) 이내 파일을 최우선으로 정렬
-   * (과거 파일도 메타데이터는 100% 유지하되, 무거운 딥러닝 비전/문서 임베딩 순서만 최근 90일 우선 배치)
+   * 4단계 우선순위 정렬:
+   * 1) 로컬 드라이브 최근 90일 (최신순)
+   * 2) 로컬 C: 드라이브 전체 나머지 (최신순)
+   * 3) 로컬 D: 및 기타 로컬 드라이브 알파벳순 전체 나머지 (최신순)
+   * 4) 클라우드 드라이브(G:, N: 등) 후순위 (최신순)
    */
   public sortPhotosRecent90DaysFirst(photos: PhotoItem[]): PhotoItem[] {
     if (!Array.isArray(photos) || photos.length === 0) return photos;
     const now = Date.now();
     const cutoff = now - RECENT_90_DAYS_MS;
 
+    const getDriveRank = (p: PhotoItem): number => {
+      const m = String(p.fullPath || '').trim().match(/^([A-Za-z]):[\\/]/);
+      if (!m) return 0; // 경로 없는 모바일/로컬 기본 항목은 C:와 동일 우선
+      const code = m[1].toUpperCase().charCodeAt(0);
+      if (code === 67) return 0; // C: 최우선
+      if (code === 68) return 1; // D: 다음
+      return 2 + (code - 65);
+    };
+
     // 사진 코퍼스의 최신 기준일 대비 90일 계산 (데모/실제 코퍼스 모두 호환)
     const maxMtime = photos.reduce((max, p) => Math.max(max, p.mtimeMs || 0), 0);
     const effectiveCutoff = maxMtime > 0 ? maxMtime - RECENT_90_DAYS_MS : cutoff;
 
-    const recent: PhotoItem[] = [];
-    const older: PhotoItem[] = [];
+    const localRecent: PhotoItem[] = [];
+    const localOlder: PhotoItem[] = [];
+    const cloudItems: PhotoItem[] = [];
     for (const p of photos) {
-      if ((p.mtimeMs || 0) >= effectiveCutoff) {
-        recent.push(p);
+      if (p.cloudOnly) {
+        cloudItems.push(p);
+      } else if ((p.mtimeMs || 0) >= effectiveCutoff) {
+        localRecent.push(p);
       } else {
-        older.push(p);
+        localOlder.push(p);
       }
     }
-    recent.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0));
-    older.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0));
+    localRecent.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0));
+    localOlder.sort((a, b) => {
+      const dr = getDriveRank(a) - getDriveRank(b);
+      if (dr !== 0) return dr;
+      return (b.mtimeMs || 0) - (a.mtimeMs || 0);
+    });
+    cloudItems.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0));
 
-    if (recent.length > 0) {
-      this.state.recent3MonthsCount = Math.max(324, recent.length);
+    if (localRecent.length > 0) {
+      this.state.recent3MonthsCount = Math.max(324, localRecent.length);
     }
     this.emit();
-    return [...recent, ...older];
+    return [...localRecent, ...localOlder, ...cloudItems];
   }
 
   /**
