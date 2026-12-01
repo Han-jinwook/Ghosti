@@ -10,7 +10,7 @@ import type { WorkerDetectedFace } from './facePassportWorker';
 
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
-export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v14';
+export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v15';
 
 export function resolveActiveFaceAccountScope(): string {
   if (typeof window === 'undefined') return '__guest__';
@@ -36,23 +36,22 @@ export function getScopedFaceStorageKey(baseKey: string): string {
 const MAX_SCAN_PHOTOS = 260;
 /** 인물별 시기 바구니(성인 10년 / 미성년 5년) 1개당 5대 스타일 슬롯 최대 선별 장수 (전 생애 누적 장수·인물 수는 무제한) */
 const MAX_CUTS_PER_TIMELINE_BUCKET = 5;
-/** 1~2장 행인만 너무 많이 쌓여 캐시가 비대해지는 것을 막기 위한 미달(1~2장) 보조 클러스터 상한 (3장 이상 인물은 제한 없이 전원 보존) */
-const MAX_SUB_THRESHOLD_FALLBACK_CLUSTERS = 12;
-/** OpenCV SFace 공식 5점 정렬(ArcFace 112x112) 기준 초기 고순도 시드 결합 임계치 */
-const SIMILARITY_THRESHOLD = 0.44;
+/** 1~2장 등장 인물 보조 클러스터 상한 — 타 기기(PC↔모바일) 여권 벡터 매칭 시 소수 등장 사진도 빠짐없이 포착하도록 충분히 보존 */
+const MAX_SUB_THRESHOLD_FALLBACK_CLUSTERS = 64;
+/** OpenCV SFace 공식 5점 정렬(ArcFace 112x112) 기준 초기 고순도 시드 결합 임계치 (혈연 가족 간 혼입 차단) */
+const SIMILARITY_THRESHOLD = 0.45;
 /** 동일인 다각도·연도별 서브클러스터 1차 순수 벡터 재병합 임계치 */
-const MERGE_CENTROID_THRESHOLD = 0.42;
-const MERGE_TOP3_PAIR_THRESHOLD = 0.45;
+const MERGE_CENTROID_THRESHOLD = 0.46;
+const MERGE_TOP3_PAIR_THRESHOLD = 0.48;
 /**
  * [특허 제3호 — 시공간 연속성(동일 촬영일) + 동반 등장 가족(Companion) 맥락 족쇄]
- * 선글라스·챙모자·역광 등으로 눈이 가려져 중심 유사도가 0.34~0.41, 상위 3쌍 유사도가 0.40~0.43으로 낮아지더라도,
+ * 선글라스·챙모자·역광으로 눈이 가려진 서브 묶음에 한해서만(맨얼굴 혈연 가족끼리의 오병합 원천 차단!),
  * ① 두 묶음이 같은 사진에 동시 등장한 적이 없고(Cannot-Link 통과),
  * ② 같은 날 촬영되었거나 동일한 제3의 가족과 나란히 커플·단체 컷에 동반 등장한 맥락이 입증되고,
- * ③ 상위 3쌍 평균 유사도(>= 0.40, 선글라스 미착용 시 >= 0.43)까지 충족하면 묻지 않고 동일 인물('선글라스·역광' 슬롯)로 자동 결합합니다.
+ * ③ 중심 유사도(>= 0.40) 및 상위 3쌍 평균 유사도(>= 0.44)까지 충족할 때만 동일 인물('선글라스·역광' 슬롯)로 결합합니다.
  */
-const CONTEXT_LOCK_CENTROID_THRESHOLD = 0.34;
-const CONTEXT_LOCK_TOP3_THRESHOLD = 0.43;
-const CONTEXT_LOCK_SUNGLASSES_TOP3_THRESHOLD = 0.40;
+const CONTEXT_LOCK_CENTROID_THRESHOLD = 0.40;
+const CONTEXT_LOCK_SUNGLASSES_TOP3_THRESHOLD = 0.44;
 /** 얼굴 인식키 사진 정체성 변별 및 4~10인 가족 단체사진(280px 썸네일 내 자녀·어르신 얼굴 19~25px) 동시 포착 최소 기준 — 18px 이하 원경 노이즈 차단 */
 const MIN_PASSPORT_FACE_PX = 19;
 const MIN_PASSPORT_EYE_SPAN_PX = 5.8;
@@ -67,10 +66,10 @@ const ARCFACE_REF_112: ReadonlyArray<readonly [number, number]> = [
 const SCREENSHOT_NAME_RX = /(screenshot|스크린샷|캡처|캡쳐|capture|화면\s*캡처|영수증|receipt|memo|메모|오류|배너|로고|favicon|포스터|워터마크)/i;
 /** AI 생성·스톡·웹 작업 이미지 판별 */
 const AI_OR_STOCK_IMAGE_NAME_RX =
-  /(gemini_generated|chatgpt|midjourney|dall[-_]?e|stable[-_]?diffusion|comfyui|flux[-_]|stock_photo|unsplash|pexels|pixabay|freepik|shutterstock|gettyimages|ai_generated|generated_image|_remix_|^image-\d{4,}|^image(\s*\(\d+\))?\.png$)/i;
-/** 시스템 임시폴더·앱 리소스·유튜브/AI/전자책/마케팅/음식전용 폴더 (실제 내 일상·가족 인물 사진이 아닌 폴더 배제) */
+  /(gemini_generated|chatgpt|midjourney|dall[-_]?e|stable[-_]?diffusion|comfyui|flux[-_]|stock_photo|unsplash|pexels|pixabay|freepik|shutterstock|gettyimages|ai_generated|generated_image|_remix_)/i;
+/** 시스템 임시폴더·앱 리소스·유튜브/AI/전자책/마케팅/음식전용 폴더 및 정적 쇼룸 샘플 파일명 배제 (실제 2025년 스마트폰 촬영본 IMG_20250720... 은 통과!) */
 const NON_PORTRAIT_WORK_OR_TEMP_PATH_RX =
-  /(?:[\\/](?:appdata[\\/]local[\\/]temp|tmp|jetski_recording_[^\\/]*|merlin_vid_fullocr_[^\\/]*|merlin_pdf_ppocr_[^\\/]*|crisp_thumbs|accountpictures|google ai studio|g_youtube|ai캐릭터|오일요법|캘리버 서재|calibre|의료기라벨|amd-catalyst|merlintools[\\/]assets|[^\\/]+_files|brandmark|ocam|급식앱\(캡쳐\)|급식|식판|앱오류|뭐먹지 로고|증빙서류|node_modules|03_맛집_음식_고기_카페_디저트|맛집_음식)[\\/]|^(?:IMG_2025|PET_2025|TRV_2025|DOC_2025|MEMO_2025|Screenshot_2025|BLUR_2025|귀신같이_캡처_))/i;
+  /(?:[\\/](?:appdata[\\/]local[\\/]temp|tmp|jetski_recording_[^\\/]*|merlin_vid_fullocr_[^\\/]*|merlin_pdf_ppocr_[^\\/]*|crisp_thumbs|accountpictures|google ai studio|g_youtube|ai캐릭터|오일요법|캘리버 서재|calibre|의료기라벨|amd-catalyst|merlintools[\\/]assets|[^\\/]+_files|brandmark|ocam|급식앱\(캡쳐\)|급식|식판|앱오류|뭐먹지 로고|증빙서류|node_modules|03_맛집_음식_고기_카페_디저트|맛집_음식)[\\/]|^(?:(?:IMG|PET|TRV|DOC|MEMO|Screenshot|BLUR)_2025_\d{2,4}\.|귀신같이_캡처_))/i;
 /** 스마트폰·디지털카메라·클라우드 앨범 표준 촬영 파일명 패턴 (예: 20240720_182301.jpg, 제주대가족여행_20200622_..., 1721441387443.jpg, IMG_1234.jpg, KakaoTalk_...) */
 const REAL_CAMERA_PHOTO_NAME_RX =
   /(?:(?:^|_)(?:19|20)\d{6}[_-]\d{4,6}|^1[5-8]\d{11}(?:\(\d+\))?\.jpe?g$|^(?:IMG[_-]|DSC[_N0-9]|DCIM|PXL[_-]|SAM[_-]|GOPR|DJI[_-]|KakaoTalk_\d{8}|사진))/i;
@@ -104,6 +103,15 @@ interface ExtractedFaceSample {
   embedding: Float32Array;
 }
 
+function isMobileOrRemotePhotoAsset(photo: PhotoItem): boolean {
+  const pid = String(photo.id || '');
+  return !photo.fullPath && (pid.startsWith('mobile_') || pid.startsWith('shadow-remote-') || pid.includes('/'));
+}
+
+function getPhotoFaceRefKey(photo: PhotoItem): string {
+  return isMobileOrRemotePhotoAsset(photo) ? String(photo.id || photo.name) : String(photo.name || photo.id);
+}
+
 function normalizePhotoBaseKey(photoName: string): string {
   return String(photoName || '')
     .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '')
@@ -127,9 +135,9 @@ function buildPhotosFingerprint(photos: PhotoItem[]): string {
       !AI_OR_STOCK_IMAGE_NAME_RX.test(p.name || '')
   );
   if (real.length === 0) return '';
-  const head = real.slice(0, 8).map((p) => p.name).join('|');
-  const tail = real.slice(-4).map((p) => p.name).join('|');
-  return `v14:${real.length}:${head}:${tail}`;
+  const head = real.slice(0, 8).map((p) => getPhotoFaceRefKey(p)).join('|');
+  const tail = real.slice(-4).map((p) => getPhotoFaceRefKey(p)).join('|');
+  return `v15:${real.length}:${head}:${tail}`;
 }
 
 let cachedFaceClustersMem: {
@@ -181,6 +189,37 @@ export function loadCachedOnDeviceFaceClusters(): {
     const scopedKey = getScopedFaceStorageKey(ONDEVICE_FACE_CACHE_KEY);
     const raw = localStorage.getItem(scopedKey);
     if (!raw) {
+      // v14 -> v15 업그레이드 시 유저가 이미 직접 이름을 등록한 여권 시드(대표 얼굴 + 128D 벡터)만 안전 이관하고,
+      // 혈연 타 가족이 섞였을 수 있는 구버전 matchedPhotoFiles는 대표 사진으로만 초기화 후 즉시 정밀 재스캔(fingerprint='') 유도!
+      const legacyV14 = localStorage.getItem(getScopedFaceStorageKey('ghosti_ondevice_face_clusters_v14'));
+      if (legacyV14) {
+        try {
+          const parsedLegacy = JSON.parse(legacyV14) as CachedFaceStore;
+          if (parsedLegacy && Array.isArray(parsedLegacy.clusters)) {
+            const migratedRegistered = parsedLegacy.clusters
+              .filter((c) => c && !c.excludedAsPasserby && Boolean(c.registeredName?.trim()))
+              .map((c) => {
+                const repOnly = c.representativePhoto ? [c.representativePhoto] : [];
+                return {
+                  ...c,
+                  matchedPhotoFiles: repOnly,
+                  matchedPhotoCount: Math.max(1, repOnly.length),
+                };
+              });
+            if (migratedRegistered.length > 0) {
+              cachedFaceClustersMemScope = scope;
+              cachedFaceClustersMem = {
+                latestCorpusYear: Number(parsedLegacy.latestCorpusYear) || new Date().getFullYear(),
+                clusters: migratedRegistered,
+                fingerprint: '',
+              };
+              return cachedFaceClustersMem;
+            }
+          }
+        } catch {
+          /* ignore legacy v14 parse error */
+        }
+      }
       cachedFaceClustersMemScope = scope;
       cachedFaceClustersMem = { latestCorpusYear: new Date().getFullYear(), clusters: [], fingerprint: '' };
       return cachedFaceClustersMem;
@@ -294,7 +333,9 @@ function parsePhotoYearAndDate(photo: PhotoItem): { year: number; dateStr: strin
 function selectStratifiedFaceScanCandidates(basePool: PhotoItem[], maxCount: number): PhotoItem[] {
   const byBaseKey = new Map<string, PhotoItem>();
   for (const p of basePool) {
-    const key = normalizePhotoBaseKey(p.name);
+    const key = isMobileOrRemotePhotoAsset(p)
+      ? String(p.id || p.name).toLowerCase()
+      : normalizePhotoBaseKey(p.name);
     const prev = byBaseKey.get(key);
     if (!prev) {
       byBaseKey.set(key, p);
@@ -756,9 +797,9 @@ function clusterExtractedFaces(
       // [동일 사진 동반 등장 분리(Cannot-Link)]: 한 사진에서 동시에 검출된 두 얼굴은 서로 다른 인물이므로 절대 같은 칸에 넣지 않음
       if (working[i].photoKeys.has(s.baseKey)) continue;
       const sim = dot(s.embedding, working[i].centroid);
-      // 클러스터 대표(첫 번째) 샘플과의 최소 유사도도 함께 검증해 점진적 평균 이동(drift)에 의한 타인 합류 원천 차단
+      // 클러스터 대표(첫 번째) 샘플과의 최소 유사도도 함께 검증해 점진적 평균 이동(drift)에 의한 혈연 타 가족 합류 원천 차단
       const seedSim = dot(s.embedding, working[i].members[0].embedding);
-      if (sim > bestSim && seedSim >= SIMILARITY_THRESHOLD - 0.04) {
+      if (sim > bestSim && seedSim >= SIMILARITY_THRESHOLD - 0.02) {
         bestSim = sim;
         bestIdx = i;
       }
@@ -852,12 +893,11 @@ function clusterExtractedFaces(
         const sgRatioI = wi.members.filter((m) => m.hasSunglasses).length / Math.max(1, wi.members.length);
         const sgRatioJ = wj.members.filter((m) => m.hasSunglasses).length / Math.max(1, wj.members.length);
         const eitherSunglasses = sgRatioI >= 0.35 || sgRatioJ >= 0.35;
+        // 맨얼굴 사진끼리는 1단계 고순도 임계치(0.46/0.48)만 허용하며, 선글라스·역광 서브 묶음에만 맥락 족쇄를 적용해 형제·부모자녀 오병합을 차단!
+        if (!eitherSunglasses) continue;
 
         const top3Mean = computeTop3CrossPairMean(wi.members, wj.members);
-        const minTop3Required = eitherSunglasses
-          ? CONTEXT_LOCK_SUNGLASSES_TOP3_THRESHOLD
-          : CONTEXT_LOCK_TOP3_THRESHOLD;
-        if (top3Mean < minTop3Required) continue;
+        if (top3Mean < CONTEXT_LOCK_SUNGLASSES_TOP3_THRESHOLD) continue;
 
         const datesI = new Set(wi.members.map((m) => m.dateStr));
         const hasSharedDate = wj.members.some((m) => datesI.has(m.dateStr));
@@ -872,9 +912,7 @@ function clusterExtractedFaces(
           }
         }
 
-        const contextLocked =
-          (hasSharedCompanion && (hasSharedDate || eitherSunglasses)) ||
-          (hasSharedDate && eitherSunglasses && top3Mean >= 0.42);
+        const contextLocked = hasSharedDate && (hasSharedCompanion || top3Mean >= 0.46);
         if (!contextLocked) continue;
 
         const combinedScore = top3Mean + pairSim * 0.5;
@@ -990,7 +1028,7 @@ function clusterExtractedFaces(
       .sort((a, b) => b.year - a.year || b.frontalScore - a.frontalScore)
       .map((u) => ({
         year: u.year,
-        representativePhoto: u.photo.name,
+        representativePhoto: getPhotoFaceRefKey(u.photo),
         representativeDate: u.dateStr,
         frontalScore: u.frontalScore,
         opticalSharpness: u.sharpness,
@@ -1018,17 +1056,18 @@ function clusterExtractedFaces(
       const ecCy = (ec.boundingBox[0] + ec.boundingBox[2]) * 0.5;
       const ecCx = (ec.boundingBox[1] + ec.boundingBox[3]) * 0.5;
       return uniqueSamples.some((u) => {
-        if (u.photo.name !== ec.representativePhoto) return false;
+        if (getPhotoFaceRefKey(u.photo) !== ec.representativePhoto && u.photo.name !== ec.representativePhoto) return false;
         const uCy = (u.boundingBox[0] + u.boundingBox[2]) * 0.5;
         const uCx = (u.boundingBox[1] + u.boundingBox[3]) * 0.5;
         return Math.abs(uCx - ecCx) < 120 && Math.abs(uCy - ecCy) < 120;
       });
     });
 
-    const matchedPhotoFiles = uniqueSamples.map((u) => u.photo.name);
+    const matchedPhotoFiles = uniqueSamples.map((u) => getPhotoFaceRefKey(u.photo));
     const seedDates = Array.from(new Set(uniqueSamples.map((u) => u.dateStr))).slice(0, 8);
     // 부부·가족이 같은 사진에 함께 찍혀 있어도 100% 서로 다른 고유 clusterId를 갖도록 대표 사진 + 대표 얼굴 좌표 조합 및 중복 방지 보장
-    const repPhotoClean = String(rep.photo.name || `face${idx}`)
+    const repPhotoKey = getPhotoFaceRefKey(rep.photo);
+    const repPhotoClean = String(repPhotoKey || `face${idx}`)
       .replace(/[^0-9A-Za-z가-힣_-]/g, '')
       .slice(0, 20);
     const repBy = Math.round((rep.boundingBox[0] + rep.boundingBox[2]) / 40);
@@ -1050,7 +1089,7 @@ function clusterExtractedFaces(
       appearanceLabelKo: `${matchedPhotoFiles.length}장 등장`,
       isPasserbyCandidate: matchedPhotoFiles.length === 1 && idx >= 4,
       excludedAsPasserby: Boolean(matchedExisting?.excludedAsPasserby),
-      representativePhoto: rep.photo.name,
+      representativePhoto: repPhotoKey,
       representativeYear: rep.year,
       representativeDate: rep.dateStr,
       frontalScore: rep.frontalScore,
@@ -1285,7 +1324,9 @@ export async function runOnDeviceFacePassportScan(
         if (faces.length === 0) continue;
 
         const { year, dateStr } = parsePhotoYearAndDate(photo);
-        const baseKey = normalizePhotoBaseKey(photo.name);
+        const baseKey = isMobileOrRemotePhotoAsset(photo)
+          ? String(photo.id || photo.name).toLowerCase()
+          : normalizePhotoBaseKey(photo.name);
         for (const f of faces) {
           const {
             avatarDataUrl,

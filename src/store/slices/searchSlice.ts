@@ -119,9 +119,15 @@ import { loadMerlinAuth, toggleMerlinTier } from '../../services/merlinAuth';
 import { loadSyncState, saveSyncPrefs } from '../../services/syncEngine';
 import {
   executeMobileSteppingStoneScan,
+  loadGhostPassportBook,
   loadGhostSecretaryState,
   saveGhostSecretaryState,
 } from '../../services/ghostSecretaryEngine';
+import {
+  loadPassportRegState,
+  resolveActivePassportOwnerEmail,
+  syncCloudPassportsAndReconcileStore,
+} from '../../services/passportRegistrationFlow';
 import {
   DesktopTab,
   INITIAL_ONBOARDING_PROGRESS,
@@ -892,6 +898,44 @@ export const createSearchSlice: StateCreator<
     const query = q.trim();
     if (!query) return;
     const reqSeq = ++storeSharedRefs.latestRunTextQuerySeq;
+    const sharedModePreCheck = isSharedPhotoLounge(get().activeLoungeType);
+
+    // [모바일·타 기기 첫 검색 직전 얼굴 인식키 온디맨드 동기화 보장]:
+    // 로그인 직후 백그라운드 얼굴 스캔/클라우드 동기화가 끝나기 전에 곧바로 내 이름·가족 이름을 검색한 경우에도
+    // 즉시 클라우드 여권 대조 및 로컬 얼굴 매칭을 먼저 마친 뒤 검색해 첫 검색부터 100% 적중시킨다.
+    if (!sharedModePreCheck && resolveActivePassportOwnerEmail()) {
+      const preSt = get();
+      const preBook = loadGhostPassportBook();
+      const preSec = loadGhostSecretaryState();
+      const candidatePassportNames = [
+        preBook.self?.realName,
+        preBook.self?.nickname,
+        preSec.nickname,
+        ...preBook.members.map((m) => m.realName),
+      ]
+        .map((s) => String(s || '').trim().toLowerCase())
+        .filter((s) => s.length >= 2);
+      const qLowPre = query.toLowerCase();
+      const mentionsKnownPassportName = candidatePassportNames.some((nm) => qLowPre.includes(nm));
+      const hasUnscannedMobilePhotos =
+        preSt.photos.length > 0 && preSt.faceClusters.length === 0;
+      const missingClusterForMentionedName =
+        mentionsKnownPassportName &&
+        !preSt.faceClusters.some((fc) => {
+          const fcNames = [fc.registeredName, ...Object.values(fc.roomPersonas || {})]
+            .map((s) => String(s || '').trim().toLowerCase())
+            .filter(Boolean);
+          return fcNames.some((fn) => qLowPre.includes(fn));
+        });
+      if (hasUnscannedMobilePhotos || missingClusterForMentionedName) {
+        await syncCloudPassportsAndReconcileStore({
+          scanPhotosIfEmpty: true,
+          skipSearchRefresh: true,
+        });
+        if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
+      }
+    }
+
     const {
       activeLoungeType,
       photos,
@@ -1560,6 +1604,135 @@ export const createSearchSlice: StateCreator<
         instantPhotoResults.length = 36;
       }
     }
+    // [얼굴 인식키 등록 인물 정밀 분리 게이트 (타 가족 사진 혼입 0% 보장)]:
+    // 검색어에 등록된 본인(실명·별명)이나 가족 이름이 포함된 경우,
+    // 폴더명·캡션·비전 벡터 유사도로 다른 가족의 독사진이 섞여 들어오지 않도록 오직 해당 인물의 얼굴 클러스터(또는 #이름 태그)가 검증된 사진만 통과시킨다!
+    const applyRegisteredPersonPurityGate = (
+      candidateResults: SearchResultItem[],
+      clustersNow: FaceMemberCluster[]
+    ): SearchResultItem[] => {
+      if (isWorkLounge || candidateResults.length === 0) return candidateResults;
+      const secGuard = loadGhostSecretaryState();
+      const bookGuard = loadGhostPassportBook();
+      const regGuard = loadPassportRegState();
+      const selfNames = [bookGuard.self?.realName, bookGuard.self?.nickname, secGuard.nickname]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter((v) => v.length >= 2);
+
+      const qTokensLow = rawTokens.map((t) => t.toLowerCase());
+      const qCompacted = cleanedSearchQuery.replace(/\s+/g, '').toLowerCase();
+
+      const matchedRegisteredClusters = (clustersNow || []).filter((c) => {
+        if (!c || c.excludedAsPasserby) return false;
+        const isSelfC = Boolean(regGuard.selfClusterId && c.clusterId === regGuard.selfClusterId);
+        const cNames = Array.from(
+          new Set(
+            [
+              c.registeredName,
+              ...Object.values(c.roomPersonas || {}),
+              ...(isSelfC ? selfNames : []),
+            ]
+              .map((v) => String(v || '').trim().toLowerCase())
+              .filter((v) => v.length >= 2)
+          )
+        );
+        if (cNames.length === 0) return false;
+        return cNames.some(
+          (nm) =>
+            qTokensLow.includes(nm) ||
+            qCompacted === nm ||
+            qCompacted === `${nm}사진` ||
+            qCompacted.startsWith(`${nm}사진`)
+        );
+      });
+
+      if (matchedRegisteredClusters.length > 0) {
+        return candidateResults.filter((item) => {
+          const p = item.photo;
+          const pTagsLow = new Set((p.tags || []).map((t) => String(t || '').trim().toLowerCase()));
+          const isMobileP = !p.fullPath && String(p.id || '').startsWith('mobile_');
+          const pDedup = !isMobileP
+            ? String(p.name || '')
+                .split(/[\\/]/)
+                .pop()!
+                .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '')
+                .trim()
+                .toLowerCase()
+            : '';
+
+          return matchedRegisteredClusters.every((mc) => {
+            const isSelfMc = Boolean(regGuard.selfClusterId && mc.clusterId === regGuard.selfClusterId);
+            const mcNames = Array.from(
+              new Set(
+                [
+                  mc.registeredName,
+                  ...Object.values(mc.roomPersonas || {}),
+                  ...(isSelfMc ? selfNames : []),
+                ]
+                  .map((v) => String(v || '').trim().toLowerCase())
+                  .filter((v) => v.length >= 2)
+              )
+            );
+            if (mcNames.some((nm) => pTagsLow.has(`#${nm}`))) return true;
+
+            const rejForMc = new Set(
+              (regGuard.rejectedKeys || [])
+                .filter((k) => k.startsWith(`${mc.clusterId}::`))
+                .map((k) => k.split('::')[1])
+                .filter(Boolean)
+            );
+            const refFiles = new Set(
+              [
+                ...(mc.matchedPhotoFiles || []),
+                ...(mc.yearlyBestCuts || []).map((yc) => yc.representativePhoto).filter(Boolean),
+              ].filter((f) => f && !rejForMc.has(f))
+            );
+            if (p.id && refFiles.has(p.id)) return true;
+            if (!isMobileP && refFiles.has(p.name)) return true;
+            if (pDedup) {
+              for (const rf of refFiles) {
+                const rfDedup = String(rf || '')
+                  .split(/[\\/]/)
+                  .pop()!
+                  .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '')
+                  .trim()
+                  .toLowerCase();
+                if (rfDedup && rfDedup === pDedup) return true;
+              }
+            }
+            return false;
+          });
+        });
+      }
+
+      // 아직 얼굴 클러스터가 등록되지 않은 본인 닉네임·여권 이름 단독 검색 시 무관한 벡터 폴백 차단
+      const knownUnregisteredPersonNames = new Set<string>(
+        [
+          ...selfNames,
+          ...bookGuard.members.map((m) => String(m.realName || '').trim().toLowerCase()),
+          ...Array.from(passportTagSet).map((t) => t.replace(/^#/, '').toLowerCase()),
+        ].filter((v) => v.length >= 2)
+      );
+      const isDirectUnregPersonQuery =
+        Boolean(qCompacted) &&
+        Array.from(knownUnregisteredPersonNames).some(
+          (pn) => qCompacted === pn || qCompacted === `${pn}사진`
+        );
+      if (isDirectUnregPersonQuery) {
+        return candidateResults.filter((item) => {
+          const pTagsLow = new Set((item.photo.tags || []).map((t) => String(t || '').trim().toLowerCase()));
+          return Array.from(knownUnregisteredPersonNames).some(
+            (pn) => (qCompacted === pn || qCompacted === `${pn}사진`) && pTagsLow.has(`#${pn}`)
+          );
+        });
+      }
+      return candidateResults;
+    };
+
+    const gatedInstantPhotoResults = applyRegisteredPersonPurityGate(instantPhotoResults, faceClusters);
+    instantPhotoResults.length = 0;
+    instantPhotoResults.push(...gatedInstantPhotoResults);
+
     const prevStateForInstant = get();
     const keepPrevPhotoResultsDuringRefresh =
       preserveCurrentSpace &&
@@ -1646,47 +1819,7 @@ export const createSearchSlice: StateCreator<
     let { results } = photoSearchOut;
     const { embedMs, searchMs } = photoSearchOut;
 
-    // [인물명·닉네임 단독 검색 벡터 오탐 차단]:
-    // 사용자 닉네임·여권 이름·등록된 인물 이름(예: '해나라')을 검색했을 때 등록된 얼굴/태그가 없는데도
-    // EmbeddingGemma 벡터 폴백(lexicalHits === 0)으로 무관한 캡처·풍경 36장이 쏟아지는 현상을 원천 차단합니다.
-    const secretaryForPersonGuard = loadGhostSecretaryState();
-    const knownPersonNames = new Set<string>(
-      [
-        secretaryForPersonGuard.nickname,
-        ...Array.from(passportTagSet).map((t) => t.replace(/^#/, '')),
-        ...faceClusters.flatMap((c) => [
-          c.registeredName,
-          ...Object.values(c.roomPersonas || {}),
-        ]),
-      ]
-        .map((v) => String(v || '').trim().toLowerCase())
-        .filter((v) => v.length >= 2)
-    );
-    const strippedPersonQuery = cleanedSearchQuery.replace(/\s+/g, '').toLowerCase();
-    const isDirectPersonNameQuery =
-      Boolean(strippedPersonQuery) &&
-      (knownPersonNames.has(strippedPersonQuery) ||
-        Array.from(knownPersonNames).some(
-          (pn) => strippedPersonQuery === pn || strippedPersonQuery === `${pn}사진`
-        ));
-    if (isDirectPersonNameQuery && results.length > 0) {
-      const matchedClusterFiles = new Set(
-        faceClusters
-          .filter((c) => {
-            const names = [
-              c.registeredName,
-              ...Object.values(c.roomPersonas || {}),
-            ]
-              .map((v) => String(v || '').trim().toLowerCase())
-              .filter(Boolean);
-            return names.some((n) => strippedPersonQuery.includes(n));
-          })
-          .flatMap((c) => c.matchedPhotoFiles || [])
-      );
-      results = results.filter(
-        (item) => (item.lexicalHits ?? 0) > 0 || matchedClusterFiles.has(item.photo.name)
-      );
-    }
+    results = applyRegisteredPersonPurityGate(results, faceClusters);
 
     const expansionBadges: string[] = [];
 
@@ -1948,25 +2081,10 @@ export const createSearchSlice: StateCreator<
         if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
         const latest = get();
         if (!latest.hasExecutedUserSearch || latest.activeQuery !== query) return;
-        let refreshedResults = refreshedPhotoOut.results;
-        if (isDirectPersonNameQuery && refreshedResults.length > 0) {
-          const matchedClusterFiles = new Set(
-            latest.faceClusters
-              .filter((c) => {
-                const names = [
-                  c.registeredName,
-                  ...Object.values(c.roomPersonas || {}),
-                ]
-                  .map((v) => String(v || '').trim().toLowerCase())
-                  .filter(Boolean);
-                return names.some((n) => strippedPersonQuery.includes(n));
-              })
-              .flatMap((c) => c.matchedPhotoFiles || [])
-          );
-          refreshedResults = refreshedResults.filter(
-            (item) => (item.lexicalHits ?? 0) > 0 || matchedClusterFiles.has(item.photo.name)
-          );
-        }
+        let refreshedResults = applyRegisteredPersonPurityGate(
+          refreshedPhotoOut.results,
+          latest.faceClusters
+        );
         const nextResults = !isTimeRangeOrAlumniQuery ? refreshedResults : latest.searchResults;
         const nextVaultMap = new Map<string, SearchResultItem>();
         if (!sharedMode && !isExplicitPhotoOnlyQuery) {

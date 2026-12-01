@@ -21,7 +21,9 @@ import {
 } from './ghostSecretaryEngine';
 import {
   buildPassportExtrasFromClusters,
+  pullGhostPassportsFromCloud,
   pushGhostPassportsToCloud,
+  reconcileCloudPassportsWithFaceClusters,
 } from './ghostPassportSync';
 import {
   extractSingleFaceFromFileForPassport,
@@ -695,21 +697,18 @@ export function familyCandidates(st = loadPassportRegState()): FaceMemberCluster
     return (c.matchedPhotoCount || 0) >= FAMILY_MIN_PHOTOS && pendingCutsFor(c, freshSt).length > 0;
   });
 
-  // [선글라스·챙모자 서브 묶음 실시간 자동 통합 가드]:
-  // 구버전 캐시나 다각도 촬영으로 인해 한 가족(예: 배우자)의 정면 묶음과 선글라스·챙모자 묶음이
-  // 두 줄로 나뉘어 올라온 경우에도, ① 같은 사진 동시 등장이 0건(Cannot-Link 통과)이고,
-  // ② 128차원 벡터 중심 유사도(>= 0.34) 및同一 촬영일/동반 가족 맥락이 일치하면
-  // 가족 얼굴 인식키 등록 화면에서 두 줄로 쪼개지 않고 한 줄(단일 인물 카드)로 즉시 통합해 보여준다.
+  // [가족 후보 서브 묶음 고순도 병합 가드]:
+  // 형제·부모자녀 등 혈연 가족은 OpenCV SFace 유사도가 0.36~0.44 구간에 걸쳐 나타나므로,
+  // 동반 등장(sharedCompanion)만으로 0.36에서 합치면 서로 다른 가족 사진이 한 인물 묶음에 뒤섞인다!
+  // 오직 같은 사진 동시 등장이 0건이고 중심 유사도가 0.47 이상인 확실한 동일인 서브 묶음만 통합한다.
   const mergedList: FaceMemberCluster[] = [];
   const absorbedIds = new Set<string>();
-  const allLive = liveClusters();
 
   for (let i = 0; i < rawList.length; i++) {
     const primary = rawList[i];
     if (absorbedIds.has(primary.clusterId)) continue;
     let cur = primary;
     let curPhotos = new Set((cur.matchedPhotoFiles || []).map((f) => f.toLowerCase()));
-    let curDates = new Set(cur.seedDates || []);
 
     for (let j = i + 1; j < rawList.length; j++) {
       const sub = rawList[j];
@@ -727,36 +726,7 @@ export function familyCandidates(st = loadPassportRegState()): FaceMemberCluster
       if (hasOverlap) continue;
 
       const cSim = cosineSim128(cur.seedVecPreview, sub.seedVecPreview);
-      if (cSim < 0.34) continue;
-
-      const subDates = new Set(sub.seedDates || []);
-      let sharedDate = false;
-      for (const d of subDates) {
-        if (curDates.has(d)) {
-          sharedDate = true;
-          break;
-        }
-      }
-      const eitherHasSunglasses =
-        (cur.yearlyBestCuts || []).some((yc) => yc.conditionTag === '선글라스·역광') ||
-        (sub.yearlyBestCuts || []).some((yc) => yc.conditionTag === '선글라스·역광');
-
-      const sharedCompanion = allLive.some((other) => {
-        if (other.clusterId === cur.clusterId || other.clusterId === sub.clusterId) return false;
-        const oFiles = other.matchedPhotoFiles || [];
-        if (oFiles.length < 3) return false;
-        let withCur = false;
-        let withSub = false;
-        for (const f of oFiles) {
-          const fl = f.toLowerCase();
-          if (curPhotos.has(fl)) withCur = true;
-          if (subPhotos.has(fl)) withSub = true;
-          if (withCur && withSub) return true;
-        }
-        return false;
-      });
-
-      if (cSim >= 0.42 || (cSim >= 0.36 && sharedCompanion && (sharedDate || eitherHasSunglasses))) {
+      if (cSim >= 0.47) {
         absorbedIds.add(sub.clusterId);
         const combinedFiles = Array.from(new Set([...(cur.matchedPhotoFiles || []), ...(sub.matchedPhotoFiles || [])]));
         const seenCutPhotos = new Set((cur.yearlyBestCuts || []).map((yc) => yc.representativePhoto).filter(Boolean));
@@ -777,7 +747,6 @@ export function familyCandidates(st = loadPassportRegState()): FaceMemberCluster
           seedDates: Array.from(new Set([...(cur.seedDates || []), ...(sub.seedDates || [])])).slice(0, 8),
         };
         curPhotos = new Set(combinedFiles.map((f) => f.toLowerCase()));
-        curDates = new Set(cur.seedDates || []);
       }
     }
     mergedList.push(cur);
@@ -924,9 +893,22 @@ function cosineSim128(a?: number[], b?: number[]): number {
   return denom > 1e-6 ? dotVal / denom : -1;
 }
 
+const GENERIC_MOBILE_DUP_FILENAME_RX = /^(?:image|img|photo|picture|temp|download|fullsizeoutput)(?:[_-]?\d{0,4})?\.[a-z0-9]+$/i;
+
+function isSafeForFilenameDedupMatch(rawFile: string, photo?: PhotoItem): boolean {
+  if (photo && !photo.fullPath && String(photo.id || '').startsWith('mobile_')) {
+    return false;
+  }
+  const base = (rawFile || '').split(/[\\/]/).pop() || rawFile;
+  if (!base || base.startsWith('mobile_') || base.startsWith('shadow-remote-') || base.startsWith('manual_')) {
+    return false;
+  }
+  return !GENERIC_MOBILE_DUP_FILENAME_RX.test(base);
+}
+
 /**
- * 등록된 모든 얼굴 인식키(본인 실명·별명 + 가족 실명)의 #이름 태그를 photos 배열에 빠짐없이 동기화합니다.
- * - Z-Core `/__photos/list`가 부여한 `__폴더_해시6` 접미사 차이와 무관하게 원본 파일명 키(normalizeCutPhotoDedupKey)까지 정밀 대조합니다.
+ * 등록된 모든 얼굴 인식키(본인 실명·별명 + 가족 실명)의 #이름 태그를 photos 배열에 정밀 동기화하고,
+ * 이전에 잘못 붙었던 타 가족 태그나 거절(rejectedKeys)된 컷의 잔류 태그를 깨끗이 제거합니다.
  */
 export function syncRegisteredClusterTagsToPhotos(
   clusters: FaceMemberCluster[],
@@ -943,6 +925,8 @@ export function syncRegisteredClusterTagsToPhotos(
 
   const exactTagMap = new Map<string, Set<string>>();
   const dedupTagMap = new Map<string, Set<string>>();
+  const allManagedTags = new Set<string>();
+  const allManagedBareNames = new Set<string>();
 
   const addFileTag = (rawFile: string, tag: string) => {
     if (!rawFile || !tag) return;
@@ -952,14 +936,16 @@ export function syncRegisteredClusterTagsToPhotos(
       exactTagMap.set(rawFile, ex);
     }
     ex.add(tag);
-    const dk = normalizeCutPhotoDedupKey(rawFile);
-    if (dk && !dk.startsWith('manual_')) {
-      let ds = dedupTagMap.get(dk);
-      if (!ds) {
-        ds = new Set<string>();
-        dedupTagMap.set(dk, ds);
+    if (isSafeForFilenameDedupMatch(rawFile)) {
+      const dk = normalizeCutPhotoDedupKey(rawFile);
+      if (dk) {
+        let ds = dedupTagMap.get(dk);
+        if (!ds) {
+          ds = new Set<string>();
+          dedupTagMap.set(dk, ds);
+        }
+        ds.add(tag);
       }
-      ds.add(tag);
     }
   };
 
@@ -979,49 +965,251 @@ export function syncRegisteredClusterTagsToPhotos(
     );
     if (names.length === 0) continue;
     const tags = names.map((n) => (n.startsWith('#') ? n : `#${n}`));
-    const files = new Set<string>([
-      ...(fc.matchedPhotoFiles || []),
-      ...(fc.yearlyBestCuts || []).map((yc) => yc.representativePhoto).filter(Boolean),
-    ]);
+    for (const tg of tags) {
+      allManagedTags.add(tg);
+      allManagedBareNames.add(tg.replace(/^#/, '').trim());
+    }
+    const rejectedForThisCluster = new Set(
+      (regSt.rejectedKeys || [])
+        .filter((k) => k.startsWith(`${fc.clusterId}::`))
+        .map((k) => k.split('::')[1])
+        .filter(Boolean)
+    );
+    const files = new Set<string>(
+      [
+        ...(fc.matchedPhotoFiles || []),
+        ...(fc.yearlyBestCuts || []).map((yc) => yc.representativePhoto).filter(Boolean),
+      ].filter((f) => f && !rejectedForThisCluster.has(f))
+    );
     for (const f of files) {
       for (const tg of tags) addFileTag(f, tg);
     }
   }
 
-  if (exactTagMap.size === 0 && dedupTagMap.size === 0) return photos;
+  if (allManagedTags.size === 0) return photos;
 
   let changed = false;
   const nextPhotos = photos.map((p) => {
     if (!p || p.quarantined) return p;
     const matchedTags = new Set<string>();
-    const byExact = exactTagMap.get(p.name);
-    if (byExact) byExact.forEach((t) => matchedTags.add(t));
-    const dkName = normalizeCutPhotoDedupKey(p.name);
-    if (dkName && dedupTagMap.has(dkName)) {
-      dedupTagMap.get(dkName)!.forEach((t) => matchedTags.add(t));
+    const byId = p.id ? exactTagMap.get(p.id) : undefined;
+    if (byId) byId.forEach((t) => matchedTags.add(t));
+    // 모바일 네이티브 에셋은 서로 다른 인물 사진이 'IMG_0001.JPG' / 'image.jpg' 같은 동명 파일명을 가질 수 있으므로
+    // 에셋 고유 ID 매칭을 최우선으로 하고, 일반 파일명 dedup 매칭은 데스크톱/고유 파일명에서만 허용!
+    const isMobileNativeItem = !p.fullPath && String(p.id || '').startsWith('mobile_');
+    if (!isMobileNativeItem) {
+      const byExactName = exactTagMap.get(p.name);
+      if (byExactName) byExactName.forEach((t) => matchedTags.add(t));
+      if (isSafeForFilenameDedupMatch(p.name, p)) {
+        const dkName = normalizeCutPhotoDedupKey(p.name);
+        if (dkName && dedupTagMap.has(dkName)) {
+          dedupTagMap.get(dkName)!.forEach((t) => matchedTags.add(t));
+        }
+      }
+      const dkFull = p.fullPath ? normalizeCutPhotoDedupKey(p.fullPath) : '';
+      if (dkFull && dedupTagMap.has(dkFull)) {
+        dedupTagMap.get(dkFull)!.forEach((t) => matchedTags.add(t));
+      }
+    } else if (!byId && !GENERIC_MOBILE_DUP_FILENAME_RX.test(p.name || '')) {
+      const byExactMobileName = exactTagMap.get(p.name);
+      if (byExactMobileName) byExactMobileName.forEach((t) => matchedTags.add(t));
     }
-    const dkFull = p.fullPath ? normalizeCutPhotoDedupKey(p.fullPath) : '';
-    if (dkFull && dedupTagMap.has(dkFull)) {
-      dedupTagMap.get(dkFull)!.forEach((t) => matchedTags.add(t));
-    }
-    if (matchedTags.size === 0) return p;
+
     const curTags = Array.isArray(p.tags) ? p.tags : [];
     const curOnto = Array.isArray(p.ontologyPrimaryTags) ? p.ontologyPrimaryTags : [];
-    const missingTags = Array.from(matchedTags).filter((t) => !curTags.includes(t));
-    const bareNames = Array.from(matchedTags)
-      .map((t) => t.replace(/^#/, '').trim())
-      .filter(Boolean);
-    const missingOnto = bareNames.filter((bn) => !curOnto.includes(bn));
-    if (missingTags.length === 0 && missingOnto.length === 0) return p;
+
+    // 이 사진의 실제 얼굴 매칭 목록(matchedTags)에 없는 다른 등록 가족의 잔류 태그가 붙어 있으면 즉시 제거!
+    const cleanedCurTags = curTags.filter((t) => !allManagedTags.has(t) || matchedTags.has(t));
+    const matchedBareSet = new Set(Array.from(matchedTags).map((t) => t.replace(/^#/, '').trim()).filter(Boolean));
+    const cleanedCurOnto = curOnto.filter((ot) => !allManagedBareNames.has(ot) || matchedBareSet.has(ot));
+
+    const missingTags = Array.from(matchedTags).filter((t) => !cleanedCurTags.includes(t));
+    const missingOnto = Array.from(matchedBareSet).filter((bn) => !cleanedCurOnto.includes(bn));
+
+    if (
+      cleanedCurTags.length === curTags.length &&
+      cleanedCurOnto.length === curOnto.length &&
+      missingTags.length === 0 &&
+      missingOnto.length === 0
+    ) {
+      return p;
+    }
     changed = true;
     return {
       ...p,
-      tags: missingTags.length > 0 ? [...curTags, ...missingTags] : curTags,
-      ontologyPrimaryTags: missingOnto.length > 0 ? [...curOnto, ...missingOnto] : curOnto,
+      tags: [...cleanedCurTags, ...missingTags],
+      ontologyPrimaryTags: [...cleanedCurOnto, ...missingOnto],
     };
   });
 
   return changed ? nextPhotos : photos;
+}
+
+export function resolveActivePassportOwnerEmail(): string {
+  const fromStore = (useSaySeeStore.getState().merlinAuth?.email || '').trim().toLowerCase();
+  if (fromStore) return fromStore;
+  if (typeof window === 'undefined') return '';
+  try {
+    return (
+      localStorage.getItem('ghosti_hub_user_email') ||
+      localStorage.getItem('userEmail') ||
+      loadGhostSecretaryState().ownerEmail ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+export async function pushAllRegisteredClustersToCloud(
+  deviceOverride?: 'pc' | 'mobile'
+): Promise<void> {
+  const ownerEmail = resolveActivePassportOwnerEmail();
+  if (!ownerEmail) return;
+  const st = useSaySeeStore.getState();
+  const book = loadGhostPassportBook();
+  const sec = loadGhostSecretaryState();
+  const regSt = loadPassportRegState();
+  const selfCluster = findSelfCluster(regSt);
+  const selfReal = (book.self?.realName || '').trim();
+  const selfNick = (book.self?.nickname || sec.nickname || '').trim();
+
+  const namedList: Array<{ name: string; seedVecPreview?: number[]; avatarUrl?: string; cropUrl?: string }> = [];
+  for (const c of st.faceClusters || []) {
+    if (!c || c.excludedAsPasserby) continue;
+    const isSelf = Boolean(selfCluster && c.clusterId === selfCluster.clusterId);
+    const primaryName = (c.registeredName || (isSelf ? selfReal || selfNick : '') || '').trim();
+    if (!primaryName) continue;
+    namedList.push({
+      name: primaryName,
+      seedVecPreview: c.seedVecPreview,
+      avatarUrl: c.avatarUrl,
+      cropUrl: c.cropUrl,
+    });
+    if (isSelf && selfNick && selfNick !== primaryName) {
+      namedList.push({
+        name: selfNick,
+        seedVecPreview: c.seedVecPreview,
+        avatarUrl: c.avatarUrl,
+        cropUrl: c.cropUrl,
+      });
+    }
+  }
+  const device: 'pc' | 'mobile' =
+    deviceOverride ||
+    (st.layout === 'mobile' ||
+    (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''))
+      ? 'mobile'
+      : 'pc');
+  await pushGhostPassportsToCloud(ownerEmail, device, buildPassportExtrasFromClusters(namedList));
+}
+
+let inflightCloudPassportSync: Promise<void> | null = null;
+
+/**
+ * [PC ↔ 모바일 전 기기 얼굴 인식키 무질문 양방향 동기화 단일 SSOT]
+ * 1) 현재 기기에 이미 등록된 본인·가족 128D 벡터가 있으면 Supabase `ghost_passports`에 먼저 반영
+ * 2) 같은 이메일 계정의 클라우드 얼굴 인식키(실명·별명·128D 벡터)를 내려받아 여권 원장 동기화
+ * 3) 사진이 있는데 아직 얼굴 스캔이 안 된 기기(특히 스마트폰 앱 첫 진입·갤러리 로드 직후)는 온디바이스 얼굴 스캔 수행
+ * 4) 128D 코사인 유사도(>= 0.45)로 동일 인물 클러스터를 자동 매칭하고 #실명·#별명 태그를 사진첩에 즉시 결합
+ */
+export async function syncCloudPassportsAndReconcileStore(options?: {
+  scanPhotosIfEmpty?: boolean;
+  forceRescan?: boolean;
+  skipSearchRefresh?: boolean;
+}): Promise<void> {
+  if (inflightCloudPassportSync) {
+    return inflightCloudPassportSync;
+  }
+  inflightCloudPassportSync = (async () => {
+    try {
+      const ownerEmail = resolveActivePassportOwnerEmail();
+      if (!ownerEmail) return;
+
+      const initialStore = useSaySeeStore.getState();
+      if (
+        (initialStore.faceClusters || []).some(
+          (c) => !c.excludedAsPasserby && Boolean(c.registeredName?.trim()) && Array.isArray(c.seedVecPreview) && c.seedVecPreview.length === 128
+        )
+      ) {
+        await pushAllRegisteredClustersToCloud();
+      }
+
+      await pullGhostPassportsFromCloud(ownerEmail);
+
+      let curStore = useSaySeeStore.getState();
+      let workingClusters = curStore.faceClusters || [];
+      let latestYear = curStore.latestCorpusYear || new Date().getFullYear();
+
+      if (
+        (options?.scanPhotosIfEmpty || options?.forceRescan) &&
+        (curStore.photos || []).length > 0 &&
+        (workingClusters.length === 0 || options?.forceRescan) &&
+        !isOnDeviceFaceScanRunning()
+      ) {
+        const scanned = await runOnDeviceFacePassportScan(
+          curStore.photos,
+          workingClusters,
+          Boolean(options?.forceRescan)
+        );
+        if (scanned.clusters.length > 0) {
+          workingClusters = reconcileLiveRegisteredClustersWithScan(
+            buildAutoMultiConditionSeedClusters(scanned.clusters),
+            useSaySeeStore.getState().faceClusters || []
+          );
+          latestYear = scanned.latestCorpusYear;
+        }
+      }
+
+      if (workingClusters.length === 0) return;
+
+      const reconciled = reconcileCloudPassportsWithFaceClusters(workingClusters);
+      const bookNow = loadGhostPassportBook();
+      const regNow = loadPassportRegState();
+      const selfAlias = (bookNow.self?.nickname || loadGhostSecretaryState().nickname || '').trim();
+      const selfReal = (bookNow.self?.realName || '').trim();
+      const effectiveSelfId = reconciled.matchedSelfClusterId || regNow.selfClusterId;
+      if (reconciled.matchedSelfClusterId && !regNow.selfClusterId) {
+        savePassportRegState({ ...regNow, selfClusterId: reconciled.matchedSelfClusterId });
+      }
+
+      const finalClusters = reconciled.clusters.map((fc) => {
+        if (effectiveSelfId && fc.clusterId === effectiveSelfId && (selfReal || selfAlias)) {
+          return {
+            ...fc,
+            registeredName: fc.registeredName || selfReal || selfAlias,
+            roomPersonas: {
+              ...(fc.roomPersonas || {}),
+              ...(selfReal ? { 우리집: selfReal } : {}),
+              ...(selfAlias ? { personal: selfAlias } : {}),
+            },
+          };
+        }
+        return fc;
+      });
+
+      curStore = useSaySeeStore.getState();
+      const syncedPhotos = syncRegisteredClusterTagsToPhotos(finalClusters, curStore.photos || []);
+      saveCachedOnDeviceFaceClusters(finalClusters, latestYear);
+      useSaySeeStore.setState({
+        faceClusters: finalClusters,
+        photos: syncedPhotos,
+        latestCorpusYear: latestYear,
+      });
+
+      const afterStore = useSaySeeStore.getState();
+      if (!options?.skipSearchRefresh && afterStore.hasExecutedUserSearch && afterStore.activeQuery.trim()) {
+        void afterStore.runTextQuery(afterStore.activeQuery, { preserveCurrentSpace: true });
+      }
+    } catch {
+      /* ignore background cloud passport sync error */
+    } finally {
+      inflightCloudPassportSync = null;
+    }
+  })();
+  return inflightCloudPassportSync;
 }
 
 /**
@@ -1394,21 +1582,7 @@ export async function registerManualSelfPassportPhotoFile(
       lastPromptedSeq: st.activitySeq,
       lastPromptedAt: Date.now(),
     });
-    const ownerEmail = useSaySeeStore.getState().merlinAuth?.email || '';
-    if (ownerEmail) {
-      void pushGhostPassportsToCloud(
-        ownerEmail,
-        useSaySeeStore.getState().layout === 'mobile' ? 'mobile' : 'pc',
-        buildPassportExtrasFromClusters([
-          {
-            name: familyName,
-            seedVecPreview: finalVec,
-            avatarUrl: extracted.avatarDataUrl,
-            cropUrl: extracted.avatarDataUrl,
-          },
-        ])
-      );
-    }
+    void pushAllRegisteredClustersToCloud();
     const famDoneMsg =
       hiddenMatchedNewPhotos > 0
         ? `선택한 사진으로 '${familyName}'님 가족 얼굴 인식키를 등록했어요! 내 기기에 있던 같은 얼굴 사진 ${hiddenMatchedNewPhotos}장도 자동으로 찾아 함께 연결했습니다.`
@@ -1627,21 +1801,7 @@ export async function registerManualSelfPassportPhotoFile(
     lastPromptedAt: Date.now(),
   });
 
-  const ownerEmail = useSaySeeStore.getState().merlinAuth?.email || '';
-  if (ownerEmail) {
-    void pushGhostPassportsToCloud(
-      ownerEmail,
-      useSaySeeStore.getState().layout === 'mobile' ? 'mobile' : 'pc',
-      buildPassportExtrasFromClusters([
-        {
-          name: safeRealName || nickname || '나',
-          seedVecPreview: finalVec,
-          avatarUrl: extracted.avatarDataUrl,
-          cropUrl: extracted.avatarDataUrl,
-        },
-      ])
-    );
-  }
+  void pushAllRegisteredClustersToCloud();
 
   const doneMsg =
     hiddenMatchedNewPhotos > 0
@@ -1848,12 +2008,22 @@ function stripTagFromPhotos(files: string[], tag: string): void {
   const bare = tag.replace(/^#/, '').trim();
   const set = new Set(files);
   const dedupSet = new Set(
-    files.map((f) => normalizeCutPhotoDedupKey(f)).filter((k) => Boolean(k) && !k.startsWith('manual_'))
+    files
+      .filter((f) => isSafeForFilenameDedupMatch(f))
+      .map((f) => normalizeCutPhotoDedupKey(f))
+      .filter(Boolean)
   );
   const matchesTargetFile = (p: PhotoItem) => {
+    if (p.id && set.has(p.id)) return true;
+    const isMobileNativeItem = !p.fullPath && String(p.id || '').startsWith('mobile_');
+    if (isMobileNativeItem) {
+      return !GENERIC_MOBILE_DUP_FILENAME_RX.test(p.name || '') && set.has(p.name);
+    }
     if (set.has(p.name)) return true;
-    const dk = normalizeCutPhotoDedupKey(p.name);
-    if (dk && dedupSet.has(dk)) return true;
+    if (isSafeForFilenameDedupMatch(p.name, p)) {
+      const dk = normalizeCutPhotoDedupKey(p.name);
+      if (dk && dedupSet.has(dk)) return true;
+    }
     const dkFull = p.fullPath ? normalizeCutPhotoDedupKey(p.fullPath) : '';
     return Boolean(dkFull && dedupSet.has(dkFull));
   };
@@ -1878,12 +2048,22 @@ function addTagToPhotos(files: string[], tag: string): void {
   const bare = tag.replace(/^#/, '').trim();
   const set = new Set(files);
   const dedupSet = new Set(
-    files.map((f) => normalizeCutPhotoDedupKey(f)).filter((k) => Boolean(k) && !k.startsWith('manual_'))
+    files
+      .filter((f) => isSafeForFilenameDedupMatch(f))
+      .map((f) => normalizeCutPhotoDedupKey(f))
+      .filter(Boolean)
   );
   const matchesTargetFile = (p: PhotoItem) => {
+    if (p.id && set.has(p.id)) return true;
+    const isMobileNativeItem = !p.fullPath && String(p.id || '').startsWith('mobile_');
+    if (isMobileNativeItem) {
+      return !GENERIC_MOBILE_DUP_FILENAME_RX.test(p.name || '') && set.has(p.name);
+    }
     if (set.has(p.name)) return true;
-    const dk = normalizeCutPhotoDedupKey(p.name);
-    if (dk && dedupSet.has(dk)) return true;
+    if (isSafeForFilenameDedupMatch(p.name, p)) {
+      const dk = normalizeCutPhotoDedupKey(p.name);
+      if (dk && dedupSet.has(dk)) return true;
+    }
     const dkFull = p.fullPath ? normalizeCutPhotoDedupKey(p.fullPath) : '';
     return Boolean(dkFull && dedupSet.has(dkFull));
   };
@@ -2391,6 +2571,12 @@ export async function submitPassportRegistration(
     p.acceptedCuts.forEach((cut) => confirmedKeys.add(cutKey(p.clusterId, cut)));
     st = { ...st, confirmedKeys: Array.from(confirmedKeys), rejectedKeys: Array.from(rejectedKeys) };
 
+    // 체크 해제(거절)한 사진을 등록 전에 먼저 얼굴 묶음에서 제외해야 #이름 태그가 잘못 붙지 않는다!
+    removeCutsFromCluster(
+      p.clusterId,
+      p.rejectedCuts.map((c) => c.representativePhoto).filter(Boolean)
+    );
+
     if (mode === 'self') {
       // 공식 여권 이름 = 실명. 실명이 비어 있으면 검색용으로 별명을 임시 키로 쓰되 여권 이름은 비워 둔다.
       const searchKey = safeRealName || nickname;
@@ -2464,7 +2650,7 @@ export async function submitPassportRegistration(
       registered += p.acceptedCuts.length;
     }
 
-    // 등록(서버 재동기화) 이후에 뺀 사진을 얼굴 묶음에서 제거해야 다시 섞이지 않는다
+    // 등록(서버 재동기화) 이후에도 거절 컷이 다시 살아나지 않도록 한 번 더 클러스터에서 정리
     removeCutsFromCluster(
       p.clusterId,
       p.rejectedCuts.map((c) => c.representativePhoto).filter(Boolean)
@@ -2482,24 +2668,8 @@ export async function submitPassportRegistration(
     useSaySeeStore.setState({ photos: postSyncedPhotos });
   }
   saveCachedOnDeviceFaceClusters(postRegStore.faceClusters || [], postRegStore.latestCorpusYear);
-  if (mergedCount > 0) {
-    const latestState = useSaySeeStore.getState();
-    const ownerEmail = latestState.merlinAuth?.email || '';
-    if (ownerEmail) {
-      const updatedClusters = latestState.faceClusters
-        .filter((c) => Boolean(c.registeredName))
-        .map((c) => ({
-          name: c.registeredName || '',
-          seedVecPreview: c.seedVecPreview,
-          avatarUrl: c.avatarUrl,
-          cropUrl: c.cropUrl,
-        }));
-      void pushGhostPassportsToCloud(
-        ownerEmail,
-        latestState.layout === 'mobile' ? 'mobile' : 'pc',
-        buildPassportExtrasFromClusters(updatedClusters)
-      );
-    }
+  if (registered > 0 || mergedCount > 0) {
+    void pushAllRegisteredClustersToCloud();
   }
   if (registered > 0 || dismissedCount > 0) {
     try {

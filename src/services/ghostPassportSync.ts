@@ -5,7 +5,7 @@
  *  - 업로드 시 128차원 얼굴 벡터 및 10KB 이하 미니 도장 썸네일 페이로드는 사용자 키 기반 암호화 래핑되어 저장되며 사진 원본은 절대 업로드되지 않습니다.
  *  - 테이블: supabase/ghosti_zero_cloud_schema.sql (하단 ghost_passports · unmatched_questions 절)
  */
-import { getGhostiAuthedSupabase } from './supabaseClient';
+import { ensureGhostiAuthedSupabaseClient } from './supabaseClient';
 import {
   loadGhostPassportBook,
   saveGhostPassportBook,
@@ -13,10 +13,10 @@ import {
   type GhostPassportBook,
   type UnmatchedQuestion,
 } from './ghostSecretaryEngine';
+import { getScopedFaceStorageKey } from './ai/onDeviceFacePassportEngine';
 
 import type { FaceMemberCluster } from '../types/saysee';
 import { saveCustomFaceRegistration } from '../store/slices/storeSharedRefs';
-import { getScopedFaceStorageKey } from './ai/onDeviceFacePassportEngine';
 
 export interface GhostPassportRow {
   real_name: string;
@@ -152,7 +152,7 @@ function saveCachedCloudPassportRows(
 }
 
 /**
- * 다른 기기(PC ↔ 모바일)에서 동기화된 128차원 여권 벡터를 현재 기기의 얼굴 묶음(faceClusters)과 코사인 대조(>= 0.44)하여
+ * 다른 기기(PC ↔ 모바일)에서 동기화된 128차원 여권 벡터를 현재 기기의 얼굴 묶음(faceClusters)과 코사인 대조(>= 0.45)하여
  * 아직 이름이 비어 있는 동일 인물 클러스터에 실명(및 본인 별명)을 무질문 자동 매칭합니다 (기획서 §8-3-4 완결).
  */
 export function reconcileCloudPassportsWithFaceClusters(
@@ -167,32 +167,56 @@ export function reconcileCloudPassportsWithFaceClusters(
     clusters.filter((c) => Boolean(c.registeredName?.trim())).map((c) => c.clusterId)
   );
   const existingNames = new Set<string>(
-    clusters.map((c) => (c.registeredName || '').trim()).filter(Boolean)
+    clusters
+      .flatMap((c) => [c.registeredName, ...Object.values(c.roomPersonas || {})])
+      .map((s) => (s || '').trim())
+      .filter(Boolean)
   );
   const updates = new Map<string, { realName: string; isSelf: boolean; nickname: string | null }>();
   let matchedSelfClusterId: string | undefined;
   const newlyMatchedNames: string[] = [];
 
   for (const row of cloudRows) {
-    if (existingNames.has(row.realName)) {
-      if (row.isSelf) {
-        const already = clusters.find((c) => (c.registeredName || '').trim() === row.realName);
-        if (already) matchedSelfClusterId = already.clusterId;
+    if (existingNames.has(row.realName) || (row.isSelf && row.nickname && existingNames.has(row.nickname))) {
+      const already = clusters.find((c) => {
+        const cNames = [c.registeredName, ...Object.values(c.roomPersonas || {})]
+          .map((s) => (s || '').trim())
+          .filter(Boolean);
+        return cNames.includes(row.realName) || (Boolean(row.isSelf && row.nickname) && cNames.includes(row.nickname!));
+      });
+      if (already) {
+        if (row.isSelf) matchedSelfClusterId = already.clusterId;
+        if (row.isSelf && (already.registeredName || '').trim() !== row.realName) {
+          updates.set(already.clusterId, {
+            realName: row.realName,
+            isSelf: true,
+            nickname: row.nickname,
+          });
+          newlyMatchedNames.push(row.realName);
+        }
       }
       continue;
     }
     const targetVec = row.vector128d!;
     let bestCluster: FaceMemberCluster | null = null;
-    let bestSim = 0.44;
+    let bestSim = 0.45;
     for (const c of clusters) {
       if (c.excludedAsPasserby || assignedClusterIds.has(c.clusterId)) continue;
       if (!Array.isArray(c.seedVecPreview) || c.seedVecPreview.length !== 128) continue;
       let dotVal = 0;
+      let normA = 0;
+      let normB = 0;
       for (let d = 0; d < 128; d++) {
-        dotVal += targetVec[d] * c.seedVecPreview[d];
+        const va = targetVec[d] || 0;
+        const vb = c.seedVecPreview[d] || 0;
+        dotVal += va * vb;
+        normA += va * va;
+        normB += vb * vb;
       }
-      if (dotVal > bestSim) {
-        bestSim = dotVal;
+      const denom = Math.sqrt(normA) * Math.sqrt(normB);
+      const cosSim = denom > 1e-6 ? dotVal / denom : dotVal;
+      if (cosSim > bestSim) {
+        bestSim = cosSim;
         bestCluster = c;
       }
     }
@@ -237,7 +261,7 @@ export function reconcileCloudPassportsWithFaceClusters(
   return { clusters: nextClusters, matchedSelfClusterId, newlyMatchedNames };
 }
 
-/** 로컬 여권 → 업로드 행 (관계 꼬리표 이름 제외, 본인 실명 미입력 시 별명으로 대체 저장, DB CHECK 제약 및 중복 행 방어) */
+/** 로컬 여권 → 업로드 행 (관계 꼬리표 이름 제외, 본인 실명 미입력 시 별명으로 대체 저장, DB CHECK 제약 및 pgvector 포맷 완전 준수) */
 export function passportBookToRows(
   book: GhostPassportBook,
   device: 'pc' | 'mobile',
@@ -245,13 +269,20 @@ export function passportBookToRows(
   ownerEmail: string = ''
 ): GhostPassportRow[] {
   const byName = new Map<string, GhostPassportRow>();
-  const pack = (name: string) => {
-    const ex = extras[name] || {};
-    const vec = ex.vector && ex.vector.length === 128 ? ex.vector : null;
-    const rawThumb =
-      ex.thumb && ex.thumb.startsWith('data:') && ex.thumb.length <= STAMP_THUMB_MAX_CHARS ? ex.thumb : null;
-    const thumb = rawThumb && ownerEmail ? encryptPassportThumbPayload(rawThumb, ownerEmail) : rawThumb;
-    return { face_vector_128d: vec, stamp_thumb_data_url: thumb };
+  const pack = (name: string, fallbackKey?: string) => {
+    const ex = extras[name] || (fallbackKey ? extras[fallbackKey] : undefined) || {};
+    const vecArr = ex.vector && ex.vector.length === 128 ? ex.vector : null;
+    const vecPgLiteral = vecArr
+      ? `[${vecArr.map((n) => (Number.isFinite(n) ? Number(n.toFixed(6)) : 0)).join(',')}]`
+      : null;
+    const rawThumb = ex.thumb && ex.thumb.startsWith('data:') ? ex.thumb : null;
+    const encryptedCandidate =
+      rawThumb && ownerEmail ? encryptPassportThumbPayload(rawThumb, ownerEmail) : rawThumb;
+    const safeThumb =
+      encryptedCandidate && encryptedCandidate.length <= STAMP_THUMB_MAX_CHARS
+        ? encryptedCandidate
+        : null;
+    return { face_vector_128d: vecPgLiteral, stamp_thumb_data_url: safeThumb };
   };
   if (book.self?.nickname || book.self?.realName) {
     const selfName = (book.self.realName || book.self.nickname || '').trim().slice(0, 20);
@@ -262,7 +293,7 @@ export function passportBookToRows(
         is_self: true,
         nickname: safeNick || null,
         source_device: device,
-        ...pack(selfName),
+        ...pack(selfName, safeNick || undefined),
       });
     }
   }
@@ -286,12 +317,37 @@ export function mergePassportRows(
   rows: Array<Pick<GhostPassportRow, 'real_name' | 'is_self' | 'nickname'>>,
   now = new Date()
 ): { book: GhostPassportBook; newNames: string[] } {
-  const book: GhostPassportBook = { self: local.self, members: [...local.members] };
+  const book: GhostPassportBook = {
+    self: local.self ? { ...local.self } : undefined,
+    members: [...local.members],
+  };
   const newNames: string[] = [];
   for (const r of rows) {
     if (r.is_self) {
-      if (!book.self && r.nickname) {
-        book.self = { isSelf: true, nickname: r.nickname, realName: r.real_name !== r.nickname ? r.real_name : undefined };
+      const cloudReal = (r.real_name || '').trim();
+      const cloudNick = (r.nickname || '').trim();
+      if (!book.self) {
+        book.self = {
+          isSelf: true,
+          nickname: cloudNick || cloudReal,
+          realName: cloudReal && cloudReal !== cloudNick ? cloudReal : cloudReal || undefined,
+        };
+        if (cloudReal) newNames.push(cloudReal);
+      } else {
+        const nextReal =
+          cloudReal && !isRelationTagOnly(cloudReal) && cloudReal !== cloudNick
+            ? cloudReal
+            : book.self.realName || (cloudReal && !isRelationTagOnly(cloudReal) ? cloudReal : undefined);
+        const nextNick = book.self.nickname || cloudNick || cloudReal;
+        if (nextReal !== book.self.realName || nextNick !== book.self.nickname) {
+          book.self = {
+            ...book.self,
+            isSelf: true,
+            nickname: nextNick,
+            realName: nextReal,
+          };
+          if (nextReal) newNames.push(nextReal);
+        }
       }
       continue;
     }
@@ -304,14 +360,14 @@ export function mergePassportRows(
   return { book, newNames };
 }
 
-/** 로컬 얼굴 클러스터 → 이름별 extras (128차원 벡터 · data: URL 미니 썸네일이 있을 때만, 없으면 null 안전 허용) */
+/** 로컬 얼굴 클러스터 → 이름별 extras (128차원 벡터 · data: URL 미니 썸네일 추출) */
 export function buildPassportExtrasFromClusters(
   named: Array<{ name: string; seedVecPreview?: number[]; avatarUrl?: string; cropUrl?: string }>
 ): Record<string, { vector?: number[]; thumb?: string }> {
   const extras: Record<string, { vector?: number[]; thumb?: string }> = {};
   for (const n of named) {
     if (!n.name) continue;
-    const thumb = [n.avatarUrl, n.cropUrl].find((u) => typeof u === 'string' && u.startsWith('data:') && u.length <= STAMP_THUMB_MAX_CHARS);
+    const thumb = [n.avatarUrl, n.cropUrl].find((u) => typeof u === 'string' && u.startsWith('data:'));
     const vector = Array.isArray(n.seedVecPreview) && n.seedVecPreview.length === 128 ? n.seedVecPreview : undefined;
     if (thumb || vector) extras[n.name] = { thumb, vector };
   }
@@ -331,16 +387,56 @@ export async function pushGhostPassportsToCloud(
   if (!isPassportCloudSyncOptedIn()) {
     return { ok: false, reason: 'local_only_opt_in_required', count: 0 };
   }
-  const sb = getGhostiAuthedSupabase();
-  if (!sb || !ownerEmail) return { ok: false, reason: 'not_logged_in' };
-  const cleanEmail = ownerEmail.toLowerCase();
+  const cleanEmail = (ownerEmail || '').trim().toLowerCase();
+  if (!cleanEmail) return { ok: false, reason: 'not_logged_in' };
+  const sb = await ensureGhostiAuthedSupabaseClient();
+  if (!sb) return { ok: false, reason: 'not_logged_in' };
   const rows = passportBookToRows(loadGhostPassportBook(), device, extras, cleanEmail).map((r) => ({
     ...r,
     owner_email: cleanEmail,
   }));
   if (!rows.length) return { ok: true, count: 0 };
-  const { error } = await sb.from('ghost_passports').upsert(rows, { onConflict: 'owner_email,real_name' });
-  return error ? { ok: false, reason: error.message } : { ok: true, count: rows.length };
+
+  const selfRow = rows.find((r) => r.is_self);
+  if (selfRow) {
+    await sb
+      .from('ghost_passports')
+      .delete()
+      .eq('owner_email', cleanEmail)
+      .eq('is_self', true)
+      .neq('real_name', selfRow.real_name);
+  }
+
+  const existingRes = await sb
+    .from('ghost_passports')
+    .select('real_name,face_vector_128d,stamp_thumb_data_url')
+    .eq('owner_email', cleanEmail);
+  const existingByName = new Map<string, { vec: unknown; thumb: string | null }>();
+  if (Array.isArray(existingRes.data)) {
+    for (const er of existingRes.data as Array<{
+      real_name: string;
+      face_vector_128d?: unknown;
+      stamp_thumb_data_url?: string | null;
+    }>) {
+      existingByName.set(String(er.real_name || '').trim(), {
+        vec: er.face_vector_128d,
+        thumb: er.stamp_thumb_data_url || null,
+      });
+    }
+  }
+  const safeUpsertRows = rows.map((r) => {
+    const prev = existingByName.get(r.real_name);
+    return {
+      ...r,
+      face_vector_128d: r.face_vector_128d ?? (prev?.vec as string | null) ?? null,
+      stamp_thumb_data_url: r.stamp_thumb_data_url ?? prev?.thumb ?? null,
+    };
+  });
+
+  const { error } = await sb
+    .from('ghost_passports')
+    .upsert(safeUpsertRows, { onConflict: 'owner_email,real_name' });
+  return error ? { ok: false, reason: error.message } : { ok: true, count: safeUpsertRows.length };
 }
 
 export async function pullGhostPassportsFromCloud(
@@ -350,9 +446,10 @@ export async function pullGhostPassportsFromCloud(
   if (!isPassportCloudSyncOptedIn()) {
     return { ok: false, reason: 'local_only_opt_in_required', newNames: [] };
   }
-  const sb = getGhostiAuthedSupabase();
-  if (!sb || !ownerEmail) return { ok: false, reason: 'not_logged_in', newNames: [] };
-  const cleanEmail = ownerEmail.toLowerCase();
+  const cleanEmail = (ownerEmail || '').trim().toLowerCase();
+  if (!cleanEmail) return { ok: false, reason: 'not_logged_in', newNames: [] };
+  const sb = await ensureGhostiAuthedSupabaseClient();
+  if (!sb) return { ok: false, reason: 'not_logged_in', newNames: [] };
   const { data, error } = await sb
     .from('ghost_passports')
     .select('real_name,is_self,nickname,face_vector_128d,stamp_thumb_data_url,source_device')
@@ -368,8 +465,14 @@ export async function pullGhostPassportsFromCloud(
       thumbDataUrl: decryptPassportThumbPayload(r.stamp_thumb_data_url, cleanEmail),
     }))
   );
-  const { book, newNames } = mergePassportRows(loadGhostPassportBook(), rows);
-  if (newNames.length || (!loadGhostPassportBook().self && book.self)) saveGhostPassportBook(book);
+  const prevBook = loadGhostPassportBook();
+  const { book, newNames } = mergePassportRows(prevBook, rows);
+  if (
+    newNames.length > 0 ||
+    JSON.stringify(prevBook.self || null) !== JSON.stringify(book.self || null)
+  ) {
+    saveGhostPassportBook(book);
+  }
   return { ok: true, newNames };
 }
 
@@ -378,7 +481,7 @@ export async function flushUnmatchedQuestionsToCloud(
   ownerEmail: string,
   queue: UnmatchedQuestion[]
 ): Promise<{ ok: boolean; sent: number }> {
-  const sb = getGhostiAuthedSupabase();
+  const sb = await ensureGhostiAuthedSupabaseClient();
   if (!sb || !queue.length) return { ok: false, sent: 0 };
   const rows = queue.slice(-30).map((q) => ({
     owner_email: ownerEmail ? ownerEmail.toLowerCase() : null,

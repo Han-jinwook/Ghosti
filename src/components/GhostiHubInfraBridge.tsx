@@ -49,6 +49,7 @@ import {
   saveCachedJoinedWorkRoomMeta,
 } from '../services/workRoomSyncService';
 import { resetSharedMonsterChatToWelcome } from '../services/monsterChatRouter';
+import { syncCloudPassportsAndReconcileStore } from '../services/passportRegistrationFlow';
 import {
   clearPcZCoreClipboardAuthContext,
   getThisDeviceIdentity,
@@ -497,12 +498,15 @@ const GhostiHubGlobalModals: React.FC = () => {
         email: user.email,
         nickname: cleanHubNick || undefined,
         hubToken: token,
-      }).then(() => {
+      }).then((syncRes) => {
         if (isAccountTransition) {
           const stNow = useSaySeeStore.getState();
           void stNow.refreshDeviceIntegrationState();
           void stNow.syncActiveSharedRoomFromSupabase();
           window.dispatchEvent(new CustomEvent('ghostiSupabaseUserSynced'));
+        }
+        if (syncRes?.ok) {
+          void syncCloudPassportsAndReconcileStore({ scanPhotosIfEmpty: true });
         }
       });
 

@@ -170,14 +170,20 @@ import {
   loadGhostSecretaryState,
   saveGhostSecretaryState,
 } from '../../services/ghostSecretaryEngine';
-import { reconcileCloudPassportsWithFaceClusters } from '../../services/ghostPassportSync';
+import {
+  pullGhostPassportsFromCloud,
+  reconcileCloudPassportsWithFaceClusters,
+} from '../../services/ghostPassportSync';
 import {
   PASSPORT_REG_STATE_EVENT,
   PASSPORT_REG_STATE_KEY,
   loadPassportRegState,
   notifyPassportFaceScanFinished,
+  pushAllRegisteredClustersToCloud,
   reconcileLiveRegisteredClustersWithScan,
+  resolveActivePassportOwnerEmail,
   savePassportRegState,
+  syncCloudPassportsAndReconcileStore,
   syncRegisteredClusterTagsToPhotos,
 } from '../../services/passportRegistrationFlow';
 import {
@@ -1310,7 +1316,14 @@ export const createAssistantOnboardingSlice: StateCreator<
           // 초기 부분 스캔(20~40장) 결과로 여권 패널이 먼저 열려 가족 일부만 노출되는 레이스를 막기 위해 완주 후 일괄 반영
           undefined
         );
+        const ownerEmailForFaceStage = resolveActivePassportOwnerEmail();
+        if (ownerEmailForFaceStage) {
+          await pullGhostPassportsFromCloud(ownerEmailForFaceStage).catch(() => {});
+        }
         applyScannedClusters(scanned.clusters, scanned.latestCorpusYear);
+        if (ownerEmailForFaceStage) {
+          void pushAllRegisteredClustersToCloud();
+        }
       } catch {
         /* ignore face scan errors */
       } finally {
@@ -1959,6 +1972,17 @@ export const createAssistantOnboardingSlice: StateCreator<
       const finalVideos = get().videoSceneItems;
       void saveCachedMobileGalleryIndex(finalPhotos, finalVideos);
 
+      // [모바일 네이티브 갤러리 ↔ 계정 얼굴 인식키(128D 벡터) 자동 동기화]:
+      // PC에서 등록해 둔 내 이름·별명·가족 이름을 스마트폰에서 다시 등록하지 않아도 즉시 검색되도록 자동 대조·태깅 후 영구 캐시 반영
+      if (finalPhotos.length > 0) {
+        void syncCloudPassportsAndReconcileStore({
+          scanPhotosIfEmpty: true,
+          forceRescan: newlyAddedTotal > 0,
+        }).then(() => {
+          void saveCachedMobileGalleryIndex(get().photos, get().videoSceneItems);
+        });
+      }
+
       if (newlyAddedTotal > 0 && typeof window !== 'undefined') {
         const ssotAudit = computeLocalPhotoCleanupSummary(finalPhotos, get().duplicateGroups, {
           isRealDeviceModeOverride: true,
@@ -2200,6 +2224,12 @@ export const createAssistantOnboardingSlice: StateCreator<
         lastQuarantineToast: toastMsg,
       };
     });
+    if (!skippedAllAsExisting) {
+      void syncCloudPassportsAndReconcileStore({
+        scanPhotosIfEmpty: true,
+        forceRescan: true,
+      });
+    }
     if (typeof window !== 'undefined' && !skipSearchResultsUpdate) {
       window.dispatchEvent(
         new CustomEvent('ghosti_photo_audit_summary', { detail: summaryDetail })
