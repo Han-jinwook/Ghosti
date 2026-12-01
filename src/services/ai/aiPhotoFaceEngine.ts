@@ -1799,11 +1799,11 @@ export async function executeTextSearch(
     ? 1.01
     : corpusVisionSims.length >= 6
     ? Math.max(
-        isSingleMonosyllableQuery ? 0.675 : 0.65,
-        topVisionSim - 0.036,
-        corpusMedVisionSim + 0.035
+        isSingleMonosyllableQuery ? 0.675 : 0.652,
+        topVisionSim - (isSingleMonosyllableQuery ? 0.036 : 0.056),
+        corpusMedVisionSim + 0.036
       )
-    : Math.max(isSingleMonosyllableQuery ? 0.68 : 0.662, topVisionSim - 0.032);
+    : Math.max(isSingleMonosyllableQuery ? 0.68 : 0.662, topVisionSim - 0.042);
   const verifiedEyewearAdmitThreshold = !hasVisionVecSep
     ? 1.01
     : Math.max(0.635, topVisionSim - 0.072, corpusMedVisionSim + 0.022);
@@ -2018,8 +2018,11 @@ export async function executeTextSearch(
       }
 
       if (isBeachQuery && hasStaticVisualCaption) {
+        const seaContextText = `${cap} ${rawTagAndKwText}`;
         const hasVisibleSeaInCaption =
-          /바다|해변|바닷가|바닷물|파도|백사장|모래사장|수평선|해수욕장/.test(cap) &&
+          /바다|해변|바닷가|바닷물|파도|백사장|모래사장|수평선|해수욕장|해안|오션뷰|패러세일링|패러세일|해양액티비티|해양레저|해양스포츠|서핑|수상스키|제트스키|바나나보트|스노클링/.test(
+            seaContextText
+          ) &&
           !/정자 그늘|잔디밭|나무 그늘|야자수 나무에 기대어|요트 위 테이블|기둥에 기댄|요트 난간에 기댄|수중 헬멧|잠수 헬멧|씨워커/.test(
             cap
           );
@@ -2331,22 +2334,30 @@ export async function executeTextSearch(
     if (conceptTokenVecMap.size === 0) {
       return analyzed.clauseSlots.some((clause) => clause.length <= 1);
     }
-    return analyzed.clauseSlots.some((clause) =>
-      clause.every((slot) =>
-        slot.some((tk) => {
-          if (hasLexicalToken(tk)) return true;
+    return analyzed.clauseSlots.some((clause) => {
+      const slotBestSims = clause.map((slot) => {
+        let best = -1;
+        for (const tk of slot) {
+          if (hasLexicalToken(tk)) return 1;
           if (
             verifiedEyewearIds.has(item.photo.id) &&
             /^(?:안경|뿔테|선글라스|썬글라스|eyeglasses|spectacles|glasses|sunglasses)$/.test(tk)
           ) {
-            return true;
+            return 1;
           }
           const cVec = conceptTokenVecMap.get(tk);
-          if (!cVec) return false;
-          return cosineSimilarity(cVec, pVec) >= 0.595;
-        })
-      )
-    );
+          if (cVec) {
+            const s = cosineSimilarity(cVec, pVec);
+            if (s > best) best = s;
+          }
+        }
+        return best;
+      });
+      if (slotBestSims.every((s) => s >= 0.59)) return true;
+      const maxSlotSim = Math.max(...slotBestSims);
+      const minSlotSim = Math.min(...slotBestSims);
+      return maxSlotSim >= 0.675 && minSlotSim >= 0.54;
+    });
   };
 
   const finalMatches = scored.filter(satisfiesClauseLogic);
@@ -3447,9 +3458,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
       if (!vidId.startsWith('local_vid_') && !vidId.startsWith('mobile_vid_')) return false;
       const vKey = `${v.videoFileName || vidId}|${v.sizeMB || 0}`;
       if (attemptedSessionVideoKeys.has(vKey)) return false;
-      return !isLocalVideoAlreadyVisionIndexed(v, 2);
+      return !isLocalVideoAlreadyVisionIndexed(v, 1);
     });
-    const vidBatchCap = isMobileEnv ? 3 : 6;
+    const vidBatchCap = isMobileEnv ? 4 : 24;
     const localVids = allUnindexedLocalVids.slice(0, vidBatchCap);
 
     if (unindexedPhotos.length === 0 && localVids.length === 0) {
@@ -3511,6 +3522,32 @@ export async function startSilentRealMediaVisionIndexing(params: {
       }
       return conceptVecMap;
     };
+
+    // 1) 로컬 동영상 대표 키프레임 고속 1차 비전 임베딩을 먼저 수행하여 동영상 탭 검색 즉시 응답 보장
+    for (let i = 0; i < localVids.length; i++) {
+      if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
+        return;
+      }
+      await waitForUserTypingAndModalQuiet(quietWindowMs, isDesktopWorkerLight);
+      const readyMap = await ensureVisionAndConceptsReady();
+      if (!readyMap) break;
+      await silentIndexingBrake.waitForIndexingSlot(i);
+      const vidItem = localVids[i];
+      const vKey = `${vidItem.videoFileName || String(vidItem.id || '')}|${vidItem.sizeMB || 0}`;
+      attemptedSessionVideoKeys.add(vKey);
+      await raceWithTimeoutOrNull(
+        embedSingleLocalVideoIfNeeded(
+          vidItem,
+          1,
+          params.onVideoThumbHydrated,
+          params.onVideoOcrHydrated
+        ),
+        10000
+      );
+      cumulativeUnits += 1;
+      emitMonotonicProgress();
+      await new Promise((r) => setTimeout(r, isMobileEnv ? 260 : 25));
+    }
 
     const pendingOcrQueue: Array<{
       item: PhotoItem;
@@ -3665,32 +3702,6 @@ export async function startSilentRealMediaVisionIndexing(params: {
 
       cumulativeUnits += queuedForPass2Ocr ? 0.5 : 1;
       emitMonotonicProgress();
-    }
-
-    // 2) 동영상 키프레임 비전 임베딩
-    for (let i = 0; i < localVids.length; i++) {
-      if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
-        return;
-      }
-      await waitForUserTypingAndModalQuiet(quietWindowMs, isDesktopWorkerLight);
-      const readyMap = await ensureVisionAndConceptsReady();
-      if (!readyMap) break;
-      await silentIndexingBrake.waitForIndexingSlot(i);
-      const vidItem = localVids[i];
-      const vKey = `${vidItem.videoFileName || String(vidItem.id || '')}|${vidItem.sizeMB || 0}`;
-      attemptedSessionVideoKeys.add(vKey);
-      await raceWithTimeoutOrNull(
-        embedSingleLocalVideoIfNeeded(
-          vidItem,
-          2,
-          params.onVideoThumbHydrated,
-          params.onVideoOcrHydrated
-        ),
-        14000
-      );
-      cumulativeUnits += 1;
-      emitMonotonicProgress();
-      await new Promise((r) => setTimeout(r, isMobileEnv ? 320 : 60));
     }
 
     // 3) Pass 2 (미추출 서류·영수증·스크린샷 PP-OCRv5 1회 추출 후 IndexedDB 영구 캐싱):

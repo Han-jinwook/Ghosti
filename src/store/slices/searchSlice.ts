@@ -2249,91 +2249,136 @@ export const createSearchSlice: StateCreator<
           : null,
     });
 
-    // [무블로킹 2단계 백그라운드 보강]: 첫 검색 결과는 즉시 표시한 뒤,
-    // 쿼리 인코더 콜드스타트 직후(PC·모바일 공통) 또는 미임베딩 로컬 동영상이 있을 때 백그라운드 보강 후 결과를 매끄럽게 갱신
+    // [무블로킹 2단계 백그라운드 전수 보강]: 첫 검색 결과는 즉시 표시한 뒤,
+    // 쿼리 인코더 콜드스타트 직후(PC·모바일 공통) 또는 미임베딩 로컬 동영상이 있을 때 전체 영상을 끝까지 순차 임베딩하며 결과를 실시간 갱신
     const needsVideoKeyframeWarmup =
       !isExplicitPhotoOnlyQuery &&
       zCoreBridge.isConnected &&
-      hasUnindexedLocalVideos(videoSceneItems);
+      hasUnindexedLocalVideos(videoSceneItems, 1);
     if (!sharedMode && (!encoderReadyBeforeQuery || needsVideoKeyframeWarmup)) {
       void (async () => {
         await ensureTextQueryEncoderLoaded();
         if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
-        if (needsVideoKeyframeWarmup) {
-          const prioritized = [            ...videoMatches,
-            ...videoSceneItems.filter((v) => !videoMatches.some((m) => m.id === v.id)),
-          ];
-          await ensureVideoKeyframesEmbeddedForSearch(
-            prioritized,
-            48,
-            () => reqSeq !== storeSharedRefs.latestRunTextQuerySeq
-          );
-          if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
-        }
-        const cur = get();
-        if (!cur.hasExecutedUserSearch || cur.activeQuery !== query) return;
-        const latestRawPhotos = resolveLoungePhotoCorpus({
-          activeLoungeType: cur.activeLoungeType,
-          activeFamilyRoom: cur.activeFamilyRoom,
-          photos: cur.photos,
-          sharedRoomHostPhotos: cur.sharedRoomHostPhotos,
-          sharedRoomAddedPhotos: cur.sharedRoomAddedPhotos,
-        });
-        const latestPersonalPhotos = isolatePersonalPhotos(latestRawPhotos);
-        const latestPhotosForSearch = isWorkLounge
-          ? latestPersonalPhotos.map((p) => ({
-              ...p,
-              tags: p.tags.filter((t) => !passportTagSet.has(t)),
-            }))
-          : latestPersonalPhotos;
 
-        const refreshedPhotoOut =
-          cleanedSearchQuery && !isPureBrowseVideoIntent && !isPureBrowseDocIntent
-            ? await executeTextSearch(cleanedSearchQuery, latestPhotosForSearch, 'text-direct')
-            : photoSearchOut;
-        if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
-        const refreshedVideos =
-          isExplicitPhotoOnlyQuery || isPureBrowseDocIntent || sharedMode
-            ? videoMatches
-            : await searchVideoSceneItemsAsync(
-                cleanedSearchQuery || query,
-                cur.videoSceneItems,
-                latestPhotosForSearch,
-                refreshedPhotoOut.results
-              );
-        if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
-        const latest = get();
-        if (!latest.hasExecutedUserSearch || latest.activeQuery !== query) return;
-        let refreshedResults = applyRegisteredPersonPurityGate(
-          refreshedPhotoOut.results,
-          latest.faceClusters
-        );
-        const nextResults = !isTimeRangeOrAlumniQuery ? refreshedResults : latest.searchResults;
-        const nextVaultMap = new Map<string, SearchResultItem>();
-        if (!sharedMode && !isExplicitPhotoOnlyQuery) {
-          for (const vr of nextResults) {
-            if (vr.photo.isVaultDocument) {
-              nextVaultMap.set(vr.photo.id, vr);
+        const refreshSearchWithLatestEmbedded = async (
+          cachedPhotoOut?: { results: SearchResultItem[]; embedMs: number; searchMs: number }
+        ) => {
+          const cur = get();
+          if (!cur.hasExecutedUserSearch || cur.activeQuery !== query) return null;
+          const latestRawPhotos = resolveLoungePhotoCorpus({
+            activeLoungeType: cur.activeLoungeType,
+            activeFamilyRoom: cur.activeFamilyRoom,
+            photos: cur.photos,
+            sharedRoomHostPhotos: cur.sharedRoomHostPhotos,
+            sharedRoomAddedPhotos: cur.sharedRoomAddedPhotos,
+          });
+          const latestPersonalPhotos = isolatePersonalPhotos(latestRawPhotos);
+          const latestPhotosForSearch = isWorkLounge
+            ? latestPersonalPhotos.map((p) => ({
+                ...p,
+                tags: p.tags.filter((t) => !passportTagSet.has(t)),
+              }))
+            : latestPersonalPhotos;
+
+          const refreshedPhotoOut =
+            cachedPhotoOut ||
+            (cleanedSearchQuery && !isPureBrowseVideoIntent && !isPureBrowseDocIntent
+              ? await executeTextSearch(cleanedSearchQuery, latestPhotosForSearch, 'text-direct')
+              : photoSearchOut);
+          if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return null;
+          const refreshedVideos =
+            isExplicitPhotoOnlyQuery || isPureBrowseDocIntent || sharedMode
+              ? videoMatches
+              : await searchVideoSceneItemsAsync(
+                  cleanedSearchQuery || query,
+                  cur.videoSceneItems,
+                  latestPhotosForSearch,
+                  refreshedPhotoOut.results
+                );
+          if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return null;
+          const latest = get();
+          if (!latest.hasExecutedUserSearch || latest.activeQuery !== query) return null;
+          const refreshedResults = applyRegisteredPersonPurityGate(
+            refreshedPhotoOut.results,
+            latest.faceClusters
+          );
+          const nextResults = !isTimeRangeOrAlumniQuery ? refreshedResults : latest.searchResults;
+          const nextVaultMap = new Map<string, SearchResultItem>();
+          if (!sharedMode && !isExplicitPhotoOnlyQuery) {
+            for (const vr of nextResults) {
+              if (vr.photo.isVaultDocument) {
+                nextVaultMap.set(vr.photo.id, vr);
+              }
             }
           }
+          set({
+            matchedVideoScenes: refreshedVideos,
+            ...(!isTimeRangeOrAlumniQuery
+              ? {
+                  searchResults: refreshedResults,
+                  matchedVaultPhotos: Array.from(nextVaultMap.values()),
+                }
+              : {}),
+            ...(isExplicitVideoIntent && refreshedVideos.length > 0
+              ? { searchSpace: 'video' }
+              : !hasUserSelectedSearchTab &&
+                !isExplicitVideoIntent &&
+                !isExplicitDocIntent &&
+                refreshedPhotoOut.results.length > 0
+              ? { searchSpace: 'gallery' }
+              : {}),
+          });
+          return refreshedPhotoOut;
+        };
+
+        if (!needsVideoKeyframeWarmup) {
+          await refreshSearchWithLatestEmbedded();
+          return;
         }
-        set({
-          matchedVideoScenes: refreshedVideos,
-          ...(!isTimeRangeOrAlumniQuery
-            ? {
-                searchResults: refreshedResults,
-                matchedVaultPhotos: Array.from(nextVaultMap.values()),
-              }
-            : {}),
-          ...(isExplicitVideoIntent && refreshedVideos.length > 0
-            ? { searchSpace: 'video' }
-            : !hasUserSelectedSearchTab &&
-              !isExplicitVideoIntent &&
-              !isExplicitDocIntent &&
-              refreshedPhotoOut.results.length > 0
-            ? { searchSpace: 'gallery' }
-            : {}),
-        });
+
+        const matchedDatePrefixes = new Set<string>();
+        for (const r of results.slice(0, 24)) {
+          const dm = String(r.photo.name || '').match(/(20\d{6})/);
+          if (dm) matchedDatePrefixes.add(dm[1]);
+        }
+        const prioritized = [
+          ...videoMatches,
+          ...videoSceneItems
+            .filter((v) => !videoMatches.some((m) => m.id === v.id))
+            .sort((a, b) => {
+              const aHit = Array.from(matchedDatePrefixes).some((d) =>
+                String(a.videoFileName || '').includes(d)
+              )
+                ? 0
+                : 1;
+              const bHit = Array.from(matchedDatePrefixes).some((d) =>
+                String(b.videoFileName || '').includes(d)
+              )
+                ? 0
+                : 1;
+              return aHit - bHit;
+            }),
+        ];
+
+        let cachedRefreshPhotoOut:
+          | { results: SearchResultItem[]; embedMs: number; searchMs: number }
+          | undefined = encoderReadyBeforeQuery ? photoSearchOut : undefined;
+        const maxChunks = Math.max(1, Math.ceil(prioritized.length / 24) + 1);
+        for (let chunkIdx = 0; chunkIdx < maxChunks; chunkIdx++) {
+          if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
+          if (!hasUnindexedLocalVideos(get().videoSceneItems, 1)) break;
+          const didEmbed = await ensureVideoKeyframesEmbeddedForSearch(
+            prioritized,
+            24,
+            () => reqSeq !== storeSharedRefs.latestRunTextQuerySeq,
+            1
+          );
+          if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
+          const out = await refreshSearchWithLatestEmbedded(cachedRefreshPhotoOut);
+          if (!out) return;
+          cachedRefreshPhotoOut = out;
+          if (!didEmbed) break;
+        }
       })();
     }
   },

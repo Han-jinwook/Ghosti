@@ -39,6 +39,7 @@ import {
   hydrateRealMediaVectorCacheOnce,
   isNonHumanAnimalSearchQuery,
   isTextOrIdentityBoundQuery,
+  isTextQueryEncoderReady,
   localVideoFrameThumbMap,
   localVideoFrameVecMap,
   localVideoRepThumbMap,
@@ -682,7 +683,10 @@ export async function _fetchIndexedVideosMerged(): Promise<VideoSceneItem[]> {
       return fetchVideosOnce();
     });
     if (isStandaloneSearchWin) {
-      void hydrateRealMediaVectorCacheOnce();
+      await Promise.race([
+        hydrateRealMediaVectorCacheOnce(),
+        new Promise<void>((r) => setTimeout(r, 600)),
+      ]);
     } else {
       await hydrateRealMediaVectorCacheOnce();
     }
@@ -709,16 +713,15 @@ export async function _fetchIndexedVideosMerged(): Promise<VideoSceneItem[]> {
     const staticVideoByName = new Map<string, VideoSceneItem>();
 
     if (hasLegacyPoc2024Videos) {
-      const canUseResolvedStatic = typeof window === 'undefined' || hasResolvedStaticCorpusCache();
-      if (!canUseResolvedStatic) {
-        void getStaticCorpusCached().catch(() => {});
-      }
       const [sRes, staticCorpusRes] = await Promise.allSettled([
         Promise.race([
           fetch('/poc/results/video_timeline_index.json'),
-          new Promise<Response>((_, reject) => setTimeout(() => reject(new Error('timeout')), 700)),
+          new Promise<Response>((_, reject) => setTimeout(() => reject(new Error('timeout')), 900)),
         ]),
-        canUseResolvedStatic ? getStaticCorpusCached() : Promise.resolve(null),
+        Promise.race([
+          getStaticCorpusCached(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 900)),
+        ]),
       ]);
       if (staticCorpusRes.status === 'fulfilled' && staticCorpusRes.value?.semJson) {
         const rawPhotos = staticCorpusRes.value.semJson.photos || {};
@@ -787,6 +790,9 @@ export async function _fetchIndexedVideosMerged(): Promise<VideoSceneItem[]> {
             keywords: Array.from(new Set([...(f.keywords || []), ...svKws.slice(0, 20)])),
           })),
         };
+        if (sv.sceneDescription) {
+          (normalizedVid as any).verifiedVisualCaption = sv.sceneDescription;
+        }
       }
       const vTs = parseFileTimestampSecOfDay(v.videoFileName);
       if (vTs && photoSemEntries.length > 0) {
@@ -980,28 +986,65 @@ export async function searchVideoSceneItemsAsync(
     return Array.from(lexicalByKey.values());
   }
 
-  // 검색 시점에 아직 시각 벡터가 없는 로컬 영상이 있으면 백그라운드로 비블로킹 큐잉하여 검색창이 5초씩 멈추는 현상을 원천 차단합니다.
-  const unembeddedLocalCount = nonBlackVideos.filter(
-    (v) => String(v.id || '').startsWith('local_vid_') && !hasAnyCachedVectorForVideo(v)
-  ).length;
-  if (unembeddedLocalCount > 0) {
-    void ensureVideoKeyframesEmbeddedForSearch(nonBlackVideos, 12, undefined, 1);
-  }
-
   const isAnimalOnlyQuery = isNonHumanAnimalSearchQuery(q);
   const isChildVideoQuery = analyzedAsync.targetTokens.some((tk) =>
     /^(?:아이|아기|어린이|유아|키즈|아들|딸|남매|손주)$/.test(tk)
   );
   const hasMultiConceptVideoClause = analyzedAsync.clauseSlots.some((cl) => cl.length >= 2);
   const isTextBoundVideoQuery = isTextOrIdentityBoundQuery(q);
+
+  // 검색 시점에 아직 시각 벡터가 없는 로컬 영상이 있으면:
+  // 사진 검색 적중 일시와 인접한 영상을 최우선 순위로 정렬해 1차 고속 배치(최대 18건, 대표 1프레임)를 즉시 임베딩하여
+  // 첫 검색 클릭에서 곧바로 누락 없이 동영상 결과를 반환합니다.
+  const unembeddedLocals = nonBlackVideos.filter(
+    (v) => String(v.id || '').startsWith('local_vid_') && !hasAnyCachedVectorForVideo(v)
+  );
+  if (unembeddedLocals.length > 0 && !isTextBoundVideoQuery) {
+    const anchorPhotoTs: Array<{ dateYmd: string; secOfDay: number }> = [];
+    if (Array.isArray(matchedPhotoResults) && matchedPhotoResults.length > 0) {
+      for (const mr of matchedPhotoResults.slice(0, 24)) {
+        const pts = mr?.photo ? parseFileTimestampSecOfDay(mr.photo.name) : null;
+        if (pts) anchorPhotoTs.push(pts);
+      }
+    }
+    const prioritizedUnembedded =
+      anchorPhotoTs.length > 0
+        ? [...unembeddedLocals].sort((a, b) => {
+            const ta = parseFileTimestampSecOfDay(a.videoFileName);
+            const tb = parseFileTimestampSecOfDay(b.videoFileName);
+            const distOf = (t: { dateYmd: string; secOfDay: number } | null): number => {
+              if (!t) return 1e9;
+              let best = 1e8;
+              for (const ap of anchorPhotoTs) {
+                if (ap.dateYmd === t.dateYmd) {
+                  const d = Math.abs(ap.secOfDay - t.secOfDay);
+                  if (d < best) best = d;
+                }
+              }
+              return best;
+            };
+            return distOf(ta) - distOf(tb);
+          })
+        : unembeddedLocals;
+
+    await Promise.race([
+      ensureVideoKeyframesEmbeddedForSearch(prioritizedUnembedded, 18, undefined, 1),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2600)),
+    ]);
+    if (prioritizedUnembedded.length > 18) {
+      void ensureVideoKeyframesEmbeddedForSearch(prioritizedUnembedded.slice(18), 24, undefined, 1);
+    }
+  }
+
+  const textWaitMs = isTextQueryEncoderReady() ? 1500 : 3800;
   const [queryVecs, hubRefVecs, nonAnimalAnchorVecs, adultOnlyAnchorVecs, conceptTokenVecMap] =
     await Promise.all([
-      encodeMultimodalSearchQueryVecs(q, 1400),
+      encodeMultimodalSearchQueryVecs(q, textWaitMs),
       ensureHubnessReferenceVecsLoaded(),
-      isAnimalOnlyQuery ? getContrastiveNonAnimalAnchorVecs(900) : Promise.resolve([]),
-      isChildVideoQuery ? getContrastiveAdultOnlyAnchorVecs(900) : Promise.resolve([]),
+      isAnimalOnlyQuery ? getContrastiveNonAnimalAnchorVecs(Math.min(1800, textWaitMs)) : Promise.resolve([]),
+      isChildVideoQuery ? getContrastiveAdultOnlyAnchorVecs(Math.min(1800, textWaitMs)) : Promise.resolve([]),
       hasMultiConceptVideoClause && !isTextBoundVideoQuery
-        ? encodeConceptTokenVecs(analyzedAsync.targetTokens, 900)
+        ? encodeConceptTokenVecs(analyzedAsync.targetTokens, textWaitMs)
         : Promise.resolve(new Map<string, Float32Array>()),
     ]);
 
@@ -1137,14 +1180,23 @@ export async function searchVideoSceneItemsAsync(
           }
         }
         if (!lexicalByKey.has(key) && conceptTokenVecMap.size >= 2) {
-          const passesCompositional = analyzedAsync.clauseSlots.some((clause) =>
-            clause.every((slot) =>
-              slot.some((tk) => {
+          const passesCompositional = analyzedAsync.clauseSlots.some((clause) => {
+            const slotBestSims = clause.map((slot) => {
+              let best = -1;
+              for (const tk of slot) {
                 const cVec = conceptTokenVecMap.get(tk);
-                return cVec ? cosineSimilarity(cVec, fVec) >= 0.59 : false;
-              })
-            )
-          );
+                if (cVec) {
+                  const s = cosineSimilarity(cVec, fVec);
+                  if (s > best) best = s;
+                }
+              }
+              return best;
+            });
+            if (slotBestSims.every((s) => s >= 0.585)) return true;
+            const maxSlotSim = Math.max(...slotBestSims);
+            const minSlotSim = Math.min(...slotBestSims);
+            return fSim >= 0.67 && maxSlotSim >= 0.675 && minSlotSim >= 0.535;
+          });
           if (!passesCompositional) {
             return;
           }
@@ -1255,10 +1307,10 @@ export async function searchVideoSceneItemsAsync(
   const admitThreshold = !hasCorpusSeparation
     ? 1.01
     : embeddedSims.length >= 6
-    ? Math.max(0.652, topSim - 0.034, medSim + 0.034)
+    ? Math.max(0.652, topSim - 0.062, medSim + 0.038)
     : embeddedSims.length >= 3
-    ? Math.max(0.660, topSim - 0.032)
-    : Math.max(0.678, topSim - 0.028);
+    ? Math.max(0.658, topSim - 0.055)
+    : Math.max(0.675, topSim - 0.036);
 
   const strongVideoBursts = hasCorpusSeparation
     ? evals
@@ -1476,7 +1528,9 @@ export function searchVideoSceneItems(
     const safeTitle = isRealLocalVid
       ? ''
       : vid.title || '';
-    const safeSceneDesc = isRealLocalVid ? '' : vid.sceneDescription || '';
+    const safeSceneDesc = isRealLocalVid
+      ? String((vid as any).verifiedVisualCaption || '')
+      : vid.sceneDescription || '';
     const safeKeywords = isRealLocalVid ? '' : vid.keywords.join(' ');
     const videoLevelBodyRaw = `${safeTitle} ${safeSceneDesc} ${safeKeywords}`;
     const videoOcrCorpus = String(vid.ocrFullText || '').toLowerCase();
@@ -1767,14 +1821,24 @@ async function captureLocalVideoKeyframesUniversal(
   if (!vid.videoFileName || targetSecs.length === 0) return [];
   const results: DecodedKeyframeImage[] = [];
 
-  // 1차 고속 경로: Z-코어 /__videos/thumb 병렬 추출 시도
+  // 1차 고속 경로: Z-코어 /__videos/thumb 병렬 추출 시도 (선행 예열된 대표 썸네일 URL 우선 적중으로 FFmpeg 중복 실행 0건 보장)
   if (zCoreBridge.isConnected) {
+    const rawFullPath = String((vid as any).fullPath || (vid as any).filePath || (vid as any).localPath || '').trim();
+    const fpSuffix = rawFullPath ? `&fp=${encodeURIComponent(rawFullPath)}` : '';
+    const prewarmedThumbUrl =
+      targetSecs.length === 1 && vid.thumbUrl && vid.thumbUrl.includes('/__videos/thumb')
+        ? vid.thumbUrl
+        : '';
     const zFetched = await Promise.all(
       targetSecs.map(async (rawSec) => {
         const sec = Math.max(0, Math.round(rawSec));
-        const url = getZCoreUrl(`/__videos/thumb?p=${encodeURIComponent(vid.videoFileName)}&t=${Math.max(1, sec)}`);
+        const url =
+          prewarmedThumbUrl ||
+          getZCoreUrl(
+            `/__videos/thumb?p=${encodeURIComponent(vid.videoFileName)}&t=${Math.max(1, sec)}${fpSuffix}`
+          );
         try {
-          const res = await fetch(url);
+          const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
           const ct = res.headers.get('content-type') || '';
           if (!res.ok || !ct.includes('image')) return null;
           const blob = await res.blob();
@@ -1899,6 +1963,12 @@ async function captureLocalVideoKeyframesUniversal(
 function selectTargetFrameSecsForVideo(vid: VideoSceneItem, maxCheckpoints: number): number[] {
   const frames = vid.timelineFrames || [];
   if (maxCheckpoints <= 1) {
+    if (vid.thumbUrl && vid.thumbUrl.includes('/__videos/thumb')) {
+      const m = vid.thumbUrl.match(/[?&]t=(\d+(?:\.\d+)?)/);
+      if (m) {
+        return [Math.max(0, Math.round(Number(m[1])))];
+      }
+    }
     if (frames.length > 0) {
       const fRep = frames[Math.min(frames.length - 1, Math.floor(frames.length * 0.45))];
       return [fRep.timeSec];
@@ -1959,7 +2029,9 @@ export async function embedSingleLocalVideoIfNeeded(
   const baseKey = getVideoMediaBaseKey(normVid);
   const targetSecs = selectTargetFrameSecsForVideo(normVid, maxCheckpoints);
   const missingSecs = targetSecs.filter((s) => !localVideoFrameVecMap.has(getVideoFrameCacheKey(normVid, s)));
+  const isUrgentVisualPass = aiRuntimeFlags.priorityVideoSearchDepth > 0 || maxCheckpoints <= 1;
   const needsOcrPrewarm =
+    !isUrgentVisualPass &&
     !normVid.ocrFullText &&
     (!Array.isArray(normVid.ocrLines) || normVid.ocrLines.length === 0);
 
@@ -2085,11 +2157,15 @@ export async function embedSingleLocalVideoIfNeeded(
   return updatedAny;
 }
 
-export function hasUnindexedLocalVideos(videos: VideoSceneItem[]): boolean {
+export function hasUnindexedLocalVideos(videos: VideoSceneItem[], maxCheckpoints = 2): boolean {
   for (const v of videos) {
     if (v.isAllBlack || !String(v.id || '').startsWith('local_vid_')) continue;
+    if (maxCheckpoints <= 1) {
+      if (!hasAnyCachedVectorForVideo(v)) return true;
+      continue;
+    }
     const nv = normalizeLocalVideoSceneItem(v);
-    const secs = selectTargetFrameSecsForVideo(nv, 2);
+    const secs = selectTargetFrameSecsForVideo(nv, maxCheckpoints);
     if (secs.some((s) => !localVideoFrameVecMap.has(getVideoFrameCacheKey(nv, s)))) {
       return true;
     }
