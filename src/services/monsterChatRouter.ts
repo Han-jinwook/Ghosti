@@ -2786,11 +2786,13 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
     const sleepListBlock =
       displaySleepList.length > 0
         ? `\n\n **절전 수면 관리 중인 보안 모듈 (${displaySleepList.length}종)**\n` +
-          displaySleepList.map((l) => `• **${l}** (절전 수면 중)`).join('\n')
+          displaySleepList.map((l) => `• **${l}** (서비스·트레이 백그라운드 종료 완료 · 절전 수면 중)`).join('\n')
         : '';
     const selfDefenseBlock =
       selfDefenseLabels.length > 0
-        ? `\n\n🛡️ **참고 (커널 자가보호 모듈 ${selfDefenseLabels.length}종)**: \`${selfDefenseLabels.join(', ')}\`은 윈도우 커널 자가보호가 걸려 있어 강제 종료 시 즉시 되살아나므로 절전 대상에서 제외됩니다. 평소에 쓰지 않으시면 아래 **[안 쓰는 보안앱 완전 삭제]**로 깔끔히 제거하실 수 있어요.`
+        ? `\n\n🛡️ **작업 트레이·작업 관리자에 남아 있는 자가보호 모듈 안내 (${selfDefenseLabels.length}종)**:\n` +
+          `• \`${selfDefenseLabels.join(', ')}\`은 해킹 방지를 위한 **윈도우 커널 자가보호**가 작동 중이라 외부 절전 명령을 거부하고 즉시 되살아나므로 작업 트레이와 백그라운드에 그대로 남는 것이 정상입니다.\n` +
+          `• 평소 은행 업무를 자주 하지 않으신다면 아래 **[안 쓰는 보안앱 완전 삭제]** 버튼으로 정식 제거하실 수 있어요.`
         : '';
 
     const issuedRec = appendLocalHealthCheckRecord({

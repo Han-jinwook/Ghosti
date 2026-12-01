@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.14.1",
+  "version": "2026.12.01.2",
   "description": "미사용 웹 보안 서비스 스마트 절전 화이트리스트 및 사내 DRM 불가침 제외 목록 (5KB 정적 JSON 원격 동기화 규격 · 가치중립 표기)",
   "corporate_drm_never_touch": [
     "maepsbroker",
@@ -17,11 +17,16 @@
   "kernel_self_defense_services": [
     "safe_transaction_kernel_guard",
     "astx",
+    "stsess",
+    "stsess32",
+    "stagent",
+    "safetransaction",
     "ahnlab safe transaction",
     "ahnlab v3",
     "v3 service",
     "v3lite",
     "v3svc",
+    "v3lsvc",
     "asdsvc",
     "v3l4sp",
     "v3lite4exp",
@@ -35,20 +40,20 @@
   "web_security_services_whitelist": [
     {
       "id": "web_sec_anysign",
-      "service_patterns": ["anysign", "anysign4pc", "xecureweb"],
-      "tray_executables": ["anysign4pc.exe", "as4pc_tray.exe"],
+      "service_patterns": ["anysign", "anysign4pc", "xecureweb", "hancomwith", "softforum"],
+      "tray_executables": ["anysign4pc.exe", "as4pc_tray.exe", "xecureweb.exe"],
       "display_name": "AnySign4PC (한컴위드 전자서명·암호화)"
     },
     {
       "id": "web_sec_integrator",
       "service_patterns": ["veraport", "vpservice", "wizvera-veraport"],
-      "tray_executables": ["veraport.exe", "veraport-x64.exe", "vp30.exe", "veraportg3.exe"],
+      "tray_executables": ["veraport.exe", "veraport-x64.exe", "vp30.exe", "veraportg3.exe", "vpservice.exe"],
       "display_name": "VeraPort (위즈베라 통합설치 모듈)"
     },
     {
       "id": "web_sec_keyboard",
       "service_patterns": ["touchen", "tnxkey", "etenxkey", "raon", "kdefense", "keysharp"],
-      "tray_executables": ["touchen_nxkey.exe", "tk_tray.exe", "keysharp.exe", "kslauncher.exe"],
+      "tray_executables": ["touchen_nxkey.exe", "touchen_nxkey_tray.exe", "tk_tray.exe", "keysharp.exe", "kslauncher.exe", "kdefense.exe"],
       "display_name": "TouchEn nxKey / KeySharp (키보드 입력 보안)"
     },
     {
@@ -65,8 +70,25 @@
     },
     {
       "id": "web_sec_channel",
-      "service_patterns": ["inisafe", "crossex", "iniline"],
-      "tray_executables": ["crossexservice.exe", "crossexsvc.exe", "obcrossexservice.exe", "iniline.exe", "inisafecrosswebex.exe"],
+      "service_patterns": ["inisafe", "crossex", "iniline", "initech", "crossweb", "cwex", "icw"],
+      "tray_executables": [
+        "crossexservice.exe",
+        "crossexsvc.exe",
+        "crossexproc.exe",
+        "crossexclient.exe",
+        "crossextray.exe",
+        "obcrossexservice.exe",
+        "iniline.exe",
+        "inisafecrosswebex.exe",
+        "inisafecrosswebexclient.exe",
+        "inisafecrosswebextray.exe",
+        "inisafecrosswebexsvc.exe",
+        "cwexclient.exe",
+        "cwextray.exe",
+        "icwclient.exe",
+        "icwtray.exe",
+        "crosswebex.exe"
+      ],
       "display_name": "INISAFE CrossWeb EX (이니텍 웹 구간 암호화)"
     },
     {
@@ -78,18 +100,18 @@
     {
       "id": "web_sec_signature",
       "service_patterns": ["delfino", "wizvera"],
-      "tray_executables": ["delfino.exe", "g3.exe"],
+      "tray_executables": ["delfino.exe", "delfinog3.exe", "g3.exe"],
       "display_name": "Delfino (위즈베라 전자서명 모듈)"
     },
     {
       "id": "web_sec_endpoint",
-      "service_patterns": ["ipinside", "i3g", "lwsagent"],
-      "tray_executables": ["i3gproc.exe", "i3gmanager.exe", "ipinside_lws.exe"],
+      "service_patterns": ["ipinside", "i3g", "lwsagent", "interezen"],
+      "tray_executables": ["i3gproc.exe", "i3gmanager.exe", "i3gsvc.exe", "ipinside_lws.exe"],
       "display_name": "IPinside LWS (인터리젠 접속단말 확인)"
     },
     {
       "id": "web_sec_gov_cert",
-      "service_patterns": ["magicline", "magicline4nx"],
+      "service_patterns": ["magicline", "magicline4nx", "dreamsecurity"],
       "tray_executables": ["magicline4nx.exe", "ml4nxtray.exe"],
       "display_name": "MagicLine4NX (드림시큐리티 관공서 인증)"
     },

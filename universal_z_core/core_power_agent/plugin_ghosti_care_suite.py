@@ -521,15 +521,165 @@ def _query_service_start_type(service_name: str) -> str:
     return "demand"
 
 
+def _query_full_process_image_path_win32(pid: int) -> str:
+    """표준 권한(Medium IL)에서도 관리자/SYSTEM 권한 프로세스의 전체 실행파일 경로를 조회 (PROCESS_QUERY_LIMITED_INFORMATION=0x1000)"""
+    if sys.platform != "win32" or pid <= 4:
+        return ""
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        h = k32.OpenProcess(0x1000, False, int(pid))
+        if not h:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            sz = wintypes.DWORD(1024)
+            if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(sz)):
+                return str(buf.value or "").strip()
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        pass
+    return ""
+
+
+def _post_graceful_wm_close_to_pids(pids: List[int]) -> None:
+    """강제 종료(taskkill /F) 직전 대상 PID 소유 창들에 WM_CLOSE(0x0010)를 보내 작업 표시줄 트레이 아이콘(Shell_NotifyIcon NIM_DELETE)을 스스로 회수하게 유도"""
+    if sys.platform != "win32" or not pids:
+        return
+    pid_set = {int(p) for p in pids if int(p) > 4}
+    if not pid_set:
+        return
+    try:
+        u32 = ctypes.windll.user32
+        matched_hwnds: List[int] = []
+
+        def _enum_cb(hwnd, _lp):
+            try:
+                wpid = wintypes.DWORD(0)
+                u32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(wpid))
+                if int(wpid.value) in pid_set:
+                    matched_hwnds.append(int(hwnd))
+            except Exception:
+                pass
+            return True
+
+        cb_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        u32.EnumWindows(cb_t(_enum_cb), 0)
+        for hw in matched_hwnds:
+            try:
+                u32.PostMessageW(wintypes.HWND(hw), 0x0010, 0, 0)
+            except Exception:
+                pass
+        if matched_hwnds:
+            time.sleep(0.14)
+    except Exception:
+        pass
+
+
+_SECURITY_VENDOR_PATH_MARKERS = (
+    "\\initech\\",
+    "\\inisafe",
+    "\\crossex",
+    "\\crossweb",
+    "\\iniline",
+    "\\wizvera\\",
+    "\\veraport",
+    "\\delfino",
+    "\\raonsecure\\",
+    "\\touchen",
+    "\\keysharp",
+    "\\anysign",
+    "\\hancomwith\\",
+    "\\softforum\\",
+    "\\xecure",
+    "\\interezen\\",
+    "\\ipinside",
+    "\\dreamsecurity\\",
+    "\\magicline",
+    "\\ksign\\",
+    "\\crosscert\\",
+    "\\unicrs",
+    "\\yettiesoft\\",
+    "\\vestcert",
+    "\\pennyroyal",
+    "\\signgate\\",
+    "\\kica\\",
+)
+
+
+def _filter_strictly_whitelisted_bridge_pids(raw_pids: List[int]) -> List[int]:
+    """Zero-Trust 방어: 승격 헬퍼에 전달된 PID 중 실제 실행파일 경로가 번들 보안 화이트리스트에 일치하는 보안 트레이 프로세스만 허용"""
+    if sys.platform != "win32" or not raw_pids:
+        return []
+    wl = _load_bundled_only_whitelist()
+    excl = tuple(
+        str(s).strip().lower()
+        for s in list(wl.get("corporate_drm_never_touch", [])) + list(wl.get("kernel_self_defense_services", []))
+        if str(s).strip()
+    )
+    allowed_exes: set[str] = set()
+    allowed_pats: List[str] = []
+    for item in wl.get("web_security_services_whitelist", []):
+        for ex in item.get("tray_executables", []):
+            if ex:
+                allowed_exes.add(str(ex).strip().lower())
+        for pt in item.get("service_patterns", []):
+            if pt and len(str(pt).strip()) >= 3:
+                allowed_pats.append(str(pt).strip().lower())
+
+    safe_pids: List[int] = []
+    for raw_p in raw_pids:
+        try:
+            pid = int(raw_p)
+        except Exception:
+            continue
+        if pid <= 4 or pid == os.getpid():
+            continue
+        img_path = _query_full_process_image_path_win32(pid)
+        if not img_path:
+            continue
+        low_path = img_path.lower()
+        base_nm = os.path.basename(low_path)
+        if base_nm in {
+            "explorer.exe", "svchost.exe", "lsass.exe", "csrss.exe", "wininit.exe", "services.exe",
+            "dwm.exe", "chrome.exe", "msedge.exe", "whale.exe", "firefox.exe", "kakaotalk.exe",
+            "python.exe", "pythonw.exe", "node.exe", "merlin_z_core.exe", "merlin_z_core_setup.exe",
+        }:
+            continue
+        if any(ex_tok in low_path for ex_tok in excl):
+            continue
+        if any(fam in low_path for fam in ("merlin", "ghosti", "senstalk", "sundream", "secretary")):
+            continue
+        stem = base_nm[:-4] if base_nm.endswith(".exe") else base_nm
+        if (
+            base_nm in allowed_exes
+            or any(pt in stem for pt in allowed_pats)
+            or any(vm in low_path for vm in _SECURITY_VENDOR_PATH_MARKERS)
+        ):
+            safe_pids.append(pid)
+    return sorted(set(safe_pids))
+
+
 def execute_elevated_service_control(
     mode: str,
     service_names: List[str],
     start_types_map: Optional[Dict[str, str]] = None,
     allow_uac_prompt: bool = True,
     register_helper_even_if_empty: bool = False,
+    bridge_pids: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
     """
-    - 현재 프로세스가 관리자 권한이면 즉시 직접 `sc config` / `sc stop` / `sc start` 수행.
+    - 현재 프로세스가 관리자 권한이면 즉시 직접 `sc config` / `sc stop` / `sc start` 및 승격 보안 트레이 종료 수행.
     - 일반 권한이면:
       1) 작업 스케줄러에 `GhostiSecurityCareHelper`가 이미 등록되어 있으면 `schtasks /run`으로 UAC 팝업 0회 무소음 실행!
       2) 미등록 상태이고 allow_uac_prompt=True(유저 명시적 클릭)일 때만 딱 1회 `runas` 승격!
@@ -537,18 +687,25 @@ def execute_elevated_service_control(
     """
     _ensure_care_dir()
     clean_names = _filter_strictly_whitelisted_services(service_names)
+    safe_bridge_pids = _filter_strictly_whitelisted_bridge_pids(bridge_pids or []) if mode == "sleep" else []
     if sys.platform != "win32":
-        return {"ok": True, "processedServices": [], "elevationMethod": "NON_WINDOWS"}
-    if not clean_names:
-        return {"ok": True, "processedServices": [], "elevationMethod": "NONE_NEEDED", "uacPromptShown": False}
+        return {"ok": True, "processedServices": [], "killedBridgePids": [], "elevationMethod": "NON_WINDOWS"}
+    if not clean_names and not safe_bridge_pids:
+        return {"ok": True, "processedServices": [], "killedBridgePids": [], "elevationMethod": "NONE_NEEDED", "uacPromptShown": False}
 
     if is_running_as_admin():
         if register_helper_even_if_empty and not is_security_care_helper_task_registered():
             _register_security_care_helper_task_as_admin()
-        processed = _perform_direct_sc_operations(mode, clean_names, start_types_map=start_types_map)
+        processed = _perform_direct_sc_operations(
+            mode,
+            clean_names,
+            start_types_map=start_types_map,
+            bridge_pids=safe_bridge_pids,
+        )
         return {
             "ok": True,
             "processedServices": processed,
+            "killedBridgePids": safe_bridge_pids,
             "elevationMethod": "DIRECT_ADMIN",
             "uacPromptShown": False,
         }
@@ -558,6 +715,7 @@ def execute_elevated_service_control(
         "requestId": req_id,
         "mode": mode,
         "serviceNames": clean_names,
+        "bridgePids": safe_bridge_pids,
         "startTypesMap": start_types_map or {},
         "requestedAt": datetime.datetime.now().isoformat(),
         "completed": False,
@@ -574,8 +732,8 @@ def execute_elevated_service_control(
 
     # 1) 이미 작업 스케줄러 최고권한 헬퍼가 등록된 경우 -> UAC 팝업 0회로 즉시 트리거 (PyInstaller 66MB 첫 언패킹 고려 최대 12초 폴링)
     if is_security_care_helper_task_registered():
-        if not clean_names:
-            return {"ok": True, "processedServices": [], "elevationMethod": "SCHTASKS_ALREADY_READY", "uacPromptShown": False}
+        if not clean_names and not safe_bridge_pids:
+            return {"ok": True, "processedServices": [], "killedBridgePids": [], "elevationMethod": "SCHTASKS_ALREADY_READY", "uacPromptShown": False}
         sch_ok = False
         try:
             r_sch = subprocess.run(
@@ -594,6 +752,7 @@ def execute_elevated_service_control(
                             return {
                                 "ok": True,
                                 "processedServices": list(data.get("processedServices") or []),
+                                "killedBridgePids": list(data.get("killedBridgePids") or []),
                                 "elevationMethod": "SCHTASKS_HIGHEST_ZERO_UAC",
                                 "uacPromptShown": False,
                             }
@@ -648,6 +807,7 @@ def execute_elevated_service_control(
                         return {
                             "ok": True,
                             "processedServices": list(data.get("processedServices") or []),
+                            "killedBridgePids": list(data.get("killedBridgePids") or []),
                             "elevationMethod": "ON_DEMAND_RUNAS_ONCE_AND_SCHTASKS_REGISTERED",
                             "uacPromptShown": True,
                         }
@@ -667,21 +827,25 @@ def _perform_direct_sc_operations(
     mode: str,
     service_names: List[str],
     start_types_map: Optional[Dict[str, str]] = None,
+    bridge_pids: Optional[List[int]] = None,
 ) -> List[str]:
-    """관리자 권한 상태에서 화이트리스트 재검증 후 sc config / sc stop / sc start를 병렬 수행하고, 절전 시 연관 보안 트레이 프로세스도 함께 종료합니다."""
-    if sys.platform != "win32" or not service_names:
+    """관리자 권한 상태에서 화이트리스트 재검증 후 sc config / sc failure / sc stop 및 승격 보안 트레이 프로세스 종료를 일괄 수행합니다."""
+    if sys.platform != "win32":
         return []
     if mode not in ("sleep", "wake", "restore"):
         return []
     safe_names = _filter_strictly_whitelisted_services(service_names)
-    if not safe_names:
+    safe_pids = _filter_strictly_whitelisted_bridge_pids(bridge_pids or []) if mode == "sleep" else []
+    if not safe_names and not safe_pids:
         return []
     st_map = start_types_map or {}
     wl = _load_bundled_only_whitelist()
     tray_exes_for_pat: List[tuple[List[str], List[str]]] = []
+    all_whitelisted_tray_exes: set[str] = set()
     for item in wl.get("web_security_services_whitelist", []):
         pats = [str(p).strip().lower() for p in item.get("service_patterns", []) if p]
         exes = [str(e).strip().lower() for e in item.get("tray_executables", []) if e]
+        all_whitelisted_tray_exes.update(exes)
         if pats and exes:
             tray_exes_for_pat.append((pats, exes))
 
@@ -694,6 +858,13 @@ def _perform_direct_sc_operations(
                     timeout=2.0,
                     creationflags=CREATE_NO_WINDOW,
                 )
+                # NOT_STOPPABLE 서비스를 taskkill할 때 Windows SCM 자동 복구(FailureActions)가 5초 뒤 서비스·트레이를 되살리는 현상 원천 차단
+                subprocess.run(
+                    ["sc", "failure", sname, "reset=", "0", "actions=", ""],
+                    capture_output=True,
+                    timeout=2.0,
+                    creationflags=CREATE_NO_WINDOW,
+                )
                 r = subprocess.run(
                     ["sc", "stop", sname],
                     capture_output=True,
@@ -702,7 +873,6 @@ def _perform_direct_sc_operations(
                 )
                 out_str = r.stdout.decode("oem", errors="ignore") if r.stdout else ""
                 stopped_ok = (r.returncode == 0 or "STOP" in out_str or "1062" in out_str)
-                # NOT_STOPPABLE(1052) 또는 STOP_PENDING 지연 보안 서비스는 sc queryex로 해당 서비스 PID만 정확히 조회해 즉시 종료
                 r_qex = subprocess.run(
                     ["sc", "queryex", sname],
                     capture_output=True,
@@ -722,20 +892,16 @@ def _perform_direct_sc_operations(
                         )
                         if rk.returncode == 0:
                             stopped_ok = True
-                # 해당 서비스가 거느린 화이트리스트 트레이 실행파일(CrossEXService.exe 등)이 관리자/SYSTEM 권한으로 남아있지 않도록 함께 종료
                 s_low = sname.lower()
                 related_exes: List[str] = []
                 for pats, exes in tray_exes_for_pat:
                     if any(pt in s_low for pt in pats):
                         related_exes.extend(exes)
-                if related_exes:
-                    tk_cmd = ["taskkill", "/F", "/T"]
-                    for rx in sorted(set(related_exes)):
-                        tk_cmd.extend(["/IM", rx])
+                for rx in sorted(set(related_exes)):
                     subprocess.run(
-                        tk_cmd,
+                        ["taskkill", "/F", "/T", "/IM", rx],
                         capture_output=True,
-                        timeout=2.0,
+                        timeout=1.5,
                         creationflags=CREATE_NO_WINDOW,
                     )
                 if stopped_ok or "STOPPED" in qex_str or "1062" in out_str:
@@ -773,8 +939,26 @@ def _perform_direct_sc_operations(
             pass
         return None
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(_work, safe_names))
+    results: List[Optional[str]] = []
+    if safe_names:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(_work, safe_names))
+
+    # 서비스 중지 직후 관리자 권한으로 떠 있던 유저 세션 보안 트레이(INISAFE CrossWeb EX Client Tray 등)까지 확실히 종료
+    if mode == "sleep":
+        extra_live = _filter_strictly_whitelisted_bridge_pids(
+            [p.get("pid", 0) for p in _scan_running_user_security_processes()]
+        )
+        all_kill_pids = sorted(set(safe_pids) | set(extra_live))
+        if all_kill_pids:
+            _post_graceful_wm_close_to_pids(all_kill_pids)
+            for kp in all_kill_pids:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(kp)],
+                    capture_output=True,
+                    timeout=2.0,
+                    creationflags=CREATE_NO_WINDOW,
+                )
     return [r for r in results if r]
 
 
@@ -884,12 +1068,19 @@ def _process_elevated_helper_queue(install_task_too: bool = False, explicit_queu
         if mode in ("sleep", "wake", "restore"):
             raw_names = [str(x) for x in (data.get("serviceNames") or []) if x]
             safe_names = _filter_strictly_whitelisted_services(raw_names)
+            raw_bpids = [int(x) for x in (data.get("bridgePids") or []) if str(x).isdigit()]
+            safe_bpids = _filter_strictly_whitelisted_bridge_pids(raw_bpids) if mode == "sleep" else []
             raw_st_map = data.get("startTypesMap")
             st_map = {str(k): str(v) for k, v in raw_st_map.items()} if isinstance(raw_st_map, dict) else {}
-            processed = _perform_direct_sc_operations(mode, safe_names, start_types_map=st_map) if safe_names else []
+            processed = (
+                _perform_direct_sc_operations(mode, safe_names, start_types_map=st_map, bridge_pids=safe_bpids)
+                if (safe_names or safe_bpids)
+                else []
+            )
             data["completed"] = True
             data["ok"] = True
             data["processedServices"] = processed
+            data["killedBridgePids"] = safe_bpids
         elif mode == "batch_uninstall":
             from plugins import plugin_ghosti_agent_care as _ag_care
             entries = [e for e in (data.get("entries") or []) if isinstance(e, dict)]
@@ -1022,7 +1213,7 @@ def load_security_whitelist(allow_remote_sync: bool = False) -> Dict[str, Any]:
         "corporate_drm_never_touch": [
             "maepsbroker", "markany", "fasoo", "softcamp", "v3lite", "alyac", "msmpeng"
         ],
-        "kernel_self_defense_services": ["ahnlab", "astx", "npkcrypt", "nossvc", "nprotect", "nosstarter"],
+        "kernel_self_defense_services": ["ahnlab", "astx", "stsess", "stsess32", "stagent", "safetransaction", "v3lsvc", "npkcrypt", "nossvc", "nprotect", "nosstarter"],
         "web_security_services_whitelist": [
             {"id": "anysign", "display_name": "AnySign4PC (한컴위드 전자서명)", "service_patterns": ["anysign"], "tray_executables": ["anysign4pc.exe"]},
             {"id": "touchen_nxkey", "display_name": "TouchEn nxKey (라온시큐어 키보드보안)", "service_patterns": ["touchen", "nxkey"], "tray_executables": ["touchen_nxkey.exe"]},
@@ -1177,9 +1368,9 @@ def get_security_services_status() -> Dict[str, Any]:
 
     def _classify_self_defense_module(raw_svc: str, raw_disp: str) -> Tuple[str, str]:
         comb = f"{raw_svc} {raw_disp}".lower()
-        if any(k in comb for k in ("v3lite", "v3 service", "v3svc", "asdsvc", "v3l4sp", "v3lite4exp", "ahnlab v3")):
+        if any(k in comb for k in ("v3lite", "v3 service", "v3svc", "v3lsvc", "asdsvc", "v3l4sp", "v3lite4exp", "ahnlab v3")):
             return "ahnlab_v3", "AhnLab V3 Lite (안랩 자가보호 상주 보안모듈)"
-        if any(k in comb for k in ("astx", "ahnlab", "safetransaction", "safe_transaction")):
+        if any(k in comb for k in ("astx", "stsess", "stsess32", "stagent", "ahnlab", "safetransaction", "safe_transaction", "safe transaction")):
             return "astx", "AhnLab Safe Transaction (자가보호 금융보안)"
         if any(k in comb for k in ("alyac", "ayagent", "alupdate")):
             return "alyac", "알약 ALYac (자가보호 상주 보안모듈)"
@@ -1457,6 +1648,8 @@ def _iter_windows_processes_stdlib() -> List[Dict[str, Any]]:
                 pid = int(proc.info.get("pid") or 0)
                 pname = str(proc.info.get("name") or "")
                 pexe = str(proc.info.get("exe") or "")
+                if not pexe and pid > 4:
+                    pexe = _query_full_process_image_path_win32(pid)
                 cmdline = list(proc.info.get("cmdline") or ([pexe] if pexe else []))
                 mem_info = proc.info.get("memory_info")
                 rss_mb = round((getattr(mem_info, "rss", 0) or 0) / (1024 * 1024), 1)
@@ -1578,13 +1771,14 @@ def _scan_running_user_security_processes() -> List[Dict[str, Any]]:
                 continue
 
             stem_low = pname_low[:-4] if pname_low.endswith(".exe") else pname_low
+            pexe_low = pexe.lower()
             matched_kw = ""
             matched_label = ""
             if pname_low in tray_label_map:
                 matched_kw, matched_label = tray_label_map[pname_low]
             else:
                 for pt, disp in pattern_label_list:
-                    if pt in stem_low:
+                    if pt in stem_low or (pexe_low and pt in pexe_low and any(vm in pexe_low for vm in _SECURITY_VENDOR_PATH_MARKERS)):
                         matched_kw = pt
                         matched_label = disp
                         break
@@ -1758,6 +1952,7 @@ def capture_and_sleep_user_security_processes(
     if kill_running and (pids_to_kill or names_to_kill):
         try:
             if pids_to_kill:
+                _post_graceful_wm_close_to_pids(pids_to_kill)
                 kill_cmd = ["taskkill", "/F", "/T"]
                 for pid_val in pids_to_kill:
                     kill_cmd.extend(["/PID", str(pid_val)])
@@ -1768,15 +1963,13 @@ def capture_and_sleep_user_security_processes(
                     creationflags=CREATE_NO_WINDOW,
                 )
             if names_to_kill:
-                name_cmd = ["taskkill", "/F", "/T"]
                 for nm_val in names_to_kill:
-                    name_cmd.extend(["/IM", nm_val])
-                subprocess.run(
-                    name_cmd,
-                    capture_output=True,
-                    timeout=3.0,
-                    creationflags=CREATE_NO_WINDOW,
-                )
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/IM", nm_val],
+                        capture_output=True,
+                        timeout=2.0,
+                        creationflags=CREATE_NO_WINDOW,
+                    )
             time.sleep(0.15)
         except Exception:
             pass
@@ -1868,21 +2061,53 @@ def sleep_security_services(
             t["originalStartType"] = _query_service_start_type(sname)
 
     target_service_names = [str(t.get("serviceName") or "") for t in targets if t.get("serviceName")]
+    initial_user_bridges = list(status.get("runningUserBridges") or [])
     stopped_services: List[str] = []
     elevation_method = "USER_SESSION_DIRECT"
 
-    # 실제 중지할 윈도우 서비스 또는 다른 권한으로 떠 있는 보안 트레이 프로세스가 있을 때만 권한 헬퍼를 호출
-    if target_service_names:
+    # 1) 먼저 표준 권한으로 종료 가능한 유저 트레이 프로세스를 정리하고 명령줄 스냅샷을 안전하게 기록
+    bridge_sleep_res = capture_and_sleep_user_security_processes(
+        kill_running=True,
+        precomputed_procs=initial_user_bridges,
+    )
+    surviving_bridge_pids = [
+        int(b.get("pid") or 0)
+        for b in initial_user_bridges
+        if int(b.get("pid") or 0) > 4 and _is_pid_running(int(b.get("pid") or 0))
+    ]
+
+    # 2) 윈도우 서비스 또는 관리자 권한(High IL)으로 실행 중이어서 남았을 보안 트레이 프로세스(INISAFE CrossWeb EX Client Tray 등)를 최고권한 헬퍼로 일괄 절전 종료
+    if target_service_names or surviving_bridge_pids:
         elevation_res = execute_elevated_service_control(
             "sleep",
             target_service_names,
             allow_uac_prompt=allow_uac_prompt,
             register_helper_even_if_empty=False,
+            bridge_pids=surviving_bridge_pids,
         )
         elevation_method = str(elevation_res.get("elevationMethod") or "ELEVATED")
         if elevation_res.get("ok"):
             stopped_services = list(elevation_res.get("processedServices") or [])
-        elif not status.get("runningUserBridges"):
+            # 승격 헬퍼가 종료한 보안 트레이 프로세스도 스냅샷 및 회수 메모리에 정확히 합산
+            if surviving_bridge_pids:
+                time.sleep(0.18)
+                elev_snap_res = capture_and_sleep_user_security_processes(
+                    kill_running=False,
+                    precomputed_procs=[
+                        b for b in initial_user_bridges
+                        if int(b.get("pid") or 0) in set(surviving_bridge_pids)
+                        and not _is_pid_running(int(b.get("pid") or 0))
+                    ],
+                )
+                for ek in (elev_snap_res.get("newlyKilled") or []):
+                    bridge_sleep_res.setdefault("newlyKilled", []).append(ek)
+                for el in (elev_snap_res.get("stoppedLabels") or []):
+                    if el not in bridge_sleep_res.setdefault("stoppedLabels", []):
+                        bridge_sleep_res["stoppedLabels"].append(el)
+                bridge_sleep_res["reclaimedRamMb"] = int(bridge_sleep_res.get("reclaimedRamMb") or 0) + int(
+                    elev_snap_res.get("reclaimedRamMb") or 0
+                )
+        elif not bridge_sleep_res.get("newlyKilled"):
             return {
                 "ok": False,
                 "uacDeclined": bool(elevation_res.get("uacDeclined")),
@@ -1906,10 +2131,6 @@ def sleep_security_services(
         cur_snap["services"] = list(existing_svc_map.values())
         _save_sleep_snapshot(cur_snap)
 
-    bridge_sleep_res = capture_and_sleep_user_security_processes(
-        kill_running=True,
-        precomputed_procs=list(status.get("runningUserBridges") or []),
-    )
     newly_killed_bridges = bridge_sleep_res.get("newlyKilled") or []
     if stopped_services or newly_killed_bridges:
         time.sleep(0.2)

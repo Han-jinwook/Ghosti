@@ -1,14 +1,18 @@
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-01 11:56 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 12:15 (KST · 운영 중)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`Z-Core v2.14.89`** (카톡 파일 보내기 탐색기 5종 포맷 클립보드·`나와의 채팅` 안전 분기 및 코드서명 빌드), **모바일 `v1.0.153 (153)`**, **`3대 모드 전환기 v1.6.1`**
+- **최신 커밋 & 버전**: **`Z-Core v2.15.9`** (은행·관공서 보안프로그램 승격 트레이 프로세스·아이콘 완전 절전 종료 및 `AhnLab Safe Transaction` 자가보호 탐지·안내 완결), **모바일 `v1.0.153 (153)`**, **`3대 모드 전환기 v1.6.1`**
 - **노션 QA 상태**: `[1귀신]` 발견 버그 실시간 수정 및 `[재테스트 대기]` 전환 완료
 
 ---
 
 ## 🚀 완료 내역 (2026-12-01)
+
+### 0-0C. 귀신비서 은행·관공서 보안프로그램(`INISAFE CrossWeb EX Client` 등) 트레이·백그라운드 미종료 및 자가보호(`AhnLab Safe Transaction`) 탐지 근본 해결 (`Z-Core v2.15.9`)
+- **표준 권한 프로세스 경로 조회(`QueryFullProcessImageNameW`) & 보안 벤더 폴더 매칭 (`plugin_ghosti_care_suite.py`, `security_services_whitelist.json`)**: 관리자(`High IL`) 권한으로 떠 있는 `INISAFE CrossWeb EX Client Tray`(`CWEXClient.exe` 등) 및 `AhnLab Safe Transaction`(`StSess.exe`/`StSess32.exe`)에서 `psutil` `exe` 경로가 비어 누락되던 문제를 `OpenProcess(0x1000) + QueryFullProcessImageNameW` 및 보안사 설치 경로 매칭으로 100% 포착.
+- **최고권한 헬퍼 트레이 동반 종료 + `WM_CLOSE` 트레이 아이콘 회수 + SCM 자동 복구(`sc failure`) 차단**: 서비스만 중지되고 관리자 권한 트레이 프로세스가 살아남거나 SCM `FailureActions`로 되살아나던 결함을 `WM_CLOSE(0x0010)` 선행 전송(트레이 아이콘 자진 제거) + 승격 헬퍼 Zero-Trust `bridgePids` 종료 + `sc failure reset= 0 actions= ""`로 근본 차단하고, `AhnLab Safe Transaction` 등 커널 자가보호 상주 사유 안내를 명확화(`monsterChatRouter.ts`).
 
 ### 0-0B. 귀신비서 카카오톡 파일 보내기(`카톡 보내기` · `카톡 나에게 보내기`) 실물 파일 복사 및 어순 무관 발화 분기 근본 해결 (`Z-Core v2.14.89`)
 - **Windows 탐색기 Ctrl+C 5종 표준 클립보드 포맷 완벽 구현 (`seq_paste_daemon.py`, `plugin_senstalk.py`, `merlin_z_core_daemon.py`)**: 원시 `CF_HDROP` 단일 포맷만 넣거나 `나` 친구 검색 시 복수 매칭 180초 대기·클립보드 소거가 발생하던 문제를 해결하기 위해 `CF_HDROP` + `Shell IDList Array(CIDA)` + `Preferred DropEffect` + `FileNameW` + `FileName` 및 워커 스레드 `SetThreadDesktop` 연결을 적용하고, `'나'` 발송 시 타인 창 오매칭·친구 검색 블로킹을 원천 차단(`quickSingleFile`).
