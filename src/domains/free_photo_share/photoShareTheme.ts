@@ -10,6 +10,7 @@ export interface PhotoShareTheme {
   createBtnPlusBadge: string;
   activeTab: string;
   mobileActivePill: string;
+  headerBadge: string;
 }
 
 export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
@@ -24,6 +25,7 @@ export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
     createBtnPlusBadge: 'bg-teal-50 text-teal-700 border border-teal-200',
     activeTab: 'bg-white text-teal-700 border-[1.5px] border-teal-500 font-extrabold shadow-2xs',
     mobileActivePill: 'bg-white border-[1.5px] border-teal-500 text-teal-700 font-extrabold',
+    headerBadge: 'bg-teal-50 border-teal-200 text-teal-800',
   },
   club: {
     id: 'club',
@@ -36,6 +38,7 @@ export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
     createBtnPlusBadge: 'bg-blue-50 text-blue-700 border border-blue-200',
     activeTab: 'bg-white text-blue-700 border-[1.5px] border-blue-500 font-extrabold shadow-2xs',
     mobileActivePill: 'bg-white border-[1.5px] border-blue-500 text-blue-700 font-extrabold',
+    headerBadge: 'bg-blue-50 border-blue-200 text-blue-800',
   },
   student: {
     id: 'student',
@@ -48,6 +51,7 @@ export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
     createBtnPlusBadge: 'bg-violet-50 text-violet-700 border border-violet-200',
     activeTab: 'bg-white text-violet-700 border-[1.5px] border-violet-500 font-extrabold shadow-2xs',
     mobileActivePill: 'bg-white border-[1.5px] border-violet-500 text-violet-700 font-extrabold',
+    headerBadge: 'bg-violet-50 border-violet-200 text-violet-800',
   },
 };
 

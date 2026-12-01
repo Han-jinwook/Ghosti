@@ -29,6 +29,7 @@ import { GhostSecretaryFirstGuard } from '../../components/GhostSecretaryFirstGu
 import { useDashboardNavStore } from '../shared/dashboardNavState';
 import { SampleSharedRoomExperienceCard } from '../free_photo_share/SampleSharedRoomExperienceCard';
 import { useCustomFamilyRoomSlots } from '../free_photo_share/customFamilyRoomSlots';
+import { getPhotoShareTheme } from '../free_photo_share/photoShareTheme';
 import {
   evaluateSharedPhotoDeletePermission,
   readHostRetainsHidePermission,
@@ -304,22 +305,24 @@ export const GhostSearchPane: React.FC<{
                               : activeLoungeType === 'family'
                               ? (() => {
                                   const label = getFamilyRoomDisplayName(activeFamilyRoom);
+                                  if (label === '우리집') return '가족 사진방';
                                   return label.endsWith('방') ? label : `${label} 가족 사진방`;
                                 })()
                               : activeLoungeType === 'club'
-                              ? '동호회 · 모임 사진방'
+                              ? '모임 · 동호회 사진방'
                               : '동창회 사진방'}
                           </h1>
                           {activeLoungeType !== 'personal' && (
-                            <span className="px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[12px] font-bold">
+                            <span
+                              className={`px-2.5 py-1 rounded-md border text-[12px] font-bold ${
+                                getPhotoShareTheme(activeLoungeType).headerBadge
+                              }`}
+                            >
                               {activeLoungeType === 'family'
-                                ? `${(() => {
-                                    const label = getFamilyRoomDisplayName(activeFamilyRoom);
-                                    return label.endsWith('방') ? label.replace(/방$/, '') : `${label} 가족`;
-                                  })()} 전용 공간 · 평생 무료`
+                                ? '인원·장수 무제한, 모든 가족, 평생 0원'
                                 : activeLoungeType === 'club'
-                                ? '동호회·모임 전용 공간 · 평생 무료'
-                                : '동창회 전용 공간 · 평생 무료'}
+                                ? '인원·장수 무제한, 모든 모임·동호회, 평생 0원'
+                                : '인원·장수 무제한, 모든 동창회, 평생 0원'}
                             </span>
                           )}
                         </div>
@@ -327,10 +330,10 @@ export const GhostSearchPane: React.FC<{
                           {activeLoungeType === 'personal'
                             ? '파일 이름 몰라도 열지 않고 1초 소환 — 사진, 동영상 장면, 문서 본문까지 바로 찾아줍니다.'
                             : activeLoungeType === 'family'
-                            ? '흩어져 있는 나와 가족 사진을 자동으로 모아 추천해 드리고, 내가 확인하면 겹치는 중복 없이 고화질 원본만 공유하며 인물·장소·날짜로 1초 만에 찾습니다.'
+                            ? '카톡 기간 만료·화질 저하 없이, 흩어진 가족 사진을 얼굴별로 원본 그대로 모아두고 1초 만에 찾습니다.'
                             : activeLoungeType === 'club'
-                            ? '흩어져 있는 나와 우리 모임 사진을 자동으로 모아 추천해 드리고, 내가 확인하면 겹치는 중복 없이 고화질 원본만 공유하며 인물·장소·날짜로 1초 만에 찾습니다.'
-                            : '흩어져 있는 나와 동창들의 추억 사진을 자동으로 모아 추천해 드리고, 내가 확인하면 겹치는 중복 없이 고화질 원본만 공유하며 연도·이름·장소로 1초 만에 찾습니다.'}
+                            ? '카톡 기간 만료·화질 저하 없이, 흩어진 모임·동호회 사진을 얼굴별로 원본 그대로 모아두고 1초 만에 찾습니다.'
+                            : '카톡 기간 만료·화질 저하 없이, 흩어진 동창회 추억 사진을 얼굴별로 원본 그대로 모아두고 연도·이름으로 1초 만에 찾습니다.'}
                         </p>
                       </div>
                     </div>
