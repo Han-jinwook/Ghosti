@@ -1001,8 +1001,8 @@ def build_ui2_search_window(
     outer = tk.Frame(win, bg="#0B1120", highlightbackground="#38BDF8", highlightthickness=2, padx=8, pady=6)
     outer.pack(fill="both", expand=True)
 
-    # 1단 헤더: 👻귀신검색창 + 라이브 검색창 + 우측 [🏷️[2]파일라벨러][⤢ 크게(갤러리) / ⤡ 작게][🔊][✕]
-    hdr = tk.Frame(outer, bg="#0F172A", highlightbackground="#14B8A6", highlightthickness=1, padx=6, pady=4)
+    # 1단 헤더: 귀신검색창 + 넓은 라이브 검색창 + 우측 [⤢ 크게 / ⤡ 작게][🔊][✕]
+    hdr = tk.Frame(outer, bg="#0F172A", highlightbackground="#1E3A4C", highlightthickness=1, padx=6, pady=4)
     hdr.pack(fill="x", pady=(0, 4))
 
     if ghost_symbol_photo is not None:
@@ -1012,29 +1012,29 @@ def build_ui2_search_window(
 
     title_badge = tk.Label(
         hdr,
-        text="👻귀신검색창",
-        fg="#0B1120",
-        bg="#2DD4BF",
-        padx=5,
-        pady=1,
+        text="귀신검색창",
+        fg="#5EEAD4",
+        bg="#134E4A",
+        padx=6,
+        pady=2,
         font=("Malgun Gothic", 8, "bold"),
         cursor="fleur",
     )
     title_badge.pack(side="left", padx=(0, 6))
 
-    # [Tkinter 레이아웃 철칙]: 우측 고정 버튼들(✕, 🔊, ⤢크게, 🏷️파일라벨러)을 먼저 side="right"로 pack한 뒤
-    # 검색 입력창(s_entry)을 마지막에 expand=True로 pack해야 520px 슬림 창(및 125~150% 배율)에서도 버튼 글자가 단 1px도 잘리지 않습니다!
+    # [Tkinter 레이아웃 철칙]: 우측 최소 제어 버튼(✕, 🔊, ⤢ 크게)만 pack한 뒤
+    # 검색 입력창(s_entry)을 마지막에 expand=True로 pack하여 520px 창에서도 넓은 검색 폭을 확보합니다.
     close_btn = tk.Label(
         hdr,
         text="✕",
         fg="#94A3B8",
         bg="#1E293B",
-        padx=5,
-        pady=1,
+        padx=6,
+        pady=2,
         font=("Malgun Gothic", 8, "bold"),
         cursor="hand2",
     )
-    close_btn.pack(side="right", padx=(2, 0))
+    close_btn.pack(side="right", padx=(3, 0))
     close_btn.bind("<Button-1>", lambda _e: close_win())
 
     cur_sound = bool(get_superpower_settings().get("sound_enabled", True))
@@ -1043,12 +1043,12 @@ def build_ui2_search_window(
         text="🔊" if cur_sound else "🔇",
         fg="#5EEAD4" if cur_sound else "#64748B",
         bg="#1E293B",
-        padx=4,
-        pady=1,
+        padx=5,
+        pady=2,
         font=("Malgun Gothic", 8, "bold"),
         cursor="hand2",
     )
-    mute_btn.pack(side="right", padx=(2, 0))
+    mute_btn.pack(side="right", padx=(3, 0))
 
     def _toggle_snd(_e=None):
         nxt = not bool(get_superpower_settings().get("sound_enabled", True))
@@ -1059,54 +1059,53 @@ def build_ui2_search_window(
 
     toggle_mode_btn = tk.Label(
         hdr,
-        text="⤡ 작게" if st_state["mode"] == "large" else "⤢ 크게(갤러리)",
-        fg="#0B1120" if st_state["mode"] == "large" else "#5EEAD4",
+        text="⤡ 작게" if st_state["mode"] == "large" else "⤢ 크게",
+        fg="#0B1120" if st_state["mode"] == "large" else "#CBD5E1",
         bg="#2DD4BF" if st_state["mode"] == "large" else "#1E293B",
-        padx=6,
-        pady=1,
+        padx=7,
+        pady=2,
         font=("Malgun Gothic", 8, "bold"),
         cursor="hand2",
     )
-    toggle_mode_btn.pack(side="right", padx=(2, 0))
+    toggle_mode_btn.pack(side="right", padx=(4, 0))
     toggle_mode_btn.bind("<Button-1>", lambda _e: _toggle_window_mode())
-
-    lbl_quick_btn = tk.Label(
-        hdr,
-        text="🏷️ 이 파일 귀신라벨링🔒",
-        fg="#0B1120",
-        bg="#5EEAD4",
-        padx=5,
-        pady=1,
-        font=("Malgun Gothic", 8, "bold"),
-        cursor="hand2",
-    )
-    lbl_quick_btn.pack(side="right", padx=(4, 2))
-
-    def _on_hdr_labeler(_e=None) -> None:
-        sel_fp = ""
-        if st_state["items"]:
-            cur_r = st_state["items"][min(st_state["sel_idx"], len(st_state["items"]) - 1)]
-            sel_fp = str(cur_r.get("file_path") or cur_r.get("img_path") or "").strip()
-        if not sel_fp or not os.path.exists(sel_fp):
-            toast_queue.put(("🏷️ 먼저 목록에서 실제 파일을 하나 선택해 주세요.", 2200))
-            return
-        close_win()
-        clicked_superpower_queue.put(("labeler", sel_fp))
-
-    lbl_quick_btn.bind("<Button-1>", _on_hdr_labeler)
 
     s_entry = tk.Entry(
         hdr,
-        width=6,
+        width=18,
         fg="#F8FAFC",
         bg="#1E293B",
         insertbackground="#5EEAD4",
         relief="flat",
         font=("Malgun Gothic", 9),
     )
-    s_entry.pack(side="left", fill="x", expand=True, padx=(0, 4))
+    s_entry.pack(side="left", fill="x", expand=True, padx=(0, 4), ipady=2)
     if init_query:
         s_entry.insert(0, init_query)
+
+    # IME 조합을 전혀 방해하지 않는 오버레이 플레이스홀더
+    search_placeholder = tk.Label(
+        hdr,
+        text="파일명 · 내용 · 사진 설명으로 검색...",
+        fg="#64748B",
+        bg="#1E293B",
+        font=("Malgun Gothic", 8),
+        cursor="xterm",
+    )
+    search_placeholder.bind("<Button-1>", lambda _e: s_entry.focus_set())
+
+    def _sync_search_placeholder(cur_txt: str | None = None) -> None:
+        try:
+            txt_v = s_entry.get() if cur_txt is None else cur_txt
+            if str(txt_v or "").strip():
+                search_placeholder.place_forget()
+            else:
+                search_placeholder.place(in_=s_entry, relx=0.0, rely=0.5, anchor="w", x=4)
+        except Exception:
+            pass
+
+    s_entry.bind("<KeyPress>", lambda _e: search_placeholder.place_forget(), add="+")
+    _sync_search_placeholder(init_query)
 
     # [유저 키보드 한/영 상태 100% 동기화]:
     # Windows는 Tkinter 새 창에 기본 영문 IME(0)를 할당하므로, 소환 직전 활성 창(또는 마지막 설정)의
@@ -1252,19 +1251,19 @@ def build_ui2_search_window(
             pass
         return base_txt
 
-    # 2단 필터 바: [전체] [📄문서] [🖼️사진] [🎬영상] + 우측 안내
+    # 2단 필터 바: [전체] [문서] [사진] [영상] + 우측 검색 결과 카운트 (무료/체험 문구 미노출)
     fbar = tk.Frame(outer, bg="#0B1120")
     fbar.pack(fill="x", pady=(0, 3))
 
     filter_btns: dict[str, tk.Label] = {}
-    for f_key, f_txt in (("all", "전체"), ("doc", "📄문서"), ("image", "🖼️사진"), ("video", "🎬영상")):
+    for f_key, f_txt in (("all", "전체"), ("doc", "문서"), ("image", "사진"), ("video", "영상")):
         fb = tk.Label(
             fbar,
             text=f_txt,
             fg="#E2E8F0",
             bg="#1E293B",
-            padx=6,
-            pady=1,
+            padx=8,
+            pady=2,
             font=("Malgun Gothic", 8, "bold"),
             cursor="hand2",
         )
@@ -1273,20 +1272,13 @@ def build_ui2_search_window(
         filter_btns[f_key] = fb
 
     def _resolve_ui2_trial_text(stage_name: str = "small") -> str:
-        if callable(get_trial_badge_summary):
-            try:
-                ts = get_trial_badge_summary() or {}
-                hint = str(ts.get("ui2_hint") or "").strip()
-                if hint:
-                    return hint
-            except Exception:
-                pass
-        return "✨ 자율크기 검색 평생 0원"
+        # [2026-12-01 멀린님 확정]: 무료/체험 안내는 웹 화면에서 설명하므로 귀신검색창에서는 비노출
+        return ""
 
     trial_lbl = tk.Label(
         fbar,
-        text=_resolve_ui2_trial_text(st_state["stage"]),
-        fg="#FDE047",
+        text="",
+        fg="#94A3B8",
         bg="#0B1120",
         font=("Malgun Gothic", 8, "bold"),
     )
@@ -1851,42 +1843,42 @@ def build_ui2_search_window(
             _local_names_cache["names"] = _new_names
             local_file_names_low = _new_names
 
-        _CLIP_FNAME_RE = re.compile(
-            r"^[^\r\n\\/:*?\"<>|]{1,180}\.(?:jpg|jpeg|jfif|png|webp|gif|bmp|heic|heif|mp4|mov|avi|mkv|wmv|pdf|docx?|xlsx?|pptx?|hwpx?|txt|csv)$",
-            re.IGNORECASE,
-        )
-        seen_clip_texts: set[str] = set()
-        for rec in reversed(global_ai_history):
-            fp_hist = str(rec.get("file_path") or "").strip()
-            if fp_hist:
-                fp_low = fp_hist.lower()
-                if fp_low in seen_fpaths:
-                    continue
-                if not _fast_ui2_file_exists(fp_hist):
-                    continue
-                seen_fpaths.add(fp_low)
-                pool.append(rec)
-                continue
-            # [가짜 JPG 파일 오인 및 클립보드 텍스트 중복 노출 원천 차단]:
-            # 귀신라벨링 등으로 복사한 파일명 문자열('260525_193256_공원길_가로수.jpg')이
-            # file_path 없는 텍스트 기록으로 여러 번 중복 쌓여 실제 사진 파일처럼 보이던 버그 근본 교정!
-            raw_clip_t = str(rec.get("text") or "").strip()
-            if not raw_clip_t:
-                continue
-            norm_clip_t = re.sub(r"\s+", " ", raw_clip_t).lower()
-            if norm_clip_t in seen_clip_texts:
-                continue
-            seen_clip_texts.add(norm_clip_t)
-            if rec.get("kind", "text") == "text" and _CLIP_FNAME_RE.match(raw_clip_t):
-                # 내 PC 실제 파일 목록에 같은 이름의 파일이 있으면 가짜 텍스트 대신 실제 파일(미리보기 포함)만 표시
-                if raw_clip_t.lower() in local_file_names_low:
-                    continue
-                labeled_rec = dict(rec)
-                labeled_rec["text"] = f"[📋 복사한 이름] {raw_clip_t}"
-                labeled_rec["_is_copied_filename_text"] = True
-                pool.append(labeled_rec)
-                continue
-            pool.append(rec)
+        # [GHOSTKEY_PAUSED · 2026-12-01 멀린님 확정]:
+        # 클립보드 복사 기록은 귀신키(GhostKey) 전용 기능이며 현재 귀신키 중단 상태이므로
+        # 본체 귀신검색창 초기 목록에서 클립보드 텍스트·캡처 기록 노출을 주석 숨김 처리합니다.
+        # (추후 귀신키 재개 시 아래 주석을 해제하면 기존 클립보드 통합 히스토리가 즉시 복원됩니다.)
+        # _CLIP_FNAME_RE = re.compile(
+        #     r"^[^\r\n\\/:*?\"<>|]{1,180}\.(?:jpg|jpeg|jfif|png|webp|gif|bmp|heic|heif|mp4|mov|avi|mkv|wmv|pdf|docx?|xlsx?|pptx?|hwpx?|txt|csv)$",
+        #     re.IGNORECASE,
+        # )
+        # seen_clip_texts: set[str] = set()
+        # for rec in reversed(global_ai_history):
+        #     fp_hist = str(rec.get("file_path") or "").strip()
+        #     if fp_hist:
+        #         fp_low = fp_hist.lower()
+        #         if fp_low in seen_fpaths:
+        #             continue
+        #         if not _fast_ui2_file_exists(fp_hist):
+        #             continue
+        #         seen_fpaths.add(fp_low)
+        #         pool.append(rec)
+        #         continue
+        #     raw_clip_t = str(rec.get("text") or "").strip()
+        #     if not raw_clip_t:
+        #         continue
+        #     norm_clip_t = re.sub(r"\s+", " ", raw_clip_t).lower()
+        #     if norm_clip_t in seen_clip_texts:
+        #         continue
+        #     seen_clip_texts.add(norm_clip_t)
+        #     if rec.get("kind", "text") == "text" and _CLIP_FNAME_RE.match(raw_clip_t):
+        #         if raw_clip_t.lower() in local_file_names_low:
+        #             continue
+        #         labeled_rec = dict(rec)
+        #         labeled_rec["text"] = f"[📋 복사한 이름] {raw_clip_t}"
+        #         labeled_rec["_is_copied_filename_text"] = True
+        #         pool.append(labeled_rec)
+        #         continue
+        #     pool.append(rec)
 
         # [봉인 존중 연동] 사용자가 더블클릭·우클릭으로 직접 압축을 푼 직후 등록된 문서·본문 스니펫 0.05초 즉시 편입 (30초 존재 캐시로 UI I/O 블로킹 0%)
         try:
@@ -2147,10 +2139,11 @@ def build_ui2_search_window(
         cur_h = st_state.get("custom_h")
         is_lg_mode = st_state["mode"] == "large"
         toggle_mode_btn.config(
-            text="⤡ 작게" if is_lg_mode else "⤢ 크게(갤러리)",
-            fg="#0B1120" if is_lg_mode else "#5EEAD4",
+            text="⤡ 작게" if is_lg_mode else "⤢ 크게",
+            fg="#0B1120" if is_lg_mode else "#CBD5E1",
             bg="#2DD4BF" if is_lg_mode else "#1E293B",
         )
+        _sync_search_placeholder(q)
 
         max_cnt = 5 if st_now == "small" else (8 if st_now == "medium" else 10)
         snip_len = 34 if st_now == "small" else (46 if st_now == "medium" else 32)
@@ -2158,20 +2151,20 @@ def build_ui2_search_window(
         if not q:
             candidates = pool[:max_cnt]
             trial_lbl.config(
-                text=_resolve_ui2_trial_text(st_now),
-                fg="#FDE047",
+                text="",
+                fg="#94A3B8",
             )
         elif matched:
             candidates = [m[1] for m in matched[:max_cnt]]
             trial_lbl.config(
-                text=f"🔍 '{q[:8]}' {len(matched)}건" + (" · 우측 상세미리보기" if st_now == "medium" else ""),
+                text=f"'{q[:8]}' {len(matched)}건" + (" · 상세미리보기" if st_now == "medium" else ""),
                 fg="#5EEAD4",
             )
         else:
             # [무관한 파일 오노출 원천 차단]: 검색어(q)와 일치하는 파일이 0건일 때 최근 파일 목록(pool[:max_cnt])을
             # 검색 결과처럼 억지로 띄우지 않고, 깔끔한 '일치 결과 없음' 빈 상태를 표시합니다.
             candidates = []
-            trial_lbl.config(text=f"🔍 '{q[:10]}' 일치하는 파일 없음", fg="#FBBF24")
+            trial_lbl.config(text=f"'{q[:10]}' 일치하는 파일 없음", fg="#FBBF24")
 
         # ⏳ [내 PC 파일·사진·문서 정리 미완료(1~99%) 시 1줄 슬림 진행 바 (100% 완료 시 높이 0px 완전 숨김)]:
         idx_prog = get_indexing_progress_banner() if callable(get_indexing_progress_banner) else None
@@ -2241,37 +2234,38 @@ def build_ui2_search_window(
 
                 btn_no = tk.Label(
                     ext_bar,
-                    text="제외(다시 묻지 않음)",
+                    text="제외",
                     fg="#CBD5E1",
                     bg="#1E293B",
-                    padx=6,
+                    padx=8,
                     pady=1,
                     font=("Malgun Gothic", 8, "bold"),
                     cursor="hand2",
                 )
-                btn_no.pack(side="right", padx=(3, 0))
+                btn_no.pack(side="right", padx=(4, 0))
                 btn_no.bind("<Button-1>", lambda _e: _on_ext_decide("excluded"))
 
                 btn_yes = tk.Label(
                     ext_bar,
-                    text="검색에 포함",
+                    text="포함",
                     fg="#0B1120",
                     bg="#2DD4BF",
-                    padx=6,
+                    padx=8,
                     pady=1,
                     font=("Malgun Gothic", 8, "bold"),
                     cursor="hand2",
                 )
-                btn_yes.pack(side="right", padx=(4, 0))
+                btn_yes.pack(side="right", padx=(6, 0))
                 btn_yes.bind("<Button-1>", lambda _e: _on_ext_decide("included"))
 
                 tk.Label(
                     ext_bar,
-                    text=f"🔌 외장({ext_drv} · 약 {ext_files}건)도 검색할까요? (약 {ext_min}분 · 완료 전 탈착 금지)",
+                    text=f"외장 {ext_drv} (약 {ext_files:,}건 · 약 {ext_min}분) 검색에 포함할까요?",
                     fg="#5EEAD4",
                     bg="#132A2E",
                     font=("Malgun Gothic", 8, "bold"),
-                ).pack(side="left")
+                    anchor="w",
+                ).pack(side="left", fill="x", expand=True)
 
         # 👻 [글자 많은 영상 감지 메시지]: 노출된 영상 중 화면 글자(OCR)가 있거나 영상 필터일 때 1줄 팁 표시!
         rich_ocr_vid = next(
@@ -2383,9 +2377,9 @@ def build_ui2_search_window(
             row_fp_early = str(rec.get("img_path") or rec.get("file_path") or "").strip()
             is_arch_row = bool(row_fp_early and row_fp_early.lower().endswith(_UI2_ARCHIVE_EXTS))
             icon_ch = (
-                "📦"
+                "ZIP"
                 if is_arch_row
-                else ("🖼️" if kind == "image" else ("🎬" if kind == "video" else ("📄" if kind == "doc" else "📋")))
+                else ("사진" if kind == "image" else ("영상" if kind == "video" else "문서"))
             )
             rel_t = format_rel_time(rec.get("ts", time.time()))
             raw_txt = rec.get("text", "")
@@ -2394,12 +2388,24 @@ def build_ui2_search_window(
 
             num_l = tk.Label(
                 card,
-                text=f"[{idx_c + 1}] {icon_ch}",
+                text=f"[{idx_c + 1}]",
                 fg="#5EEAD4" if is_sel else "#94A3B8",
                 bg=c_bg,
                 font=("Malgun Gothic", 8, "bold"),
             )
-            num_l.pack(side="left", padx=(0, 5))
+            num_l.pack(side="left", padx=(0, 3))
+
+            kind_tag_fg = "#38BDF8" if kind == "image" else ("#C084FC" if kind == "video" else ("#FBBF24" if is_arch_row else "#94A3B8"))
+            kind_l = tk.Label(
+                card,
+                text=icon_ch,
+                fg=kind_tag_fg,
+                bg="#1E293B" if not is_sel else "#0F172A",
+                padx=4,
+                pady=0,
+                font=("Malgun Gothic", 7, "bold"),
+            )
+            kind_l.pack(side="left", padx=(0, 6))
 
             if st_now != "medium" and kind in ("image", "video") and Image is not None and ImageTk is not None:
                 try:
@@ -2440,15 +2446,17 @@ def build_ui2_search_window(
             if row_fp:
                 lbl_row_b = tk.Label(
                     card,
-                    text="🏷️귀신라벨링🔒",
-                    fg="#0B1120",
-                    bg="#5EEAD4",
-                    padx=4,
+                    text="라벨링 🔒",
+                    fg="#5EEAD4",
+                    bg="#1E293B",
+                    highlightbackground="#334155",
+                    highlightthickness=1,
+                    padx=6,
                     pady=1,
                     font=("Malgun Gothic", 8, "bold"),
                     cursor="hand2",
                 )
-                lbl_row_b.pack(side="right", padx=(3, 0))
+                lbl_row_b.pack(side="right", padx=(4, 0))
                 lbl_row_b.bind(
                     "<Button-1>",
                     lambda _e, fp=row_fp: (close_win(), clicked_superpower_queue.put(("labeler", fp))),
@@ -2458,10 +2466,12 @@ def build_ui2_search_window(
                 img_ref_p = row_fp
                 ocr_b = tk.Label(
                     card,
-                    text="📝OCR",
+                    text="OCR 🔒",
                     fg="#FDE047",
-                    bg="#0B1120",
-                    padx=4,
+                    bg="#1E293B",
+                    highlightbackground="#475569",
+                    highlightthickness=1,
+                    padx=6,
                     pady=1,
                     font=("Malgun Gothic", 8, "bold"),
                     cursor="hand2",
@@ -2529,7 +2539,7 @@ def build_ui2_search_window(
                 else:
                     _copy_item_to_clipboard(text_val=r.get("text", ""), file_path="")
 
-            for w_it in (card, num_l, body_l, time_l):
+            for w_it in (card, num_l, kind_l, body_l, time_l):
                 w_it.bind("<Button-1>", _on_pick)
                 w_it.bind("<Double-Button-1>", _on_dbl_pick)
 
@@ -2923,6 +2933,7 @@ def build_ui2_search_window(
         ):
             return
         cur_q = _get_live_entry_query()
+        _sync_search_placeholder(cur_q)
         if cur_q == last_typed_q[0]:
             return
         _schedule_query_render(cur_q)
