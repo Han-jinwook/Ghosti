@@ -2970,7 +2970,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               }}
               placeholder={isMicListening ? '듣고 있습니다...' : currentRollingPlaceholder}
               style={{ height: 38, minHeight: 38, maxHeight: 38 }}
-              className="flex-1 min-w-0 h-[38px] min-h-[38px] max-h-[38px] px-3 py-0 m-0 box-border appearance-none rounded-xl bg-white/[0.11] border border-teal-400/35 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-[36px] text-white placeholder:text-slate-300 transition-colors"
+              className="flex-1 min-w-0 h-[38px] min-h-[38px] max-h-[38px] px-3 py-0 m-0 box-border appearance-none rounded-xl bg-white/[0.11] border border-teal-400/35 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-[36px] text-white placeholder:text-[11px] placeholder:text-slate-300 transition-colors"
             />
           ) : (
             <textarea
@@ -2987,7 +2987,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 }
               }}
               placeholder={`예) ${currentRollingPlaceholder}`}
-              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/[0.11] border border-teal-400/35 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-snug text-white placeholder:text-slate-300 resize-none transition-colors shadow-[0_6px_20px_-8px_rgba(45,212,191,0.22)]"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/[0.11] border border-teal-400/35 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-snug text-white placeholder:text-[11px] placeholder:text-slate-300 resize-none transition-colors shadow-[0_6px_20px_-8px_rgba(45,212,191,0.22)]"
             />
           )}
           {isMobileOrStore && (
