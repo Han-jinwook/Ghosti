@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.14.80"
+CORE_VERSION = "2.14.81"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1951,19 +1951,56 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             update_dir = Path(tempfile.gettempdir()) / "merlin_zcore_silent_update"
             update_dir.mkdir(parents=True, exist_ok=True)
             zip_path = update_dir / "Merlin_Z_Core_latest.zip"
+            part_path = update_dir / "Merlin_Z_Core_latest.zip.part"
 
             sep = "&" if "?" in download_url else "?"
-            bust_url = f"{download_url}{sep}v={target_version}&ts={int(time.time())}"
-            req = urllib.request.Request(
-                bust_url,
-                headers={
-                    "User-Agent": f"Merlin_Z_Core_Updater/{CORE_VERSION}",
-                    "Cache-Control": "no-cache",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=90) as resp:
-                zip_bytes = resp.read()
-            zip_path.write_bytes(zip_bytes)
+            downloaded_ok = False
+            for dl_attempt in range(2):
+                if dl_attempt > 0:
+                    time.sleep(2.5)
+                bust_url = f"{download_url}{sep}v={target_version}&ts={int(time.time())}"
+                req = urllib.request.Request(
+                    bust_url,
+                    headers={
+                        "User-Agent": f"Merlin_Z_Core_Updater/{CORE_VERSION}",
+                        "Cache-Control": "no-cache",
+                    },
+                )
+                try:
+                    if part_path.exists():
+                        part_path.unlink(missing_ok=True)
+                    dl_started_mono = time.monotonic()
+                    bytes_written = 0
+                    expected_len = 0
+                    with urllib.request.urlopen(req, timeout=180) as resp:
+                        try:
+                            expected_len = int(resp.headers.get("Content-Length") or 0)
+                        except Exception:
+                            expected_len = 0
+                        with part_path.open("wb") as out_fp:
+                            while True:
+                                if (time.monotonic() - dl_started_mono) > 180.0:
+                                    raise TimeoutError("ZCORE_ZIP_STREAM_TIMEOUT_180S")
+                                chunk = resp.read(262144)  # 256KB 스트리밍 청크 기록 (RAM 71MB 피크 제거)
+                                if not chunk:
+                                    break
+                                out_fp.write(chunk)
+                                bytes_written += len(chunk)
+                    if expected_len > 0 and bytes_written != expected_len:
+                        raise IOError(f"INCOMPLETE_ZIP_DOWNLOAD:{bytes_written}/{expected_len}")
+                    if bytes_written < 1024 or not zipfile.is_zipfile(part_path):
+                        raise IOError("INVALID_ZIP_PAYLOAD")
+                    os.replace(part_path, zip_path)
+                    downloaded_ok = True
+                    break
+                except Exception:
+                    try:
+                        part_path.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+            if not downloaded_ok:
+                _SELF_UPDATE_IN_PROGRESS = False
+                return
 
             import shutil as _shutil_u
 
@@ -2192,24 +2229,32 @@ def _spawn_detached_zcore_replacement(
             return False
         try:
             task_tr = f'"{launch_exe}" --replace'
+            base_create_cmd = [
+                "schtasks",
+                "/Create",
+                "/TN",
+                "MerlinZCoreHandover",
+                "/TR",
+                task_tr,
+                "/SC",
+                "ONCE",
+                "/ST",
+                "00:00",
+            ]
+            # 1순위: /IT(Interactive Session 1) 우선 적용으로 트레이 아이콘 가시성 100% 보장
             c_res = subprocess.run(
-                [
-                    "schtasks",
-                    "/Create",
-                    "/TN",
-                    "MerlinZCoreHandover",
-                    "/TR",
-                    task_tr,
-                    "/SC",
-                    "ONCE",
-                    "/ST",
-                    "00:00",
-                    "/F",
-                ],
+                [*base_create_cmd, "/IT", "/F"],
                 capture_output=True,
                 timeout=5,
                 creationflags=_CREATE_NO_WINDOW,
             )
+            if c_res.returncode != 0:
+                c_res = subprocess.run(
+                    [*base_create_cmd, "/F"],
+                    capture_output=True,
+                    timeout=5,
+                    creationflags=_CREATE_NO_WINDOW,
+                )
             if c_res.returncode == 0:
                 r_res = subprocess.run(
                     ["schtasks", "/Run", "/TN", "MerlinZCoreHandover"],
