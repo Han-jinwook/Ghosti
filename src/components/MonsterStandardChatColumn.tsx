@@ -1004,12 +1004,14 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         if (names[0]) {
           const joinedNames = names.join('·');
           pushOnce('secretary_passport_done_', {
-            text: `가족 얼굴 인식키(${joinedNames}) 등록이 완료되었습니다. 이제 귀신검색창에서 "${names[0]}" 이름으로 바로 찾아보실 수 있습니다.`,
+            text: `가족 얼굴 인식키(${joinedNames}) 등록이 완료되었습니다. 왼쪽 등록 목록에서 바로 확인하실 수 있고, 귀신검색창에서 "${names[0]}" 이름으로 사진을 바로 찾아보실 수 있습니다.`,
+            followUpSuggestions: [PASSPORT_CHIP_VIEW_FAMILY],
           });
         } else if ((detail.mergedCount || 0) > 0) {
           const targetLabel = mergedNames[0] ? `${mergedNames[0]}님 ` : '';
           pushOnce('secretary_passport_done_', {
-            text: `선글라스·모자 등으로 따로 떴던 사진을 ${targetLabel}원래 얼굴 인식키에 하나로 합쳐 두었습니다. [내 프로필 ➔ 얼굴 인식키]에서도 바로 확인하실 수 있어요.`,
+            text: `선글라스·모자 등으로 따로 떴던 사진을 ${targetLabel}원래 얼굴 인식키에 하나로 합쳐 두었습니다. 왼쪽 등록 목록이나 [내 프로필 ➔ 얼굴 인식키]에서 바로 확인하실 수 있어요.`,
+            followUpSuggestions: [PASSPORT_CHIP_VIEW_FAMILY],
           });
         } else if ((detail.dismissedCount || 0) > 0 && (detail.registered || 0) === 0) {
           pushOnce('secretary_passport_done_', {

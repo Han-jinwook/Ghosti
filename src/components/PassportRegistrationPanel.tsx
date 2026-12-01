@@ -314,7 +314,10 @@ export const PassportRegistrationPanel: React.FC = () => {
         setNames({});
         setMergeTargets({});
         setRegTick((n) => n + 1);
-        setInlineNotice('✅ 가족 얼굴 인식키 등록이 완료되었어요! 아래 목록에서 등록된 사진을 바로 확인하실 수 있어요.');
+        setInlineNotice('✅ 가족 얼굴 인식키 등록이 완료되었어요! 바로 아래 목록에서 등록된 사진을 확인하실 수 있어요.');
+        requestAnimationFrame(() => {
+          sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
       } else {
         close(false);
       }
@@ -377,6 +380,18 @@ export const PassportRegistrationPanel: React.FC = () => {
           >
             👨‍👩‍👧 가족 얼굴 인식키{confirmedFamilyViews.length > 0 ? ` (${confirmedFamilyViews.length}명)` : ''}
           </button>
+        </div>
+      )}
+
+      {inlineNotice && (
+        <div
+          className={`px-3 py-2 rounded-lg text-[12px] font-medium break-keep border ${
+            inlineNotice.startsWith('⚠️')
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-teal-50 border-teal-200 text-teal-900'
+          }`}
+        >
+          {inlineNotice}
         </div>
       )}
 
@@ -458,11 +473,28 @@ export const PassportRegistrationPanel: React.FC = () => {
                 className="p-3 rounded-lg bg-white border border-slate-200 flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[13px] font-bold text-slate-900">{fam.name}</span>
                     <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-medium text-slate-600">
-                      인식키 {fam.cuts.length}장 · 사진 {fam.matchedPhotoCount}장 연결됨
+                      인식키 {fam.cuts.length}장 · 귀신검색 매칭 사진 {fam.matchedPhotoCount}장
                     </span>
+                    {fam.matchedPhotoCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const st = useSaySeeStore.getState();
+                          if (st.layout === 'mobile') {
+                            st.setMobileTab('search');
+                          } else {
+                            st.setDesktopTab('dashboard');
+                          }
+                          void st.runTextQuery(fam.name);
+                        }}
+                        className="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                      >
+                        🔍 검색 결과 보기
+                      </button>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -614,18 +646,6 @@ export const PassportRegistrationPanel: React.FC = () => {
           <span className="text-[11.5px] text-slate-500 break-keep">
             기존 사진을 지우시려면 우측 상단 <strong>[내 프로필 ➔ 얼굴 인식키]</strong>에서 휴지통 아이콘을 눌러 주세요.
           </span>
-        </div>
-      )}
-
-      {inlineNotice && (
-        <div
-          className={`px-3 py-2 rounded-lg text-[12px] font-medium break-keep border ${
-            inlineNotice.startsWith('⚠️')
-              ? 'bg-amber-50 border-amber-300 text-amber-900'
-              : 'bg-teal-50 border-teal-200 text-teal-900'
-          }`}
-        >
-          {inlineNotice}
         </div>
       )}
 
