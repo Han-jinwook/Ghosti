@@ -377,11 +377,11 @@ html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5
 }
 
 /* 5. 보더(Border) 웜 톤 보정 */
-html.theme-warm-light .border-white\/5,
-html.theme-warm-light .border-white\/10,
-html.theme-warm-light .border-white\/15,
-html.theme-warm-light .border-white\/20,
-html.theme-warm-light .border-white\/25 {
+html.theme-warm-light .border-white\/5:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light .border-white\/10:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light .border-white\/15:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light .border-white\/20:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light .border-white\/25:not([data-keep-dark="true"]):not([data-keep-dark="true"] *) {
   border-color: #E4E0D6 !important;
 }
 

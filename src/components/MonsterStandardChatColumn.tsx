@@ -2261,6 +2261,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
 
   return (
     <aside
+      data-keep-dark="true"
       style={{
         background: 'linear-gradient(165deg, #0b1324 0%, #0f1b33 48%, #0a1426 100%)',
       }}
