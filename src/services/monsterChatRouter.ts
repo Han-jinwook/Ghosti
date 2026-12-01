@@ -5353,7 +5353,9 @@ export async function processUnifiedMonsterChatQuery(params: {
       recipientHint: recipHint,
       deviceSourceLabel: matchedDoc.deviceSource || matchedDoc.categoryBadge,
     };
-    const voiceNotice = `찾으신 '${fileName}' 파일을 카카오톡에 바로 올려두었습니다. 카카오톡에서 전송 버튼만 눌러 주세요.`;
+    const voiceNotice = recipHint
+      ? `찾으신 '${fileName}' 파일을 카카오톡에 바로 올려두었습니다. '${recipHint}' 이름도 복사해 두었으니 대화방 선택 후 전송해 주세요.`
+      : `찾으신 '${fileName}' 파일을 카카오톡에 바로 올려두었습니다. 카카오톡에서 대화방 선택 후 전송해 주세요.`;
     if (ttsEnabled) void speakWithHyunsuOrSunhi(voiceNotice, 'hyunsu_briefing');
     // [멀린님 확정 플로우] 비서가 파일을 찾자마자 중간 버튼 대기 없이 곧바로 카카오톡 전송 화면을 자동 오픈해 파일을 올려둠
     void shareMobileFileToKakaoOneTap(mobilePayload);
@@ -5362,7 +5364,9 @@ export async function processUnifiedMonsterChatQuery(params: {
       sourceTab,
       ` **[카카오톡 파일 자동 준비 완료]**\n` +
         `찾으신 **${fileName}** 파일을 카카오톡 전송 화면에 바로 올려두었습니다.\n` +
-        `카카오톡에서 마지막 전송 버튼만 눌러 주세요! *(창이 닫혔다면 아래 버튼으로 다시 열 수 있어요)*`,
+        (recipHint
+          ? `**'${recipHint}'** 이름도 클립보드에 복사해 두었으니 대화방 선택(또는 검색창 붙여넣기) 후 전송해 주세요! *(창이 닫혔다면 아래 버튼으로 다시 열 수 있어요)*`
+          : `카카오톡에서 보낼 대화방 선택 후 전송해 주세요! *(창이 닫혔다면 아래 버튼으로 다시 열 수 있어요)*`),
       {
         cardKind: 'MOBILE_KAKAO_ONE_TAP_SHARE',
         searchKeyword: refLabel,

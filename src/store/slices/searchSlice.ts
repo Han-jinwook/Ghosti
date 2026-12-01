@@ -1185,7 +1185,9 @@ export const createSearchSlice: StateCreator<
           })
         );
       }
-      const voiceNotice = `찾으신 '${targetTitle}' 파일을 카카오톡에 바로 올려두었습니다. 카카오톡에서 전송 버튼만 눌러 주세요.`;
+      const voiceNotice = mobilePayload.recipientHint
+        ? `찾으신 '${targetTitle}' 파일을 카카오톡에 바로 올려두었습니다. '${mobilePayload.recipientHint}' 이름도 복사해 두었으니 대화방 선택 후 전송해 주세요.`
+        : `찾으신 '${targetTitle}' 파일을 카카오톡에 바로 올려두었습니다. 카카오톡에서 대화방 선택 후 전송해 주세요.`;
       void speakWithHyunsuOrSunhi(voiceNotice, 'hyunsu_briefing');
       // [멀린님 확정 플로우] 비서가 파일을 찾자마자 중간 버튼 대기 없이 곧바로 카카오톡 전송 화면을 자동 오픈해 파일을 올려둠
       void shareMobileFileToKakaoOneTap(mobilePayload);

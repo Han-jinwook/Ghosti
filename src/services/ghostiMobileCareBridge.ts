@@ -1284,6 +1284,18 @@ export async function shareMobileFileToKakaoOneTap(
   payload: MobileKakaoSharePayload
 ): Promise<{ ok: boolean; mode: string; fileName: string; error?: string }> {
   const rawFileName = (payload.fileName || '공유파일.txt').trim();
+  const recipientHintClean = (payload.recipientHint || '').trim();
+  if (recipientHintClean && recipientHintClean !== '나') {
+    try {
+      if (isCapacitorAndroidRuntime() || isCapacitorIosRuntime()) {
+        await GhostiMobileCareNative.writeClipboardText({ text: recipientHintClean });
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(recipientHintClean);
+      }
+    } catch {
+      /* ignore clipboard copy failure */
+    }
+  }
   let base64Data = '';
   let mimeType = payload.mimeType || '';
   let webBlob: Blob | null = null;

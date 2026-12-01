@@ -821,7 +821,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
       if (inflight) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const now = Date.now();
-      if (now - lastCheckAt < 1800) return;
+      if (now - lastCheckAt < 2500) return;
       const st = useSaySeeStore.getState();
       if (!st.initialized || st.initializing) return;
       lastCheckAt = now;
@@ -835,7 +835,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
     };
     window.addEventListener('focus', triggerLiveRefresh);
     document.addEventListener('visibilitychange', onVisChange);
-    const pollId = window.setInterval(triggerLiveRefresh, 3500);
+    const pollId = window.setInterval(triggerLiveRefresh, 6000);
     return () => {
       window.removeEventListener('focus', triggerLiveRefresh);
       document.removeEventListener('visibilitychange', onVisChange);
