@@ -171,7 +171,27 @@ export function detectZeroLlmPerspectiveSearchIntent(userInput: string): {
       .replace(/(사진|문서|파일|서류|계약서|영수증)\s*중에서/g, '$1')
       .trim();
     return {
-      isSimpleSearchIntent: analyzed.targetTokens.length > 0 || cleaned.length > 0,
+      isSimpleSearchIntent:
+        analyzed.targetTokens.length > 0 || Boolean(analyzed.temporalFilter) || cleaned.length > 0,
+      extractedKeyword: text,
+    };
+  }
+
+  // 1-B) 날짜·일자 지정 파일/문서/사진/내역 명사구 질의 ("파일 접수 상세 내역 어제꺼", "261101 파일", "19920513 사진", "26일 문서", "그저께 영수증"):
+  //      끝에 '찾아줘'를 붙이지 않고 날짜 조건만 덧붙여도 삭제 파일 복구나 외부 AI로 빠지지 않고 즉시 날짜별 검색으로 직결!
+  const analyzedDirect = analyzeKoreanSearchQuery(text);
+  if (
+    analyzedDirect.temporalFilter &&
+    !/[?？]/.test(text) &&
+    text.length <= 42 &&
+    (analyzedDirect.targetTokens.length > 0 ||
+      /(?:파일|문서|서류|내역|자료|사진|이미지|영상|동영상|엑셀|피디에프|pdf|xlsx|xls|docx|hwp|계약|견적|영수증|명세)/i.test(
+        text
+      ) ||
+      /^(?:19\d{2}|20\d{2}|(?:\d{2}))(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(text.trim()))
+  ) {
+    return {
+      isSimpleSearchIntent: true,
       extractedKeyword: text,
     };
   }

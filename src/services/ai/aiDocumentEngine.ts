@@ -4,9 +4,11 @@ import {
   analyzeKoreanSearchQuery,
   computeBm25TokenIdf,
   expandUnifiedSearchTokenVariants,
+  extractCandidateYmdList,
   extractKoStems,
   matchKoTokenInStems,
   matchesAnalyzedClauseGroups,
+  matchesTemporalDateFilter,
   stripCollisionKeySuffix,
 } from './aiSharedRuntime';
 
@@ -315,9 +317,20 @@ export async function searchLocalDocumentFilesAsync(
     if (res.ok) {
       const json = await res.json();
       if (json.ok && Array.isArray(json.documents) && json.documents.length > 0) {
+        const asyncAnalyzed = analyzeKoreanSearchQuery(q);
         const seenKeys = new Set<string>();
         const merged: LocalDocumentFile[] = [];
         for (const d of json.documents as LocalDocumentFile[]) {
+          if (
+            asyncAnalyzed.temporalFilter &&
+            !matchesTemporalDateFilter(asyncAnalyzed.temporalFilter, {
+              dateStr: d.date,
+              fileName: d.fileName,
+              title: d.title,
+            })
+          ) {
+            continue;
+          }
           const uk = String(d.path || d.id || d.fileName).toLowerCase();
           if (seenKeys.has(uk)) continue;
           seenKeys.add(uk);
@@ -350,9 +363,9 @@ export function searchLocalDocumentFiles(
   const q = query.trim();
   if (!q) return sourceDocs;
 
-  // [Layer 0 단일 SSOT] 한국어 형태·필드범위('파일명에 ~', '본문에 ~') + 파일 포맷(PDF/엑셀/한글/워드) + DNF 절 분석
+  // [Layer 0 단일 SSOT] 한국어 형태·필드범위('파일명에 ~', '본문에 ~') + 파일 포맷(PDF/엑셀/한글/워드) + 날짜 필터 + DNF 절 분석
   const analyzed = analyzeKoreanSearchQuery(q);
-  const { fieldScope, fileExtScope } = analyzed;
+  const { fieldScope, fileExtScope, temporalFilter } = analyzed;
   const rawTokens = analyzed.targetTokens;
 
   const matchesExtScope = (doc: LocalDocumentFile): boolean => {
@@ -364,8 +377,32 @@ export function searchLocalDocumentFiles(
     return fileExtScope.includes(rawExt);
   };
 
-  const extFilteredDocs = sourceDocs.filter(matchesExtScope);
+  const extFilteredDocs = sourceDocs.filter((doc) => {
+    if (!matchesExtScope(doc)) return false;
+    if (temporalFilter) {
+      return matchesTemporalDateFilter(temporalFilter, {
+        dateStr: doc.date,
+        fileName: doc.fileName,
+        title: doc.title,
+      });
+    }
+    return true;
+  });
+
   if (rawTokens.length === 0) {
+    if (temporalFilter) {
+      return [...extFilteredDocs]
+        .sort((a, b) => {
+          const aYmd = extractCandidateYmdList({ dateStr: a.date, fileName: a.fileName })[0]?.ymd ?? 0;
+          const bYmd = extractCandidateYmdList({ dateStr: b.date, fileName: b.fileName })[0]?.ymd ?? 0;
+          return bYmd - aYmd;
+        })
+        .map((d) => ({
+          ...d,
+          matchType: 'EXACT' as const,
+          matchedInFileName: true,
+        }));
+    }
     return fileExtScope.length > 0 ? extFilteredDocs : [];
   }
 

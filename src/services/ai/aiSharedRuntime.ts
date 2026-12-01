@@ -375,6 +375,33 @@ export function matchKoTokenInStems(
 export type SearchFieldScope = 'any' | 'filename' | 'body';
 export type SearchMediaScope = 'any' | 'photo' | 'video' | 'doc';
 
+export type TemporalDateFilterKind =
+  | 'exact_ymd'
+  | 'ymd_range'
+  | 'month_day'
+  | 'day_of_month'
+  | 'month_only';
+
+export interface TemporalDateFilterSpec {
+  kind: TemporalDateFilterKind;
+  /** 사용자 안내용 한글 날짜 표기 (예: '어제(2026-11-30)', '2026-11-01 (261101)', '26일') */
+  labelKo: string;
+  /** 원문에서 매칭된 날짜 표현 */
+  matchedRaw: string;
+  /** 날짜 표현을 제거한 순수 키워드 질의 문자열 */
+  strippedQuery: string;
+  /** YYYYMMDD 정수 범위 시작 (exact_ymd / ymd_range 전용) */
+  startYmd?: number;
+  /** YYYYMMDD 정수 범위 끝 (exact_ymd / ymd_range 전용) */
+  endYmd?: number;
+  /** 월 (1..12, month_day / month_only 전용) */
+  month?: number;
+  /** 일 (1..31, month_day / day_of_month 전용) */
+  day?: number;
+  /** 쇼룸 정적 샘플 호환용 광역 상대 시기('작년'·'지난달' 등) 여부 */
+  isBroadRelativeRange?: boolean;
+}
+
 export interface AnalyzedKoreanSearchQuery {
   rawQuery: string;
   fieldScope: SearchFieldScope;
@@ -386,6 +413,559 @@ export interface AnalyzedKoreanSearchQuery {
   explicitTargetSet: Set<string>;
   /** DNF 논리 절 구조: [절1(OR), 절2(OR), ...], 각 절은 [동의어슬롯1(AND), 동의어슬롯2(AND), ...] */
   clauseSlots: string[][][];
+  /** 한글 상대 날짜(오늘·어제·그저께·글피 등) 및 숫자 날짜(11일·26일·31일·261101·19920513 등) 단일 SSOT 필터 */
+  temporalFilter?: TemporalDateFilterSpec | null;
+}
+
+function daysInCalendarMonth(year: number, month: number): number {
+  if (month < 1 || month > 12) return 0;
+  return new Date(year, month, 0).getDate();
+}
+
+export function isValidCalendarYmd(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (year < 1900 || year > 2100) return false;
+  if (month < 1 || month > 12) return false;
+  const maxDay = daysInCalendarMonth(year, month);
+  return day >= 1 && day <= maxDay;
+}
+
+function toYmdInt(year: number, month: number, day: number): number {
+  return year * 10000 + month * 100 + day;
+}
+
+function formatYmdDash(year: number, month: number, day: number): string {
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function expandTwoDigitCalendarYear(yy: number, refYear: number): number {
+  const curYY = refYear % 100;
+  return yy <= curYY + 10 ? 2000 + yy : 1900 + yy;
+}
+
+function addLocalCalendarDays(base: Date, offsetDays: number): { year: number; month: number; day: number } {
+  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offsetDays, 12, 0, 0, 0);
+  return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+}
+
+/**
+ * [전사 단일 SSOT] 한국어 상대·절대 날짜 및 숫자형 날짜(YYYYMMDD · YYMMDD · D일 · M월 D일) 통합 파서:
+ * - 한글 상대어: 오늘/금일/당일, 어제/작일/전날, 그제/그저께, 엊그제, 내일/명일, 모레/내일모레, 글피, 그글피,
+ *   N일 전/후, 하루/이틀/사흘/나흘 전, 이번주/지난주, 이번달/지난달, 올해/작년/재작년 ('~꺼/~거/~자/~날짜' 결합형 포함)
+ * - 숫자·달력형: YYYY-MM-DD, YYYY.MM.DD, YYYY년 M월 D일, 8자리(19920513, 20261101), 6자리(261101, 920513),
+ *   M월 D일, YYYY년 M월, 단독 일자(11일, 26일, 31일)
+ */
+export function parseKoreanTemporalDateQuery(
+  rawQuery: string,
+  now: Date = new Date()
+): TemporalDateFilterSpec | null {
+  const orig = String(rawQuery || '').trim();
+  if (!orig) return null;
+
+  const refYear = now.getFullYear();
+  const refMonth = now.getMonth() + 1;
+
+  const finalizeStripped = (src: string, matchedSpan: string): string =>
+    src
+      .replace(matchedSpan, ' ')
+      .replace(/(?:^|\s)(?:날짜(?:로|별|의|에)?|일자(?:로|별|의|에)?|기준(?:으로)?)(?=\s|$)/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const tailParticleSrc =
+    '(?:\\s*(?:날짜(?:로|의|에)?|일자(?:로|의|에)?|기준(?:으로)?))?(?:\\s*(?:꺼|거|것|자|날|분|치))?(?:에|에서|의|은|는|이|가|을|를|만|도|로|으로)?';
+
+  // 1) 명시적 연·월·일 (YYYY년 M월 D일 / YYYY-MM-DD / YYYY.MM.DD / YYYY/MM/DD / YY년 M월 D일)
+  const fullYmdRx = new RegExp(
+    `(?:^|(?<=[\\s"'([_,-]))(19\\d{2}|20\\d{2}|\\d{2})\\s*(?:년\\s*|[-./])\\s*(1[0-2]|0?[1-9])\\s*(?:월\\s*|[-./])\\s*(3[01]|[12]\\d|0?[1-9])\\s*(?:일)?${tailParticleSrc}(?=\\s|$|[?!.,"')\\]])`,
+    'i'
+  );
+  const mFull = orig.match(fullYmdRx);
+  if (mFull) {
+    const rawY = Number(mFull[1]);
+    const y = mFull[1].length === 2 ? expandTwoDigitCalendarYear(rawY, refYear) : rawY;
+    const mo = Number(mFull[2]);
+    const da = Number(mFull[3]);
+    // '214-88-59201' 같은 사업자번호·전화번호 오탐 차단 (하이픈 구분 시 연도는 4자리만 허용하거나 '년/월/일' 동반 필수)
+    const hasKoreanUnit = /[년월일]/.test(mFull[0]);
+    if ((mFull[1].length === 4 || hasKoreanUnit) && isValidCalendarYmd(y, mo, da)) {
+      const ymd = toYmdInt(y, mo, da);
+      return {
+        kind: 'exact_ymd',
+        labelKo: formatYmdDash(y, mo, da),
+        matchedRaw: mFull[0].trim(),
+        strippedQuery: finalizeStripped(orig, mFull[0]),
+        startYmd: ymd,
+        endYmd: ymd,
+      };
+    }
+  }
+
+  // 2) 상대 연/월 + 월/일 복합형 ('작년 8월', '작년 8월 15일', '이번달 26일', '지난달 11일')
+  const relYearMonthRx = new RegExp(
+    `(?:^|\\s)(올해|금년|작년|지난해|재작년)\\s*(1[0-2]|0?[1-9])\\s*월(?:\\s*(3[01]|[12]\\d|0?[1-9])\\s*일)?${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mRelYm = orig.match(relYearMonthRx);
+  if (mRelYm) {
+    const relWord = mRelYm[1];
+    const yOff = /재작년/.test(relWord) ? -2 : /작년|지난해/.test(relWord) ? -1 : 0;
+    const y = refYear + yOff;
+    const mo = Number(mRelYm[2]);
+    if (mRelYm[3]) {
+      const da = Number(mRelYm[3]);
+      if (isValidCalendarYmd(y, mo, da)) {
+        const ymd = toYmdInt(y, mo, da);
+        return {
+          kind: 'exact_ymd',
+          labelKo: `${relWord} ${mo}월 ${da}일(${formatYmdDash(y, mo, da)})`,
+          matchedRaw: mRelYm[0].trim(),
+          strippedQuery: finalizeStripped(orig, mRelYm[0]),
+          startYmd: ymd,
+          endYmd: ymd,
+        };
+      }
+    } else if (mo >= 1 && mo <= 12) {
+      return {
+        kind: 'ymd_range',
+        labelKo: `${relWord} ${mo}월(${y}-${String(mo).padStart(2, '0')})`,
+        matchedRaw: mRelYm[0].trim(),
+        strippedQuery: finalizeStripped(orig, mRelYm[0]),
+        startYmd: toYmdInt(y, mo, 1),
+        endYmd: toYmdInt(y, mo, daysInCalendarMonth(y, mo)),
+      };
+    }
+  }
+
+  const relMonthDayRx = new RegExp(
+    `(?:^|\\s)(이번\\s*달|이달|금월|지난\\s*달|저번\\s*달|전월)\\s*(3[01]|[12]\\d|0?[1-9])\\s*일${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mRelMd = orig.match(relMonthDayRx);
+  if (mRelMd) {
+    const isPrev = /지난|저번|전월/.test(mRelMd[1]);
+    const targetDate = new Date(refYear, refMonth - 1 + (isPrev ? -1 : 0), 1);
+    const y = targetDate.getFullYear();
+    const mo = targetDate.getMonth() + 1;
+    const da = Number(mRelMd[2]);
+    if (isValidCalendarYmd(y, mo, da)) {
+      const ymd = toYmdInt(y, mo, da);
+      return {
+        kind: 'exact_ymd',
+        labelKo: `${mRelMd[1].replace(/\s+/g, '')} ${da}일(${formatYmdDash(y, mo, da)})`,
+        matchedRaw: mRelMd[0].trim(),
+        strippedQuery: finalizeStripped(orig, mRelMd[0]),
+        startYmd: ymd,
+        endYmd: ymd,
+      };
+    }
+  }
+
+  // 3) 8자리 숫자 날짜 YYYYMMDD (예: 19920513, 20261101)
+  const num8Rx = new RegExp(
+    `(?:^|(?<=[^\\d]))(19\\d{2}|20\\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])${tailParticleSrc}(?=$|[^\\d])`,
+    'i'
+  );
+  const mNum8 = orig.match(num8Rx);
+  if (mNum8) {
+    const afterIdx = (mNum8.index ?? 0) + mNum8[0].length;
+    const tailRest = orig.slice(afterIdx).trim();
+    if (!/^(?:원|만|천|개|장|건|명|번|호|동|층|평|mb|gb|kb|px)\b/i.test(tailRest)) {
+      const y = Number(mNum8[1]);
+      const mo = Number(mNum8[2]);
+      const da = Number(mNum8[3]);
+      if (isValidCalendarYmd(y, mo, da)) {
+        const ymd = toYmdInt(y, mo, da);
+        const rawDigits = `${mNum8[1]}${mNum8[2]}${mNum8[3]}`;
+        return {
+          kind: 'exact_ymd',
+          labelKo: `${formatYmdDash(y, mo, da)} (${rawDigits})`,
+          matchedRaw: mNum8[0].trim(),
+          strippedQuery: finalizeStripped(orig, mNum8[0]),
+          startYmd: ymd,
+          endYmd: ymd,
+        };
+      }
+    }
+  }
+
+  // 4) 6자리 숫자 날짜 YYMMDD (예: 261101 -> 2026-11-01, 920513 -> 1992-05-13)
+  const num6Rx = new RegExp(
+    `(?:^|(?<=[^\\d-]))(\\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])${tailParticleSrc}(?=$|[^\\d-])`,
+    'i'
+  );
+  const mNum6 = orig.match(num6Rx);
+  if (mNum6) {
+    const afterIdx = (mNum6.index ?? 0) + mNum6[0].length;
+    const tailRest = orig.slice(afterIdx).trim();
+    if (!/^(?:원|만|천|백|개|장|건|명|번|호|동|층|평|세|살|km|mb|gb|kb|px)\b/i.test(tailRest)) {
+      const yy = Number(mNum6[1]);
+      const y = expandTwoDigitCalendarYear(yy, refYear);
+      const mo = Number(mNum6[2]);
+      const da = Number(mNum6[3]);
+      if (isValidCalendarYmd(y, mo, da)) {
+        const ymd = toYmdInt(y, mo, da);
+        const rawDigits = `${mNum6[1]}${mNum6[2]}${mNum6[3]}`;
+        return {
+          kind: 'exact_ymd',
+          labelKo: `${formatYmdDash(y, mo, da)} (${rawDigits})`,
+          matchedRaw: mNum6[0].trim(),
+          strippedQuery: finalizeStripped(orig, mNum6[0]),
+          startYmd: ymd,
+          endYmd: ymd,
+        };
+      }
+    }
+  }
+
+  // 5) 한국어 상대 일자 단어: 오늘·어제·그저께/그제·엊그제·내일·모레·글피·그글피 ('어제꺼', '오늘 날짜로', '그저께 거' 등 포함)
+  const relDayWordRx = new RegExp(
+    `(?:^|\\s)(그글피|글피|내일\\s*모레|모레|내일|명일|오늘|금일|당일|엊그저께|엊그제|그저께|그제|전전날|어제|작일|전날)${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mRelDay = orig.match(relDayWordRx);
+  if (mRelDay) {
+    const kw = mRelDay[1].replace(/\s+/g, '');
+    // '그제도'(that system/island too) 오탐 방지
+    if (!(kw === '그제' && /^그제도(?:\s|$)/.test(mRelDay[0].trim()))) {
+      const offsetMap: Record<string, { offset: number; ko: string }> = {
+        오늘: { offset: 0, ko: '오늘' },
+        금일: { offset: 0, ko: '오늘' },
+        당일: { offset: 0, ko: '오늘' },
+        어제: { offset: -1, ko: '어제' },
+        작일: { offset: -1, ko: '어제' },
+        전날: { offset: -1, ko: '어제' },
+        그제: { offset: -2, ko: '그저께' },
+        그저께: { offset: -2, ko: '그저께' },
+        전전날: { offset: -2, ko: '그저께' },
+        엊그제: { offset: -3, ko: '엊그제' },
+        엊그저께: { offset: -3, ko: '엊그제' },
+        내일: { offset: 1, ko: '내일' },
+        명일: { offset: 1, ko: '내일' },
+        모레: { offset: 2, ko: '모레' },
+        내일모레: { offset: 2, ko: '모레' },
+        글피: { offset: 3, ko: '글피' },
+        그글피: { offset: 4, ko: '그글피' },
+      };
+      const entry = offsetMap[kw];
+      if (entry) {
+        const target = addLocalCalendarDays(now, entry.offset);
+        const ymd = toYmdInt(target.year, target.month, target.day);
+        return {
+          kind: 'exact_ymd',
+          labelKo: `${entry.ko}(${formatYmdDash(target.year, target.month, target.day)})`,
+          matchedRaw: mRelDay[0].trim(),
+          strippedQuery: finalizeStripped(orig, mRelDay[0]),
+          startYmd: ymd,
+          endYmd: ymd,
+        };
+      }
+    }
+  }
+
+  // 6) N일 전 / 하루·이틀·사흘·나흘 전 / N일 후·뒤 / 최근 N일간
+  const nDaysOffsetRx = new RegExp(
+    `(?:^|\\s)(?:(최근)\\s*)?(?:(\\d{1,3})\\s*일|(하루|이틀|사흘|나흘|닷새|엿새))\\s*(전|후|뒤|간|동안|이내)${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mNDays = orig.match(nDaysOffsetRx);
+  if (mNDays) {
+    const koDayCntMap: Record<string, number> = {
+      하루: 1,
+      이틀: 2,
+      사흘: 3,
+      나흘: 4,
+      닷새: 5,
+      엿새: 6,
+    };
+    const nVal = mNDays[2] ? Number(mNDays[2]) : koDayCntMap[mNDays[3]] || 0;
+    const dir = mNDays[4];
+    if (nVal >= 1 && nVal <= 366) {
+      if (dir === '간' || dir === '동안' || dir === '이내' || mNDays[1]) {
+        const startT = addLocalCalendarDays(now, -nVal);
+        const endT = addLocalCalendarDays(now, 0);
+        return {
+          kind: 'ymd_range',
+          labelKo: `최근 ${nVal}일(${formatYmdDash(startT.year, startT.month, startT.day)}~${formatYmdDash(endT.year, endT.month, endT.day)})`,
+          matchedRaw: mNDays[0].trim(),
+          strippedQuery: finalizeStripped(orig, mNDays[0]),
+          startYmd: toYmdInt(startT.year, startT.month, startT.day),
+          endYmd: toYmdInt(endT.year, endT.month, endT.day),
+        };
+      }
+      const signed = dir === '전' ? -nVal : nVal;
+      const t = addLocalCalendarDays(now, signed);
+      const ymd = toYmdInt(t.year, t.month, t.day);
+      return {
+        kind: 'exact_ymd',
+        labelKo: `${mNDays[3] || `${nVal}일`} ${dir}(${formatYmdDash(t.year, t.month, t.day)})`,
+        matchedRaw: mNDays[0].trim(),
+        strippedQuery: finalizeStripped(orig, mNDays[0]),
+        startYmd: ymd,
+        endYmd: ymd,
+      };
+    }
+  }
+
+  // 7) M월 D일 (연도 미지정: 예 '11월 30일', '5월 13일')
+  const monthDayRx = new RegExp(
+    `(?:^|\\s)(1[0-2]|0?[1-9])\\s*월\\s*(3[01]|[12]\\d|0?[1-9])\\s*일${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mMd = orig.match(monthDayRx);
+  if (mMd) {
+    const mo = Number(mMd[1]);
+    const da = Number(mMd[2]);
+    // 윤년 2월 29일까지 포함해 달력상 실존 가능한 월·일인지 검증 (예: 2월 31일, 4월 31일 차단)
+    if (isValidCalendarYmd(2024, mo, da)) {
+      return {
+        kind: 'month_day',
+        labelKo: `${mo}월 ${da}일`,
+        matchedRaw: mMd[0].trim(),
+        strippedQuery: finalizeStripped(orig, mMd[0]),
+        month: mo,
+        day: da,
+      };
+    }
+  }
+
+  // 8) 명시적 연·월 ('2026년 11월', '26년 11월', '2026-11', '2026.11')
+  const yearMonthRx = new RegExp(
+    `(?:^|\\s)(?:(19\\d{2}|20\\d{2}|\\d{2})\\s*년\\s*(1[0-2]|0?[1-9])\\s*월|(19\\d{2}|20\\d{2})[-.](1[0-2]|0[1-9]))${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mYm = orig.match(yearMonthRx);
+  if (mYm) {
+    const rawYStr = mYm[1] || mYm[3];
+    const mo = Number(mYm[2] || mYm[4]);
+    const y = rawYStr.length === 2 ? expandTwoDigitCalendarYear(Number(rawYStr), refYear) : Number(rawYStr);
+    if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12) {
+      return {
+        kind: 'ymd_range',
+        labelKo: `${y}년 ${mo}월`,
+        matchedRaw: mYm[0].trim(),
+        strippedQuery: finalizeStripped(orig, mYm[0]),
+        startYmd: toYmdInt(y, mo, 1),
+        endYmd: toYmdInt(y, mo, daysInCalendarMonth(y, mo)),
+      };
+    }
+  }
+
+  // 9) 단독 일자 표현: '11일', '26일', '31일', '26일꺼', '11일자' (기간·단위 '1일 8시간', '3일간', '3일째' 제외)
+  const dayOnlyRx = new RegExp(
+    `(?:^|\\s)(3[01]|[12]\\d|0?[1-9])\\s*일(?!\\s*(?:간|동안|이내|전|후|뒤|째|차|\\d+\\s*시간))${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mDayOnly = orig.match(dayOnlyRx);
+  if (mDayOnly) {
+    const da = Number(mDayOnly[1]);
+    if (da >= 1 && da <= 31) {
+      return {
+        kind: 'day_of_month',
+        labelKo: `${da}일`,
+        matchedRaw: mDayOnly[0].trim(),
+        strippedQuery: finalizeStripped(orig, mDayOnly[0]),
+        day: da,
+      };
+    }
+  }
+
+  // 10) 주·월·연 상대 범위 ('이번주', '지난주', '이번달', '지난달', '올해', '작년', '재작년')
+  // 주의: '전주'(전북 전주시), '전달'(카톡 전달) 동음이의어 오탐 원천 배제!
+  const relPeriodRx = new RegExp(
+    `(?:^|\\s)(이번\\s*주|금주|지난\\s*주|저번\\s*주|이번\\s*달|이달|금월|지난\\s*달|저번\\s*달|전월|올해|금년|작년|지난해|재작년)${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mPeriod = orig.match(relPeriodRx);
+  if (mPeriod) {
+    const pKw = mPeriod[1].replace(/\s+/g, '');
+    if (/이번주|금주|지난주|저번주/.test(pKw)) {
+      const isLastWeek = /지난주|저번주/.test(pKw);
+      const jsDay = now.getDay(); // 0=일, 1=월 ... 6=토
+      const diffToMonday = (jsDay === 0 ? -6 : 1 - jsDay) + (isLastWeek ? -7 : 0);
+      const mon = addLocalCalendarDays(now, diffToMonday);
+      const sun = addLocalCalendarDays(now, diffToMonday + 6);
+      return {
+        kind: 'ymd_range',
+        labelKo: `${isLastWeek ? '지난주' : '이번주'}(${formatYmdDash(mon.year, mon.month, mon.day)}~${formatYmdDash(sun.year, sun.month, sun.day)})`,
+        matchedRaw: mPeriod[0].trim(),
+        strippedQuery: finalizeStripped(orig, mPeriod[0]),
+        startYmd: toYmdInt(mon.year, mon.month, mon.day),
+        endYmd: toYmdInt(sun.year, sun.month, sun.day),
+        isBroadRelativeRange: true,
+      };
+    }
+    if (/이번달|이달|금월|지난달|저번달|전월/.test(pKw)) {
+      const isLastMonth = /지난달|저번달|전월/.test(pKw);
+      const dTarget = new Date(refYear, refMonth - 1 + (isLastMonth ? -1 : 0), 1);
+      const y = dTarget.getFullYear();
+      const mo = dTarget.getMonth() + 1;
+      return {
+        kind: 'ymd_range',
+        labelKo: `${isLastMonth ? '지난달' : '이번달'}(${y}-${String(mo).padStart(2, '0')})`,
+        matchedRaw: mPeriod[0].trim(),
+        strippedQuery: finalizeStripped(orig, mPeriod[0]),
+        startYmd: toYmdInt(y, mo, 1),
+        endYmd: toYmdInt(y, mo, daysInCalendarMonth(y, mo)),
+        isBroadRelativeRange: true,
+      };
+    }
+    if (/올해|금년|작년|지난해|재작년/.test(pKw)) {
+      const yOff = /재작년/.test(pKw) ? -2 : /작년|지난해/.test(pKw) ? -1 : 0;
+      const y = refYear + yOff;
+      const lbl = yOff === -2 ? '재작년' : yOff === -1 ? '작년' : '올해';
+      return {
+        kind: 'ymd_range',
+        labelKo: `${lbl}(${y}년)`,
+        matchedRaw: mPeriod[0].trim(),
+        strippedQuery: finalizeStripped(orig, mPeriod[0]),
+        startYmd: toYmdInt(y, 1, 1),
+        endYmd: toYmdInt(y, 12, 31),
+        isBroadRelativeRange: true,
+      };
+    }
+  }
+
+  // 11) 단독 연도('2025년', '1992년') 또는 단독 월('11월')
+  const yearOnlyRx = new RegExp(
+    `(?:^|\\s)(19\\d{2}|20\\d{2})\\s*년${tailParticleSrc}(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mYearOnly = orig.match(yearOnlyRx);
+  if (mYearOnly) {
+    const y = Number(mYearOnly[1]);
+    return {
+      kind: 'ymd_range',
+      labelKo: `${y}년`,
+      matchedRaw: mYearOnly[0].trim(),
+      strippedQuery: finalizeStripped(orig, mYearOnly[0]),
+      startYmd: toYmdInt(y, 1, 1),
+      endYmd: toYmdInt(y, 12, 31),
+    };
+  }
+
+  const monthOnlyRx = new RegExp(
+    `(?:^|\\s)(1[0-2]|0?[1-9])\\s*월(?:\\s*(?:달|자|꺼|거|것|분|치))?(?:에|에서|의|은|는|이|가|을|를|만|도|로)?(?=\\s|$|[?!.,])`,
+    'i'
+  );
+  const mMonthOnly = orig.match(monthOnlyRx);
+  if (mMonthOnly) {
+    const mo = Number(mMonthOnly[1]);
+    if (mo >= 1 && mo <= 12) {
+      return {
+        kind: 'month_only',
+        labelKo: `${mo}월`,
+        matchedRaw: mMonthOnly[0].trim(),
+        strippedQuery: finalizeStripped(orig, mMonthOnly[0]),
+        month: mo,
+      };
+    }
+  }
+
+  return null;
+}
+
+export interface TemporalCandidateMeta {
+  dateStr?: string | null;
+  mtimeMs?: number | null;
+  fileName?: string | null;
+  title?: string | null;
+}
+
+/**
+ * 파일·사진·문서·동영상 후보에서 비교 가능한 모든 달력 날짜(YYYY, M, D)를 추출합니다:
+ * 1) 메타데이터 `dateStr` ('2026-12-01', '2026.12.01', '2026-12-01 10:54:48' 등)
+ * 2) 파일 수정 시각 `mtimeMs` (로컬 달력 기준)
+ * 3) 파일명 내부의 명시적 날짜 스탬프 ('_20261201105449_', '2026-11-01', '19920513', '견적서_261101.xlsx' 등)
+ */
+export function extractCandidateYmdList(
+  candidate: TemporalCandidateMeta,
+  refYear: number = new Date().getFullYear()
+): Array<{ year: number; month: number; day: number; ymd: number }> {
+  const out: Array<{ year: number; month: number; day: number; ymd: number }> = [];
+  const seen = new Set<number>();
+  const pushDate = (y: number, m: number, d: number) => {
+    if (!isValidCalendarYmd(y, m, d)) return;
+    const ymd = toYmdInt(y, m, d);
+    if (!seen.has(ymd)) {
+      seen.add(ymd);
+      out.push({ year: y, month: m, day: d, ymd });
+    }
+  };
+
+  const dStr = String(candidate.dateStr || '').trim();
+  if (dStr) {
+    const mIso = dStr.match(/(19\d{2}|20\d{2})[-./년\s]+(1[0-2]|0?[1-9])[-./월\s]+(3[01]|[12]\d|0?[1-9])/);
+    if (mIso) {
+      pushDate(Number(mIso[1]), Number(mIso[2]), Number(mIso[3]));
+    }
+  }
+
+  const rawMs = Number(candidate.mtimeMs || 0);
+  if (Number.isFinite(rawMs) && rawMs > 0) {
+    const ms = rawMs > 1e11 ? rawMs : rawMs * 1000;
+    const dt = new Date(ms);
+    if (!Number.isNaN(dt.getTime())) {
+      pushDate(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+    }
+  }
+
+  const cleanFileBase = stripCollisionKeySuffix(
+    String(candidate.fileName || '')
+      .split(/[\\/]/)
+      .pop() || ''
+  ).replace(/\.[^.]+$/, '');
+
+  if (cleanFileBase) {
+    // 3-A) 구분자 있는 YYYY-MM-DD / YYYY.MM.DD / YYYY_MM_DD
+    for (const m of cleanFileBase.matchAll(
+      /(?:^|[^\d])(19\d{2}|20\d{2})[-._](0[1-9]|1[0-2])[-._](0[1-9]|[12]\d|3[01])(?=$|[^\d])/g
+    )) {
+      pushDate(Number(m[1]), Number(m[2]), Number(m[3]));
+    }
+    // 3-B) 8자리 YYYYMMDD 또는 14/17자리 YYYYMMDDHHMMSS(mmm) 타임스탬프 (예: _20261201105449_)
+    for (const m of cleanFileBase.matchAll(
+      /(?:^|[^\d])(19\d{2}|20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=(?:[01]\d|2[0-3])[0-5]\d[0-5]\d(?:\d{3})?(?:$|[^\d])|$|[^\d])/g
+    )) {
+      pushDate(Number(m[1]), Number(m[2]), Number(m[3]));
+    }
+    // 3-C) 구분자로 독립된 6자리 YYMMDD 또는 YYMMDD_HHMMSS (예: 회의록_261101, 920513_가족사진)
+    for (const m of cleanFileBase.matchAll(
+      /(?:^|[_\-\s(\[])(\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=(?:[_-](?:[01]\d|2[0-3])[0-5]\d[0-5]\d)?(?:$|[_\-\s)\].]))/g
+    )) {
+      const y = expandTwoDigitCalendarYear(Number(m[1]), refYear);
+      pushDate(y, Number(m[2]), Number(m[3]));
+    }
+  }
+
+  return out;
+}
+
+export function matchesTemporalDateFilter(
+  spec: TemporalDateFilterSpec | null | undefined,
+  candidate: TemporalCandidateMeta,
+  refYear: number = new Date().getFullYear()
+): boolean {
+  if (!spec) return true;
+  const dates = extractCandidateYmdList(candidate, refYear);
+  if (dates.length === 0) return false;
+
+  switch (spec.kind) {
+    case 'exact_ymd':
+    case 'ymd_range': {
+      const s = spec.startYmd ?? 0;
+      const e = spec.endYmd ?? s;
+      return dates.some((d) => d.ymd >= s && d.ymd <= e);
+    }
+    case 'month_day':
+      return dates.some((d) => d.month === spec.month && d.day === spec.day);
+    case 'day_of_month':
+      return dates.some((d) => d.day === spec.day);
+    case 'month_only':
+      return dates.some((d) => d.month === spec.month);
+    default:
+      return true;
+  }
 }
 
 const KO_UNIFIED_SYNONYM_AND_LOANWORD_GROUPS: readonly (readonly string[])[] = [
@@ -593,12 +1173,12 @@ const FRAMING_HELPER_EXACT_SET = new Set([
 
 // 한국어 용언 어간 + 생산적 관형사형·연결형·종결형 어미 결합 분류기 (개별 활용형 하드코딩 불필요)
 const FRAMING_PREDICATE_MORPH_RX =
-  /^(?:찾|보여|보이|검색하|검색해|모아|모으|골라|고르|열어|틀어|띄워|띄우|읽어|낭독하|낭독해|들려|알려|알리|요약하|요약해|확인하|확인해|찍|촬영하|촬영한|적히|적힌|적혀|적어|쓰이|쓰인|쓰여|써있|써둔|써놓|쓴|쓰고|끼고|낀|껴있|입고|입은|착용하|착용한|들어가|들어간|들어있|포함되|포함된|포함하|포함한|나오|나온|나와|있|없|어딨|어디있|타고|타는|탄|앉아|앉은|서있|걷는|걸어가|뛰는|뛰노는|뛰어노는|달리는|노는|보는|먹는|마시는|들고|든|불고|부는|말하|말하며|외치|취하|다가오|돌리|돌아가)(?:고있|어있|아있|고|어|아|여|어서|아서|어다|어두|어둔|어놓|어놓은|어논|었|았|였|던|는|은|을|게|지|네|니|나|냐|다|요|죠|래|줄래|줘|주|봐|보|달라|자|세|시|며|면서)*$/;
+  /^(?:찾|보여|보이|검색하|검색해|모아|모으|골라|고르|열어|틀어|띄워|띄우|읽어|낭독하|낭독해|들려|알려|알리|요약하|요약해|확인하|확인해|찍|촬영하|촬영한|받|다운받|다운로드하|다운로드한|다운로드된|저장하|저장한|저장된|작성하|작성한|작성된|생성하|생성한|생성된|수정하|수정한|수정된|업로드하|업로드한|업로드된|적히|적힌|적혀|적어|쓰이|쓰인|쓰여|써있|써둔|써놓|쓴|쓰고|끼고|낀|껴있|입고|입은|착용하|착용한|들어가|들어간|들어있|포함되|포함된|포함하|포함한|나오|나온|나와|있|없|어딨|어디있|타고|타는|탄|앉아|앉은|서있|걷는|걸어가|뛰는|뛰노는|뛰어노는|달리는|노는|보는|먹는|마시는|들고|든|불고|부는|말하|말하며|외치|취하|다가오|돌리|돌아가)(?:고있|어있|아있|고|어|아|여|어서|아서|어다|어두|어둔|어놓|어놓은|어논|었|았|였|던|는|은|을|게|지|네|니|나|냐|다|요|죠|래|줄래|줘|주|봐|보|달라|자|세|시|며|면서)*$/;
 
 const GENERIC_SOFT_MODIFIER_SET = new Set([
   '예쁜', '멋진', '귀여운', '맛있는', '시원한', '따뜻한', '즐거운', '신나는', '행복한', '좋은',
   '큰', '작은', '많은', '맑은', '푸른', '넓은', '활짝', '환하게', '해맑게', '밝게', '다정하게',
-  '예전', '옛날', '최근', '어제', '오늘', '작년', '올해', '지난달', '이번달', '주말',
+  '예전', '옛날', '최근', '주말',
   '봄', '여름', '가을', '겨울', '여행', '나들이', '휴가',
   '고화질', '클로즈업', '초근접촬영', '포즈',
 ]);
@@ -651,6 +1231,7 @@ export function analyzeKoreanSearchQuery(rawQuery: string): AnalyzedKoreanSearch
       modifierTokens: [],
       explicitTargetSet: new Set(),
       clauseSlots: [],
+      temporalFilter: null,
     };
   }
 
@@ -674,6 +1255,14 @@ export function analyzeKoreanSearchQuery(rawQuery: string): AnalyzedKoreanSearch
   } else if (bodyScopeRx.test(working)) {
     fieldScope = 'body';
     working = working.replace(bodyScopeRx, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // 1-A) [날짜 단일 SSOT] '파일명에 ~'가 아닐 때 한글 상대 날짜('오늘', '어제꺼', '그저께', '글피' 등) 및
+  //      숫자형 날짜('11일', '26일', '31일', '261101', '19920513', '2026-11-30')를 구조화 추출 후 키워드 토큰에서 분리
+  const temporalFilter =
+    fieldScope === 'filename' ? null : parseKoreanTemporalDateQuery(working);
+  if (temporalFilter) {
+    working = temporalFilter.strippedQuery;
   }
 
   // 1-B) 명시적 매체 범위(mediaScope: 'photo' | 'video' | 'doc') 및 문서 확장자 지정어(fileExtScope) 추출
@@ -861,9 +1450,11 @@ export function analyzeKoreanSearchQuery(rawQuery: string): AnalyzedKoreanSearch
     }
 
     if (tOut.length === 0) {
-      if (cOut.length > 0) {
+      // 날짜 필터('어제 파일', '261101 문서', '26일 사진' 등)가 이미 지정된 경우에는
+      // 매체 컨테이너 명사('파일', '문서', '사진', '내역')를 필수 키워드로 강제 승격하지 않고 날짜 매칭 전체 조회를 허용
+      if (!temporalFilter && cOut.length > 0) {
         for (const ct of cOut) pushU(tOut, ct);
-      } else if (mOut.length > 0) {
+      } else if (!temporalFilter && mOut.length > 0) {
         for (const mt of mOut) pushU(tOut, mt);
       }
     }
@@ -908,6 +1499,7 @@ export function analyzeKoreanSearchQuery(rawQuery: string): AnalyzedKoreanSearch
     modifierTokens,
     explicitTargetSet,
     clauseSlots,
+    temporalFilter,
   };
 }
 

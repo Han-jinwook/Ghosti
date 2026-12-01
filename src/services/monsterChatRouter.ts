@@ -69,6 +69,13 @@ import {
   runAgentCareReadTools,
   type MonsterAgentCareCardPayload,
 } from './ghostCareAgentEngine';
+import {
+  analyzeKoreanSearchQuery,
+  matchesTemporalDateFilter,
+  parseKoreanTemporalDateQuery,
+} from './ai/aiSharedRuntime';
+import { searchLocalDocumentFiles } from './ai/aiDocumentEngine';
+import { searchVideoSceneItems } from './ai/aiVideoEngine';
 
 /**
  * 👻 귀신비서(손보기 · 사진정리 · 기기케어) 공용 대화형 AI & JSON Z-코어 위임 라우터
@@ -1014,7 +1021,9 @@ const MISSING_FILE_STOPWORDS = new Set([  '파일', '사진', '이미지', '그�
 ]);
 
 export function extractCleanMissingFileKeyword(rawQuery: string): string {
-  const cleaned = (rawQuery || '').replace(/['"‘’“”`]/g, ' ');
+  const temporalParsed = parseKoreanTemporalDateQuery(rawQuery || '');
+  const baseInput = temporalParsed ? temporalParsed.strippedQuery : rawQuery || '';
+  const cleaned = baseInput.replace(/['"‘’“”`]/g, ' ');
   const tokens = cleaned.match(/[0-9A-Za-z가-힣._-]{2,}/g) || [];
   const out: string[] = [];
   for (const t of tokens) {
@@ -5865,6 +5874,95 @@ export async function processUnifiedMonsterChatQuery(params: {
       clean
     );
   const earlySearchIntent = detectZeroLlmPerspectiveSearchIntent(clean);
+  const analyzedEarlySearch = analyzeKoreanSearchQuery(clean);
+  const earlyTemporalFilter = analyzedEarlySearch.temporalFilter;
+
+  // [날짜별 파일·문서·사진·동영상 정밀 검색]:
+  // "파일 접수 상세 내역 어제꺼", "어제 파일 찾아줘", "그저께 문서", "글피 파일", "11일/26일/31일 파일", "261101", "19920513" 등
+  // 날짜가 지정된 파일 검색에서 다른 날짜(예: 오늘 날짜) 파일을 어제 파일인 것처럼 잘못 내놓는 현상을 원천 차단!
+  if (
+    !isCareOrSystemCommandNotSimpleSearch &&
+    !isReplyingToRecentAssistantPrompt &&
+    earlyTemporalFilter &&
+    (earlySearchIntent.isSimpleSearchIntent ||
+      analyzedEarlySearch.targetTokens.length > 0 ||
+      /(?:파일|문서|서류|내역|자료|사진|이미지|영상|동영상|엑셀|피디에프|pdf|xlsx|xls|docx|hwp|계약|견적|영수증|명세)/i.test(
+        clean
+      ))
+  ) {
+    const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
+    const dateMatchedDocs = searchLocalDocumentFiles(clean, allSearchableDocs);
+    const dateMatchedVideos = searchVideoSceneItems(
+      clean,
+      useSaySeeStore.getState().videoSceneItems || []
+    );
+    const previewEntries: string[] = [];
+    for (const d of dateMatchedDocs) {
+      const label = `${d.fileName || d.title}${d.date ? ` (${d.date})` : ''}`;
+      if (!previewEntries.includes(label)) previewEntries.push(label);
+      if (previewEntries.length >= 4) break;
+    }
+    if (previewEntries.length < 4) {
+      for (const v of dateMatchedVideos) {
+        const label = `${v.videoFileName || v.title}${v.date ? ` (${v.date})` : ''}`;
+        if (!previewEntries.includes(label)) previewEntries.push(label);
+        if (previewEntries.length >= 4) break;
+      }
+    }
+    const totalDateMatched = dateMatchedDocs.length + dateMatchedVideos.length;
+
+    if (totalDateMatched > 0) {
+      const foundPreviewLines = `\n• **일치 항목(${earlyTemporalFilter.labelKo})**: ${previewEntries
+        .slice(0, 3)
+        .map((n) => `**\`${n}\`**`)
+        .join(', ')}`;
+      speak(
+        `${earlyTemporalFilter.labelKo} 날짜와 일치하는 파일 ${totalDateMatched}건을 찾아 귀신검색 화면에 띄워드릴게요.`
+      );
+      return reply(
+        sourceTab,
+        `📅 **[날짜별 파일·미디어 검색 완료 — ${earlyTemporalFilter.labelKo}]**\n말씀하신 **${earlyTemporalFilter.labelKo}** 날짜 조건과 정확히 일치하는 항목 **${totalDateMatched}건**을 **[귀신검색]** 화면에서 바로 띄워드릴게요!${foundPreviewLines}`,
+        {
+          cardKind: 'SEARCH_ROUTING',
+          searchKeyword: clean,
+        }
+      );
+    }
+
+    // 요청한 날짜에 일치하는 파일이 0건일 때: 절대 다른 날짜(예: 오늘) 파일을 해당 날짜 파일인 것처럼 섞어 내놓지 않고 정직하게 0건 안내!
+    const strippedKwOnly = earlyTemporalFilter.strippedQuery.trim();
+    const otherDateDocs =
+      analyzedEarlySearch.targetTokens.length > 0 && strippedKwOnly
+        ? searchLocalDocumentFiles(strippedKwOnly, allSearchableDocs)
+        : [];
+    const otherDateHintLine =
+      otherDateDocs.length > 0
+        ? `\n• *(참고: 요청하신 날짜가 아닌 **다른 날짜** 파일로 ${otherDateDocs
+            .slice(0, 2)
+            .map((d) => `**\`${d.fileName || d.title}\`** (${d.date || '날짜 확인'})`)
+            .join(', ')} 항목이 보관되어 있어요)*`
+        : '';
+    const dateZeroSuggestions =
+      otherDateDocs.length > 0 && strippedKwOnly
+        ? [
+            `${strippedKwOnly} 찾아줘`,
+            `${strippedKwOnly} 오늘꺼 찾아줘`,
+          ]
+        : ['오늘 파일 찾아줘', '어제 사진 찾아줘'];
+    speak(
+      `요청하신 ${earlyTemporalFilter.labelKo} 날짜에 해당하는 파일은 내 컴퓨터와 문서함에 없습니다.`
+    );
+    return reply(
+      sourceTab,
+      `📅 **[날짜별 파일 확인 결과 — ${earlyTemporalFilter.labelKo}]**\n말씀하신 **${earlyTemporalFilter.labelKo}** 날짜에 해당하는 파일은 내 PC·문서함·사진함에 **0건(없음)**입니다.${otherDateHintLine}`,
+      {
+        cardKind: 'SEARCH_ROUTING',
+        searchKeyword: clean,
+        followUpSuggestions: dateZeroSuggestions,
+      }
+    );
+  }
+
   const storeForCorpusCheck = useSaySeeStore.getState();
   const normalizedCorpusQuery = clean
     .replace(/\s*(?:찾아\s*줘|찾아\s*주세요|찾아|보여\s*줘|보여\s*주세요|보여|열어\s*줘|열어|검색해\s*줘|검색|있어|있나)\??$/i, '')
@@ -5885,7 +5983,15 @@ export async function processUnifiedMonsterChatQuery(params: {
     corpusTokens.length <= 4 &&
     !/^(?:안녕|안녕하세요|반가워|고마워|감사합니다|응|네|예|아니|좋아|싫어|확인|취소|진행해|실행해)$/i.test(normalizedCorpusQuery)
   ) {
-    for (const p of storeForCorpusCheck.photos || []) {
+    if (zCoreBridge.isConnected && storeForCorpusCheck.localDocuments.length === 0) {
+      try {
+        await storeForCorpusCheck.ensureLocalDocsAndVideosLoaded();
+      } catch {
+        /* ignore */
+      }
+    }
+    const freshStoreForCorpus = useSaySeeStore.getState();
+    for (const p of freshStoreForCorpus.photos || []) {
       if (p.quarantined) continue;
       const baseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
       const hay = `${baseName} ${p.name} ${(p.tags || []).join(' ')} ${(p.keywordsKo || []).join(' ')} ${p.captionKo || ''}`.toLowerCase();
@@ -5897,7 +6003,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       }
     }
     if (matchedCorpusPhotoOrDocNames.length < 4) {
-      for (const d of storeForCorpusCheck.localDocuments || []) {
+      for (const d of freshStoreForCorpus.localDocuments || []) {
         const hay = `${d.fileName || ''} ${d.title || ''} ${(d.keywords || []).join(' ')}`.toLowerCase();
         if (corpusTokens.every((tk) => hay.includes(tk))) {
           matchedCorpusPhotoOrDocNames.push(`${d.fileName || d.title}`);
@@ -6143,18 +6249,21 @@ export async function processUnifiedMonsterChatQuery(params: {
     );
   }
 
-  // 2) 사라진 파일 / 저장 안 하고 끈 문서 (명시적 키워드 또는 LLM이 MISSING_FILE_TRACE / OFFICE_CRASH_RECOVER로 판단한 경우)
+  // 2) 사라진 파일 / 저장 안 하고 끈 문서 (실제 분실·삭제·미저장 단서가 있을 때만 진입! 일반 파일/날짜 검색을 삭제 복구로 오분류 차단)
+  const hasGenuineMissingOrUnsavedCue =
+    hasExplicitRecycleOrDeletedFileCue ||
+    /없어졌|없어진|사라졌|사라진|증발|지웠|지운|지워진|삭제|버린|버렸|날아갔|날아간|어디\s*갔|휴지통|정리\s*보관함|복구|복원|되살려|살려|구출|못\s*찾겠|저장\s*(?:안|못)\s*하|미저장|꺼졌/i.test(
+      clean
+    );
   if (
     isSyntheticMissingTest ||
-    hasExplicitRecycleOrDeletedFileCue ||
-    llmDecision?.intent === 'MISSING_FILE_TRACE' ||
-    llmDecision?.intent === 'OFFICE_CRASH_RECOVER' ||
-    llmDecision?.zCoreCommand?.endpoint === '/__zcore/omni-trace' ||
-    llmDecision?.zCoreCommand?.endpoint === '/__zcore/forensic-scan' ||
-    (!hasLlm &&
-      /없어졌|없어진|사라졌|사라진|증발|지웠|지운|지워진|삭제|버린|버렸|날아갔|날아간|어디\s*갔|휴지통|복구해|못\s*찾겠|저장\s*(?:안|못)\s*하|미저장|꺼졌.*?(?:살릴|살려|복구)/i.test(
-        clean
-      ))
+    (hasGenuineMissingOrUnsavedCue &&
+      (hasExplicitRecycleOrDeletedFileCue ||
+        llmDecision?.intent === 'MISSING_FILE_TRACE' ||
+        llmDecision?.intent === 'OFFICE_CRASH_RECOVER' ||
+        llmDecision?.zCoreCommand?.endpoint === '/__zcore/omni-trace' ||
+        llmDecision?.zCoreCommand?.endpoint === '/__zcore/forensic-scan' ||
+        !hasLlm))
   ) {
     const verdictHeader = '100% 정직 판정: 내 PC 5대 은닉 금고와 윈도우 휴지통을 모두 스캔했으나 흔적이 없습니다.';
     const hasRecycleOrRescueCue = /휴지통|정리\s*보관함|지운|지웠|지워진|삭제|버린|버렸/i.test(clean);
@@ -6245,6 +6354,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       });
     }
 
+    const traceTemporal = parseKoreanTemporalDateQuery(clean);
     const cleanTraceKeyword = extractCleanMissingFileKeyword(
       llmDecision?.zCoreCommand?.params?.keyword || clean
     );
@@ -6266,6 +6376,16 @@ export async function processUnifiedMonsterChatQuery(params: {
       3500
     );
     let resolvedTrace = r.ok ? r.data : undefined;
+    if (
+      resolvedTrace?.ok &&
+      traceTemporal &&
+      !matchesTemporalDateFilter(traceTemporal, {
+        dateStr: resolvedTrace.deletedAt,
+        fileName: resolvedTrace.fileName,
+      })
+    ) {
+      resolvedTrace = undefined;
+    }
 
     // 구버전 설치형 Z-코어(.exe) 호환 폴백:
     // 파일명 단서 없이 '내가 방금 지운 파일 찾아줘' / '방금 지운 파일 찾아줘'를 호출했을 때
@@ -6298,8 +6418,18 @@ export async function processUnifiedMonsterChatQuery(params: {
           items?: RawRecycleItem[];
         }>('/__zcore/recycle-bin', postJson({ query: qTry }), 3500);
         if (rbFallback.ok && Array.isArray(rbFallback.data?.items) && rbFallback.data.items.length > 0) {
-          matchedRbItem = rbFallback.data.items[0];
-          break;
+          const filteredRb = traceTemporal
+            ? rbFallback.data.items.filter((it) =>
+                matchesTemporalDateFilter(traceTemporal, {
+                  dateStr: it.deletedAt,
+                  fileName: it.originalName,
+                })
+              )
+            : rbFallback.data.items;
+          if (filteredRb.length > 0) {
+            matchedRbItem = filteredRb[0];
+            break;
+          }
         }
       }
 
@@ -6337,6 +6467,15 @@ export async function processUnifiedMonsterChatQuery(params: {
             const hitOp = ops.find((op) => {
               if (!op || op.rolledBack) return false;
               if (op.op !== 'MOVE' && op.op !== 'SHADOW_PROTECT') return false;
+              if (
+                traceTemporal &&
+                !matchesTemporalDateFilter(traceTemporal, {
+                  dateStr: String(pt?.createdAt || ''),
+                  fileName: String(op.name || ''),
+                })
+              ) {
+                return false;
+              }
               if (!cleanTraceKeyword) return true;
               return String(op.name || '')
                 .toLowerCase()
@@ -6438,19 +6577,13 @@ export async function processUnifiedMonsterChatQuery(params: {
         }>;
       }>('/__zcore/forensic-scan', postJson({ query: fKeyword }), 3000);
       let matchedFiles = fRes.ok ? fRes.data.files || [] : [];
-      if (matchedFiles.length === 0 && fKeyword) {
-        const fResAll = await zcoreJson<{
-          ok: boolean;
-          files?: Array<{
-            fileName: string;
-            fullPath: string;
-            vaultLabel: string;
-            modifiedAt: string;
-            sizeFormatted: string;
-            preview5Lines: string[];
-          }>;
-        }>('/__zcore/forensic-scan', postJson({ query: '' }), 3000);
-        matchedFiles = fResAll.ok ? fResAll.data.files || [] : [];
+      if (traceTemporal) {
+        matchedFiles = matchedFiles.filter((f) =>
+          matchesTemporalDateFilter(traceTemporal, {
+            dateStr: f.modifiedAt,
+            fileName: f.fileName,
+          })
+        );
       }
       if (matchedFiles.length > 0) {
         const top = matchedFiles[0];
@@ -7023,13 +7156,14 @@ export async function processUnifiedMonsterChatQuery(params: {
     );
   }
 
-  // 7) 단순 찾기 의도 ➔ [👻 귀신검색] 직행
+  // 7) 단순 찾기 의도 (또는 분실 단서 없이 LLM이 파일 찾기로 오분류한 경우) ➔ [👻 귀신검색] 직행
   const searchIntent = detectZeroLlmPerspectiveSearchIntent(clean);
   if (
     llmDecision?.intent === 'SEARCH_ROUTING' ||
+    (!hasGenuineMissingOrUnsavedCue && llmDecision?.intent === 'MISSING_FILE_TRACE') ||
     (!hasLlm && searchIntent.isSimpleSearchIntent && !/프린터|와이파이|블루투스|소리|스피커|글씨|광고|팝업|고쳐/i.test(clean))
   ) {
-    const kw = llmDecision?.zCoreCommand?.params?.keyword || searchIntent.extractedKeyword || clean;
+    const kw = clean || llmDecision?.zCoreCommand?.params?.keyword || searchIntent.extractedKeyword;
     return reply(
       sourceTab,
       `${llmIntro} **[귀신검색 바로가기]**\n"${kw}"찾기는 **[귀신검색]**에서 사진·문서를 바로 찾아드려요! 아래 버튼을 누르면 검색 결과로 이동해요.`,

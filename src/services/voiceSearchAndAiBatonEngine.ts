@@ -13,6 +13,7 @@ import type { LocalDocumentFile } from '../types/saysee';
 import {
   analyzeKoreanSearchQuery,
   expandUnifiedSearchTokenVariants,
+  matchesTemporalDateFilter,
   type SearchFieldScope,
 } from './ai/aiSharedRuntime';
 
@@ -594,6 +595,7 @@ export function resolveTargetDocAndBuildFactAnswer(
   const combinedQuery = `${targetDocKeyword || ''} ${(extractKeywords || []).join(' ')}`.trim();
   const analyzedVoiceQuery = analyzeKoreanSearchQuery(combinedQuery);
   const queryTokens = analyzedVoiceQuery.targetTokens;
+  const voiceTemporal = analyzedVoiceQuery.temporalFilter;
 
   if (!docs || docs.length === 0) {
     return {
@@ -604,9 +606,38 @@ export function resolveTargetDocAndBuildFactAnswer(
     };
   }
 
-  const scoredList = docs
-    .map((d) => scoreAndAnnotateDocumentMatch(d, queryTokens, analyzedVoiceQuery.fieldScope))
-    .sort((a, b) => b.score - a.score);
+  const candidateDocs = voiceTemporal
+    ? docs.filter((d) =>
+        matchesTemporalDateFilter(voiceTemporal, {
+          dateStr: d.date,
+          fileName: d.fileName,
+          title: d.title,
+        })
+      )
+    : docs;
+
+  if (voiceTemporal && candidateDocs.length === 0) {
+    return {
+      matchedDoc: null,
+      rankedDocs: [],
+      factAnswerKo: `내 문서함에서 ${voiceTemporal.labelKo} 날짜에 해당하는 '${
+        analyzedVoiceQuery.temporalFilter?.strippedQuery || targetDocKeyword
+      }' 관련 문서를 찾지 못했습니다.`,
+      voiceRole: 'hyunsu_briefing',
+    };
+  }
+
+  const scoredList =
+    queryTokens.length === 0 && voiceTemporal
+      ? candidateDocs.map((d) => ({
+          annotatedDoc: { ...d, matchType: 'EXACT' as const },
+          score: 10,
+          isExactMatch: true,
+          matchedTokens: [voiceTemporal.matchedRaw],
+        }))
+      : candidateDocs
+          .map((d) => scoreAndAnnotateDocumentMatch(d, queryTokens, analyzedVoiceQuery.fieldScope))
+          .sort((a, b) => b.score - a.score);
 
   // 연관 점수가 있는 문서들을 점수순 정렬 (연관 문서가 1건도 없으면 엉뚱한 첫 문서를 강제 매칭하지 않고 null 반환)
   const positiveMatches = scoredList.filter((item) => item.score > 0);

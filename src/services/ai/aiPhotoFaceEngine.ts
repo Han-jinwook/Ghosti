@@ -1231,7 +1231,7 @@ export async function executeTextSearch(
   const t0 = performance.now();
   const qRaw = query.trim();
   const qLower = qRaw.toLowerCase();
-  const activePhotos = photos.filter((p) => !p.quarantined);
+  let activePhotos = photos.filter((p) => !p.quarantined);
 
   if (!qRaw) {
     return {
@@ -1249,14 +1249,58 @@ export async function executeTextSearch(
   // [레드팀 보완 1] 유저가 과거 연도·폴더·키워드를 검색하면 대기 중인 과거 파일을 큐 맨 앞으로 새치기(On-Demand Priority Jump)
   silentIndexingBrake.prioritizeArchiveFilesForQuery(qRaw, activePhotos);
 
-  // [Layer 0 단일 SSOT] 한국어 형태·구문·필드범위 분석기 호출 (수동 문장 정규식·중복 불용어 폐지)
+  // [Layer 0 단일 SSOT] 한국어 형태·구문·필드범위·날짜 분석기 호출 (수동 문장 정규식·중복 불용어 폐지)
   const analyzed = analyzeKoreanSearchQuery(qRaw);
-  const { fieldScope, hasDisjunctiveMarker } = analyzed;
+  const { fieldScope, hasDisjunctiveMarker, temporalFilter } = analyzed;
   const activeTokens = analyzed.targetTokens;
   const softTokens = analyzed.modifierTokens;
   const compoundQuery = activeTokens.join('');
 
+  if (temporalFilter) {
+    const allStaticShowcase =
+      activePhotos.length > 0 &&
+      activePhotos.every(
+        (p) =>
+          !p.fullPath &&
+          !String(p.id || '').startsWith('local_') &&
+          !String(p.id || '').startsWith('mobile_')
+      );
+    const strictDatePhotos = activePhotos.filter((p) =>
+      matchesTemporalDateFilter(temporalFilter, {
+        dateStr: p.date,
+        mtimeMs: p.mtimeMs,
+        fileName: p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name,
+      })
+    );
+    if (
+      !(
+        strictDatePhotos.length === 0 &&
+        allStaticShowcase &&
+        temporalFilter.isBroadRelativeRange &&
+        activeTokens.length > 0
+      )
+    ) {
+      activePhotos = strictDatePhotos;
+    }
+  }
+
   if (activeTokens.length === 0) {
+    if (temporalFilter) {
+      const sortedDatePhotos = [...activePhotos].sort(
+        (a, b) => (Number(b.mtimeMs) || 0) - (Number(a.mtimeMs) || 0)
+      );
+      return {
+        results: sortedDatePhotos.slice(0, 48).map((photo, idx) => ({
+          photo,
+          score: 0.96,
+          matchPercentage: scoreToMatchPct(0.96, idx),
+          matchedBy,
+          lexicalHits: 1,
+        })),
+        embedMs: 0,
+        searchMs: +(performance.now() - t0).toFixed(1),
+      };
+    }
     return { results: [], embedMs: 0, searchMs: 0 };
   }
 

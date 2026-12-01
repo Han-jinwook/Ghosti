@@ -44,6 +44,7 @@ import {
   localVideoRepThumbMap,
   matchKoTokenInStems,
   matchesAnalyzedClauseGroups,
+  matchesTemporalDateFilter,
   matchKoreanOcrFuzzyToken,
   persistMediaCacheEntry,
   stripCollisionKeySuffix,
@@ -879,8 +880,37 @@ export async function searchVideoSceneItemsAsync(
   if (!q || q.includes('전 구간')) return nonBlackVideos;
 
   const analyzedAsync = analyzeKoreanSearchQuery(q);
-  const localScored = searchVideoSceneItems(q, nonBlackVideos);
+  let dateFilteredNonBlack = nonBlackVideos;
+  if (analyzedAsync.temporalFilter) {
+    const allStaticVideos =
+      nonBlackVideos.length > 0 &&
+      nonBlackVideos.every(
+        (v) =>
+          !v.fullPath &&
+          !String(v.id || '').startsWith('local_') &&
+          !String(v.id || '').startsWith('mobile_')
+      );
+    const strictDateVids = nonBlackVideos.filter((v) =>
+      matchesTemporalDateFilter(analyzedAsync.temporalFilter, {
+        dateStr: v.date,
+        fileName: v.videoFileName,
+        title: v.title,
+      })
+    );
+    if (
+      !(
+        strictDateVids.length === 0 &&
+        allStaticVideos &&
+        analyzedAsync.temporalFilter.isBroadRelativeRange &&
+        analyzedAsync.targetTokens.length > 0
+      )
+    ) {
+      dateFilteredNonBlack = strictDateVids;
+    }
+  }
+  const localScored = searchVideoSceneItems(q, dateFilteredNonBlack);
   if (
+    analyzedAsync.targetTokens.length === 0 ||
     analyzedAsync.fieldScope !== 'any' ||
     !hasActiveGhostiLoginSession() ||
     !zCoreBridge.isConnected
@@ -1347,12 +1377,52 @@ export function searchVideoSceneItems(
   const q = qRaw.toLowerCase();
   if (!q || q.includes('전 구간')) return sourceVideos;
 
-  // [Layer 0 단일 SSOT] 한국어 형태·필드범위 분석 + 외래어/동의어 정규화 + BM25-IDF 채점
+  // [Layer 0 단일 SSOT] 한국어 형태·필드범위·날짜 분석 + 외래어/동의어 정규화 + BM25-IDF 채점
   const analyzed = analyzeKoreanSearchQuery(qRaw);
-  const { fieldScope, hasDisjunctiveMarker } = analyzed;
+  const { fieldScope, hasDisjunctiveMarker, temporalFilter } = analyzed;
   const rawTokens = analyzed.targetTokens;
 
-  if (rawTokens.length === 0) return [];
+  let candidateVideos = sourceVideos;
+  if (temporalFilter) {
+    const allStaticVideos =
+      sourceVideos.length > 0 &&
+      sourceVideos.every(
+        (v) =>
+          !v.fullPath &&
+          !String(v.id || '').startsWith('local_') &&
+          !String(v.id || '').startsWith('mobile_')
+      );
+    const strictDateVids = sourceVideos.filter(
+      (v) =>
+        !v.isAllBlack &&
+        matchesTemporalDateFilter(temporalFilter, {
+          dateStr: v.date,
+          fileName: v.videoFileName,
+          title: v.title,
+        })
+    );
+    if (
+      !(
+        strictDateVids.length === 0 &&
+        allStaticVideos &&
+        temporalFilter.isBroadRelativeRange &&
+        rawTokens.length > 0
+      )
+    ) {
+      candidateVideos = strictDateVids;
+    }
+  }
+
+  if (rawTokens.length === 0) {
+    if (temporalFilter) {
+      return candidateVideos.map((v) => ({
+        ...v,
+        matchedSeekSec: 0,
+        matchedTimestamp: '00:00',
+      }));
+    }
+    return [];
+  }
 
   const tokenVariantMap = new Map<string, string[]>();
   const dfByToken = new Map<string, number>();
@@ -1389,7 +1459,7 @@ export function searchVideoSceneItems(
 
   const evals: VideoLexEval[] = [];
 
-  for (const vid of sourceVideos) {
+  for (const vid of candidateVideos) {
     if (vid.isAllBlack) continue;
     const videoFileStemRaw = stripCollisionKeySuffix(
       String(vid.videoFileName || '').replace(/\.[^.]+$/, '')

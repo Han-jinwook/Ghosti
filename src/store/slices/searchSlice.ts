@@ -97,6 +97,7 @@ import {
   isLocalVideosOcrIndexingPending,
   isTextQueryEncoderReady,
   matchesAnalyzedClauseGroups,
+  matchesTemporalDateFilter,
   normalizeLocalVideoSceneItem,
   loadInitialPhotoDataset,
   wasLastPhotoDatasetFetchOk,
@@ -1365,18 +1366,52 @@ export const createSearchSlice: StateCreator<
         .replace(/^파일\s*(일부가|하단이|상단이)/, '화면 $1')
         .replace(/^파일이\s+/, '화면이 ');
 
+    const instantTemporal = analyzedInstant.temporalFilter;
+    const allInstantPhotosStaticShowcase =
+      photosForSearch.length > 0 &&
+      photosForSearch.every(
+        (p) =>
+          !p.fullPath &&
+          !String(p.id || '').startsWith('local_') &&
+          !String(p.id || '').startsWith('mobile_')
+      );
+    const bypassStaticBroadTemporalForPhotos =
+      Boolean(instantTemporal?.isBroadRelativeRange) &&
+      allInstantPhotosStaticShowcase &&
+      rawTokens.length > 0 &&
+      !photosForSearch.some(
+        (p) =>
+          !p.quarantined &&
+          matchesTemporalDateFilter(instantTemporal, {
+            dateStr: p.date,
+            mtimeMs: p.mtimeMs,
+            fileName: p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name,
+          })
+      );
+
     const instantVaultMap = new Map<string, SearchResultItem>();
     if (
       !sharedMode &&
       !isExplicitPhotoOnlyQuery &&
       !isExplicitVideoOnlyQuery &&
       !hasOfficeOnlyExtScope &&
-      rawTokens.length > 0
+      (rawTokens.length > 0 || Boolean(instantTemporal))
     ) {
       for (const p of photosForSearch) {
         if (p.quarantined || !p.isVaultDocument) continue;
-        const folderNoise = extractFolderSetForInstant(p);
         const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
+        if (
+          instantTemporal &&
+          !bypassStaticBroadTemporalForPhotos &&
+          !matchesTemporalDateFilter(instantTemporal, {
+            dateStr: p.date,
+            mtimeMs: p.mtimeMs,
+            fileName: rawBaseName,
+          })
+        ) {
+          continue;
+        }
+        const folderNoise = extractFolderSetForInstant(p);
         const cleanFileStem = rawBaseName
           .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '')
           .replace(/\.[^.]+$/, '')
@@ -1394,9 +1429,12 @@ export const createSearchSlice: StateCreator<
             : instantFieldScope === 'body'
             ? bodyCorpus
             : `${cleanFileStem} ${bodyCorpus}`;
-        const hitVault = matchesAnalyzedClauseGroups(analyzedInstant, (tk) =>
-          (instantTokenVariantMap.get(tk) || [tk]).some((v) => targetCorpus.includes(v))
-        );
+        const hitVault =
+          rawTokens.length === 0
+            ? Boolean(instantTemporal)
+            : matchesAnalyzedClauseGroups(analyzedInstant, (tk) =>
+                (instantTokenVariantMap.get(tk) || [tk]).some((v) => targetCorpus.includes(v))
+              );
         if (hitVault) {
           instantVaultMap.set(p.id, {
             photo: p,
@@ -1416,15 +1454,26 @@ export const createSearchSlice: StateCreator<
       !isPureBrowseDocIntent &&
       !isExplicitVideoOnlyQuery &&
       !isExplicitDocOnlyQuery &&
-      rawTokens.length > 0
+      (rawTokens.length > 0 || Boolean(instantTemporal))
     ) {
       for (const p of photosForSearch) {
         if (p.quarantined) continue;
-        if (p.trashCategory === 'blurry' && !allowInstantBlurry) continue;
-        if (p.trashCategory === 'screenshot' && !allowInstantScreenshot) continue;
-        if ((p.trashCategory === 'memo' || p.isVaultDocument) && !allowInstantMemoVault) continue;
-        const folderNoise = extractFolderSetForInstant(p);
+        if (p.trashCategory === 'blurry' && !allowInstantBlurry && rawTokens.length > 0) continue;
+        if (p.trashCategory === 'screenshot' && !allowInstantScreenshot && rawTokens.length > 0) continue;
+        if ((p.trashCategory === 'memo' || p.isVaultDocument) && !allowInstantMemoVault && rawTokens.length > 0) continue;
         const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
+        if (
+          instantTemporal &&
+          !bypassStaticBroadTemporalForPhotos &&
+          !matchesTemporalDateFilter(instantTemporal, {
+            dateStr: p.date,
+            mtimeMs: p.mtimeMs,
+            fileName: rawBaseName,
+          })
+        ) {
+          continue;
+        }
+        const folderNoise = extractFolderSetForInstant(p);
         const cleanFileStem = rawBaseName
           .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '')
           .replace(/\.[^.]+$/, '')
@@ -1474,9 +1523,12 @@ export const createSearchSlice: StateCreator<
             : instantFieldScope === 'body'
             ? bodyCorpus
             : `${cleanFileStem} ${bodyCorpus}`;
-        const matchesInstantPhoto = matchesAnalyzedClauseGroups(analyzedInstant, (tk) =>
-          (instantTokenVariantMap.get(tk) || [tk]).some((v) => targetCorpus.includes(v))
-        );
+        const matchesInstantPhoto =
+          rawTokens.length === 0
+            ? Boolean(instantTemporal)
+            : matchesAnalyzedClauseGroups(analyzedInstant, (tk) =>
+                (instantTokenVariantMap.get(tk) || [tk]).some((v) => targetCorpus.includes(v))
+              );
         if (matchesInstantPhoto) {
           instantPhotoResults.push({
             photo: p,
