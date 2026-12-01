@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.9"
+CORE_VERSION = "2.16.19"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -2777,16 +2777,24 @@ def _is_remote_version_newer(remote_ver: str, local_ver: str) -> bool:
 
 
 def _is_tester_manual_update_machine() -> bool:
-    """사내 테스터 전용 수동 업데이트 PC(2·4호컴)인지 판별합니다. (멀린님 확정)
-    - 2·4호컴: 5분 주기 사전 다운로드(stageOnly=True)만 수행, 자동 재기동 100% 금지 (웹 헤더 버튼 수동 클릭 시 1~2초 교체).
-    - 1·3·5·6호컴 및 일반 외부 유저 PC: False (1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 교체).
+    """사내 수동 업데이트 대상 PC(1~5호컴)인지 판별합니다. (멀린님 확정)
+    - 1~5호컴: 5분 주기 사전 다운로드(stageOnly=True)만 수행, 자동 재기동 100% 금지 (웹 헤더 버튼 수동 클릭 시 1~2초 교체).
+    - 6호컴(OFFICE-MERLINCO / merlincode) 및 일반 외부 실유저 PC: False (1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 교체).
     """
     try:
         comp = (os.environ.get("COMPUTERNAME") or "").strip().upper()
+        user = (os.environ.get("USERNAME") or "").strip().lower()
+        if comp in ("OFFICE-MERLINCO",) or user == "merlincode":
+            return False
         if comp in (
+            "DESKTOP-TRRSPRP",  # 1호컴
             "DESKTOP-F8LTVPR",  # 2호컴
+            "DESKTOP-IEJJ5OL",  # 3호컴
             "DESKTOP-BPS5LKU",  # 4호컴
+            "HOME-MERLIN",      # 5호컴 (집 멀린 PC)
         ):
+            return True
+        if user == "wd" and (Path(r"D:\Ghosti").is_dir() or Path(r"D:\Secretary").is_dir()):
             return True
     except Exception:
         pass
