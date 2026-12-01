@@ -525,13 +525,13 @@ const FRAMING_HELPER_EXACT_SET = new Set([
   '위', '안', '속', '속에', '속에서', '안에', '안에서', '위에서', '아래', '앞에서', '옆에서', '너머', '후', '만',
   '해줘', '해봐', '해달라', '해주세요', '알려줘', '알려봐', '알려달라', '알려', '보여줘', '보여봐', '보여달라', '보여',
   '찾아줘', '찾아봐', '찾아달라', '찾아줄래', '찾아', '검색', '검색해', '검색해줘', '모아서', '모아줘', '모아봐', '골라서', '골라줘', '골라봐',
-  '읽어줘', '읽어봐', '읽어', '낭독해줘', '낭독해', '낭독', '들려줘', '들려', '확인해줘', '확인해', '확인', '열어줘', '틀어줘',
-  '요약해서', '핵심만', '간단히',
+  '읽어줘', '읽어봐', '읽어', '낭독해줘', '낭독해', '낭독', '들려줘', '들려', '확인해줘', '확인해', '확인', '열어줘', '틀어줘', '띄워줘',
+  '요약해서', '요약해줘', '요약해', '요약', '핵심만', '핵심', '간단히', '3줄로', '3줄', '세줄로', '세줄', '전문',
 ]);
 
 // 한국어 용언 어간 + 생산적 관형사형·연결형·종결형 어미 결합 분류기 (개별 활용형 하드코딩 불필요)
 const FRAMING_PREDICATE_MORPH_RX =
-  /^(?:찾|보여|보이|검색하|검색해|모아|모으|골라|고르|열어|틀어|읽어|낭독하|낭독해|들려|알려|알리|확인하|확인해|찍|촬영하|촬영한|적히|적힌|적혀|적어|쓰이|쓰인|쓰여|써있|써둔|써놓|쓴|쓰고|끼고|낀|껴있|입고|입은|착용하|착용한|들어가|들어간|들어있|포함되|포함된|포함하|포함한|나오|나온|나와|있|없|어딨|어디있|타고|타는|탄|앉아|앉은|서있|걷는|걸어가|뛰는|뛰노는|뛰어노는|달리는|노는|보는|먹는|마시는|들고|든|불고|부는|말하|말하며|외치|취하|다가오|돌리|돌아가)(?:고있|어있|아있|고|어|아|여|어서|아서|어다|어두|어둔|어놓|어놓은|어논|었|았|였|던|는|은|을|게|지|네|니|나|냐|다|요|죠|래|줄래|줘|주|봐|보|달라|자|세|시|며|면서)*$/;
+  /^(?:찾|보여|보이|검색하|검색해|모아|모으|골라|고르|열어|틀어|띄워|띄우|읽어|낭독하|낭독해|들려|알려|알리|요약하|요약해|확인하|확인해|찍|촬영하|촬영한|적히|적힌|적혀|적어|쓰이|쓰인|쓰여|써있|써둔|써놓|쓴|쓰고|끼고|낀|껴있|입고|입은|착용하|착용한|들어가|들어간|들어있|포함되|포함된|포함하|포함한|나오|나온|나와|있|없|어딨|어디있|타고|타는|탄|앉아|앉은|서있|걷는|걸어가|뛰는|뛰노는|뛰어노는|달리는|노는|보는|먹는|마시는|들고|든|불고|부는|말하|말하며|외치|취하|다가오|돌리|돌아가)(?:고있|어있|아있|고|어|아|여|어서|아서|어다|어두|어둔|어놓|어놓은|어논|었|았|였|던|는|은|을|게|지|네|니|나|냐|다|요|죠|래|줄래|줘|주|봐|보|달라|자|세|시|며|면서)*$/;
 
 const GENERIC_SOFT_MODIFIER_SET = new Set([
   '예쁜', '멋진', '귀여운', '맛있는', '시원한', '따뜻한', '즐거운', '신나는', '행복한', '좋은',
@@ -615,11 +615,21 @@ export function analyzeKoreanSearchQuery(rawQuery: string): AnalyzedKoreanSearch
       working
     );
 
-  // 띄어쓰기된 복합 용언('찾아 줘', '들어가 있는', '포함되어 있는', '찍어 둔' 등)을 1어절로 결합해 정확히 형태 분석
+  // 띄어쓰기된 복합 용언('찾아 줘', '들어가 있는', '포함되어 있는', '찍어 둔' 등) 결합 및
+  // 한국어 구어체 관형사형+의존명사 붙여쓰기('웃는거', '들어간것을', '찍어둔거', '포함된걸' 등) 형태 분리
   working = working
+    .replace(/웃고\s*있는/g, '웃는')
     .replace(/(들어가|들어|포함되어|포함돼|적혀|쓰여|써|나와|끼고|쓰고|입고|타고|앉아|서|들고)\s+(있는|있던|있어|있나)/g, '$1$2')
     .replace(/(찍어|적어|써)\s+(둔|놓은|논)/g, '$1$2')
-    .replace(/(찾아|보여|알려|읽어|들려|모아|골라|열어|틀어|검색해|확인해|낭독해|해)\s+(줘|봐|달라|줄래|주세요)/g, '$1$2')
+    .replace(/(찾아|보여|알려|읽어|들려|모아|골라|열어|틀어|띄워|검색해|확인해|낭독해|요약해|해)\s+(줘|봐|달라|줄래|주세요)/g, '$1$2')
+    .replace(
+      /([가-힣]+(?:는|은|던|진|힌|인|된|간|온|운|한))((?:것|거|걸)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠)?)(?=\s|$)/g,
+      '$1 $2'
+    )
+    .replace(
+      /([가-힣]+(?:는|은|던))(건(?:들)?(?:을|를|이|가|은|는|도|만)?)(?=\s|$)/g,
+      '$1 $2'
+    )
     .replace(/[/,|·]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1786,11 +1796,9 @@ export async function encodeMultimodalSearchQueryVecs(
     const qTok = searchModel && tokenizer ? tokenizer : textQueryTokenizer;
     if (!useWorkerForText && (!qModel || !qTok)) return [];
 
-    const coreQ = q
-      .replace(
-        /(동영상들?|영상들?|비디오|클립|사진만|사진들|사진|이미지|장면|모습|구간|부분|모아서|모아줘|골라줘|찾아줘|찾아|보여줘|보여|검색해줘|검색|찍어둔|찍은|나온|있는|해줘)/g,
-        ' '
-      )
+    const analyzedForVec = analyzeKoreanSearchQuery(q);
+    const coreQ = [...analyzedForVec.targetTokens, ...analyzedForVec.modifierTokens]
+      .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
 
@@ -2275,8 +2283,35 @@ let _staticCorpusCachePromise: Promise<{
   auditJson: any;
   semJson: any;
 }> | null = null;
+let _resolvedStaticCorpusBundle: {
+  pocJson: any;
+  auditJson: any;
+  semJson: any;
+} | null = null;
+
+export function hasResolvedStaticCorpusCache(): boolean {
+  if (_resolvedStaticCorpusBundle) return true;
+  if (typeof window !== 'undefined') {
+    try {
+      if ((window as any).__GHOSTI_STATIC_CORPUS_CACHE__) return true;
+      if (
+        window.parent &&
+        window.parent !== window &&
+        (window.parent as any).__GHOSTI_STATIC_CORPUS_CACHE__
+      ) {
+        return true;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return false;
+}
 
 export function getStaticCorpusCached(): Promise<{ pocJson: any; auditJson: any; semJson: any }> {
+  if (_resolvedStaticCorpusBundle) {
+    return Promise.resolve(_resolvedStaticCorpusBundle);
+  }
   if (typeof window !== 'undefined') {
     const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
     if (cap?.isNativePlatform?.()) {
@@ -2288,10 +2323,12 @@ export function getStaticCorpusCached(): Promise<{ pocJson: any; auditJson: any;
           ? (window.parent as any).__GHOSTI_STATIC_CORPUS_CACHE__
           : null;
       if (parentCache) {
+        _resolvedStaticCorpusBundle = parentCache;
         (window as any).__GHOSTI_STATIC_CORPUS_CACHE__ = parentCache;
         return Promise.resolve(parentCache);
       }
       if ((window as any).__GHOSTI_STATIC_CORPUS_CACHE__) {
+        _resolvedStaticCorpusBundle = (window as any).__GHOSTI_STATIC_CORPUS_CACHE__;
         return Promise.resolve((window as any).__GHOSTI_STATIC_CORPUS_CACHE__);
       }
     } catch {
@@ -2313,6 +2350,7 @@ export function getStaticCorpusCached(): Promise<{ pocJson: any; auditJson: any;
         semRes.json().catch(() => null),
       ]);
       const bundle = { pocJson, auditJson, semJson };
+      _resolvedStaticCorpusBundle = bundle;
       if (typeof window !== 'undefined') {
         try {
           (window as any).__GHOSTI_STATIC_CORPUS_CACHE__ = bundle;

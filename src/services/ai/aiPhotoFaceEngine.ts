@@ -55,6 +55,7 @@ import {
   getOptimalEmbeddingDtype,
   getPhotoMediaCacheKey,
   getStaticCorpusCached,
+  hasResolvedStaticCorpusCache,
   hydrateRealMediaVectorCacheOnce,
   hydratedPhotoMetaMap,
   hydratedPhotoVecMap,
@@ -452,11 +453,24 @@ export function resetLastPhotoDatasetFetchFlag(): void {
   lastPhotoDatasetFetchOk = false;
 }
 
-export async function loadInitialPhotoDataset(): Promise<{
+export interface InitialPhotoDatasetLoadOptions {
+  deferStaticCorpus?: boolean;
+  prefetchedRawLists?: {
+    files: any[];
+    quarantined: any[];
+  };
+}
+
+export async function loadInitialPhotoDataset(
+  options?: InitialPhotoDatasetLoadOptions
+): Promise<{
   photos: PhotoItem[];
   duplicateGroups: DuplicateGroup[];
   quarantinedCount: number;
   quarantinedBytes: number;
+  pendingStaticCorpusHydration?: boolean;
+  rawFileList?: any[];
+  rawQuarantinedList?: any[];
 }> {
   lastPhotoDatasetFetchOk = false;
   type LocalPhotoEntry = {
@@ -475,34 +489,36 @@ export async function loadInitialPhotoDataset(): Promise<{
   let quarantinedList: LocalPhotoEntry[] = [];
   const auditByPhoto = new Map<string, PhysicalAuditRecord>();
 
-  const isStandaloneSearchWin =
-    typeof window !== 'undefined' &&
-    Boolean(new URLSearchParams(window.location.search).get('ghostSearchWindow'));
-
-  try {
-    if (hasActiveGhostiLoginSession() && zCoreBridge.isConnected) {
-      const fetchWithTimeout = (timeoutMs = 25000) => {
-        const ctrl = new AbortController();
-        const tid = typeof window !== 'undefined' ? window.setTimeout(() => ctrl.abort(), timeoutMs) : null;
-        return fetch(getZCoreUrl('/__photos/list'), { cache: 'no-store', signal: ctrl.signal }).finally(() => {
-          if (tid !== null) window.clearTimeout(tid);
+  if (options?.prefetchedRawLists) {
+    fileList = (options.prefetchedRawLists.files ?? []) as LocalPhotoEntry[];
+    quarantinedList = (options.prefetchedRawLists.quarantined ?? []) as LocalPhotoEntry[];
+    lastPhotoDatasetFetchOk = true;
+  } else {
+    try {
+      if (hasActiveGhostiLoginSession() && zCoreBridge.isConnected) {
+        const fetchWithTimeout = (timeoutMs = 25000) => {
+          const ctrl = new AbortController();
+          const tid = typeof window !== 'undefined' ? window.setTimeout(() => ctrl.abort(), timeoutMs) : null;
+          return fetch(getZCoreUrl('/__photos/list'), { cache: 'no-store', signal: ctrl.signal }).finally(() => {
+            if (tid !== null) window.clearTimeout(tid);
+          });
+        };
+        // [F5 연속 새로고침 '응답 없는 페이지' 원천 차단 & 다중 폴더 콜드 스캔 타임아웃 방지]:
+        // 300개+ 하위 폴더 및 클라우드 마운트 드라이브 첫 스캔 시 8초 제한으로 조기 중단되어 0장으로 굳는 현상을 막기 위해 25초 여유를 부여합니다.
+        const res = await fetchWithTimeout(25000).catch(async () => {
+          await new Promise((r) => setTimeout(r, 800));
+          return fetchWithTimeout(25000);
         });
-      };
-      // [F5 연속 새로고침 '응답 없는 페이지' 원천 차단 & 다중 폴더 콜드 스캔 타임아웃 방지]:
-      // 300개+ 하위 폴더 및 클라우드 마운트 드라이브 첫 스캔 시 8초 제한으로 조기 중단되어 0장으로 굳는 현상을 막기 위해 25초 여유를 부여합니다.
-      const res = await fetchWithTimeout(25000).catch(async () => {
-        await new Promise((r) => setTimeout(r, 800));
-        return fetchWithTimeout(25000);
-      });
-      if (res.ok) {
-        const json = await res.json();
-        fileList = json.files ?? [];
-        quarantinedList = json.quarantined ?? [];
-        lastPhotoDatasetFetchOk = true;
+        if (res.ok) {
+          const json = await res.json();
+          fileList = json.files ?? [];
+          quarantinedList = json.quarantined ?? [];
+          lastPhotoDatasetFetchOk = true;
+        }
       }
+    } catch {
+      /* offline fallback */
     }
-  } catch {
-    /* offline fallback */
   }
 
   const semanticByPhoto = new Map<
@@ -510,13 +526,22 @@ export async function loadInitialPhotoDataset(): Promise<{
     { captionKo: string; captionEn: string; keywordsKo: string[]; primaryTag: string }
   >();
 
-  // [10.4MB 정적 쇼룸 샘플 JSON 불필요 다운로드 원천 차단]:
-  // 실전 사용자 PC에 과거 PoC 코퍼스 파일(20240719~20240722_*.jpg)이 단 1장도 없을 때는
-  // 9.73MB corpus_550_semantic_index.json 등을 다운로드·파싱하지 않고 0.0ms로 즉시 통과합니다.
+  // [정적 쇼룸 샘플 JSON 다운로드 0초 비차단(Non-Blocking) 렌더링]:
+  // 1) 실전 사용자 PC에 과거 PoC 코퍼스 파일(20240719~22_*.jpg)이 없으면 정적 코퍼스를 아예 요청하지 않습니다.
+  // 2) 사내 테스트 PC처럼 PoC 파일이 섞여 있더라도 첫 화면 오픈 시에는 로컬 파일 목록(/__photos/list)을 0.1초 내 즉시 먼저 렌더링하고,
+  //    대용량 정적 캡션·벡터(corpus_550_semantic_index.json)는 백그라운드에서 비동기로 보강하여 '빈 화면 / 0장' 지연을 원천 차단합니다.
   const hasLegacyPoc2024Files = [...fileList, ...quarantinedList].some((f) =>
     /^(?:202407(?:19|20|21|22)|2026(?:09|10)\d{2})_/i.test(f.originalName || f.path)
   );
-  if (hasLegacyPoc2024Files) {
+  const shouldDeferStaticCorpus =
+    hasLegacyPoc2024Files &&
+    Boolean(options?.deferStaticCorpus) &&
+    typeof window !== 'undefined' &&
+    !hasResolvedStaticCorpusCache();
+
+  if (shouldDeferStaticCorpus) {
+    void getStaticCorpusCached().catch(() => {});
+  } else if (hasLegacyPoc2024Files) {
     try {
       const { pocJson, auditJson, semJson } = await getStaticCorpusCached();
       const pocData = pocJson?.data ?? pocJson;
@@ -1024,7 +1049,59 @@ export async function loadInitialPhotoDataset(): Promise<{
     duplicateGroups,
     quarantinedCount: quarantinedList.length,
     quarantinedBytes,
+    ...(shouldDeferStaticCorpus
+      ? {
+          pendingStaticCorpusHydration: true,
+          rawFileList: fileList,
+          rawQuarantinedList: quarantinedList,
+        }
+      : {}),
   };
+}
+
+async function ensureLegacyPocPhotosHydratedForSearch(photos: PhotoItem[]): Promise<void> {
+  const unhydrated = photos.filter(
+    (p) => !p.captionKo && /^(?:202407(?:19|20|21|22)|2026(?:09|10)\d{2})_/i.test(p.name)
+  );
+  if (unhydrated.length === 0) return;
+  try {
+    const { semJson } = await getStaticCorpusCached();
+    const semMap = (semJson?.photos || semJson?.items || {}) as Record<string, any>;
+    for (const p of unhydrated) {
+      const meta = semMap[p.id] || semMap[p.name];
+      if (!meta || typeof meta !== 'object') continue;
+      const cleanCap = meta.captionKo
+        ? String(meta.captionKo)
+            .replace(/^파일\s*(일부가|하단이|상단이)/, '화면 $1')
+            .replace(/^파일이\s+/, '화면이 ')
+        : undefined;
+      if (cleanCap) {
+        p.captionKo = cleanCap;
+        staticCaptionedPhotoIds.add(p.id);
+      }
+      if (meta.captionEn) p.captionEn = String(meta.captionEn);
+      if (Array.isArray(meta.vec) && meta.vec.length > 0 && (!p.vec || p.vec.length === 0)) {
+        p.vec = new Float32Array(meta.vec);
+      }
+      if (Array.isArray(meta.keywordsKo) && meta.keywordsKo.length > 0) {
+        p.keywordsKo = Array.from(new Set([...meta.keywordsKo, ...(p.keywordsKo || [])]));
+      }
+      if (Array.isArray(meta.ontologyPrimaryTags)) {
+        p.ontologyPrimaryTags = meta.ontologyPrimaryTags;
+      }
+      if (Array.isArray(meta.ontologyCaptionTags)) {
+        p.ontologyCaptionTags = meta.ontologyCaptionTags;
+      }
+      if (meta.primaryTag) {
+        const pTag = String(meta.primaryTag).startsWith('#')
+          ? String(meta.primaryTag)
+          : `#${meta.primaryTag}`;
+        p.tags = Array.from(new Set([pTag, ...(p.tags || []).filter((t) => t !== '#내기기사진')]));
+      }
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 
@@ -1151,6 +1228,10 @@ export async function executeTextSearch(
 
   if (activeTokens.length === 0) {
     return { results: [], embedMs: 0, searchMs: 0 };
+  }
+
+  if (fieldScope !== 'filename') {
+    await ensureLegacyPocPhotosHydratedForSearch(activePhotos);
   }
 
   // 쓰레기/문서 전용 검색어인지 판별 (일반 풍경/인물 검색 시 흔들린 사진·스크린샷·주차장메모 혼입 원천 차단)

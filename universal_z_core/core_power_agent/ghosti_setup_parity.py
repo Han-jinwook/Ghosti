@@ -311,26 +311,149 @@ def _match_query_token(
     return False
 
 
-def _tokenize_ko_query(q: str) -> list[str]:
-    cleaned = re.sub(r"[.,!?'\"“”‘’()\[\]{}]", " ", (q or "").lower())
-    candidates = [w for w in cleaned.split() if w and w not in _STOP_WORDS_KO]
-    is_single_word = len(candidates) == 1
-    out: list[str] = []
-    for raw in candidates:
-        if _is_protected_ko_noun(raw):
-            out.append(raw)
-            continue
-        cur = raw
+_CONTAINMENT_MOD_RE = re.compile(
+    r"^(?:들어간|들어가|들어가있는|들어있는|들어있던|포함된|포함되어|포함되어있는|포함한|포함하는|적힌|적혀|적혀있는|적어둔|적어놓은|쓰인|쓰여|쓰여진|써있는|써둔|써놓은|나온|나오는|나와있는|있는|있던)$"
+)
+_FRAMING_HELPER_EXACT = {
+    "거", "것", "건", "걸", "거야", "것들", "거만", "것만", "곳", "데", "중", "중에", "중에서", "때", "날", "적",
+    "이", "그", "저", "이런", "그런", "저런", "어떤", "무슨", "어느", "내", "제", "우리", "저희",
+    "모든", "전체", "전부", "다", "좀", "막", "꼭", "잘", "더", "가장", "제일", "혹시",
+    "어디", "어딨어", "어딨지", "어딨나", "언제", "언제야", "누구", "뭐", "뭐야", "얼마", "얼마야", "몇", "맞아",
+    "이나", "나", "또는", "혹은", "아니면", "및", "그리고", "하고", "이랑", "랑", "에서", "에게", "으로", "부터", "까지", "처럼", "같이", "함께", "관련",
+    "위", "안", "속", "속에", "속에서", "안에", "안에서", "위에서", "아래", "앞에서", "옆에서", "너머", "후", "만",
+    "해줘", "해봐", "해달라", "해주세요", "알려줘", "알려봐", "알려", "보여줘", "보여봐", "보여",
+    "찾아줘", "찾아봐", "찾아줄래", "찾아", "검색", "검색해", "검색해줘", "모아서", "모아줘", "골라서", "골라줘",
+    "읽어줘", "읽어봐", "읽어", "낭독해줘", "낭독", "들려줘", "들려", "확인해줘", "확인", "열어줘", "틀어줘", "띄워줘",
+    "요약해서", "요약해줘", "요약", "핵심만", "핵심", "간단히",
+}
+_FRAMING_PRED_MORPH_RE = re.compile(
+    r"^(?:찾|보여|보이|검색하|검색해|모아|모으|골라|고르|열어|틀어|띄워|읽어|낭독하|낭독해|들려|알려|요약하|요약해|확인하|확인해|찍|촬영하|촬영한|적히|적힌|적혀|적어|쓰이|쓰인|쓰여|써있|써둔|쓴|쓰고|끼고|낀|입고|입은|들어가|들어간|들어있|포함되|포함된|포함하|나오|나온|있|없|어딨|어디있|돌리|돌아가)(?:고있|어있|아있|고|어|아|여|어서|아서|어둔|어놓은|었|았|던|는|은|을|지|니|나|다|요|죠|래|줄래|줘|주|봐|달라)*$"
+)
+_DEP_NOUN_RE = re.compile(r"^(?:것|거|건|걸|곳|데)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠)?$")
+_MEDIA_CONTAINERS = {
+    "사진", "사진들", "사진만", "이미지", "모습", "장면",
+    "동영상", "동영상들", "영상", "영상들", "비디오", "클립", "구간", "전구간", "부분", "순간", "타임라인", "해부", "촬영", "화면",
+    "문서", "문서들", "서류", "서류들", "서류함", "파일", "파일들", "자료", "사본", "폴더", "내용", "내역",
+}
+_KEEP_VISUAL_STATES = {"웃는", "웃고", "미소", "웃음", "흔들린", "흐릿한", "흐린", "깨진", "독사진", "증명사진", "여권사진", "가족사진", "단체사진", "압축파일"}
+
+
+def _expand_ko_token_variants(tk: str) -> list[str]:
+    t = (tk or "").strip().lower()
+    if t in ("썬글라스", "선글라스"):
+        return ["선글라스", "썬글라스"]
+    if t in ("웃는", "웃고", "미소", "웃음"):
+        return ["웃는", "웃고", "미소", "웃음"]
+    if t in ("까페", "카페"):
+        return ["카페", "까페"]
+    return [t] if t else []
+
+
+def _analyze_ko_query(q: str) -> tuple[str, list[str], bool]:
+    """(field_scope, target_tokens, has_disjunctive) — 웹 Layer 0 analyzeKoreanSearchQuery 1:1 정합."""
+    working = re.sub(r"[.,!?'\"“”‘’()\[\]{}#~]", " ", (q or "").lower())
+    working = re.sub(r"\s+", " ", working).strip()
+    if not working:
+        return ("any", [], False)
+
+    field_scope = "any"
+    fn_rx = re.compile(r"(?:^|\s)(?:파일\s*이름|파일\s*명|파일명|제목|(?:문서|사진|동영상|영상)\s*이름)(?:에|에서|속에|안에|중에|중에서)(?=\s|$)")
+    body_rx = re.compile(r"(?:^|\s)(?:본문|문서\s*내용|내용|텍스트|자막)(?:에|에서|속에|안에|중에|중에서)(?=\s|$)")
+    if fn_rx.search(working):
+        field_scope = "filename"
+        working = re.sub(r"\s+", " ", fn_rx.sub(" ", working)).strip()
+    elif body_rx.search(working):
+        field_scope = "body"
+        working = re.sub(r"\s+", " ", body_rx.sub(" ", working)).strip()
+
+    has_disjunctive = bool(
+        re.search(r"(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b|[가-힣a-z0-9]{2,}\s*[/,|]\s*[가-힣a-z0-9]{2,})", working)
+    )
+    working = re.sub(r"웃고\s*있는", "웃는", working)
+    working = re.sub(r"(들어가|들어|포함되어|포함돼|적혀|쓰여|써|나와|끼고|쓰고|입고)\s+(있는|있던|있어|있나)", r"\1\2", working)
+    working = re.sub(r"(찍어|적어|써)\s+(둔|놓은|논)", r"\1\2", working)
+    working = re.sub(r"(찾아|보여|알려|읽어|들려|모아|골라|열어|띄워|검색해|확인해|낭독해|요약해|해)\s+(줘|봐|달라|줄래|주세요)", r"\1\2", working)
+    working = re.sub(r"([가-힣]+(?:는|은|던|진|힌|인|된|간|온|운|한))((?:것|거|걸)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠)?)(?=\s|$)", r"\1 \2", working)
+    working = re.sub(r"([가-힣]+(?:는|은|던))(건(?:들)?(?:을|를|이|가|은|는|도|만)?)(?=\s|$)", r"\1 \2", working)
+    working = re.sub(r"[/,|·]+", " ", working)
+    raw_words = [w for w in working.split() if w]
+
+    def _strip_word(raw_w: str, single: bool) -> str:
+        if _is_protected_ko_noun(raw_w) or raw_w in _KEEP_VISUAL_STATES:
+            return raw_w
+        cur = raw_w
         m_multi = _MULTI_PARTICLE_TAIL_RE.sub("", cur)
         if m_multi != cur and len(m_multi) >= 1:
             cur = m_multi
-        if not is_single_word and len(cur) >= 3 and not _is_protected_ko_noun(cur):
+        if not single and len(cur) >= 3 and not _is_protected_ko_noun(cur):
             m_single = _SINGLE_PARTICLE_TAIL_RE.sub("", cur)
             if m_single != cur and len(m_single) >= 2:
                 cur = m_single
-        if cur and cur not in _STOP_WORDS_KO:
-            out.append(cur)
-    return out
+        return cur
+
+    explicit_targets: set[str] = set()
+    for idx in range(len(raw_words) - 1):
+        if _CONTAINMENT_MOD_RE.match(raw_words[idx + 1]):
+            cand = _strip_word(raw_words[idx], False)
+            if cand and cand not in _FRAMING_HELPER_EXACT and not _CONTAINMENT_MOD_RE.match(cand):
+                explicit_targets.add(cand)
+
+    def _is_helper(w: str) -> bool:
+        if w in _KEEP_VISUAL_STATES:
+            return False
+        if w in _FRAMING_HELPER_EXACT or _DEP_NOUN_RE.match(w) or _CONTAINMENT_MOD_RE.match(w):
+            return True
+        if _is_protected_ko_noun(w):
+            return False
+        return bool(_FRAMING_PRED_MORPH_RE.match(w))
+
+    non_helper_cnt = sum(
+        1 for w in raw_words if not _is_helper(w) and (w not in _MEDIA_CONTAINERS or w in explicit_targets)
+    )
+    is_single = non_helper_cnt <= 1 and len(raw_words) <= 2
+
+    targets: list[str] = []
+    containers: list[str] = []
+    for w0 in raw_words:
+        if w0 in _KEEP_VISUAL_STATES:
+            norm_v = "웃는" if w0 == "웃고" else w0
+            if norm_v not in targets:
+                targets.append(norm_v)
+            continue
+        if _is_helper(w0):
+            continue
+        st = _strip_word(w0, is_single and w0 not in explicit_targets)
+        if not st:
+            continue
+        if st not in explicit_targets and _is_helper(st):
+            continue
+        if st in _MEDIA_CONTAINERS and st not in explicit_targets:
+            if st not in containers:
+                containers.append(st)
+            continue
+        if st not in targets:
+            targets.append(st)
+
+    if not targets and containers:
+        targets.extend(containers)
+    return (field_scope, targets, has_disjunctive)
+
+
+def _tokenize_ko_query(q: str) -> list[str]:
+    return _analyze_ko_query(q)[1]
+
+
+def _match_token_with_variants(
+    tk: str,
+    corpus: str,
+    corpus_nospace: str = "",
+    *,
+    allow_filename_substring: bool = False,
+) -> bool:
+    return any(
+        _match_query_token(v, corpus, corpus_nospace, allow_filename_substring=allow_filename_substring)
+        for v in _expand_ko_token_variants(tk)
+    )
 
 
 def docs_search(body: Dict[str, Any] | None) -> Dict[str, Any]:
@@ -342,18 +465,20 @@ def docs_search(body: Dict[str, Any] | None) -> Dict[str, Any]:
     if not q or "최근 서류" in q:
         return {"ok": True, "documents": docs, "docs": docs}
 
-    tokens = _tokenize_ko_query(q)
+    field_scope, tokens, has_disj = _analyze_ko_query(q)
     if not tokens:
-        return {"ok": True, "documents": docs, "docs": docs}
+        return {"ok": True, "documents": [], "docs": []}
 
-    req_hits = len(tokens) if len(tokens) <= 2 else max(2, int((len(tokens) * 0.6) + 0.999))
+    req_hits = 1 if has_disj else (len(tokens) if len(tokens) <= 2 else max(2, int((len(tokens) * 0.6) + 0.999)))
     scored: list[tuple[int, int, Dict[str, Any]]] = []
     for d in docs:
         raw_fname = str(d.get("fileName") or d.get("name") or "")
         fname_stem = Path(raw_fname).stem if raw_fname else ""
-        fname_corpus = _expand_camel_and_alnum(f"{fname_stem} {d.get('title', '')} {d.get('deviceSource', '')}").lower()
+        fname_corpus = _expand_camel_and_alnum(f"{fname_stem} {d.get('title', '')}").lower()
         kws = " ".join(str(x) for x in (d.get("keywords") or []))
         full_body = plugin_ghosti_os.get_cached_full_doc_text_fast(str(d.get("path") or "")) or str(d.get("extractedText") or "")
+        body_only_corpus = _expand_camel_and_alnum(full_body).lower()
+        body_only_ns = re.sub(r"\s+", "", body_only_corpus)
         corpus = _expand_camel_and_alnum(
             f"{raw_fname} {d.get('title', '')} {d.get('categoryBadge', '')} {full_body} {kws}"
         ).lower()
@@ -361,11 +486,19 @@ def docs_search(body: Dict[str, Any] | None) -> Dict[str, Any]:
         hits = 0
         fname_hits = 0
         for tk in tokens:
-            if _match_query_token(tk, fname_corpus, allow_filename_substring=True):
-                hits += 1
-                fname_hits += 1
-            elif _match_query_token(tk, corpus, corpus_nospace):
-                hits += 1
+            if field_scope == "filename":
+                if _match_token_with_variants(tk, fname_corpus, allow_filename_substring=True):
+                    hits += 1
+                    fname_hits += 1
+            elif field_scope == "body":
+                if _match_token_with_variants(tk, body_only_corpus, body_only_ns):
+                    hits += 1
+            else:
+                if _match_token_with_variants(tk, fname_corpus, allow_filename_substring=True):
+                    hits += 1
+                    fname_hits += 1
+                elif _match_token_with_variants(tk, corpus, corpus_nospace):
+                    hits += 1
         if hits >= req_hits:
             item = dict(d)
             if full_body and len(full_body) > len(str(item.get("extractedText") or "")):
@@ -416,14 +549,20 @@ def videos_search(body: Dict[str, Any] | None) -> Dict[str, Any]:
     if not q or "전 구간" in q:
         return {"ok": True, "videos": videos}
 
-    tokens = _tokenize_ko_query(q)
+    field_scope, tokens, has_disj = _analyze_ko_query(q)
     if not tokens:
-        return {"ok": True, "videos": videos}
+        return {"ok": True, "videos": []}
 
-    req_hits = len(tokens) if len(tokens) <= 2 else max(2, int((len(tokens) * 0.67) + 0.999))
+    req_hits = 1 if has_disj else (len(tokens) if len(tokens) <= 2 else max(2, int((len(tokens) * 0.67) + 0.999)))
     scored: list[tuple[int, Dict[str, Any]]] = []
     for v in videos:
         if v.get("isAllBlack"):
+            continue
+        fname_only = _expand_camel_and_alnum(f"{v.get('title', '')} {v.get('videoFileName', '')}").lower()
+        if field_scope == "filename":
+            fh = sum(1 for tk in tokens if _match_token_with_variants(tk, fname_only, allow_filename_substring=True))
+            if fh >= req_hits:
+                scored.append((fh, dict(v)))
             continue
         vkws = " ".join(str(x) for x in (v.get("keywords") or []))
         vbase = f"{v.get('title', '')} {v.get('sceneDescription', '')} {v.get('summaryCaption', '')} {v.get('locationKo', '')} {v.get('locationTag', '')} {vkws}".lower()
@@ -435,7 +574,7 @@ def videos_search(body: Dict[str, Any] | None) -> Dict[str, Any]:
             fkws = " ".join(str(x) for x in (fr.get("keywords") or []))
             fcorpus = f"{fr.get('sceneCaption', '')} {fkws}".lower()
             fcorpus_ns = re.sub(r"\s+", "", fcorpus)
-            fhits = sum(1 for tk in tokens if _match_query_token(tk, fcorpus, fcorpus_ns))
+            fhits = sum(1 for tk in tokens if _match_token_with_variants(tk, fcorpus, fcorpus_ns))
             if int(fr.get("timeSec") or 0) <= 2 and fhits > opening_frame_hits:
                 opening_frame_hits = fhits
             if fhits > best_frame_hits:
@@ -446,7 +585,7 @@ def videos_search(body: Dict[str, Any] | None) -> Dict[str, Any]:
             for fr in frames
         )
         full_corpus_ns = re.sub(r"\s+", "", full_corpus)
-        matched_tokens = sum(1 for tk in tokens if _match_query_token(tk, full_corpus, full_corpus_ns))
+        matched_tokens = sum(1 for tk in tokens if _match_token_with_variants(tk, full_corpus, full_corpus_ns))
         if matched_tokens >= req_hits:
             vid_out = dict(v)
             if best_frame and best_frame_hits > 0:

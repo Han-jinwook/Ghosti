@@ -769,41 +769,48 @@ function ghostiLocalBridge(): Plugin {
           }
         }
 
-        // 1) 불용어 및 수식어(Soft word) 분리, 핵심 검색 토큰(Hard concept token) 추출
+        // 1) Layer 0 동기화: 형태소 어간·필드범위 슬롯·관계절 목적어 보호·외래어 경음 정규화
         const SOFT_WORDS = new Set([
           '사진', '모습', '장면', '찾아줘', '보여줘', '검색', '있나', '있어', '찍은', '찍힌', '나온',
           '있는', '보이는', '에서', '으로', '에게', '하고', '이랑', '랑', '위', '안', '속', '때', '날',
           '우리', '내', '제', '같이', '함께', '많은', '예쁜', '멋진', '맛있는', '시원한', '따뜻한',
           '즐거운', '신나는', '행복한', '귀여운', '큰', '작은', '좋은', '맑은', '푸른', '넓은',
-          '뛰노는', '뛰는', '달리는', '노는', '웃는', '앉아', '서있는', '걸어가는', '보는', '먹는', '마시는',
+          '뛰노는', '뛰는', '달리는', '노는', '앉아', '서있는', '걸어가는', '보는', '먹는', '마시는',
         ]);
+        const FRAMING_PRED_RX =
+          /^(?:찾|보여|보이|검색하|검색해|모아|골라|열어|찍|촬영하|촬영한|적히|적힌|적혀|쓰이|쓰인|쓰여|써있|쓴|쓰고|끼고|낀|입고|입은|들어가|들어간|포함되|포함된|나오|나온|있|없|어딨)(?:고있|어있|아있|고|어|아|여|어서|아서|어둔|어놓은|던|는|은|을|지|나|요|래|줄래|줘|봐|달라)*$/;
+        const DEP_NOUN_RX = /^(?:것|거|건|걸|곳|데)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지)?$/;
 
         const cleaned = q
           .toLowerCase()
-          .replace(/[?!.,"'“”‘’()]/g, ' ');
+          .replace(/[?!.,"'“”‘’()]/g, ' ')
+          .replace(/(?:^|\s)(?:파일\s*명|파일\s*이름|제목|본문|내용)(?:에|에서|속에)(?=\s|$)/g, ' ');
 
         const KEEP_NOUNS = new Set([
-          '바닷가', '창가', '길가', '물가', '휴가', '아이', '어린이', '고양이', '멍멍이', '물놀이', '나들이',
-          '목걸이', '귀걸이', '종로', '을지로', '다리', '나무다리', '구름다리', '선풍기', '비행기', '세탁기',
+          '바닷가', '창가', '길가', '물가', '휴가', '아이', '어린이', '고양이', '멍멍이', '강아지', '송아지', '호랑이',
+          '물놀이', '나들이', '목걸이', '귀걸이', '종로', '을지로', '다리', '나무다리', '구름다리', '선풍기', '비행기', '세탁기',
+          '웃는', '웃고', '미소', '웃음', '선글라스', '썬글라스',
           ...allMemberVocab,
         ]);
+
+        const rawSplit = cleaned.split(/\s+/).filter(Boolean);
+        const isSingleWord = rawSplit.length === 1;
 
         const stripKoParticle = (w: string): string => {
           if (KEEP_NOUNS.has(w) || SOFT_WORDS.has(w)) return w;
           const m2 = w.replace(/(에서|으로|이랑|하고|부터|까지|처럼|보다|있는|찍은|들을)$/, '');
           if (m2 !== w && m2.length >= 2) return m2;
           if (KEEP_NOUNS.has(m2) || SOFT_WORDS.has(m2)) return m2;
-          if (w.length >= 3) {
-            const m1 = w.replace(/(들|의|을|를|은|는|이|가|에|와|과|도)$/, '');
+          if (!isSingleWord && w.length >= 3) {
+            const m1 = w.replace(/(들|의|을|를|은|는|이|가|에|와|과|도|나)$/, '');
             if (m1.length >= 2) return m1;
           }
           return w;
         };
 
-        const allWords = cleaned
-          .split(/\s+/)
+        const allWords = rawSplit
           .map((t) => stripKoParticle(t.trim()))
-          .filter((t) => t.length >= 1);
+          .filter((t) => t.length >= 1 && !FRAMING_PRED_RX.test(t) && !DEP_NOUN_RX.test(t));
 
         const hardTokens = allWords.filter((t) => !SOFT_WORDS.has(t));
         const softTokens = allWords.filter((t) => SOFT_WORDS.has(t) && !['사진', '모습', '장면', '있는', '찍은'].includes(t));
@@ -818,6 +825,13 @@ function ghostiLocalBridge(): Plugin {
         const KO_PARTICLE_RX =
           /(?:들)?(?:에서부터|으로부터|에게서|에서|에게|으로|이랑|하고|부터|까지|처럼|보다|마다|대로|밖에|마저|조차|이나|이란|이고|이며|하는|있는|없는|되는|했던|하던|해서|하며|된|한|할|님|씨|이|가|은|는|을|를|의|에|로|와|과|랑|도|만|나|란|다)$/;
         const LOAN_TAILS = /^(이크|패드|디어|라인|스크림|언맨|사이트|이드|이즈|이트)$/;
+        const expandViteVariants = (tok: string): string[] => {
+          const t = tok.toLowerCase().trim();
+          if (t === '썬글라스' || t === '선글라스') return ['선글라스', '썬글라스'];
+          if (t === '웃는' || t === '웃고' || t === '미소' || t === '웃음') return ['웃는', '웃고', '미소', '웃음'];
+          if (t === '까페' || t === '카페') return ['카페', '까페'];
+          return [t];
+        };
 
         const extractKoStems = (text: string): string[] => {
           const eojeols = text
@@ -837,7 +851,7 @@ function ghostiLocalBridge(): Plugin {
           return Array.from(stems);
         };
 
-        const matchKoTokenInStems = (token: string, stems: string[], rawText?: string): boolean => {
+        const matchSingleTokenInStems = (token: string, stems: string[], rawText?: string): boolean => {
           const tk = token.toLowerCase().trim();
           for (const st of stems) {
             if (st === tk) return true;
@@ -861,6 +875,8 @@ function ghostiLocalBridge(): Plugin {
           }
           return false;
         };
+        const matchKoTokenInStems = (token: string, stems: string[], rawText?: string): boolean =>
+          expandViteVariants(token).some((v) => matchSingleTokenInStems(v, stems, rawText));
 
         const queryTokens = activeTokens.map((tok) => ({
           raw: tok.toLowerCase(),
@@ -1468,15 +1484,27 @@ function ghostiLocalBridge(): Plugin {
             for (const tk of extractMemberTokens(fc)) KEEP_NOUNS.add(tk);
           }
 
-          const rawTokens = q
+          const rawCleanedVid = q
             .toLowerCase()
             .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
-            .split(/\s+/)
+            .replace(/(?:^|\s)(?:파일\s*명|파일\s*이름|제목|본문|내용)(?:에|에서|속에)(?=\s|$)/g, ' ');
+          const rawVidSplit = rawCleanedVid.split(/\s+/).filter(Boolean);
+          const isSingleVidWord = rawVidSplit.length === 1;
+          const VID_FRAMING_PRED_RX =
+            /^(?:찾|보여|보이|검색하|검색해|모아|골라|열어|찍|촬영하|촬영한|적히|적힌|적혀|쓰이|쓰인|쓰여|써있|쓴|쓰고|끼고|낀|입고|입은|들어가|들어간|포함되|포함된|나오|나온|있|없|어딨)(?:고있|어있|아있|고|어|아|여|어서|아서|어둔|어놓은|던|는|은|을|지|나|요|래|줄래|줘|봐|달라)*$/;
+          const VID_DEP_NOUN_RX = /^(?:것|거|건|걸|곳|데)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지)?$/;
+          const rawTokens = rawVidSplit
             .map((t) => {
               if (KEEP_NOUNS.has(t)) return t;
-              return t.replace(/(에서|으로|이랑|하고|부터|까지|있는|하는|찍는|들을|들|의|을|를|은|는|이|가|에|와|과|도)$/, '');
+              const m2 = t.replace(/(에서|으로|이랑|하고|부터|까지|있는|하는|찍는|들을)$/, '');
+              if (m2 !== t && m2.length >= 2) return m2;
+              if (!isSingleVidWord && t.length >= 3) {
+                const m1 = t.replace(/(들|의|을|를|은|는|이|가|에|와|과|도|나)$/, '');
+                if (m1.length >= 2) return m1;
+              }
+              return t;
             })
-            .filter((t) => t.length >= 1 && !STOP_WORDS.has(t));
+            .filter((t) => t.length >= 1 && !STOP_WORDS.has(t) && !VID_FRAMING_PRED_RX.test(t) && !VID_DEP_NOUN_RX.test(t));
 
           if (rawTokens.length === 0) {
             res.end(JSON.stringify({ ok: true, videos: stripVideoVecs(rawVideos) }));

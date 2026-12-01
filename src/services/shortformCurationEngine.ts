@@ -138,7 +138,11 @@ export function pickNextShortformTipOnCompletion(params: {
   }
 }
 
-import { isOntologyMediaSearchNoun, stripKoSearchParticle } from './ai/aiSharedRuntime';
+import {
+  analyzeKoreanSearchQuery,
+  isOntologyMediaSearchNoun,
+  stripKoSearchParticle,
+} from './ai/aiSharedRuntime';
 
 /**
  * Z몬스터 대화창에 입력된 문장이 '단순 파일/사진 찾기'인지 0.00로컬 판별 (LLM 토큰 0원)
@@ -157,15 +161,18 @@ export function detectZeroLlmPerspectiveSearchIntent(userInput: string): {
     return { isSimpleSearchIntent: false, extractedKeyword: '' };
   }
 
-  // 1) 명시적 검색/열람 서술어 패턴 ("~찾아줘", "~보여줘", "~어디 있어?")
-  const searchMatch = text.match(/^(.+?)\s*(찾아\s*줘|찾아|보여\s*줘|보여|어디\s*있어|어딨어|열어\s*줘|열어|검색해\s*줘|검색)\??$/i);
+  // 1) 한국어 탐색·열람 용언 어간 + 생산적 종결어미 형태 인식 ("~찾아줘/찾아줄래/찾아주세요", "~보여줘/보여줄래", "~골라줘/모아줘", "~어디 있어/어딨지?")
+  const searchMatch = text.match(
+    /^(.+?)\s*(?:찾|보여|보이|검색하|검색해|모아|골라|열어|띄워|어디\s*있|어딨)(?:고있|어있|아있|어|아|여|어서|아서|줄래|주세요|달라|줘|봐|지|나|니|요|죠|래)*[?？!]*$/i
+  );
   if (searchMatch && searchMatch[1]) {
+    const analyzed = analyzeKoreanSearchQuery(text);
     const cleaned = searchMatch[1]
       .replace(/(사진|문서|파일|서류|계약서|영수증)\s*중에서/g, '$1')
       .trim();
     return {
-      isSimpleSearchIntent: true,
-      extractedKeyword: cleaned || text,
+      isSimpleSearchIntent: analyzed.targetTokens.length > 0 || cleaned.length > 0,
+      extractedKeyword: text,
     };
   }
 

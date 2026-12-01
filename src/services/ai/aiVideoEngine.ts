@@ -31,6 +31,7 @@ import {
   extractKoStems,
   getContrastiveNonAnimalAnchorVecs,
   getStaticCorpusCached,
+  hasResolvedStaticCorpusCache,
   getVideoFrameCacheKey,
   getVideoMediaBaseKey,
   hydrateRealMediaVectorCacheOnce,
@@ -704,8 +705,16 @@ export async function _fetchIndexedVideosMerged(): Promise<VideoSceneItem[]> {
     const staticVideoByName = new Map<string, VideoSceneItem>();
 
     if (hasLegacyPoc2024Videos) {
-      const [sRes, staticCorpusRes] = await Promise.allSettled([        fetch('/poc/results/video_timeline_index.json'),
-        getStaticCorpusCached(),
+      const canUseResolvedStatic = typeof window === 'undefined' || hasResolvedStaticCorpusCache();
+      if (!canUseResolvedStatic) {
+        void getStaticCorpusCached().catch(() => {});
+      }
+      const [sRes, staticCorpusRes] = await Promise.allSettled([
+        Promise.race([
+          fetch('/poc/results/video_timeline_index.json'),
+          new Promise<Response>((_, reject) => setTimeout(() => reject(new Error('timeout')), 700)),
+        ]),
+        canUseResolvedStatic ? getStaticCorpusCached() : Promise.resolve(null),
       ]);
       if (staticCorpusRes.status === 'fulfilled' && staticCorpusRes.value?.semJson) {
         const rawPhotos = staticCorpusRes.value.semJson.photos || {};

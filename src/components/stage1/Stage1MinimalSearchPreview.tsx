@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 import type { PhotoItem } from '../../types/saysee';
 import {
+  analyzeKoreanSearchQuery,
   cleanVideoTimestampLabel,
+  expandUnifiedSearchTokenVariants,
   groupBurstSearchResults,
   resolveVideoCardThumbUrl,
   stripCollisionKeySuffix,
-  stripKoSearchParticle,
 } from '../../services/aiEngine';
 import {
   buildDocPreviewSnippet,
@@ -568,40 +569,8 @@ export const Stage1MinimalSearchPreview: React.FC<{
       ? store.matchedVaultPhotos
       : store.matchedVaultPhotos.filter(isItemAllowedByDrive);
   }, [forceSampleOnly, store.matchedVaultPhotos, isDriveFiltered, isItemAllowedByDrive]);
-  const parseSampleTokens = React.useCallback((rawQuery: string): string[] => {
-    const conversationalStop = new Set([
-      '찾아줘',
-      '보여줘',
-      '알려줘',
-      '확인',
-      '확인해줘',
-      '봐줘',
-      '검색',
-      '내역',
-      '얼마야',
-      '얼마',
-      '어디',
-      '어디야',
-      '있는',
-      '나온',
-      '적힌',
-      '파일',
-      '문서',
-      '사진',
-      '영상',
-      '동영상',
-    ]);
-    const rawWords = rawQuery
-      .trim()
-      .toLowerCase()
-      .replace(/[?!.,"'“”‘’()[\]{}]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 1);
-    const single = rawWords.length === 1;
-    return rawWords
-      .map((w) => stripKoSearchParticle(w, single).trim())
-      .filter((w) => w.length >= 1 && !conversationalStop.has(w));
-  }, []);
+  const isInitialCorpusLoading =
+    !forceSampleOnly && (!initialized || store.initializing) && !hasExecutedUserSearch;
 
   const scoreSampleItems = React.useCallback(
     <T,>(items: T[], getHaystack: (item: T) => string, tokens: string[]) => {
@@ -610,8 +579,11 @@ export const Stage1MinimalSearchPreview: React.FC<{
           const hay = getHaystack(item).toLowerCase();
           const hayCompact = hay.replace(/[\s,]/g, '');
           const hitCount = tokens.filter((tok) => {
-            const tokCompact = tok.replace(/,/g, '');
-            return hay.includes(tok) || (tokCompact.length >= 2 && hayCompact.includes(tokCompact));
+            const variants = expandUnifiedSearchTokenVariants(tok);
+            return variants.some((v) => {
+              const vCompact = v.replace(/,/g, '');
+              return hay.includes(v) || (vCompact.length >= 2 && hayCompact.includes(vCompact));
+            });
           }).length;
           return { item, hitCount };
         })
@@ -623,7 +595,8 @@ export const Stage1MinimalSearchPreview: React.FC<{
 
   const sampleNarrowedAll = useMemo(() => {
     if (!forceSampleOnly) return null;
-    const tokens = parseSampleTokens(demoQuery);
+    const analyzed = analyzeKoreanSearchQuery(demoQuery);
+    const tokens = analyzed.targetTokens;
     if (tokens.length === 0) {
       return {
         photos: DEMO_SEARCH_SAMPLE_PHOTOS_2,
@@ -631,19 +604,31 @@ export const Stage1MinimalSearchPreview: React.FC<{
         docs: DEMO_SEARCH_SAMPLE_DOCS_2,
       };
     }
+    const scope = analyzed.fieldScope;
     const pScored = scoreSampleItems(
       DEMO_SEARCH_SAMPLE_PHOTOS_2,
-      (p) => [p.name, p.captionKo || '', ...(p.tags || []), ...(p.keywordsKo || [])].join(' '),
+      (p) =>
+        scope === 'filename'
+          ? p.name
+          : [p.name, p.captionKo || '', ...(p.tags || []), ...(p.keywordsKo || [])].join(' '),
       tokens,
     );
     const vScored = scoreSampleItems(
       DEMO_SEARCH_SAMPLE_VIDEOS_2,
-      (v) => [v.title, v.sceneDescription || '', v.ocrFullText || '', ...(v.keywords || [])].join(' '),
+      (v) =>
+        scope === 'filename'
+          ? `${v.title} ${v.videoFileName || ''}`
+          : [v.title, v.sceneDescription || '', v.ocrFullText || '', ...(v.keywords || [])].join(' '),
       tokens,
     );
     const dScored = scoreSampleItems(
       DEMO_SEARCH_SAMPLE_DOCS_2,
-      (d) => [d.title, d.fileName, d.extractedText, ...(d.keywords || [])].join(' '),
+      (d) =>
+        scope === 'filename'
+          ? `${d.title} ${d.fileName}`
+          : scope === 'body'
+          ? d.extractedText
+          : [d.title, d.fileName, d.extractedText, ...(d.keywords || [])].join(' '),
       tokens,
     );
     const globalMaxHits = Math.max(
@@ -654,14 +639,17 @@ export const Stage1MinimalSearchPreview: React.FC<{
     if (globalMaxHits <= 0) {
       return { photos: [], videos: [], docs: [] };
     }
-    // 2어절 이상 검색 시 최소 2개 토큰 이상 적중해야 매칭으로 인정 (1단어만 우연히 겹친 무관한 샘플 사진·문서 노출 원천 차단)
-    const threshold = tokens.length >= 2 ? Math.max(2, globalMaxHits) : 1;
+    const threshold = analyzed.hasDisjunctiveMarker
+      ? 1
+      : tokens.length >= 2
+      ? Math.max(2, globalMaxHits)
+      : 1;
     return {
       photos: pScored.filter((x) => x.hitCount >= threshold).map((x) => x.item),
       videos: vScored.filter((x) => x.hitCount >= threshold).map((x) => x.item),
       docs: dScored.filter((x) => x.hitCount >= threshold).map((x) => x.item),
     };
-  }, [forceSampleOnly, demoQuery, parseSampleTokens, scoreSampleItems]);
+  }, [forceSampleOnly, demoQuery, scoreSampleItems]);
 
   const searchResults = useMemo(() => {
     const base = !forceSampleOnly
@@ -1287,7 +1275,9 @@ export const Stage1MinimalSearchPreview: React.FC<{
                     : '동영상'}
                 </h2>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[12px] font-medium">
-                  {matchedVideoScenes.length}건
+                  {isInitialCorpusLoading && matchedVideoScenes.length === 0
+                    ? '불러오는 중…'
+                    : `${matchedVideoScenes.length}건`}
                 </span>
               </div>
 
@@ -1313,10 +1303,14 @@ export const Stage1MinimalSearchPreview: React.FC<{
             {matchedVideoScenes.length === 0 ? (
               <div className="w-full py-12 px-6 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center gap-2">
                 <span className="material-symbols-outlined text-3xl text-slate-400">
-                  {isIndexingInProgress && hasExecutedUserSearch && activeQuery ? 'hourglass_top' : 'videocam_off'}
+                  {isInitialCorpusLoading || (isIndexingInProgress && hasExecutedUserSearch && activeQuery)
+                    ? 'hourglass_top'
+                    : 'videocam_off'}
                 </span>
                 <p className="text-[14.5px] font-semibold text-slate-700">
-                  {hasExecutedUserSearch && activeQuery
+                  {isInitialCorpusLoading
+                    ? '내 기기의 동영상 파일을 불러오는 중입니다…'
+                    : hasExecutedUserSearch && activeQuery
                     ? isIndexingInProgress
                       ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 영상이 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
                       : `“${activeQuery}”와 일치하는 동영상이 없습니다.`
@@ -1445,7 +1439,9 @@ export const Stage1MinimalSearchPreview: React.FC<{
                     : '문서'}
                 </h2>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[12px] font-medium">
-                  {matchedTotalDocsCount}건
+                  {isInitialCorpusLoading && matchedTotalDocsCount === 0
+                    ? '불러오는 중…'
+                    : `${matchedTotalDocsCount}건`}
                 </span>
                 {!forceSampleOnly && (
                   <span className="text-[11.5px] text-slate-500 font-medium">
@@ -1468,10 +1464,14 @@ export const Stage1MinimalSearchPreview: React.FC<{
             {matchedLocalDocs.length === 0 && matchedVaultPhotos.length === 0 ? (
               <div className="w-full py-12 px-6 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center gap-2">
                 <span className="material-symbols-outlined text-3xl text-slate-400">
-                  {isIndexingInProgress && hasExecutedUserSearch && activeQuery ? 'hourglass_top' : 'description'}
+                  {isInitialCorpusLoading || (isIndexingInProgress && hasExecutedUserSearch && activeQuery)
+                    ? 'hourglass_top'
+                    : 'description'}
                 </span>
                 <p className="text-[14.5px] font-semibold text-slate-700">
-                  {hasExecutedUserSearch && activeQuery
+                  {isInitialCorpusLoading
+                    ? '내 기기의 문서 파일을 불러오는 중입니다…'
+                    : hasExecutedUserSearch && activeQuery
                     ? isIndexingInProgress
                       ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 문서가 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
                       : `“${activeQuery}”와 일치하는 문서가 없습니다.`
@@ -1685,7 +1685,9 @@ export const Stage1MinimalSearchPreview: React.FC<{
                     : '사진'}
                 </h2>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[12px] font-medium">
-                  {hasExecutedUserSearch ? searchResults.length : gallerySceneCount}장
+                  {isInitialCorpusLoading && groupedResults.length === 0
+                    ? '불러오는 중…'
+                    : `${hasExecutedUserSearch ? searchResults.length : gallerySceneCount}장`}
                 </span>
                 {hasExecutedUserSearch &&
                   activeQuery &&
@@ -1894,12 +1896,18 @@ export const Stage1MinimalSearchPreview: React.FC<{
             ) : (
               <div className="py-14 px-6 rounded-xl bg-slate-50 border border-slate-200 text-center flex flex-col items-center gap-2">
                 <span className="material-symbols-outlined text-slate-400 text-[34px]">
-                  {isIndexingInProgress && hasExecutedUserSearch && activeQuery ? 'hourglass_top' : 'image_search'}
+                  {isInitialCorpusLoading || (isIndexingInProgress && hasExecutedUserSearch && activeQuery)
+                    ? 'hourglass_top'
+                    : 'image_search'}
                 </span>
                 <p className="text-[14.5px] text-slate-600 font-medium">
-                  {isIndexingInProgress && hasExecutedUserSearch && activeQuery
+                  {isInitialCorpusLoading
+                    ? '내 기기의 사진 파일을 불러오는 중입니다…'
+                    : isIndexingInProgress && hasExecutedUserSearch && activeQuery
                     ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 사진이 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
-                    : '일치하는 사진을 찾지 못했습니다. 다른 단어로 검색해 보세요.'}
+                    : hasExecutedUserSearch && activeQuery
+                    ? '일치하는 사진을 찾지 못했습니다. 다른 단어로 검색해 보세요.'
+                    : '표시할 사진이 없습니다.'}
                 </p>
               </div>
             )}

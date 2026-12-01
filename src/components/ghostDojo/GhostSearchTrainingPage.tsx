@@ -22,7 +22,12 @@ import {
   Stage1MinimalSearchPreview,
 } from '../Stage1MinimalPreview';
 import { maskSensitiveDocText, renderHighlightedDocText } from '../PricingModal';
-import { cleanVideoTimestampLabel, resolveVideoCardThumbUrl, stripKoSearchParticle } from '../../services/aiEngine';
+import {
+  analyzeKoreanSearchQuery,
+  cleanVideoTimestampLabel,
+  expandUnifiedSearchTokenVariants,
+  resolveVideoCardThumbUrl,
+} from '../../services/aiEngine';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 import {
   jumpToGhostSecretary,
@@ -629,15 +634,8 @@ const VirtualMonitorSimulator: React.FC<{
     window.addEventListener('pointercancel', cleanup);
   };
 
-  const rawPreviewWords = sampleQueryText
-    .trim()
-    .toLowerCase()
-    .replace(/[?!.,"'“”‘’()[\]{}]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 1);
-  const qTokens = rawPreviewWords
-    .map((w) => stripKoSearchParticle(w, rawPreviewWords.length === 1).trim())
-    .filter((w) => w.length >= 1 && !['찾아줘', '보여줘', '알려줘', '얼마야', '얼마', '어디', '있는', '나온', '적힌', '파일', '문서', '사진', '영상', '동영상'].includes(w));
+  const analyzedPreview = analyzeKoreanSearchQuery(sampleQueryText);
+  const qTokens = analyzedPreview.targetTokens;
 
   const pickBestSampleMatch = <T,>(items: T[], getHay: (it: T) => string): T | undefined => {
     if (qTokens.length === 0) return items[0];
@@ -646,8 +644,11 @@ const VirtualMonitorSimulator: React.FC<{
         const hay = getHay(it).toLowerCase();
         const hayCompact = hay.replace(/[\s,]/g, '');
         const hits = qTokens.filter((t) => {
-          const tCompact = t.replace(/,/g, '');
-          return hay.includes(t) || (tCompact.length >= 2 && hayCompact.includes(tCompact));
+          const variants = expandUnifiedSearchTokenVariants(t);
+          return variants.some((v) => {
+            const vCompact = v.replace(/,/g, '');
+            return hay.includes(v) || (vCompact.length >= 2 && hayCompact.includes(vCompact));
+          });
         }).length;
         return { it, hits };
       })

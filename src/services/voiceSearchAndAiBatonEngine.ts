@@ -10,6 +10,11 @@ import {
   prefetchVoiceActorCacheInBackground,
 } from './setupMonsterTts';
 import type { LocalDocumentFile } from '../types/saysee';
+import {
+  analyzeKoreanSearchQuery,
+  expandUnifiedSearchTokenVariants,
+  type SearchFieldScope,
+} from './ai/aiSharedRuntime';
 
 /**
  * 🎙️ 귀신같이(Ghosti) 전 영역 무료 무제한 TTS ('현수 & 선희' 투톱) · 무토큰 문서 요약/키워드 발췌 낭독 ·
@@ -32,16 +37,15 @@ export function normalizeSpokenKoreanQuery(raw: string): string {
   if (!raw) return '';
   let text = raw.trim();
 
-  // 음성인식 특유의 받침/조사 결합 오인식 보정
-  text = text.replace(/강아진\s*사진/g, '강아지 사진');
-  text = text.replace(/^강아진\s+/g, '강아지 ');
-  text = text.replace(/\b고양인\b/g, '고양이');
-  text = text.replace(/\b애완견\b/g, '반려견');
+  // 음성인식 특유의 받침/조사 결합 오인식 보정 (한글은 ASCII \b가 동작하지 않으므로 공백·문장 경계 사용)
+  text = text.replace(/(^|\s)강아진(?=\s|$)/g, '$1강아지');
+  text = text.replace(/(^|\s)고양인(?=\s|$)/g, '$1고양이');
+  text = text.replace(/(^|\s)애완견(?=\s|$)/g, '$1반려견');
 
   // 문장 끝이 '찾아', '보여', '검색' 등으로 잘렸을 때 온전한 명령어로 복원
-  text = text.replace(/\b(사진|영상|동영상|문서|파일|자료)\s*찾아$/i, '$1 찾아줘');
-  text = text.replace(/\b(사진|영상|동영상|문서|파일|자료)\s*보여$/i, '$1 보여줘');
-  text = text.replace(/\b(사진|영상|동영상|문서|파일|자료)\s*검색$/i, '$1 검색해줘');
+  text = text.replace(/(^|\s)(사진|영상|동영상|문서|파일|자료)\s*찾아$/i, '$1$2 찾아줘');
+  text = text.replace(/(^|\s)(사진|영상|동영상|문서|파일|자료)\s*보여$/i, '$1$2 보여줘');
+  text = text.replace(/(^|\s)(사진|영상|동영상|문서|파일|자료)\s*검색$/i, '$1$2 검색해줘');
   text = text.replace(/(.+?)\s*찾아$/i, '$1 찾아줘');
 
   return text.trim();
@@ -433,35 +437,12 @@ export function extractKeywordSentencesZeroLlm(
   };
 }
 
-const DOC_QUERY_STOP_WORDS = new Set([  '읽어줘', '읽어봐', '읽어', '낭독해줘', '낭독해', '낭독', '들려줘', '들려',
-  '알려줘', '알려달라', '알려봐', '알려', '있어', '있나', '있니', '있나요',
-  '얼마야', '얼마인가요', '얼마', '언제야', '언제', '뭐야', '뭔가요', '뭐',
-  '어디야', '어디', '몇', '누구', '맞아', '확인해줘', '확인', '찾아줘', '보여줘',
-  '요약해서', '요약', '핵심만', '핵심', '내용', '내용을', '3줄로', '3줄', '세줄로', '세줄',
-  '간단히', '문서', '서류', '파일', '사본', '서류함', '문장', '구절', '부분', '나오는', '들어간', '포함된', '전문', '전체',
-  '이', '그', '저', '내', '우리', '좀', '다', '및', '에서', '중에서', '관련',
-]);
-
 /**
- * 사용자 질의에서 어미·조사를 제거한 핵심 검색 키워드 토큰 추출
+ * [Layer 0 단일 SSOT 위임] 사용자 질의에서 어미·조사·필드범위 슬롯을 형태 분석으로 정제한 핵심 검색 토큰 추출
+ * - 중복 불용어 사전(DOC_QUERY_STOP_WORDS) 및 수동 문장 정규식 폐지
  */
 export function extractCleanDocQueryTokens(rawQuery: string): string[] {
-  const cleaned = (rawQuery || '')
-    .toLowerCase()
-    .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
-    .replace(
-      /(요약해\s*서?\s*읽어\s*줘?|핵심만\s*읽어\s*줘?|간단히\s*읽어\s*줘?|읽어\s*줘|읽어\s*봐|읽어|낭독\s*해\s*줘|낭독|들려\s*줘|들려|알려\s*줘|알려\s*봐|알려|있어\s*요?|있나\s*요?|있니|얼마\s*야|얼마\s*예?요|얼마|언제\s*야|언제|뭐야|뭔가요|어디\s*야|확인\s*해\s*줘|찾아\s*줘|보여\s*줘)/gi,
-      ' '
-    );
-
-  const tokens = cleaned
-    .split(/\s+/)
-    .map((t) =>
-      t.replace(/(에서부터|으로부터|에서|으로|이랑|하고|부터|까지|있는|하는|들을|들|의|을|를|은|는|이|가|에|와|과|도|만|나)$/, '').trim()
-    )
-    .filter((t) => t.length >= 1 && !DOC_QUERY_STOP_WORDS.has(t));
-
-  return Array.from(new Set(tokens));
+  return analyzeKoreanSearchQuery(rawQuery || '').targetTokens;
 }
 
 /**
@@ -470,7 +451,8 @@ export function extractCleanDocQueryTokens(rawQuery: string): string[] {
  */
 export function scoreAndAnnotateDocumentMatch(
   doc: LocalDocumentFile,
-  queryTokens: string[]
+  queryTokens: string[],
+  fieldScope: SearchFieldScope = 'any'
 ): {
   annotatedDoc: LocalDocumentFile;
   score: number;
@@ -480,11 +462,11 @@ export function scoreAndAnnotateDocumentMatch(
 } {
   if (queryTokens.length === 0) {
     return {
-      annotatedDoc: { ...doc, matchType: 'EXACT', similarityNoticeKo: undefined },
-      score: 1,
+      annotatedDoc: { ...doc, matchType: 'SIMILAR', similarityNoticeKo: undefined },
+      score: 0,
       matchedTokens: [],
       unmatchedTokens: [],
-      isExactMatch: true,
+      isExactMatch: false,
     };
   }
 
@@ -494,30 +476,50 @@ export function scoreAndAnnotateDocumentMatch(
   const kwNoSpace = kwText.replace(/\s+/g, '');
   const bodyText = (doc.extractedText || '').toLowerCase();
   const bodyNoSpace = bodyText.replace(/\s+/g, '');
-  const fullHay = `${titleAndName} ${kwText} ${bodyText}`;
+  const fullHay =
+    fieldScope === 'filename'
+      ? titleAndName
+      : fieldScope === 'body'
+      ? bodyText
+      : `${titleAndName} ${kwText} ${bodyText}`;
 
   const matchedTokens: string[] = [];
   const unmatchedTokens: string[] = [];
   let score = 0;
 
   for (const tk of queryTokens) {
-    const tkNoSpace = tk.replace(/\s+/g, '');
+    const variants = expandUnifiedSearchTokenVariants(tk);
     let tokenHit = false;
 
-    // 1) 제목 / 파일명 / 카테고리 배지 직접 포함 (가중치 최고: +15점)
-    if (titleAndName.includes(tk) || (tkNoSpace.length >= 2 && titleNoSpace.includes(tkNoSpace))) {
-      score += 15;
-      tokenHit = true;
-    }
-    // 2) 문서 키워드 태그 포함 (+12점)
-    if (kwText.includes(tk) || (tkNoSpace.length >= 2 && kwNoSpace.includes(tkNoSpace))) {
-      score += 12;
-      tokenHit = true;
-    }
-    // 3) 본문 텍스트 포함 (+8점)
-    if (bodyText.includes(tk) || (tkNoSpace.length >= 2 && bodyNoSpace.includes(tkNoSpace))) {
-      score += 8;
-      tokenHit = true;
+    for (const v of variants) {
+      const vNoSpace = v.replace(/\s+/g, '');
+      // 1) 제목 / 파일명 / 카테고리 배지 직접 포함 (가중치 최고: +15점)
+      if (
+        fieldScope !== 'body' &&
+        (titleAndName.includes(v) || (vNoSpace.length >= 2 && titleNoSpace.includes(vNoSpace)))
+      ) {
+        score += 15;
+        tokenHit = true;
+        break;
+      }
+      // 2) 문서 키워드 태그 포함 (+12점)
+      if (
+        fieldScope === 'any' &&
+        (kwText.includes(v) || (vNoSpace.length >= 2 && kwNoSpace.includes(vNoSpace)))
+      ) {
+        score += 12;
+        tokenHit = true;
+        break;
+      }
+      // 3) 본문 텍스트 포함 (+8점)
+      if (
+        fieldScope !== 'filename' &&
+        (bodyText.includes(v) || (vNoSpace.length >= 2 && bodyNoSpace.includes(vNoSpace)))
+      ) {
+        score += 8;
+        tokenHit = true;
+        break;
+      }
     }
 
     // 4) 도메인 유의어 매칭 (+6점)
@@ -608,7 +610,8 @@ export function resolveTargetDocAndBuildFactAnswer(
   voiceRole: GhostiNeuralVoiceRole;
 } {
   const combinedQuery = `${targetDocKeyword || ''} ${(extractKeywords || []).join(' ')}`.trim();
-  const queryTokens = extractCleanDocQueryTokens(combinedQuery);
+  const analyzedVoiceQuery = analyzeKoreanSearchQuery(combinedQuery);
+  const queryTokens = analyzedVoiceQuery.targetTokens;
 
   if (!docs || docs.length === 0) {
     return {
@@ -620,7 +623,7 @@ export function resolveTargetDocAndBuildFactAnswer(
   }
 
   const scoredList = docs
-    .map((d) => scoreAndAnnotateDocumentMatch(d, queryTokens))
+    .map((d) => scoreAndAnnotateDocumentMatch(d, queryTokens, analyzedVoiceQuery.fieldScope))
     .sort((a, b) => b.score - a.score);
 
   // 연관 점수가 있는 문서들을 점수순 정렬 (연관 문서가 1건도 없으면 엉뚱한 첫 문서를 강제 매칭하지 않고 null 반환)

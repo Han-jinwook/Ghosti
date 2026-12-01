@@ -142,6 +142,7 @@ import {
   fetchIndexedDocuments,
   fetchIndexedVideos,
   fetchSharedFamilyHostPhotos,
+  getStaticCorpusCached,
   hasUnindexedLocalVideos,
   hydrateCachedPhotoVectorsLightweight,
   isLocalVideosOcrIndexingPending,
@@ -653,10 +654,27 @@ export const createAssistantOnboardingSlice: StateCreator<
           const snapTrashIds = new Set<string>(
             instantSnap.photos.filter((p) => p.trashCategory && !p.quarantined).map((p) => p.id)
           );
+          const snapGalleryResults = filterVisibleGalleryPhotos(instantSnap.photos).map((photo) => ({
+            photo,
+            score: 0.95,
+            matchPercentage: 97,
+            matchedBy: 'text-direct' as const,
+          }));
+          const snapVaultResults = instantSnap.photos
+            .filter((p) => !p.quarantined && p.isVaultDocument)
+            .map((photo) => ({
+              photo,
+              score: 0.96,
+              matchPercentage: 98,
+              matchedBy: 'text-direct' as const,
+            }));
           set((st) => ({
             photos: instantSnap.photos,
             duplicateGroups: instantSnap.duplicateGroups,
             selectedTrashIds: snapTrashIds,
+            searchResults: st.searchResults.length > 0 ? st.searchResults : snapGalleryResults,
+            matchedVaultPhotos:
+              st.matchedVaultPhotos.length > 0 ? st.matchedVaultPhotos : snapVaultResults,
             activeTrashCategoryFilter: userManuallySelectedTrashTab
               ? st.activeTrashCategoryFilter
               : instantSnap.duplicateGroups.length > 0
@@ -690,7 +708,7 @@ export const createAssistantOnboardingSlice: StateCreator<
       typeof window !== 'undefined'
         ? (new URLSearchParams(window.location.search).get('q') || '').trim()
         : '';
-    const photoDatasetPromise = loadInitialPhotoDataset();
+    const photoDatasetPromise = loadInitialPhotoDataset({ deferStaticCorpus: true });
     if (isStandaloneSearchWin && !urlQueryEarly && !get().hasExecutedUserSearch) {
       void photoDatasetPromise
         .then((earlyDataset) => {
@@ -1124,6 +1142,72 @@ export const createAssistantOnboardingSlice: StateCreator<
           initializing: false,
         };
       });
+    }
+
+    if (dataset.pendingStaticCorpusHydration) {
+      void getStaticCorpusCached()
+        .then(() =>
+          loadInitialPhotoDataset({
+            deferStaticCorpus: false,
+            prefetchedRawLists: {
+              files: dataset.rawFileList || [],
+              quarantined: dataset.rawQuarantinedList || [],
+            },
+          })
+        )
+        .then((hydratedDs) => {
+          if (!hydratedDs || hydratedDs.photos.length === 0) return;
+          const curSt = get();
+          const syncedPhotos = syncRegisteredClusterTagsToPhotos(
+            curSt.faceClusters || autoMultiClusters,
+            hydratedDs.photos
+          );
+          const sharedNow = isSharedPhotoLounge(curSt.activeLoungeType);
+          const hydratedVault = sharedNow
+            ? []
+            : syncedPhotos
+                .filter((p) => !p.quarantined && p.isVaultDocument)
+                .map((photo) => ({
+                  photo,
+                  score: 0.96,
+                  matchPercentage: 98,
+                  matchedBy: 'text-direct' as const,
+                }));
+          const hydratedCorpus = resolveLoungePhotoCorpus({
+            activeLoungeType: curSt.activeLoungeType,
+            activeFamilyRoom: curSt.activeFamilyRoom,
+            photos: syncedPhotos,
+            sharedRoomHostPhotos: curSt.sharedRoomHostPhotos,
+            sharedRoomAddedPhotos: curSt.sharedRoomAddedPhotos,
+          });
+          const hydratedGallery = filterPhotosByClubFeedTrack(
+            filterVisibleGalleryPhotos(hydratedCorpus),
+            curSt.activeLoungeType,
+            curSt.clubFeedTrack
+          ).map((photo) => ({
+            photo,
+            score: 0.95,
+            matchPercentage: 97,
+            matchedBy: 'text-direct' as const,
+          }));
+          set({
+            photos: syncedPhotos,
+            duplicateGroups:
+              hydratedDs.duplicateGroups.length > 0
+                ? hydratedDs.duplicateGroups
+                : curSt.duplicateGroups,
+            ...(curSt.hasExecutedUserSearch
+              ? {}
+              : {
+                  searchResults: hydratedGallery,
+                  matchedVaultPhotos: hydratedVault,
+                }),
+          });
+          if (curSt.hasExecutedUserSearch && curSt.activeQuery.trim()) {
+            void get().runTextQuery(curSt.activeQuery, { preserveCurrentSpace: true });
+          }
+        })
+        .catch(() => {});
     }
 
     // [3대 AI/이미지 백그라운드 파이프라인 완전 직렬화 (Chrome 1.9GB RAM·CPU 동시 폭주 원천 차단)]:

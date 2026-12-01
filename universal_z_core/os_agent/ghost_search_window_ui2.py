@@ -1960,9 +1960,50 @@ def build_ui2_search_window(
 
         matched: list[tuple[float, dict]] = []
         if q:
-            q_exp = _expand_camel_search_text(q)
+            q_work = re.sub(r"[.,!?'\"“”‘’()\[\]{}#~]", " ", q.lower())
+            q_field_scope = "any"
+            _fn_scope_m = re.compile(r"(?:^|\s)(?:파일\s*이름|파일\s*명|파일명|제목)(?:에|에서|속에|안에|중에|중에서)(?=\s|$)")
+            if _fn_scope_m.search(q_work):
+                q_field_scope = "filename"
+                q_work = _fn_scope_m.sub(" ", q_work)
+            q_work = re.sub(r"웃고\s*있는", "웃는", q_work)
+            q_work = re.sub(r"(찾아|보여|알려|읽어|모아|골라|열어|검색해|확인해|해)\s+(줘|봐|달라|줄래|주세요)", r"\1\2", q_work)
+            q_work = re.sub(r"([가-힣]+(?:는|은|던|진|힌|인|된|간|온|운|한))((?:것|거|걸)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠)?)(?=\s|$)", r"\1 \2", q_work)
+            _raw_q_words = [w for w in q_work.split() if w]
+            _pred_rx = re.compile(r"^(?:찾|보여|보이|검색하|검색해|모아|골라|열어|찍|촬영하|적힌|적혀|쓰인|쓴|끼고|낀|입고|입은|들어가|들어간|포함되|포함된|나오|나온|있|없|어딨)(?:고있|어있|아있|고|어|아|여|어둔|어놓은|던|는|은|을|지|나|요|래|줄래|줘|봐|달라)*$")
+            _dep_rx = re.compile(r"^(?:것|거|건|걸|곳|데)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠)?$")
+            _contain_rx = re.compile(r"^(?:들어간|들어가|포함된|포함한|적힌|적혀있는|쓰인|있는|나온)$")
+            _media_set = {"사진", "사진들", "동영상", "영상", "문서", "서류", "파일", "자료", "장면", "모습"}
+            _explicit_t: set[str] = set()
+            for _wi in range(len(_raw_q_words) - 1):
+                if _contain_rx.match(_raw_q_words[_wi + 1]):
+                    _explicit_t.add(re.sub(r"(이|가|을|를|은|는)$", "", _raw_q_words[_wi]))
+            _single_qw = len(_raw_q_words) == 1
+            _clean_q_terms: list[str] = []
+            _fallback_media: list[str] = []
+            for _rw in _raw_q_words:
+                if _dep_rx.match(_rw) or _contain_rx.match(_rw) or (_pred_rx.match(_rw) and _rw not in ("웃는", "웃고")):
+                    continue
+                _cw = _rw if (_single_qw or len(_rw) < 3 or _rw.endswith(("양이", "아지", "멍이", "랑이", "닷가", "창가", "물가", "걸이", "놀이"))) else re.sub(r"(에서|으로|이랑|하고|들의|들을|들|의|을|를|은|는|이|가|에|와|과|도|만)$", "", _rw)
+                if not _cw or _dep_rx.match(_cw) or (_pred_rx.match(_cw) and _cw not in ("웃는", "웃고") and _cw not in _explicit_t):
+                    continue
+                if _cw in _media_set and _cw not in _explicit_t:
+                    _fallback_media.append(_cw)
+                    continue
+                _clean_q_terms.append(_cw)
+            if not _clean_q_terms and _fallback_media:
+                _clean_q_terms = _fallback_media
+            q_exp = _expand_camel_search_text(" ".join(_clean_q_terms) if _clean_q_terms else q)
             q_terms = [t for t in re.split(r"\s+", q_exp) if t]
-            q_low = q.lower()
+            def _term_in_hay(tm: str, hay: str) -> bool:
+                if tm in ("썬글라스", "선글라스"):
+                    return "선글라스" in hay or "썬글라스" in hay
+                if tm in ("웃는", "웃고", "미소", "웃음"):
+                    return any(v in hay for v in ("웃는", "웃고", "미소", "웃음"))
+                if tm in ("까페", "카페"):
+                    return "카페" in hay or "까페" in hay
+                return tm in hay
+            q_low = (" ".join(_clean_q_terms) if _clean_q_terms else q).lower()
             has_explicit_chosung = bool(re.search(r"[ㄱ-ㅎ]", q_low))
             q_cho = extract_chosung(q_low) if has_explicit_chosung else ""
             q_kor_alt = eng_to_kor(q) if re.search(r"[A-Za-z]", q) else ""
@@ -2000,13 +2041,16 @@ def build_ui2_search_window(
                 else:
                     fp_stem_exp = r.get("_stem_exp") or fp_stem_low
                 sc = 0.0
-                if fp_stem_low and (q_low in fp_stem_low or (len(q_terms) > 1 and all(tm in fp_stem_exp for tm in q_terms))):
+                if q_field_scope == "filename":
+                    if fp_stem_low and (q_low in fp_stem_low or (q_terms and all(_term_in_hay(tm, fp_stem_exp) for tm in q_terms))):
+                        sc = 1.15
+                elif fp_stem_low and (q_low in fp_stem_low or (len(q_terms) > 1 and all(_term_in_hay(tm, fp_stem_exp) for tm in q_terms))):
                     sc = 1.15
-                elif q_low in t_low or (len(q_terms) > 1 and all(tm in t_exp for tm in q_terms)):
+                elif q_low in t_low or (len(q_terms) > 1 and all(_term_in_hay(tm, t_exp) for tm in q_terms)):
                     sc = 1.0
-                elif q_terms and all(tm in fp_stem_exp for tm in q_terms):
+                elif q_terms and all(_term_in_hay(tm, fp_stem_exp) for tm in q_terms):
                     sc = 1.08
-                elif q_terms and all(tm in t_exp for tm in q_terms):
+                elif q_terms and all(_term_in_hay(tm, t_exp) for tm in q_terms):
                     sc = 0.95
                 elif q_cho:
                     t_cho = r.get("_search_cho")
