@@ -2600,6 +2600,14 @@ export const WorkLoungeB2BHub: React.FC = () => {
           JSON.stringify(prev) === JSON.stringify(ep.backupServers) ? prev : ep.backupServers!
         );
       }
+      if (isZCoreConnected && activeWorkRoomId) {
+        void syncPeerWorkLocksToLocalEngine({
+          roomId: activeWorkRoomId,
+          actorNickname,
+          isHost: !isJoinedInvitedMember && myRoomRole === 'host',
+          remoteLocks: remoteLocksByRelPath,
+        });
+      }
       if (!isZCoreConnected || myRoomRole !== 'host' || isJoinedInvitedMember) {
         void fetchWorkFilesFromHostTunnel(ep.tunnelUrl, ep.accessKey).then((fromTunnel) => {
           if (fromTunnel.ok) {
@@ -2740,6 +2748,34 @@ export const WorkLoungeB2BHub: React.FC = () => {
   ]);
 
   // 방 전환 시 이전 방 터널 스냅샷 기준 플래그 초기화 + 신규 브라우저 초기 로딩 안전 타임아웃(2.5초)
+  useEffect(() => {
+    if (!isZCoreConnected || !activeWorkRoomId || !isWorkUnlocked) return undefined;
+    const isHostNow = !isJoinedInvitedMember && myRoomRole === 'host';
+    const pushLocks = () => {
+      void syncPeerWorkLocksToLocalEngine({
+        roomId: activeWorkRoomId,
+        actorNickname,
+        isHost: isHostNow,
+        remoteLocks: remoteLocksByRelPath,
+      });
+    };
+    pushLocks();
+    const hasActiveRemoteLocks = Object.values(remoteLocksByRelPath).some(Boolean);
+    if (!hasActiveRemoteLocks) return undefined;
+    const keepAliveTimer = window.setInterval(() => {
+      pushLocks();
+    }, 8000);
+    return () => window.clearInterval(keepAliveTimer);
+  }, [
+    isZCoreConnected,
+    activeWorkRoomId,
+    isWorkUnlocked,
+    isJoinedInvitedMember,
+    myRoomRole,
+    actorNickname,
+    remoteLocksByRelPath,
+  ]);
+
   useEffect(() => {
     setHasLiveTunnelSnapshot(false);
     setHasCompletedFirstDocsFetch(false);

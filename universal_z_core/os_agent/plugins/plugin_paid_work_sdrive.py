@@ -2054,8 +2054,13 @@ _EDITOR_EXE_NAMES = {
     "powerpnt.exe",
     "hwp.exe",
     "hwpmain.exe",
+    "hwpviewer.exe",
+    "hword.exe",
+    "hancomofficeviewer.exe",
     "hcell.exe",
     "hshow.exe",
+    "polarisoffice.exe",
+    "poffice.exe",
     "soffice.bin",
     "acrord32.exe",
     "acrobat.exe",
@@ -2146,6 +2151,7 @@ def _match_editor_window_title_to_file(
             continue
         if (
             t == fn_low
+            or fn_low in t
             or t.startswith(fn_low + " -")
             or t.startswith(fn_low + " [")
             or t.startswith(fn_low + " (")
@@ -2156,10 +2162,15 @@ def _match_editor_window_title_to_file(
             return hwnd
         if len(stem_low) >= 2 and (
             t.startswith(stem_low + " - ")
+            or t.startswith(stem_low + "* -")
             or t.startswith(stem_low + " [")
+            or t.startswith(stem_low + " (")
+            or t.endswith(" - " + stem_low)
             or t == f"{stem_low} - 메모장"
             or t == f"{stem_low} - windows 메모장"
             or t == f"{stem_low} - notepad"
+            or t == f"{stem_low} - 한글"
+            or t == f"{stem_low} - 한컴오피스 한글"
         ):
             return hwnd
     return None
@@ -5290,7 +5301,7 @@ def _lookup_other_owner_for_rel(rel_p: str) -> Optional[str]:
     now_m = time.monotonic()
     with _PEER_LOCK_HUB_LOCK:
         hit = _REMOTE_OTHER_LOCKS_CACHE.get(low_rp)
-        if hit and (now_m - hit[2]) <= 15.0:
+        if hit and (now_m - hit[2]) <= 60.0:
             return hit[1]
     return None
 

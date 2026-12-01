@@ -2552,44 +2552,45 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
     ? (await resolveHostTunnelForRoom(opts.roomId, { preferServerFirst: true })).session
     : activeHostTunnelSession;
   let refreshedTunnelOnce = false;
-  if (tunnel?.tunnelUrl) {
-    const needFetchDocs = remoteDocs.filter(
-      (d) =>
-        !d.inlineSyncBase64 &&
-        !lookupWorkTombstone(tombstones, d.relPath) &&
-        d.byteSize >= 0 &&
-        d.byteSize <= 15 * 1024 * 1024
-    );
-    for (const d of needFetchDocs.slice(0, 50)) {
-      const fetchOne = async (ep: HostTunnelSession) => {
-        const pRes = await fetchWithTimeout(
-          withWorkRoomQuery(
-            `${ep.tunnelUrl}/__work/file-sync-payload?relPath=${encodeURIComponent(d.relPath)}`,
-            ep.roomId
-          ),
-          {
-            method: 'GET',
-            headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
-          },
-          10000
-        );
-        if (!pRes.ok) return null;
-        const pj = (await pRes.json()) as {
-          ok?: boolean;
-          base64Data?: string;
-          size?: number;
-          mtime?: string;
-        };
-        return pj?.ok && pj.base64Data ? pj : null;
+  const needFetchDocs = remoteDocs.filter(
+    (d) =>
+      !d.inlineSyncBase64 &&
+      !lookupWorkTombstone(tombstones, d.relPath) &&
+      d.byteSize >= 0 &&
+      d.byteSize <= 15 * 1024 * 1024
+  );
+  let failedFetchCount = 0;
+  if (tunnel?.tunnelUrl && needFetchDocs.length > 0) {
+    const fetchOne = async (ep: HostTunnelSession, relPath: string) => {
+      const pRes = await fetchWithTimeout(
+        withWorkRoomQuery(
+          `${ep.tunnelUrl}/__work/file-sync-payload?relPath=${encodeURIComponent(relPath)}`,
+          ep.roomId
+        ),
+        {
+          method: 'GET',
+          headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
+        },
+        12000
+      );
+      if (!pRes.ok) return null;
+      const pj = (await pRes.json()) as {
+        ok?: boolean;
+        base64Data?: string;
+        size?: number;
+        mtime?: string;
       };
+      return pj?.ok && pj.base64Data ? pj : null;
+    };
+    for (const d of needFetchDocs.slice(0, 50)) {
       try {
-        let pj = await fetchOne(tunnel);
+        let pj = await fetchOne(tunnel, d.relPath);
         if (!pj && !refreshedTunnelOnce && opts?.roomId) {
           refreshedTunnelOnce = true;
           const fresh = await resolveHostTunnelForRoom(opts.roomId, { forceRefresh: true });
           if (fresh.session) {
             tunnel = fresh.session;
-            pj = await fetchOne(tunnel);
+            pj = await fetchOne(tunnel, d.relPath);
           }
         }
         if (pj?.base64Data) {
@@ -2601,11 +2602,15 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
             uploaderNickname: d.author,
             base64Data: pj.base64Data,
           });
+        } else {
+          failedFetchCount += 1;
         }
       } catch {
-        /* ignore */
+        failedFetchCount += 1;
       }
     }
+  } else if (needFetchDocs.length > 0) {
+    failedFetchCount = needFetchDocs.length;
   }
 
   let syncedTotal = 0;
@@ -2656,9 +2661,7 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
     }
   }
 
-  const allRemoteFetched =
-    remoteDocs.filter((d) => !lookupWorkTombstone(tombstones, d.relPath)).length === 0 ||
-    inlineItems.length > 0;
+  const allRemoteFetched = failedFetchCount === 0;
   return { ok: pullHttpOk && allRemoteFetched, syncedCount: syncedTotal, removedCount: removedTotal };
 }
 

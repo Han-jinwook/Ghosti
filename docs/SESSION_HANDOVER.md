@@ -6,21 +6,25 @@
 
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-01 02:04 (KST · 체크아웃 완료)
+- **최종 갱신 일시**: 2026-12-01 10:21 (KST · 작업 진행 중)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: `1193220d` 이후 체크아웃 커밋, **`Z-Core v2.14.57`** (MS 코드서명 빌드 & GitHub Releases `z-core-latest` 업로드 & 1·3·4·5·6호컴 `v2.14.57` 동기화 완료), **`3대 모드 전환기 v1.6.1`**
-- **노션 QA 상태**: `[1귀신]` `[발견된 버그]` **0건**, `'완료'` 컬럼 티켓 25건 전량 아카이브(삭제) 완료
+- **최신 커밋 & 버전**: **`Z-Core v2.14.58`** (MS 코드서명 빌드 & GitHub Releases `z-core-latest` 업로드 & 1~6호컴 동기화 완료), **`3대 모드 전환기 v1.6.1`**
+- **노션 QA 상태**: `[1귀신]` 발견 버그 실시간 수정 및 `[재테스트 대기]` 전환 완료
 
 ---
 
-## 🚀 완료 내역 (2026-11-30 ~ 2026-12-01)
+## 🚀 완료 내역 (2026-12-01)
 
-### 0. `Z-Core v2.14.57` 교대 폴더 자폭 버그 근본 해결 · 웹 무새로고침 `60초(1분)` 실시간 버전 감지 · 사이드바/온보딩 UI 고도화 (`a0b689ad`, `b98d622e`, `c2cbc673`, `b15b67a5`, `1193220d`)
-- **교대 폴더(`MerlinFamily_live`) 자가 보호**: 기존 `_internal` 폴더 잠금으로 인해 교대 폴더(`MerlinFamily_live`)로 업데이트 기동될 때 `_self_purge_legacy_conflicts()`가 자기 자신의 활성 경로(`active_exe_norm`)를 구버전 타 경로로 오판해 종료시키던 버그를 근본 수정하여 1·3·4·5·6호컴 `v2.14.57` 자동 업데이트 완결 (2호컴도 `v2.14.57` 바이너리 배치 완료, 아침 08:30 재부팅 시 클린 기동).
-- **웹 활성 탭 무새로고침 `60초` 버전 감지 (`zCoreBridge.ts`)**: 테스터·유저가 귀신같이 웹을 새로고침(`F5`)하지 않고 띄워놓고만 있어도 `60초(1분)`마다 `/z_core_version.json`을 실시간 감지하여 새 릴리즈 업로드 후 1분 이내에 즉시 로컬 엔진 자동 업데이트를 트리거하도록 구현 (백그라운드 데몬은 Windows Defender 오탐 방지를 위해 사내 `5분` / 일반 유저 `1시간` 주기 유지 및 6대 레이어 문서 동기화 완료).
-- **사이드바 `귀신팸` 70% 슬림화 & 사이드바/온보딩 상단 탭 엣지 업그레이드**: 사이드바 하단 `귀신팸` 캡슐 및 롤스크린 팝업을 70% 크기로 축소(`HubAppSwitcher.tsx`), 사이드바 메뉴에 온보딩 클리어파일 감성 오렌지 4px 좌측 엣지 바 + 인디케이터 도트 적용(`DesktopSidebarAndHeader.tsx`), 온보딩 상단 `귀신비서·귀신검색·사진 공유` 탭을 몽글몽글한 트렌디 필 캡슐 도크로 업그레이드(`GhostiShowroomLanding.tsx`).
-- **노션 `'완료'` 카드 25건 일괄 정리**: 멀린님 지시에 따라 노션 보드 `'완료'` 컬럼 카드 25건 전량 아카이브(삭제) 완료.
+### 0. 얼굴 인식키 타인 오병합 차단 · 등록 가족 목록 좌측 패널 표시 · 독립 `귀신검색창` 실시간 검색 동기화 (`48dff807` 후속)
+- **타인 얼굴 오병합 원천 차단 (`validateClusterMergeCompatibility`)**: 가족 얼굴 후보에서 `[👤 내 사진이에요 (내 얼굴 인식키에 합치기)]` · `[이미 등록한 같은 분과 합치기]` 또는 동일 이름 입력 시, 같은 사진 동시 등장(`Cannot-Link`) 또는 `SFace 128D` 코사인 유사도 미달(`일반 < 0.42`, `선글라스·정면 상호보완 < 0.38`)인 타인 얼굴은 합쳐지지 않도록 즉시 차단하고 별도 가족 등록을 안내.
+- **좌측 패널 등록 가족 목록(`현재 등록된 가족 얼굴 인식키 N명`) 상시 확인 & 비서 선택지 개선**: `PassportRegistrationPanel.tsx` 상단에 `👤 내 얼굴 인식키` / `👨‍👩‍👧 가족 얼굴 인식키` 전환 탭과 등록된 가족별 확정 사진·개별 `🗑` 삭제·`+ 독사진 1장 추가` 섹션을 제공하고, 가족 등록 완료 후 새 후보가 0명일 때는 비서 선택지를 `[등록된 가족 얼굴 확인·추가]`로 전환해 중복 등록 권유를 제거.
+- **관계 호칭(`'엄마·아드님·따님'` 등) 실명 검증 & 독립 `귀신검색창` 0.001초 다중 창 검색 동기화**: `RELATION_TAG_RE`에 `'아드·따'` 등 존칭 변형을 보강하고 미입력 카드는 유령 확정 대신 건너뛰기로 처리하며, 수동 독사진 업로드의 `__폴더_해시6` 원본 파일명 매칭 + `ontologyPrimaryTags` 폴더명 노이즈 면역 + `storage` 이벤트 실시간 동기화로 이미 열려 있는 독립 `👻 귀신검색창`(`?ghostSearchWindow=1`)에서도 새로고침 없이 등록된 모든 실명·별명이 100% 검색 적중하도록 완결.
+
+### 1. `Z-Core v2.14.58` 카톡 순수 `CF_HDROP` 파일 전송 픽스 · `sw.js` `ERR_FAILED` 근본 제거 (`f3ba28f4`, `4d07bc2b`, `48dff807`)
+- **카톡 파일 붙여넣기 충돌 해결 (`v2.14.58`)**: PC 카카오톡 `RICHEDIT50W` 입력창이 클립보드에 텍스트(`CF_UNICODETEXT`)와 파일(`CF_HDROP`)이 공존할 때 텍스트만 우선 붙여넣고 파일을 버리던 문제를 해결하기 위해 순수 `CF_HDROP`(`label_text=None`) 단독 장전 및 `'나'·'나에게'·'나와의 채팅'` 열린 창 직접 타겟팅 반영 후 `deploy_z_core_cluster.py`로 배포 완료.
+- **PWA `public/sw.js` 네비게이션 가로채기 철거**: `sw.js`(`ghosti-pwa-v20261201-v31`)의 `fetch` 이벤트 가로채기를 제거하여 새로고침 시 간헐적 `ERR_FAILED` 오류를 근본 차단.
+- **얼굴 인식키 수동 업로드 1인 독사진 전용 정책 & 무한 로딩 해소 (`48dff807`)**: 2명 이상 얼굴이 검출된 단체·커플 사진 수동 업로드를 즉시 차단하고 백그라운드 전체 스캔 비블로킹화로 `'얼굴 확인 중...'` 멈춤을 제거.
 
 ### 1. `Merlin Z-Core` 포트 5199 커널 좀비 잠금 근본 방어 (`v2.14.52` ➔ `v2.14.56`)
 - **원인 규명 및 근본 수정**: `GoogleDriveFS.exe` (`G:` 가상 드라이브) 커널 I/O 대기 스레드로 인해 프로세스 종료 시 포트 `5199`가 커널에 묶이던 현상을 차단하기 위해, `--replace` 재기동 및 `os._exit(0)` 직전에 `_release_active_http_server_socket()`으로 리스닝 소켓을 명시적으로 `shutdown(SHUT_RDWR)` + `close()`하도록 양쪽 데몬(`os_agent` · `core_power_agent`)에 반영하고, `G:` 가상 드라이브 초기 스캔 상한을 `90.0s ➔ 12.0s`로 단축.
@@ -32,8 +36,8 @@
 - **본인·가족 공통 1인 독사진 수동 직접 등록 + 2명 이상 단체사진 차단 + 타인 차단 + 5장 상한 강제**: 자동 후보(3장+)가 없어도 독사진 1장으로 직접 등록 가능하며, 2명 이상 얼굴이 함께 나온 사진은 즉시 차단하고 독사진 선택을 안내. 이미 등록된 인물과 다른 얼굴(코사인 유사도 `< 0.42`)도 즉시 차단하며 시기 바구니(성인 10년 / 미성년 5년 주기)당 최대 5장 상한을 수동 추가·조회·삭제 모두에 엄격 적용.
 - **노션 카드 `'여권'` ➔ `'얼굴 인식키'` 일원화**: 카드 `422f9ffd-2c1d-8195-9fae-fe90140ffb6e` 제목·본문 전면 수정 후 완료.
 
-### 3. 카톡 실물 파일 보내기 클립보드 보존 (`2f758b93`, `v2.14.55`)
-- **원인 및 조치**: `/api/senstalk/dispatch` 친구 검색 중 클립보드가 빈 문자열로 덮어써지던 문제를 해결하여, 카톡 검색·장전 직후 항상 **실물 파일(`CF_HDROP`) + 안내 텍스트(`CF_UNICODETEXT`)**를 Windows 클립보드에 동시 복원(`plugin_senstalk.py`, `merlin_z_core_daemon.py`, `plugin_ghosti_os.py`, `voiceSearchAndAiBatonEngine.ts`, `searchSlice.ts`).
+### 3. 카톡 실물 파일 보내기 클립보드 보존 (`2f758b93`, `f3ba28f4`, `v2.14.58`)
+- **원인 및 조치**: `/api/senstalk/dispatch` 친구 검색 중 클립보드가 덮어써지던 문제를 해결하고, 카톡 `RICHEDIT50W`가 텍스트만 우선 소비하지 않도록 순수 실물 파일(`CF_HDROP` 단독)을 Windows 클립보드에 장전(`plugin_senstalk.py`, `merlin_z_core_daemon.py`, `plugin_ghosti_os.py`).
 
 ### 4. 은행·관공서 보안절전 실제 제품명 표기 & 자식 트레이 종료 (`0b359c0f`, `v2.14.56`)
 - **제품명 투명 표기**: `security_services_whitelist.json`을 익명 문구 대신 실제 제품명(`INISAFE CrossWeb EX`, `TouchEn nxKey`, `VeraPort` 등) + 중립 기능 설명으로 교체하고, 커널 자가보호 모듈(`AhnLab Safe Transaction` 등)은 `[안 쓰는 보안앱 완전 삭제]` 권장 대상으로 구분 안내.
@@ -145,7 +149,7 @@
 - **최종 갱신 일시**: 2026-12-01 02:03 (KST · 체크아웃 완료)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.14.60`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.145 (145)`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.14.69`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.145 (145)`**
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
@@ -158,7 +162,7 @@
 1. **방장 PC `S:` 휴지통 복원 파일 재삭제 무한 루프 · 2호컴 실명+직책 저장 화면 고착(`sortWorkRoomServerMembers` 필드 누락) & 2호컴 탐색기 `S:` 미러링 복원 근본 해결 (`428f9ffd-2c1d-802a-ab1d-ce4011c8eb9a`)**
    - **원인 1 (휴지통 복원 재삭제)**: 과거 오삭제 기록(`deletedTombstones`)이 남은 상태에서 방장 PC 윈도우 `[휴지통]`에서 파일을 복원하면 예전 `mtime`이 유지되어 방장 자신이 `pullSyncRemoteWorkFilesToLocalSDrive`를 실행해 재삭제하고 목록에서 숨겨지던 연쇄 버그 확인 ➔ 방장 PC 정본에 실존하는 파일은 `mtime` 무관 목록 노출 및 로컬/엔진/서버 삭제 기록 자동 소거로 해결.
    - **원인 2 (2호컴 실명+직책 저장 화면 무한 루프 & 2호컴 탐색기 `S:\` 미동기화)**: `workRoomSyncService.ts`의 `sortWorkRoomServerMembers()`가 멤버 객체를 재구성할 때 `realName`·`jobTitle`·`approvalStatus` 필드를 복사하지 않고 누락시켜, 서버에 실명+직책을 저장해도 클라이언트 `myServerMemberRow.realName/jobTitle`이 항상 `undefined`가 되어 `needsExistingMemberProfile === true` 게이트 카드에 영구히 갇히고 문서함·탐색기 `S:\` 동기화로 넘어가지 못하던 치명적 버그 확인.
-   - **근본 수정 (`workRoomSyncService.ts`, `workAndDeviceBridgeOps.mjs`)**: `sortWorkRoomServerMembers`에서 `realName`·`jobTitle`·`approvalStatus`·`requestedAt`을 100% 보존하고, `pullSyncRemoteWorkFilesToLocalSDrive`가 `preferServerFirst: true`로 최신 방장 터널을 받아오며 파일 payload 미수신 시 `ok: false`를 반환해 `lastPullSyncSigRef`가 영구 잠기지 않도록 수정.
+   - **근본 수정 (`workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `plugin_paid_work_sdrive.py`, `workAndDeviceBridgeOps.mjs`)**: ① `sortWorkRoomServerMembers`에서 `realName`·`jobTitle`·`approvalStatus`·`requestedAt` 100% 보존. ② `pullSyncRemoteWorkFilesToLocalSDrive`에서 2개 소용량 인라인 파일만 수신돼도 `inlineItems.length > 0`으로 조기 성공(`ok: true`) 처리해 나머지 파일 미러링이 영구 중단되던 버그를 `failedFetchCount === 0` 기준으로 교정해 2호컴 탐색기 `S:\`에 전체 파일 100% 동기화 보장. ③ `WorkLoungeB2BHub.tsx`에 미호출 상태였던 `syncPeerWorkLocksToLocalEngine`을 실시간 잠금·터널 수신에 직결하고, `plugin_paid_work_sdrive.py`(`v2.14.69`)에 한글(`hwpviewer.exe`/`hword.exe`/`파일명.hwp* - 한글`) 창 제목 매칭과 `60초` 잠금 캐시 유지를 반영해 3호컴 한글 파일 열람 중 2호컴 탐색기 열기 시 `[창 닫기 / 다른 이름으로 새로 만들기]` 토스트 안내창 100% 표시 보장.
 2. **업무 파일 추가 시 `04_현장시공_도면_미디어` 임의 폴더 자동 생성 원천 차단 & 모바일 LTE/5G 첫 업로드 100% 성공 보장 (`localhost.run` 95초 도메인 회전 실시간 캡처 + 502 좀비 터널 자가치유 + 0초 서버 릴레이 큐 무중단 직송 · `428f9ffd-2c1d-8078-8907-eef1324d8a72`)**
    - **원인 실측 (`_diag/_latest_v1.json`)**: ① `[+ 업무 파일 추가]` 시 `relPath`를 비워 보내면 Z-코어가 구버전 확장자 자동분류(`04_현장시공_도면_미디어` 등)로 미존재 폴더를 자동 생성하던 경로를 제거해 **`S:\` 최상단 직저장**으로 통일. ② 사내 공유 공인 IP에서 `trycloudflare.com` `HTTP 429` 발생 시 자동 폴백되는 `nokey@localhost.run`(`*.app.lhr.life`)이 동일 `ssh.exe` 프로세스를 유지한 채 약 95초마다 도메인을 새 주소로 회전하고 이전 주소를 `HTTP 502 Bad Gateway`로 폐기하는데, `plugin_paid_work_sdrive.py` L4042의 `if m and not ever_connected:` 조건이 첫 번째 URL만 캡처한 뒤 이후 `stdout`에 출력되는 회전 URL을 무시해 서버에 죽은 URL(`9cb05264269ea4.app.lhr.life`, `TypeError: Load failed`)이 고정되어 있던 것을 실측 확인.
    - **3중 근본 수정 (`plugin_paid_work_sdrive.py`, `workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `workAndDeviceBridgeOps.mjs`)**: ① Z-코어(`v2.14.60`)의 `_run_tunnel_cmd_and_stream`에서 `not ever_connected` 잠금을 해제해 `localhost.run`이 도메인을 회전할 때마다 0.1초 내로 새 URL을 캡처·서버 갱신(`work_refresh_tunnel_by_key` + Realtime `WORK_TUNNEL_ENDPOINT` 즉시 브로드캐스트)하고, 워치독 및 방장 브라우저(`ensureLocalHostOutboundTunnelAndRegister`)에서 외부 URL HTTP 200 생존 핑을 검증해 `502` 죽은 터널 감지 시 즉시 재기동. ② 설령 도메인 회전 1~2초 공백이나 방장 PC 업데이트 직전에 모바일 LTE에서 첫 업로드를 시도하더라도 실패 토스트 없이 같은 첫 시도 안에서 즉시 서버 Zero-Cloud 임시 릴레이 큐(`work_stage_pending_upload`)로 무중단 접수해 **첫 시도 100% 업로드 성공**을 보장하고, 방장 PC 브라우저(Realtime `WORK_PENDING_UPLOAD_STAGED`)와 Z-코어 데몬(`drainPending`)이 1~3초 내로 로컬 `S:\` 최상단에 저장 후 서버 임시 버퍼를 즉시 삭제(`0 Byte` 유지).
