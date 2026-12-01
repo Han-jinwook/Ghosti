@@ -16,6 +16,7 @@ import {
 
 import type { FaceMemberCluster } from '../types/saysee';
 import { saveCustomFaceRegistration } from '../store/slices/storeSharedRefs';
+import { getScopedFaceStorageKey } from './ai/onDeviceFacePassportEngine';
 
 export interface GhostPassportRow {
   real_name: string;
@@ -124,7 +125,7 @@ export function loadCachedCloudPassportRows(): Array<{
 }> {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(CLOUD_PASSPORT_VECTOR_CACHE_KEY);
+    const raw = window.localStorage.getItem(getScopedFaceStorageKey(CLOUD_PASSPORT_VECTOR_CACHE_KEY));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -144,7 +145,7 @@ function saveCachedCloudPassportRows(
 ): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(CLOUD_PASSPORT_VECTOR_CACHE_KEY, JSON.stringify(rows));
+    window.localStorage.setItem(getScopedFaceStorageKey(CLOUD_PASSPORT_VECTOR_CACHE_KEY), JSON.stringify(rows));
   } catch {
     /* ignore quota */
   }
