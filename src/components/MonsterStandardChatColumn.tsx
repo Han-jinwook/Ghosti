@@ -2831,49 +2831,26 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                   !awaitingNickname &&
                   messages.length === 1 &&
                   !/별명\(닉네임\)/.test(msg.text) &&
-                  msg.id === 'monster_welcome_init'
+                  msg.id === 'monster_welcome_init' &&
+                  !isZCoreLive
                 ) {
-                  if (!isZCoreLive) {
-                    sticks.push(
-                      {
-                        label: '내 컴퓨터 연결하고 상태 분석하기',
-                        query: '응, 엔진 연결하고 1초 건강검진 해줘',
-                      },
-                      {
-                        label: '일단 둘러보기',
-                        query: '일단 눈으로 구경부터 할래',
-                      }
-                    );
-                  } else {
-                    sticks.push(
-                      {
-                        label: '시작프로그램 목록 보기',
-                        query: '부팅할 때 켜지는 시작프로그램 목록 보여줘',
-                      },
-                      {
-                        label: '안 쓰는 은행 보안프로그램 자동 절전 설정',
-                        query: '안 쓰는 은행·관공서 보안프로그램 자동 절전 설정해줘',
-                      }
-                    );
-                  }
+                  // PC 엔진 미연결 시에만 대화형 단답 선택지 제공 (엔진 연결 후엔 왼쪽 본문 스틱으로 통합)
+                  sticks.push(
+                    {
+                      label: '내 컴퓨터 연결하고 상태 분석하기',
+                      query: '응, 엔진 연결하고 1초 건강검진 해줘',
+                    },
+                    {
+                      label: '일단 둘러보기',
+                      query: '일단 눈으로 구경부터 할래',
+                    }
+                  );
                 } else if (
+                  isMobileOrStore &&
                   messages.length === 1 &&
                   msgIdx === 0 &&
-                  !awaitingNickname &&
-                  (!showWelcomeQuickCareActions || welcomeChipsDismissed || isMobileOrStore)
+                  !awaitingNickname
                 ) {
-                  if (!isMobileOrStore) {
-                    sticks.push(
-                      {
-                        label: 'PC 속도 진단',
-                        query: '요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘',
-                      },
-                      {
-                        label: '보안앱 절전',
-                        query: '안 쓰는 은행·관공서 보안프로그램 절전시켜 줘',
-                      }
-                    );
-                  }
                   sticks.push(
                     { label: '사진 정리', query: '중복·연사 사진 정리해줘' },
                     { label: '얼굴 인식키', query: '나와 가족 얼굴 인식키 보여줘' }

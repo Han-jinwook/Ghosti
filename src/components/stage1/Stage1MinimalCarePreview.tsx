@@ -1199,16 +1199,10 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   {/* 해당 카테고리의 고스티 실행 결과 카드 */}
                   {catProjectedMsg && renderProjectedStagePanel(catProjectedMsg, activeMeta.title)}
 
-                  {/* 카테고리별 빠른 실행 액션 */}
+                  {/* 카테고리별 빠른 실행 액션 (카드 전체 비클릭 · 하단 번호 스틱만 액션) */}
                   {activePcCareCat === 'speed' && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          tossToChat('요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘')
-                        }
-                        className="text-left p-4 rounded-xl bg-indigo-50/45 hover:bg-indigo-50/80 border border-indigo-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                      >
+                      <div className="text-left p-4 rounded-xl bg-indigo-50/45 border border-indigo-200/75 flex flex-col justify-between gap-3">
                         <div className="flex flex-col gap-1">
                           <span className="font-bold text-indigo-950 text-[13.5px]">
                             ⚡ CPU · 메모리 속도 원인 진단
@@ -1217,16 +1211,22 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                             현재 CPU·메모리 점유율과 속도를 잡아먹는 상주 앱을 실측 분석합니다.
                           </span>
                         </div>
-                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-indigo-800 font-semibold text-[11.5px]">
-                          속도 원인 진단하기
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          data-keep-dark="true"
+                          onClick={() =>
+                            tossToChat('요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘')
+                          }
+                          className="inline-flex self-start items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
+                        >
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                            1
+                          </span>
+                          <span>속도 원인 진단하기</span>
+                        </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => tossToChat('부팅할 때 켜지는 시작프로그램 목록 보여줘')}
-                        className="text-left p-4 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                      >
+                      <div className="text-left p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
                         <div className="flex flex-col gap-1">
                           <span className="font-bold text-slate-900 text-[13.5px]">
                             🚀 부팅 시작프로그램 관리
@@ -1235,16 +1235,24 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                             컴퓨터를 켤 때 자동으로 실행되는 프로그램을 스위치로 켜고 끕니다.
                           </span>
                         </div>
-                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-[11.5px]">
-                          시작프로그램 보기
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          data-keep-dark="true"
+                          onClick={() => tossToChat('부팅할 때 켜지는 시작프로그램 목록 보여줘')}
+                          className="inline-flex self-start items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
+                        >
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                            2
+                          </span>
+                          <span>시작프로그램 보기</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {activePcCareCat === 'security' && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
-                      <div className="p-4 rounded-xl bg-teal-50/45 border border-teal-200/75 flex flex-col justify-between gap-2.5">
+                      <div className="p-4 rounded-xl bg-teal-50/45 border border-teal-200/75 flex flex-col justify-between gap-3">
                         <div className="flex flex-col gap-1">
                           <span className="font-bold text-teal-950 text-[13.5px]">
                             🏦 은행·관공서 보안앱 절전
@@ -1256,30 +1264,32 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
+                            data-keep-dark="true"
                             onClick={() =>
                               tossToChat('안 쓰는 은행·관공서 보안프로그램 자동 절전 설정해줘')
                             }
-                            className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11.5px] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
                           >
-                            보안앱 절전
+                            <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                              1
+                            </span>
+                            <span>보안앱 절전</span>
                           </button>
                           <button
                             type="button"
+                            data-keep-dark="true"
                             onClick={() => tossToChat('절전해 둔 보안프로그램 다시 깨워줘')}
-                            className="px-2.5 py-1 rounded-md bg-white hover:bg-teal-50 border border-teal-200 text-teal-800 font-medium text-[11.5px] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
                           >
-                            다시 깨우기
+                            <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                              2
+                            </span>
+                            <span>다시 깨우기</span>
                           </button>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          tossToChat('윈도우 순정 백신으로 빠른 바이러스 검사 실행해줘')
-                        }
-                        className="text-left p-4 rounded-xl bg-sky-50/45 hover:bg-sky-50/80 border border-sky-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                      >
+                      <div className="text-left p-4 rounded-xl bg-sky-50/45 border border-sky-200/75 flex flex-col justify-between gap-3">
                         <div className="flex flex-col gap-1">
                           <span className="font-bold text-sky-950 text-[13.5px]">
                             🛡️ Windows 기본 백신 점검
@@ -1288,20 +1298,26 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                             별도 광고형 백신 없이 Windows 기본 보안 엔진으로 시스템 상태를 점검합니다.
                           </span>
                         </div>
-                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-sky-200 text-sky-700 font-semibold text-[11.5px]">
-                          빠른 백신 검사
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          data-keep-dark="true"
+                          onClick={() =>
+                            tossToChat('윈도우 순정 백신으로 빠른 바이러스 검사 실행해줘')
+                          }
+                          className="inline-flex self-start items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
+                        >
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                            3
+                          </span>
+                          <span>빠른 백신 검사</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {activePcCareCat === 'storage' && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
-                      <button
-                        type="button"
-                        onClick={() => tossToChat('안 쓰는 프로그램이나 백신 심층 제거 점검해줘')}
-                        className="text-left p-4 rounded-xl bg-rose-50/45 hover:bg-rose-50/80 border border-rose-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                      >
+                      <div className="text-left p-4 rounded-xl bg-rose-50/45 border border-rose-200/75 flex flex-col justify-between gap-3">
                         <div className="flex flex-col gap-1">
                           <span className="font-bold text-rose-950 text-[13.5px]">
                             🧹 안 쓰는 프로그램 · 백신 심층 제거
@@ -1310,16 +1326,20 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                             V3·알약 등 안 쓰는 백신이나 묵은 프로그램을 공식 제거창과 잔여 파일 점검으로 정리합니다.
                           </span>
                         </div>
-                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-rose-200 text-rose-800 font-semibold text-[11.5px]">
-                          프로그램 정리 확인하기
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          data-keep-dark="true"
+                          onClick={() => tossToChat('안 쓰는 프로그램이나 백신 심층 제거 점검해줘')}
+                          className="inline-flex self-start items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
+                        >
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                            1
+                          </span>
+                          <span>프로그램 정리 확인하기</span>
+                        </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => tossToChat('설치된 프로그램 목록 보여줘')}
-                        className="text-left p-4 rounded-xl bg-amber-50/45 hover:bg-amber-50/80 border border-amber-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                      >
+                      <div className="text-left p-4 rounded-xl bg-amber-50/45 border border-amber-200/75 flex flex-col justify-between gap-3">
                         <div className="flex flex-col gap-1">
                           <span className="font-bold text-amber-950 text-[13.5px]">
                             📦 설치된 프로그램 · 용량 확인
@@ -1328,22 +1348,24 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                             내 PC에 설치된 전체 앱 목록과 오래 안 쓴 프로그램을 한눈에 점검합니다.
                           </span>
                         </div>
-                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-amber-200 text-amber-800 font-semibold text-[11.5px]">
-                          설치 앱 목록 보기
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          data-keep-dark="true"
+                          onClick={() => tossToChat('설치된 프로그램 목록 보여줘')}
+                          className="inline-flex self-start items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
+                        >
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                            2
+                          </span>
+                          <span>설치 앱 목록 보기</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {activePcCareCat === 'desktop' && (
                     <div className="grid grid-cols-1 gap-3 text-[12.5px]">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          tossToChat('어지러운 바탕화면에 쌓인 임시·설치파일 깔끔하게 정돈해줘')
-                        }
-                        className="text-left p-4 rounded-xl bg-emerald-50/45 hover:bg-emerald-50/80 border border-emerald-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                      >
+                      <div className="text-left p-4 rounded-xl bg-emerald-50/45 border border-emerald-200/75 flex flex-col justify-between gap-3">
                         <div className="flex flex-col gap-1">
                           <span className="font-bold text-emerald-950 text-[13.5px]">
                             🗂️ 바탕화면 · 임시파일 정돈
@@ -1352,10 +1374,20 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                             바탕화면에 어지럽게 흩어진 설치파일·임시파일과 브라우저 캐시 정리 대상을 찾아 체크 후 정리합니다.
                           </span>
                         </div>
-                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-emerald-200 text-emerald-800 font-semibold text-[11.5px]">
-                          정돈 후보 확인하기
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          data-keep-dark="true"
+                          onClick={() =>
+                            tossToChat('어지러운 바탕화면에 쌓인 임시·설치파일 깔끔하게 정돈해줘')
+                          }
+                          className="inline-flex self-start items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
+                        >
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                            1
+                          </span>
+                          <span>정돈 후보 확인하기</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1381,17 +1413,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '저장 안 하고 닫은 문서나 휴지통 파일 찾아줘' },
-                      })
-                    )
-                  }
-                  className="text-left p-4 rounded-xl bg-amber-50/45 hover:bg-amber-50/80 border border-amber-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                >
+                <div className="text-left p-4 rounded-xl bg-amber-50/45 border border-amber-200/75 flex flex-col justify-between gap-3">
                   <div className="flex flex-col gap-1">
                     <span className="font-bold text-amber-950 text-[13.5px]">
                       📄 미저장 문서 · 휴지통 복원
@@ -1400,22 +1422,26 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       저장하지 않고 닫은 한글·엑셀·워드 임시본이나 최근 삭제한 파일을 찾아 복원합니다.
                     </span>
                   </div>
-                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-amber-200 text-amber-800 font-semibold text-[11.5px]">
-                    파일 복원 찾기
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    data-keep-dark="true"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('ghosti_toss_to_monster_chat', {
+                          detail: { query: '저장 안 하고 닫은 문서나 휴지통 파일 찾아줘' },
+                        })
+                      )
+                    }
+                    className="inline-flex self-start items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
+                  >
+                    <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                      1
+                    </span>
+                    <span>파일 복원 찾기</span>
+                  </button>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '최근 복원 기록 보여줘' },
-                      })
-                    )
-                  }
-                  className="text-left p-4 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                >
+                <div className="text-left p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
                   <div className="flex flex-col gap-1">
                     <span className="font-bold text-slate-900 text-[13.5px]">
                       🕰️ 최근 손보기 · 정리 복원 기록
@@ -1424,10 +1450,24 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       최근 귀신비서가 실행한 보안앱 절전·정돈·정리 내역을 시간순으로 조회하고 원클릭으로 되돌립니다.
                     </span>
                   </div>
-                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-[11.5px]">
-                    복원 기록 조회하기
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    data-keep-dark="true"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('ghosti_toss_to_monster_chat', {
+                          detail: { query: '최근 복원 기록 보여줘' },
+                        })
+                      )
+                    }
+                    className="inline-flex self-start items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/50 text-white font-semibold text-[11.5px] transition cursor-pointer shadow-xs"
+                  >
+                    <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                      2
+                    </span>
+                    <span>복원 기록 조회하기</span>
+                  </button>
+                </div>
               </div>
             </section>
             </>
