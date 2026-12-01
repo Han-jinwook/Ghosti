@@ -1185,9 +1185,27 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       </span>
                       <span className="text-[12px] text-slate-500">{activeMeta.subtitle}</span>
                     </div>
-                    <span className="text-[11.5px] text-slate-400">
-                      클릭하면 고스티와 대화하며 실측 결과를 바로 보여드립니다
-                    </span>
+                    <button
+                      type="button"
+                      data-keep-dark="true"
+                      onClick={() => {
+                        const allQuery =
+                          activePcCareCat === 'speed'
+                            ? '내 PC 속도 원인이랑 시작프로그램 전체 점검해줘'
+                            : activePcCareCat === 'security'
+                            ? '은행·관공서 보안프로그램 자동 절전 설정하고 기본 백신 상태도 확인해줘'
+                            : activePcCareCat === 'storage'
+                            ? '설치된 프로그램이랑 안 쓰는 백신·묵은 앱 전체 점검해줘'
+                            : '어지러운 바탕화면에 쌓인 임시·설치파일 전체 정돈 후보 보여줘';
+                        tossToChat(allQuery);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-teal-400/55 text-white text-[11.5px] font-semibold transition cursor-pointer shrink-0 shadow-xs"
+                    >
+                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                        전체
+                      </span>
+                      <span className="text-white">전체 한 번에 점검</span>
+                    </button>
                   </div>
 
                   {isDesktopWebMode && !zConnected && (
