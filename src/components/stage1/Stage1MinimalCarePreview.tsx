@@ -201,6 +201,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
   }>({});
   const [dismissedProjectedIds, setDismissedProjectedIds] = useState<Set<string>>(() => new Set());
   const [stageActionToast, setStageActionToast] = useState<string | null>(null);
+  const lastStageTikiRef = React.useRef<{ text: string; at: number }>({ text: '', at: 0 });
 
   useEffect(() => {
     return subscribeSharedMonsterChat(() => {
@@ -309,7 +310,34 @@ export const Stage1MinimalCarePreview: React.FC = () => {
               void openRealGhostSearchWindowViaDaemon('large', q.trim());
             }
           }}
-          onToast={(t) => setStageActionToast(t)}
+          onToast={(t) => {
+            setStageActionToast(t);
+            const cleanText = String(t || '').trim();
+            if (!cleanText || isMobileOrStoreView) return;
+            const nowMs = Date.now();
+            if (
+              lastStageTikiRef.current.text === cleanText &&
+              nowMs - lastStageTikiRef.current.at < 2500
+            ) {
+              return;
+            }
+            lastStageTikiRef.current = { text: cleanText, at: nowMs };
+            const timeStr = new Date().toLocaleTimeString('ko-KR', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            });
+            setSharedMonsterMessages((prev) => [
+              ...prev,
+              {
+                id: `stage_tiki_${nowMs}`,
+                role: 'assistant',
+                text: cleanText,
+                timestamp: timeStr,
+                sourceTab: 'trash',
+              },
+            ]);
+          }}
         />
       </SecretarySubPanelErrorBoundary>
     </section>
@@ -1067,7 +1095,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       onClick={() =>
                         window.dispatchEvent(
                           new CustomEvent('ghosti_toss_to_monster_chat', {
-                            detail: { query: '은행·관공서 보안절전' },
+                            detail: { query: '안 쓰는 은행·관공서 보안프로그램 절전시켜 줘' },
                           })
                         )
                       }
@@ -1080,7 +1108,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       onClick={() =>
                         window.dispatchEvent(
                           new CustomEvent('ghosti_toss_to_monster_chat', {
-                            detail: { query: '보안프로그램 즉시 깨우기' },
+                            detail: { query: '절전해 둔 보안프로그램 다시 깨워줘' },
                           })
                         )
                       }
@@ -1190,7 +1218,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   onClick={() =>
                     window.dispatchEvent(
                       new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '미저장 문서·휴지통 구출' },
+                        detail: { query: '저장 안 하고 닫은 문서나 휴지통 파일 찾아줘' },
                       })
                     )
                   }
@@ -1214,7 +1242,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   onClick={() =>
                     window.dispatchEvent(
                       new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '최근 [복원 기록] 보여줘' },
+                        detail: { query: '최근 복원 기록 보여줘' },
                       })
                     )
                   }
