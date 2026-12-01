@@ -97,8 +97,10 @@ export interface SilentIndexingBrakeSnapshot {
   targetDrives: string[];
   /** 드라이브별 분석 진행 현황 (완료 여부 표시용) */
   driveProgress: DriveProgressEntry[];
-  /** 정책상 제외된 USB/외장 드라이브 목록 (예: ['F:', 'G:']) */
+  /** 정책상 제외된 실제 물리 USB/이동식 드라이브 목록 (예: ['F:']) */
   excludedUsbDrives: string[];
+  /** 감지된 클라우드 가상 드라이브 목록 (예: ['G: Google Drive', 'N: MYBOX']) */
+  cloudDrives: string[];
   /** 현재 분석 중인 미디어 유형 */
   currentMediaKind: 'photo' | 'video' | 'doc' | null;
   /** 현재 분석 중인 1차 폴더 경로 (파일명 제외, 예: D:\여행사진) */
@@ -145,6 +147,7 @@ class SilentIndexingBrakeManager {
     targetDrives: [],
     driveProgress: [],
     excludedUsbDrives: [],
+    cloudDrives: [],
     currentMediaKind: null,
     currentTopFolder: '',
     allMetadataInstantReady: true,
@@ -410,20 +413,34 @@ class SilentIndexingBrakeManager {
    * 실제 사진·영상·문서 비전/OCR 인덱싱 파이프라인의 진행률을 동기화합니다.
    * - isIndexingActive === false (100% 완료) 시 귀신검색창 상단 진행 바는 완전히 숨겨집니다(0px).
    */
-  public setExcludedUsbDrives(drives: string[]): void {
-    const normalized = Array.from(
+  public setDriveClassification(usbDrives: string[], cloudDrives: string[]): void {
+    const normUsb = Array.from(
       new Set(
-        (drives || [])
+        (usbDrives || [])
           .map((d) => String(d || '').trim().toUpperCase().replace(/[\\/]+$/, ''))
           .filter((d) => /^[A-Z]:$/.test(d))
       )
     ).sort();
-    const prev = this.state.excludedUsbDrives;
-    if (prev.length === normalized.length && prev.every((v, i) => v === normalized[i])) {
+    const normCloud = Array.from(
+      new Set((cloudDrives || []).map((c) => String(c || '').trim()).filter(Boolean))
+    ).sort();
+    const prevU = this.state.excludedUsbDrives;
+    const prevC = this.state.cloudDrives;
+    if (
+      prevU.length === normUsb.length &&
+      prevU.every((v, i) => v === normUsb[i]) &&
+      prevC.length === normCloud.length &&
+      prevC.every((v, i) => v === normCloud[i])
+    ) {
       return;
     }
-    this.state.excludedUsbDrives = normalized;
+    this.state.excludedUsbDrives = normUsb;
+    this.state.cloudDrives = normCloud;
     this.emit();
+  }
+
+  public setExcludedUsbDrives(drives: string[]): void {
+    this.setDriveClassification(drives, this.state.cloudDrives);
   }
 
   public reportRealIndexingProgress(opts: {

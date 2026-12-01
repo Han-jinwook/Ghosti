@@ -79,14 +79,26 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
           removableDrives?: Array<{ drive?: string; label?: string }>;
         } | null;
         if (cancelled || !res?.ok) return;
-        const usbList = Array.isArray(res.removableDrives)
-          ? res.removableDrives
-              .map((u) => String(u?.drive || '').trim().toUpperCase().replace(/[\\/]+$/, ''))
-              .filter((d) => /^[A-Z]:$/.test(d))
-          : [];
-        if (usbList.length > 0) {
-          silentIndexingBrake.setExcludedUsbDrives(usbList);
+        const CLOUD_VOL_RE = /(mybox|마이박스|google\s*drive|gdrive|onedrive|dropbox|icloud|pcloud|mega|box\.com|네이버|클라우드)/i;
+        const usbList: string[] = [];
+        const cloudList: string[] = [];
+        if (Array.isArray(res.removableDrives)) {
+          for (const u of res.removableDrives) {
+            const drv = String(u?.drive || '').trim().toUpperCase().replace(/[\\/]+$/, '');
+            if (!/^[A-Z]:$/.test(drv)) continue;
+            const label = String(u?.label || '').trim();
+            if (CLOUD_VOL_RE.test(label)) {
+              const cleanName = label
+                .replace(new RegExp(`^${drv}\\s*`, 'i'), '')
+                .replace(/^[(\s]+|[)\s]+$/g, '')
+                .trim();
+              cloudList.push(cleanName ? `${drv} ${cleanName}` : drv);
+            } else {
+              usbList.push(drv);
+            }
+          }
         }
+        silentIndexingBrake.setDriveClassification(usbList, cloudList);
       } catch {
         // Z-코어 조회 실패 시 무시
       }
@@ -261,27 +273,40 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                     snap.excludedUsbDrives.length > 0
                       ? `USB 제외(${snap.excludedUsbDrives.join(', ')})`
                       : 'USB 제외';
+                  const cloudLabel =
+                    snap.cloudDrives.length > 0
+                      ? `클라우드(${snap.cloudDrives.join(', ')})`
+                      : '';
                   if (visibleEntries.length === 0) {
-                    return `대상 기기 (${usbLabel})`;
+                    return `대상 기기 (${usbLabel}${cloudLabel ? ` · ${cloudLabel}` : ''})`;
                   }
                   return (
                     <>
                       <span>대상 드라이브</span>
-                      {visibleEntries.map((entry, idx) => (
-                        <React.Fragment key={entry.drive}>
-                          {idx > 0 && <span className="text-slate-300">·</span>}
-                          <span
-                            className={
-                              entry.completed
-                                ? 'text-emerald-700 font-bold'
-                                : 'text-slate-700 font-semibold'
-                            }
-                          >
-                            {entry.drive}
-                            {entry.completed ? ' ✓' : ''}
-                          </span>
-                        </React.Fragment>
-                      ))}
+                      {visibleEntries.map((entry, idx) => {
+                        const pct =
+                          entry.total > 0
+                            ? Math.min(100, Math.round((entry.done / entry.total) * 100))
+                            : 0;
+                        return (
+                          <React.Fragment key={entry.drive}>
+                            {idx > 0 && <span className="text-slate-300">·</span>}
+                            <span
+                              className={
+                                entry.completed
+                                  ? 'text-emerald-700 font-bold tabular-nums'
+                                  : 'text-slate-700 font-semibold tabular-nums'
+                              }
+                            >
+                              {entry.drive}{' '}
+                              {entry.completed ? '완료 ✓' : entry.total > 0 ? `${pct}%` : ''}
+                            </span>
+                          </React.Fragment>
+                        );
+                      })}
+                      {cloudLabel && (
+                        <span className="text-sky-700 font-semibold">· {cloudLabel}</span>
+                      )}
                       <span className="text-slate-400 font-medium">· {usbLabel}</span>
                     </>
                   );
