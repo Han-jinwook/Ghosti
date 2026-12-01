@@ -1981,12 +1981,12 @@ export function buildWelcomeTurn(
   const cleanNextState = st.awaitingNickname ? { ...st, awaitingNickname: false } : st;
   if (isMobileEnv) {
     return {
-      text: `${st.nickname}님, 다시 오셨네요. 사진 정리와 음성·글자 검색 중 필요한 작업을 편하게 말씀해 주세요.`,
+      text: `${st.nickname}님, 다시 오셨네요!\n사진 정리 · 얼굴 인식키 · 앱 사용법까지 무엇이든 편하게 물어보세요!`,
       nextState: cleanNextState,
     };
   }
   return {
-    text: `${st.nickname}님, 다시 오셨네요! 컴퓨터·휴대폰 손보기, 복원까지 편하게 말씀해 주세요.`,
+    text: `${st.nickname}님, 다시 오셨네요!\nPC 손보기 · 보안앱 절전 · 사진 정리 · 앱 사용법까지 무엇이든 편하게 물어보세요!`,
     nextState: cleanNextState,
   };
 }

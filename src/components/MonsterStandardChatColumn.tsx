@@ -2589,16 +2589,6 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         </div>
       )}
 
-      {/* 상단 보조 바 — 고스티 활용 1줄 안내 */}
-      <div className="relative z-10 px-4 py-2 bg-white/[0.03] border-b border-white/10 flex items-center gap-1.5 text-[11.5px] text-slate-100">
-        <span className="w-1.5 h-1.5 rounded-full bg-teal-300 animate-pulse shadow-[0_0_6px_#5eead4] shrink-0" />
-        <span className="whitespace-normal break-keep leading-snug">
-          {isMobileOrStore
-            ? '사진 정리 · 얼굴 인식키 · 앱 사용법까지 무엇이든 편하게 물어보세요'
-            : 'PC 손보기 · 보안앱 절전 · 사진 정리 · 앱 사용법까지 무엇이든 편하게 물어보세요'}
-        </span>
-      </div>
-
       {/* 대화 본문 */}
       <div
         ref={scrollContainerRef}
