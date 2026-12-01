@@ -1294,6 +1294,12 @@ export async function executeMonsterShortcutApproval(
 }
 
 export async function scanDeepUninstallTarget(appQuery: string): Promise<MonsterDeepUninstallPayload> {
+  // 단독 'v3' 발화("v3 삭제해줘", "v3 지워줘")가 공동인증서 모듈(CROSSCERT UniCRSV3 등) 부분 문자열에 오매칭되지 않도록 AhnLab V3 Lite로 정규화
+  const normalizedAppQuery = /^\s*(?:안랩\s*)?v3\s*(?:프로그램|어플|앱|백신)?\s*(?:완전히\s*|깨끗하게\s*|싹\s*다\s*)?(?:언인스톨|uninstall|적출|삭제|제거|지워|뽑아|없애|치워|정리)?(?:해\s*줘요?|해\s*주세요|해\s*줄래요?|할래요?|해|요|줘|주세요)?[\s"'?!.~,]*$/i.test(
+    appQuery
+  )
+    ? 'V3 Lite'
+    : appQuery;
   const r = await zcoreJson<{
     ok: boolean;
     targetAppQuery?: string;
@@ -1312,7 +1318,7 @@ export async function scanDeepUninstallTarget(appQuery: string): Promise<Monster
     residualFolders?: Array<{ path?: string; sizeMb?: number }>;
     needsClarification?: boolean;
     error?: string;
-  }>('/__zcore/deep-uninstall-scan', postJson({ appQuery }));
+  }>('/__zcore/deep-uninstall-scan', postJson({ appQuery: normalizedAppQuery }));
 
   if (r.ok && r.data?.needsClarification) {
     return {
@@ -1336,15 +1342,24 @@ export async function scanDeepUninstallTarget(appQuery: string): Promise<Monster
 
   if (r.ok && r.data?.ok) {
     const d = r.data;
-    const sampleProcs = (d.runningProcesses || [])
+    const rawProcs = Array.isArray(d.runningProcesses) ? d.runningProcesses : [];
+    const rawSvcs = Array.isArray(d.services) ? d.services : [];
+    const rawTasks = Array.isArray(d.scheduledTasks) ? d.scheduledTasks : [];
+    const rawStartups = Array.isArray(d.startupEntries) ? d.startupEntries : [];
+    const rawFolders = Array.isArray(d.residualFolders) ? d.residualFolders : [];
+
+    const sampleProcs = rawProcs
       .slice(0, 6)
-      .map((p) => `${p.name || 'process.exe'} (PID ${p.pid ?? '?'} · ${p.memoryMb ?? 1}MB)`);
-    const sampleSvcs = [      ...(d.services || []).map((s) => `[서비스] ${s.displayName || s.serviceName}`),
-      ...(d.scheduledTasks || []).map((t) => `[스케줄러] ${t}`),
-      ...(d.startupEntries || []).map((st) => `[시작Run] ${st.name}`),
-    ].slice(0, 6);
-    const folderItems = (d.residualFolders || [])
-      .filter((f): f is { path: string; sizeMb?: number } => Boolean(f?.path))
+      .map((p) => `${String(p?.name || 'process.exe')} (PID ${p?.pid ?? '?'} · ${Number(p?.memoryMb ?? 1)}MB)`);
+    const sampleSvcs = [
+      ...rawSvcs.map((s) => `[서비스] ${String(s?.displayName || s?.serviceName || '')}`),
+      ...rawTasks.map((t) => `[스케줄러] ${typeof t === 'string' ? t : String((t as any)?.taskName || (t as any)?.name || '')}`),
+      ...rawStartups.map((st) => `[시작Run] ${String(st?.name || '')}`),
+    ]
+      .filter((x) => !x.endsWith('] '))
+      .slice(0, 6);
+    const folderItems = rawFolders
+      .filter((f): f is { path: string; sizeMb?: number } => Boolean(f && typeof f.path === 'string' && f.path.trim()))
       .map((f) => ({ path: String(f.path), sizeMb: Number(f.sizeMb ?? 0) }));
     const sampleDirs = folderItems.slice(0, 6).map((f) => `${f.path} (${f.sizeMb}MB)`);
 
@@ -1358,8 +1373,11 @@ export async function scanDeepUninstallTarget(appQuery: string): Promise<Monster
         : '';
 
     return {
-      targetAppQuery: appQuery,
-      targetAppLabel: d.targetAppLabel || `${appQuery} 상주 모듈 및 잔여 폴더`,
+      targetAppQuery: normalizedAppQuery,
+      targetAppLabel:
+        typeof d.targetAppLabel === 'string' && d.targetAppLabel.trim()
+          ? d.targetAppLabel
+          : `${normalizedAppQuery} 상주 모듈 및 잔여 폴더`,
       foundAny: Boolean(d.foundAny),
       runningProcessCount: Number(d.runningProcessCount ?? 0),
       serviceAndTaskCount: Number(d.serviceAndTaskCount ?? 0),

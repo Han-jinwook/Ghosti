@@ -506,22 +506,23 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
 
       {/* 5) 복원 기록 목록 카드 */}
       {message.cardKind === 'RESTORE_POINTS_LIST' && message.restorePoints && (() => {
+        const rawRestorePts = Array.isArray(message.restorePoints) ? message.restorePoints : [];
         const q = restoreFilterText.trim().toLowerCase();
         const filteredPts = q
-          ? message.restorePoints.filter(
+          ? rawRestorePts.filter(
               (pt) =>
-                pt.restoreId.toLowerCase().includes(q) ||
-                pt.summary.toLowerCase().includes(q) ||
-                pt.createdAt.toLowerCase().includes(q)
+                String(pt?.restoreId || '').toLowerCase().includes(q) ||
+                String(pt?.summary || '').toLowerCase().includes(q) ||
+                String(pt?.createdAt || '').toLowerCase().includes(q)
             )
-          : message.restorePoints;
+          : rawRestorePts;
         const visiblePts = showAllRestorePoints || q ? filteredPts : filteredPts.slice(0, 3);
         const hiddenCount = Math.max(0, filteredPts.length - visiblePts.length);
 
         return (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-[13px] overflow-hidden break-words [overflow-wrap:anywhere]">
             <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="font-bold text-slate-900">복원 기록 ({message.restorePoints.length}건)</span>
+              <span className="font-bold text-slate-900">복원 기록 ({rawRestorePts.length}건)</span>
               <span className="text-[11.5px] text-slate-500">
                 버튼을 누르거나 &ldquo;1번 복원해줘&rdquo;라고 입력
               </span>
@@ -1355,20 +1356,20 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
             </div>
           </div>
 
-          {(message.deepUninstallPayload.sampleProcesses.length > 0 ||
-            message.deepUninstallPayload.sampleServicesAndTasks.length > 0 ||
-            message.deepUninstallPayload.sampleFolders.length > 0) && (
+          {((message.deepUninstallPayload.sampleProcesses || []).length > 0 ||
+            (message.deepUninstallPayload.sampleServicesAndTasks || []).length > 0 ||
+            (message.deepUninstallPayload.sampleFolders || []).length > 0) && (
             <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-[11.5px] text-slate-700 space-y-1.5">
               <div className="font-semibold text-slate-800">감지된 프로세스 · 서비스 · 잔여 폴더</div>
               {[
-                ...message.deepUninstallPayload.sampleProcesses,
-                ...message.deepUninstallPayload.sampleServicesAndTasks,
+                ...(message.deepUninstallPayload.sampleProcesses || []),
+                ...(message.deepUninstallPayload.sampleServicesAndTasks || []),
               ]
                 .slice(0, 6)
                 .map((item, idx) => (
                   <div key={`proc-${idx}`} className="flex items-center gap-1.5">
                     <span className="text-slate-400">·</span>
-                    <span className="font-mono break-all">{item}</span>
+                    <span className="font-mono break-all">{String(item ?? '')}</span>
                   </div>
                 ))}
 
@@ -1378,7 +1379,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                   <div className="text-[11px] font-semibold text-slate-700">
                     휴지통으로 이동할 잔여 폴더 선택 (해제 시 유지):
                   </div>
-                  {message.deepUninstallPayload.residualFolderItems.map((fItem) => {
+                  {message.deepUninstallPayload.residualFolderItems.map((fItem, fIdx) => {
                     const selectedList =
                       message.deepUninstallPayload?.selectedFolderPaths ??
                       message.deepUninstallPayload?.residualFolderItems?.map((x) => x.path) ??
@@ -1386,7 +1387,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                     const isChecked = selectedList.includes(fItem.path);
                     return (
                       <label
-                        key={fItem.path}
+                        key={`${fItem.path}_${fIdx}`}
                         className="flex items-center gap-2 cursor-pointer select-none"
                       >
                         <input
@@ -1409,17 +1410,17 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                           className="accent-slate-900 rounded cursor-pointer"
                         />
                         <span className="font-mono break-all text-slate-700">
-                          {fItem.path} ({fItem.sizeMb}MB)
+                          {String(fItem.path || '')} ({Number(fItem.sizeMb ?? 0)}MB)
                         </span>
                       </label>
                     );
                   })}
                 </div>
               ) : (
-                message.deepUninstallPayload.sampleFolders.slice(0, 6).map((item, idx) => (
+                (message.deepUninstallPayload.sampleFolders || []).slice(0, 6).map((item, idx) => (
                   <div key={`dir-${idx}`} className="flex items-center gap-1.5">
                     <span className="text-slate-400">·</span>
-                    <span className="font-mono break-all">{item}</span>
+                    <span className="font-mono break-all">{String(item ?? '')}</span>
                   </div>
                 ))
               )}
@@ -1510,11 +1511,11 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
             <div>{message.bootCarePreviewPayload.uptimeSummaryKo}</div>
             {message.bootCarePreviewPayload.mode === 'CLEAN_BLOATWARE' && (
               <div className="pt-1 border-t border-slate-100 text-[11.5px] text-slate-600">
-                {message.bootCarePreviewPayload.detectedPlugins.length > 0 ? (
+                {(message.bootCarePreviewPayload.detectedPlugins || []).length > 0 ? (
                   <>
-                    감지된 미사용 보안 모듈 ({message.bootCarePreviewPayload.detectedPlugins.length}종):{' '}
+                    감지된 미사용 보안 모듈 ({(message.bootCarePreviewPayload.detectedPlugins || []).length}종):{' '}
                     <span className="text-slate-900 font-mono">
-                      {message.bootCarePreviewPayload.detectedPlugins.slice(0, 6).join(', ')}
+                      {(message.bootCarePreviewPayload.detectedPlugins || []).slice(0, 6).join(', ')}
                     </span>
                   </>
                 ) : (
@@ -1708,7 +1709,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
               {busyId === 'def_sig' ? '업데이트 중...' : '보안 DB 업데이트'}
             </button>
 
-            {message.defenderGuardPayload.removableDrives.map((usb) => (
+            {(message.defenderGuardPayload.removableDrives || []).map((usb) => (
               <button
                 key={usb.drive}
                 type="button"
@@ -2165,16 +2166,21 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
 
       {/* 11-B6) 설치된 프로그램 목록 카드 */}
       {message.cardKind === 'INSTALLED_APPS_CARD' && message.installedAppsPayload && (() => {
+        const rawAppItems = Array.isArray(message.installedAppsPayload.items)
+          ? message.installedAppsPayload.items
+          : [];
         const qApp = appFilterQuery.trim().toLowerCase();
         const filteredApps = qApp
-          ? message.installedAppsPayload.items.filter(
-              (a) => a.name.toLowerCase().includes(qApp) || a.publisher.toLowerCase().includes(qApp)
+          ? rawAppItems.filter(
+              (a) =>
+                String(a?.name || '').toLowerCase().includes(qApp) ||
+                String(a?.publisher || '').toLowerCase().includes(qApp)
             )
-          : message.installedAppsPayload.items;
+          : rawAppItems;
         return (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-xs">
             <div className="font-bold text-slate-900 text-[13px]">
-              설치된 프로그램 목록 ({message.installedAppsPayload.totalCount}개)
+              설치된 프로그램 목록 ({message.installedAppsPayload.totalCount ?? rawAppItems.length}개)
             </div>
 
             <input
@@ -2186,9 +2192,9 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
             />
 
             <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-              {filteredApps.slice(0, 40).map((app) => (
+              {filteredApps.slice(0, 40).map((app, appIdx) => (
                 <div
-                  key={app.name}
+                  key={`${String(app?.name || 'app')}_${appIdx}`}
                   className="rounded-lg bg-white border border-slate-200 px-2.5 py-2 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0 flex-1 space-y-0.5">
@@ -2243,28 +2249,36 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
       {/* 11-B7) [제미니 에이전트 자유 문답 + 다중 취사선택 PC 정리 카드 (2026-11-24 합의 5대 기둥)] */}
       {message.cardKind === 'AGENT_CARE_BATCH_CARD' && message.agentCareCardPayload && (() => {
         const card = message.agentCareCardPayload;
+        const safeItems = Array.isArray(card.items) ? card.items : [];
         // 이미 실행된 구형 카드(executed=true, executedIds 미기록)의 경우 당시 selectedIds만 완료 처리하고 나머지 미체크 항목은 추가 선택 가능하게 유지
-        const executedIdList = card.executedIds ?? (card.executed ? card.selectedIds || [] : []);
+        const executedIdList = Array.isArray(card.executedIds)
+          ? card.executedIds
+          : card.executed && Array.isArray(card.selectedIds)
+          ? card.selectedIds
+          : [];
         const executedSet = new Set(executedIdList);
-        const activeSelectedIds = card.executed && !card.executedIds ? [] : card.selectedIds || [];
+        const activeSelectedIds =
+          card.executed && !card.executedIds ? [] : Array.isArray(card.selectedIds) ? card.selectedIds : [];
         const selectedSet = new Set(activeSelectedIds.filter((id) => !executedSet.has(id)));
-        const selectedItemsList = card.items.filter(
-          (it) => selectedSet.has(it.id) && !it.isProtected && !executedSet.has(it.id)
+        const selectedItemsList = safeItems.filter(
+          (it) => it && selectedSet.has(it.id) && !it.isProtected && !executedSet.has(it.id)
         );
         const selectedCount = selectedItemsList.length;
         const selectedTotalMb = Math.round(
-          selectedItemsList.reduce((acc, it) => acc + (it.sizeMb || 0), 0)
+          selectedItemsList.reduce((acc, it) => acc + (Number(it.sizeMb) || 0), 0)
         );
         const allSelectedAreFileOrCache =
           selectedItemsList.length > 0 &&
-          selectedItemsList.every(
-            (it) =>
-              it.cat.startsWith('DESKTOP_') ||
-              it.cat === 'SAFE_CACHE' ||
-              it.cat === 'USER_FOLDER' ||
-              it.cat === 'APP_DATA_HOG' ||
-              it.cat === 'USER_LARGE_ITEM'
-          );
+          selectedItemsList.every((it) => {
+            const c = String(it.cat || '');
+            return (
+              c.startsWith('DESKTOP_') ||
+              c === 'SAFE_CACHE' ||
+              c === 'USER_FOLDER' ||
+              c === 'APP_DATA_HOG' ||
+              c === 'USER_LARGE_ITEM'
+            );
+          });
         const allSelectedAreRats =
           selectedItemsList.length > 0 &&
           selectedItemsList.every((it) => Boolean(it.ratKind) || it.actionType === 'SECURITY_SLEEP');
@@ -2272,16 +2286,18 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           selectedItemsList.length > 0 &&
           !allSelectedAreFileOrCache &&
           !allSelectedAreRats &&
-          selectedItemsList.every(
-            (it) =>
+          selectedItemsList.every((it) => {
+            const c = String(it.cat || '');
+            return (
               !it.ratKind &&
-              !it.cat.startsWith('DESKTOP_') &&
-              it.cat !== 'SAFE_CACHE' &&
-              it.cat !== 'USER_FOLDER' &&
-              it.cat !== 'APP_DATA_HOG' &&
-              it.cat !== 'USER_LARGE_ITEM' &&
+              !c.startsWith('DESKTOP_') &&
+              c !== 'SAFE_CACHE' &&
+              c !== 'USER_FOLDER' &&
+              c !== 'APP_DATA_HOG' &&
+              c !== 'USER_LARGE_ITEM' &&
               it.actionType !== 'SECURITY_SLEEP'
-          );
+            );
+          });
         const toggleItem = (id: string) => {
           if (executedSet.has(id)) return;
           const next = new Set(selectedSet);
@@ -2313,9 +2329,9 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           : null;
         const visibleItems = hasFourGrid
           ? currentBucket
-            ? card.items.filter((it) => classifyCareItemBucket(it) === currentBucket)
+            ? safeItems.filter((it) => classifyCareItemBucket(it) === currentBucket)
             : []
-          : card.items;
+          : safeItems;
         const canOfferMoveDrive =
           Boolean(card.availableMoveDrives && card.availableMoveDrives.length > 0) &&
           (card.action === 'disk_hog_clean' ||
@@ -2614,9 +2630,9 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
         return (
           <div className="rounded-xl border border-teal-200 bg-slate-50 p-3.5 space-y-2.5 text-xs overflow-hidden shadow-xs break-keep">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="font-bold text-slate-900 text-[13px] break-keep">{card.title}</div>
+              <div className="font-bold text-slate-900 text-[13px] break-keep">{String(card.title || '')}</div>
               <span className="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[10.5px] font-semibold break-keep">
-                🕰️ 1초 되돌리기 보장 · {card.badgeText}
+                <span>🕰️ 1초 되돌리기 보장 · {String(card.badgeText || '')}</span>
               </span>
             </div>
 
@@ -2632,8 +2648,9 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                 {card.fourBucketSummaries!.map((bk) => {
                   const isOpen = currentBucket === bk.bucketId;
                   const bucketItems = isOpen ? visibleItems : [];
-                  const bucketSelCnt = card.items.filter(
+                  const bucketSelCnt = safeItems.filter(
                     (it) =>
+                      it &&
                       classifyCareItemBucket(it) === bk.bucketId &&
                       selectedSet.has(it.id) &&
                       !it.isProtected
@@ -2768,11 +2785,12 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
               </div>
             ) : (
               <>
-                {card.summaryLines && card.summaryLines.length > 0 && (
+                {card.summaryLines && Array.isArray(card.summaryLines) && card.summaryLines.length > 0 && (
                   <div className="rounded-lg bg-white border border-slate-200 p-2.5 space-y-1 text-[11.5px] text-slate-700 break-keep">
                     {card.summaryLines.map((ln, i) => {
+                      const safeLn = String(ln ?? '');
                       const dynamicLine =
-                        i === 0 && card.mode === 'CONFIRM_BATCH' && ln.startsWith('🔴')
+                        i === 0 && card.mode === 'CONFIRM_BATCH' && safeLn.startsWith('🔴')
                           ? `🔴 정리 실행 예정: ${selectedCount}건${
                               selectedTotalMb > 0
                                 ? ` (약 ${
@@ -2782,7 +2800,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                                   })`
                                 : ''
                             }`
-                          : ln;
+                          : safeLn;
                       return (
                         <div key={i} className="leading-snug break-keep">
                           {dynamicLine}
@@ -2797,7 +2815,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
             )}
 
             {(card.executed || Boolean(card.executionReportKo)) && (() => {
-              const rawReportText = card.executionReportKo || '선택한 항목의 정리가 완료되었습니다.';
+              const rawReportText = String(card.executionReportKo || '선택한 항목의 정리가 완료되었습니다.');
               const reportText = rawReportText.replace(/\*\*/g, '');
               const isWarnReport = !card.executed || reportText.startsWith('⚠️') || reportText.startsWith('ℹ️');
               const showEmptyRecycleBtn = card.action !== 'hidden_rats_apply' || reportText.includes('휴지통');

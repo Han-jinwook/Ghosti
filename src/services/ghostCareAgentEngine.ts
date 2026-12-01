@@ -1353,12 +1353,54 @@ export async function planCareAgentTurnWithGemini(params: {
     const parsed = JSON.parse(raw.slice(sIdx, eIdx + 1));
     if (!parsed || typeof parsed.replyKo !== 'string') return buildLocalMultiTurnFilterFallback(query, scanContext);
     logGeminiCareTurnNonBlocking(query, parsed.replyKo, 'care_plan');
+    const rawMp = parsed.mutatingPlan && typeof parsed.mutatingPlan === 'object' ? parsed.mutatingPlan : null;
+    const validActions = new Set<AgentCareMutatingAction>([
+      'disk_hog_clean',
+      'batch_deep_uninstall',
+      'hidden_rats_apply',
+      'desktop_batch_action',
+      'security_2tier_apply',
+      'desktop_system_icon_toggle',
+      'desktop_power_boost',
+    ]);
+    const safeMutatingPlan =
+      rawMp && typeof rawMp.action === 'string' && validActions.has(rawMp.action as AgentCareMutatingAction)
+        ? {
+            action: rawMp.action as AgentCareMutatingAction,
+            includeIds: Array.isArray(rawMp.includeIds)
+              ? rawMp.includeIds.filter((x: unknown) => typeof x === 'string' || typeof x === 'number').map((x: unknown) => String(x).trim()).filter(Boolean)
+              : [],
+            excludeIds: Array.isArray(rawMp.excludeIds)
+              ? rawMp.excludeIds.filter((x: unknown) => typeof x === 'string' || typeof x === 'number').map((x: unknown) => String(x).trim()).filter(Boolean)
+              : [],
+            excludeKeywords: Array.isArray(rawMp.excludeKeywords)
+              ? rawMp.excludeKeywords.filter((x: unknown) => typeof x === 'string').map((x: string) => x.trim()).filter(Boolean)
+              : [],
+            moveDestinationDrive:
+              typeof rawMp.moveDestinationDrive === 'string' && /^[A-Za-z]:$/.test(rawMp.moveDestinationDrive.trim())
+                ? rawMp.moveDestinationDrive.trim().toUpperCase()
+                : undefined,
+            hideSystemIconIds: Array.isArray(rawMp.hideSystemIconIds)
+              ? rawMp.hideSystemIconIds.filter((x: unknown): x is string => typeof x === 'string')
+              : undefined,
+            reasonSummaryKo:
+              typeof rawMp.reasonSummaryKo === 'string' && rawMp.reasonSummaryKo.trim()
+                ? rawMp.reasonSummaryKo.trim()
+                : undefined,
+          }
+        : null;
     return {
       replyKo: parsed.replyKo.trim(),
-      readTools: Array.isArray(parsed.readTools) ? parsed.readTools : [],
-      mutatingPlan: parsed.mutatingPlan || null,
+      readTools: Array.isArray(parsed.readTools)
+        ? parsed.readTools.filter((x: unknown): x is AgentCareReadTool => typeof x === 'string')
+        : [],
+      mutatingPlan: safeMutatingPlan,
       followUpSuggestions: Array.isArray(parsed.followUpSuggestions)
-        ? parsed.followUpSuggestions.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 3)
+        ? parsed.followUpSuggestions
+            .filter((x: unknown): x is string => typeof x === 'string')
+            .map((x: string) => x.trim())
+            .filter(Boolean)
+            .slice(0, 3)
         : [],
     };
   } catch {
@@ -1902,7 +1944,18 @@ export function detectAgentCareIntent(
   }
   if (
     !/애드웨어|그리드/i.test(clean) &&
-    /(백신|디펜더|defender|바이러스|랜섬웨어|알약|어베스트|avast|v3\s*lite|usb.*?검사)/i.test(clean)
+    /(백신|디펜더|defender|바이러스|랜섬웨어|알약|어베스트|avast|\bv3(?:\s*lite)?\b|usb.*?검사)/i.test(clean)
+  ) {
+    return emptyNoMatch;
+  }
+  // 단일 앱 이름을 명시한 심층 제거 요청("v3 삭제해줘", "알집 삭제해줘" 등 — 다중 취사선택 필터 어휘 없음)은 심층 언인스톨러(DEEP_UNINSTALL_GATE)로 직결
+  if (
+    !/빼고|제외|놔두|놔둬|남기|냅두|말고|나머지|빨간색|안전\s*캐시|수동\s*전환|[d-zD-Z]\s*:?\s*드라이브|옮겨|이사|#\d+|\d+\s*번|체크(?:한|된)|바탕\s*화면|다운로드|휴지통|사진|동영상|문서|파일|폴더|보안\s*(?:프로그램|모듈|앱|쓰레기)|시작\s*프로그램/i.test(
+      clean
+    ) &&
+    /^[가-힣A-Za-z0-9_.\s]{2,20}\s*(?:프로그램|어플|앱)?\s*(?:완전히\s*|깨끗하게\s*|싹\s*다\s*)?(?:삭제해\s*줘|삭제해\s*주세요|지워\s*줘|지워\s*주세요|제거해\s*줘|제거해\s*주세요|언인스톨해\s*줘)$/i.test(
+      clean
+    )
   ) {
     return emptyNoMatch;
   }

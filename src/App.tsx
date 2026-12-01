@@ -36,7 +36,10 @@ function isDynamicChunkLoadError(err: unknown): boolean {
     msg.includes('importing a module script failed') ||
     msg.includes('error loading dynamically imported module') ||
     msg.includes('unable to preload css') ||
+    msg.includes('loading css chunk') ||
+    msg.includes('loading chunk') ||
     msg.includes('chunkloaderror') ||
+    msg.includes("unexpected token '<'") ||
     msg.includes('mime type')
   );
 }

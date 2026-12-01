@@ -142,8 +142,35 @@ function renderFormattedSecretaryLine(text: string): React.ReactNode {
         </code>
       );
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return <span key={idx}>{part}</span>;
   });
+}
+
+class ChatBubbleCardErrorBoundary extends React.Component<
+  { children: React.ReactNode; resetKey?: string },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; resetKey?: string }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey?: string }): void {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render(): React.ReactNode {
+    if (this.state.hasError) {
+      return null;
+    }
+    return this.props.children;
+  }
 }
 
 function splitSecretarySentences(raw: string): string[] {
@@ -249,30 +276,21 @@ const AnimatedSecretaryText: React.FC<{
     onCompleteRef.current?.();
   };
 
-  if (done) {
-    return (
-      <div className="space-y-1">
-        {safeText.split('\n').map((line, idx) =>
-          line.trim() === '' ? (
-            <div key={idx} className="h-2" />
-          ) : (
-            <div key={idx}>{renderFormattedSecretaryLine(line)}</div>
-          )
-        )}
-      </div>
-    );
-  }
-
+  const renderedLines = done ? sentences : sentences.slice(0, visibleCount);
   return (
-    <div onClick={handleSkip} title="클릭하면 전체 문장을 바로 볼 수 있어요" className="cursor-pointer space-y-1">
-      {sentences.slice(0, visibleCount).map((line, idx) => {
-        if (line === '') {
-          return <div key={idx} className="h-2" />;
+    <div
+      onClick={done ? undefined : handleSkip}
+      title={done ? undefined : '클릭하면 전체 문장을 바로 볼 수 있어요'}
+      className={done ? 'space-y-1' : 'cursor-pointer space-y-1'}
+    >
+      {renderedLines.map((line, idx) => {
+        if (!line || line.trim() === '') {
+          return <div key={`sp-${idx}`} className="h-2" />;
         }
         return (
           <div
-            key={idx}
-            className="animate-[fadeIn_0.35s_ease-out]"
+            key={`ln-${idx}`}
+            className={done ? undefined : 'animate-[fadeIn_0.35s_ease-out]'}
           >
             {renderFormattedSecretaryLine(line)}
           </div>
@@ -1884,6 +1902,18 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         onTriggerOsRepair?.(assistantMsg.repairSymptomQuery);
         onRepairSymptomDetected?.(assistantMsg.repairSymptomQuery);
       }
+    } catch {
+      setSharedMonsterMessages((prev) => [
+        ...prev,
+        {
+          id: `secretary_err_fallback_${Date.now()}`,
+          role: 'assistant',
+          timestamp: nowTimeKo(),
+          sourceTab,
+          text: '요청을 확인하는 중 일시적인 통신 지연이 있었습니다. 다시 한 번 말씀해 주시면 바로 이어서 처리해 드릴게요!',
+          followUpSuggestions: ['설치된 프로그램 목록 보여줘', '내 PC 점검해줘'],
+        },
+      ]);
     } finally {
       setSharedMonsterBusy(false);
     }
@@ -2322,7 +2352,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                   <>
                     <span className="text-[11px] text-slate-400">{msg.timestamp}</span>
                     <span className="text-[12px] font-medium text-slate-600 flex items-center gap-1">
-                      나 <User className="w-3.5 h-3.5" />
+                      <span>나</span> <User className="w-3.5 h-3.5" />
                     </span>
                   </>
                 ) : (
@@ -2334,7 +2364,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                         aria-hidden="true"
                         className="w-5 h-5 rounded-full object-cover border border-slate-200"
                       />
-                      {GHOST_SECRETARY_NAME}
+                      <span>{GHOST_SECRETARY_NAME}</span>
                     </span>
                     <span className="text-[11px] text-slate-400">{msg.timestamp}</span>
                   </>
@@ -2349,7 +2379,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 }`}
               >
                 {isUser ? (
-                  msg.text.replace(/\*\*/g, '')
+                  <span>{String(msg.text ?? '').replace(/\*\*/g, '')}</span>
                 ) : (
                   <AnimatedSecretaryText
                     messageId={msg.id}
@@ -2363,19 +2393,21 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 )}
 
                 {!isUser && (
-                  <MonsterInteractiveCardView
-                    message={msg}
-                    literacyLevel={literacyLevel}
-                    onChangeLiteracyLevel={setSharedMonsterLiteracyLevel}
-                    onUpdateMessage={(updated) =>
-                      setSharedMonsterMessages((prev) =>
-                        prev.map((m) => (m.id === updated.id ? updated : m))
-                      )
-                    }
-                    onHealthRecordAdded={onHealthRecordAdded}
-                    onJumpToSearch={onJumpToSearch}
-                    onToast={onToast}
-                  />
+                  <ChatBubbleCardErrorBoundary resetKey={msg.id}>
+                    <MonsterInteractiveCardView
+                      message={msg}
+                      literacyLevel={literacyLevel}
+                      onChangeLiteracyLevel={setSharedMonsterLiteracyLevel}
+                      onUpdateMessage={(updated) =>
+                        setSharedMonsterMessages((prev) =>
+                          prev.map((m) => (m.id === updated.id ? updated : m))
+                        )
+                      }
+                      onHealthRecordAdded={onHealthRecordAdded}
+                      onJumpToSearch={onJumpToSearch}
+                      onToast={onToast}
+                    />
+                  </ChatBubbleCardErrorBoundary>
                 )}
 
                 {!isUser && msg.passportViralFamilyName && (
@@ -2552,7 +2584,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         {busy && (
           <div className="flex items-center gap-2 text-[12.5px] font-medium text-slate-500 px-2 py-1.5">
             <span className="w-2 h-2 rounded-full bg-slate-400 animate-pulse" />
-            확인하고 있습니다...
+            <span>확인하고 있습니다...</span>
           </div>
         )}
       </div>

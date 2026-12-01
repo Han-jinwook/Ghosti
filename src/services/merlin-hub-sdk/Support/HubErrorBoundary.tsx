@@ -23,15 +23,19 @@ interface HubErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
   autoRetryCount: number;
+  remountKey: number;
 }
 
 export class HubErrorBoundary extends Component<HubErrorBoundaryProps, HubErrorBoundaryState> {
+  private resetRetryTimer: number | null = null;
+
   constructor(props: HubErrorBoundaryProps) {
     super(props);
     this.state = {
       hasError: false,
       error: null,
       autoRetryCount: 0,
+      remountKey: 0,
     };
   }
 
@@ -39,6 +43,29 @@ export class HubErrorBoundary extends Component<HubErrorBoundaryProps, HubErrorB
     try {
       initBlackbox();
     } catch {}
+  }
+
+  componentDidUpdate(_prevProps: HubErrorBoundaryProps, prevState: HubErrorBoundaryState): void {
+    if (!this.state.hasError && this.state.autoRetryCount > 0 && prevState.autoRetryCount !== this.state.autoRetryCount) {
+      if (this.resetRetryTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(this.resetRetryTimer);
+      }
+      if (typeof window !== 'undefined') {
+        this.resetRetryTimer = window.setTimeout(() => {
+          this.resetRetryTimer = null;
+          if (!this.state.hasError && this.state.autoRetryCount > 0) {
+            this.setState({ autoRetryCount: 0 });
+          }
+        }, 4000);
+      }
+    }
+  }
+
+  componentWillUnmount(): void {
+    if (this.resetRetryTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.resetRetryTimer);
+      this.resetRetryTimer = null;
+    }
   }
 
   static getDerivedStateFromError(error: Error): Partial<HubErrorBoundaryState> {
@@ -59,7 +86,7 @@ export class HubErrorBoundary extends Component<HubErrorBoundaryProps, HubErrorB
 
       // 1) 배포 직후 동적 import 청크/CSS 해시 불일치(SPA fallback HTML 응답에 의한 Unexpected token '<' 포함)는 무소음 1회 새로고침으로 자동 복구
       if (
-        /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk|Unable to preload CSS|Unexpected token '<'|not a valid JavaScript MIME type/i.test(
+        /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError|Loading chunk|Loading CSS chunk|Unable to preload CSS|Unexpected token '<'|not a valid JavaScript MIME type/i.test(
           msg
         ) &&
         typeof window !== 'undefined'
@@ -73,12 +100,13 @@ export class HubErrorBoundary extends Component<HubErrorBoundaryProps, HubErrorB
         }
       }
 
-      // 2) 대화·화면 전환 중 일시적인 렌더링 글리치는 에러 화면 노출 없이 즉시 자동 복구
-      if (this.state.autoRetryCount < 2) {
+      // 2) 브라우저 확장·입력기 DOM 변조(removeChild/insertBefore) 및 일시적 렌더링 글리치는 깨끗한 새 서브트리(remountKey+1)로 즉시 자동 복구
+      if (this.state.autoRetryCount < 3) {
         this.setState((prev) => ({
           hasError: false,
           error: null,
           autoRetryCount: prev.autoRetryCount + 1,
+          remountKey: prev.remountKey + 1,
         }));
         return;
       }
@@ -86,7 +114,12 @@ export class HubErrorBoundary extends Component<HubErrorBoundaryProps, HubErrorB
   }
 
   handleRetry = (): void => {
-    this.setState({ hasError: false, error: null, autoRetryCount: 0 });
+    this.setState((prev) => ({
+      hasError: false,
+      error: null,
+      autoRetryCount: 0,
+      remountKey: prev.remountKey + 1,
+    }));
   };
 
   render(): ReactNode {
@@ -139,6 +172,6 @@ export class HubErrorBoundary extends Component<HubErrorBoundaryProps, HubErrorB
       );
     }
 
-    return this.props.children;
+    return <React.Fragment key={this.state.remountKey}>{this.props.children}</React.Fragment>;
   }
 }
