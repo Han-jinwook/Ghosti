@@ -896,19 +896,28 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                   </div>
                 </div>
               )}
-              {isLoggedInUser ? (
-                <span className="text-[12px] text-slate-500">
-                  백업 위치:{' '}
-                  {lastPhoneBackupFolderPath ||
-                    `내 PC / 사진(Pictures) / Ghosti_Phone_Backup / ${(merlinAuth?.email || '')
-                      .trim()
-                      .toLowerCase()
-                      .replace(/@/g, '_')
-                      .replace(/[^a-z0-9._-]+/g, '_')
-                      .replace(/^[._-]+|[._-]+$/g, '')
-                      .slice(0, 64)}`}
-                </span>
-              ) : (
+              {isLoggedInUser ? (() => {
+                const accountSlug = (merlinAuth?.email || '')
+                  .trim()
+                  .toLowerCase()
+                  .replace(/@/g, '_')
+                  .replace(/[^a-z0-9._-]+/g, '_')
+                  .replace(/^[._-]+|[._-]+$/g, '')
+                  .slice(0, 64);
+                const normalizedCachedPath = (lastPhoneBackupFolderPath || '').trim();
+                const isCachedPathForCurrentAccount =
+                  Boolean(normalizedCachedPath) &&
+                  (!accountSlug ||
+                    normalizedCachedPath.toLowerCase().includes(accountSlug.toLowerCase()));
+                const displayBackupPath = isCachedPathForCurrentAccount
+                  ? normalizedCachedPath
+                  : `내 PC / 사진(Pictures) / Ghosti_Phone_Backup / ${accountSlug}`;
+                return (
+                  <span className="text-[12px] text-slate-500">
+                    백업 위치: {displayBackupPath}
+                  </span>
+                );
+              })() : (
                 <span className="text-[12px] text-slate-500">
                   로그인 후 기기 간 사진 백업과 동기화를 사용할 수 있습니다.
                 </span>

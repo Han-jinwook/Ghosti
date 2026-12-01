@@ -1768,6 +1768,8 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
   entitlement?: GhostiDeviceEntitlementView | null;
   revokedDeviceId?: string;
   mirrorBackupReadyCount?: number;
+  mobileSyncCompletedAtMs?: number;
+  mobileSyncUploadedCount?: number;
   p2pSyncTunnelReady?: boolean;
   requestedStrategy?: PrivateSyncStrategy;
   triggerRemoteBackupAtMs?: number;
@@ -1780,6 +1782,12 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
     ...(payload.revokedDeviceId ? { revokedDeviceId: payload.revokedDeviceId } : {}),
     ...(typeof payload.mirrorBackupReadyCount === 'number'
       ? { mirrorBackupReadyCount: payload.mirrorBackupReadyCount }
+      : {}),
+    ...(typeof payload.mobileSyncCompletedAtMs === 'number'
+      ? { mobileSyncCompletedAtMs: payload.mobileSyncCompletedAtMs }
+      : {}),
+    ...(typeof payload.mobileSyncUploadedCount === 'number'
+      ? { mobileSyncUploadedCount: payload.mobileSyncUploadedCount }
       : {}),
     ...(payload.p2pSyncTunnelReady ? { p2pSyncTunnelReady: true } : {}),
     ...(payload.requestedStrategy ? { requestedStrategy: payload.requestedStrategy } : {}),
@@ -2895,6 +2903,8 @@ export async function executeRealDeviceSyncNow(opts: {
   remoteDocsToMerge: LocalDocumentFile[];
   mirroredUploadCount: number;
   mirroredPullCount: number;
+  mobileSyncAcked?: boolean;
+  mobileSyncedCount?: number;
   backupDirPath: string | null;
   packSizeMB: number;
   cleanupMergePlan?: PcSideFingerprintMergePlan;
@@ -2992,6 +3002,8 @@ export async function executeRealDeviceSyncNow(opts: {
   let p2pHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
   let backupDirPath: string | null = null;
   const pcBackedUpShaSet = new Set<string>();
+  let pcMobileAckPromise: Promise<{ acked: boolean; uploadedCount: number }> | null = null;
+  const pcMobileAckCancelRef: { fn: (() => void) | null } = { fn: null };
 
   if (ident.deviceKind === 'pc_master') {
     if (!zCoreBridge.isConnected) {
@@ -3011,6 +3023,30 @@ export async function executeRealDeviceSyncNow(opts: {
     }
     emitMonotonic(18, '계정 전용 백업 폴더 및 직통 터널 준비 중');
     const triggerRemoteBackupAtMs = Date.now();
+    // [PC ↔ 모바일 완료 시점 일치]: 신호 발사 직전에 미리 완료 ACK 리스너를 걸어 race condition을 0%로 차단합니다.
+    if (typeof window !== 'undefined') {
+      pcMobileAckPromise = new Promise<{ acked: boolean; uploadedCount: number }>((resolve) => {
+        let settled = false;
+        const finish = (res: { acked: boolean; uploadedCount: number }) => {
+          if (settled) return;
+          settled = true;
+          window.removeEventListener('ghosti_mobile_mirror_backup_completed', onAck as EventListener);
+          window.clearTimeout(timerId);
+          resolve(res);
+        };
+        const onAck = (ev: CustomEvent<{ count?: number; completedAtMs?: number }>) => {
+          const completedAt = Number(ev.detail?.completedAtMs || Date.now());
+          if (completedAt >= triggerRemoteBackupAtMs - 3000) {
+            finish({ acked: true, uploadedCount: Number(ev.detail?.count || 0) });
+          }
+        };
+        const timerId = window.setTimeout(() => {
+          finish({ acked: false, uploadedCount: 0 });
+        }, 45_000);
+        pcMobileAckCancelRef.fn = () => finish({ acked: false, uploadedCount: 0 });
+        window.addEventListener('ghosti_mobile_mirror_backup_completed', onAck as EventListener);
+      });
+    }
     const tun = await ensureAndRegisterLocalPcSyncTunnel(normOwnerEmail, {
       requestedStrategy: opts.strategy,
       triggerRemoteBackupNow: true,
@@ -3025,6 +3061,9 @@ export async function executeRealDeviceSyncNow(opts: {
         requestedStrategy: opts.strategy,
         triggerRemoteBackupAtMs,
       });
+    } else if (pcMobileAckCancelRef.fn) {
+      pcMobileAckCancelRef.fn();
+      pcMobileAckPromise = null;
     }
   } else {
     const tunInfo = await callGhostiServerBridge<{
@@ -3553,9 +3592,41 @@ export async function executeRealDeviceSyncNow(opts: {
       });
       if (mirroredUploadCount > 0) {
         persistUploadedMirrorHashes(opts.email);
-        broadcastDeviceIntegrationStateUpdate({
-          mirrorBackupReadyCount: mirroredUploadCount,
-        });
+      }
+    }
+    // [PC ↔ 모바일 완료 시점 일치]: 신규 업로드가 0장이든 N장이든 모바일 동기화 종료 즉시 완료 ACK 브로드캐스트
+    broadcastDeviceIntegrationStateUpdate({
+      mirrorBackupReadyCount: mirroredUploadCount,
+      mobileSyncCompletedAtMs: Date.now(),
+      mobileSyncUploadedCount: mirroredUploadCount,
+    });
+  }
+
+  let mobileSyncAcked = false;
+  let mobileSyncedCount = 0;
+  if (ident.deviceKind === 'pc_master' && pcMobileAckPromise) {
+    emitMonotonic(78, '스마트폰 사진 백업 완료 대기 중');
+    let waitTick = 0;
+    const tickTimer =
+      typeof window !== 'undefined'
+        ? window.setInterval(() => {
+            waitTick += 1;
+            emitMonotonic(
+              Math.min(95, 78 + waitTick * 2),
+              '스마트폰 사진 백업 완료 대기 중'
+            );
+          }, 2500)
+        : null;
+    try {
+      const ackRes = await pcMobileAckPromise;
+      mobileSyncAcked = ackRes.acked;
+      mobileSyncedCount = ackRes.uploadedCount;
+      if (ackRes.acked && ackRes.uploadedCount > 0) {
+        await pullPendingMirrorOriginalsToPcBackupFolder().catch(() => {});
+      }
+    } finally {
+      if (tickTimer !== null && typeof window !== 'undefined') {
+        window.clearInterval(tickTimer);
       }
     }
   }
@@ -3689,6 +3760,8 @@ export async function executeRealDeviceSyncNow(opts: {
     remoteDocsToMerge,
     mirroredUploadCount,
     mirroredPullCount,
+    mobileSyncAcked,
+    mobileSyncedCount,
     backupDirPath,
     packSizeMB,
     cleanupMergePlan,
@@ -3921,7 +3994,10 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
         const hasDeviceOrEntMutation =
           incomingDevices !== undefined || incomingEnt !== undefined || Boolean(revokedDevId);
         if (hasDeviceOrEntMutation) {
-          const mergedDevices = incomingDevices ?? prevSnap?.devices ?? [];
+          const rawBaseDevices = incomingDevices ?? prevSnap?.devices ?? [];
+          const mergedDevices = revokedDevId
+            ? rawBaseDevices.filter((d) => d.device_id !== revokedDevId)
+            : rawBaseDevices;
           const mergedEnt = incomingEnt !== undefined ? incomingEnt : prevSnap?.entitlement ?? null;
           const isSelfNowRevoked = Boolean(revokedDevId && revokedDevId === ident.deviceId);
           const isSelfActiveInBroadcast = Boolean(
@@ -3934,13 +4010,18 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
           }
           saveCachedDeviceIntegrationSnapshot(
             {
-              ...(incomingDevices !== undefined ? { devices: mergedDevices } : {}),
+              ...(incomingDevices !== undefined || Boolean(revokedDevId)
+                ? { devices: mergedDevices }
+                : {}),
               ...(incomingEnt !== undefined ? { entitlement: mergedEnt } : {}),
             },
             normEmail
           );
           opts.onDevicesUpdated({
-            devices: incomingDevices !== undefined ? mergedDevices : prevSnap?.devices ?? [],
+            devices:
+              incomingDevices !== undefined || Boolean(revokedDevId)
+                ? mergedDevices
+                : prevSnap?.devices ?? [],
             pairingCode: prevSnap?.pairingCode ?? null,
             entitlement: mergedEnt,
             revokedSelf: isSelfNowRevoked ? true : isSelfActiveInBroadcast ? false : undefined,
@@ -3949,18 +4030,26 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
             opts.onSelfRevoked(mergedDevices);
           }
         }
-        const mirrorReadyCount = Number(payload.mirrorBackupReadyCount || 0);
+        const mirrorReadyCount = Number(
+          payload.mobileSyncUploadedCount ?? payload.mirrorBackupReadyCount ?? 0
+        );
+        const mobileCompletedAtMs = Number(payload.mobileSyncCompletedAtMs || 0);
         if (
-          mirrorReadyCount > 0 &&
+          (mobileCompletedAtMs > 0 || mirrorReadyCount > 0) &&
           payload.senderDeviceId !== ident.deviceId &&
           ident.deviceKind === 'pc_master' &&
           zCoreBridge.isConnected
         ) {
-          void pullPendingMirrorOriginalsToPcBackupFolder();
+          if (mirrorReadyCount > 0) {
+            void pullPendingMirrorOriginalsToPcBackupFolder();
+          }
           if (typeof window !== 'undefined') {
             window.dispatchEvent(
               new CustomEvent('ghosti_mobile_mirror_backup_completed', {
-                detail: { count: mirrorReadyCount },
+                detail: {
+                  count: mirrorReadyCount,
+                  completedAtMs: mobileCompletedAtMs || Date.now(),
+                },
               })
             );
           }

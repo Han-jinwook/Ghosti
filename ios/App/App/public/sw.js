@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ghosti-pwa-v20261201-v31';
+const CACHE_NAME = 'ghosti-pwa-v20261201-v32';
 const IMMUTABLE_HASHED_ASSET_RX = /^\/assets\/.+-[A-Za-z0-9_-]{6,}\.(?:js|css|wasm|png|jpg|jpeg|webp|svg|woff2?)$/i;
 
 self.addEventListener('install', () => {
@@ -54,7 +54,23 @@ self.addEventListener('fetch', (event) => {
               if (!res) return Response.error();
               const ct = (res.headers.get('content-type') || '').toLowerCase();
               if (ct.includes('text/html')) {
-                return new Response('', { status: 404, statusText: 'Stale Chunk' });
+                // 배포 직후 CDN 엣지 전파 찰나에 SPA HTML이 immutable HTTP 디스크 캐시에 잘못 박힌 경우,
+                // { cache: 'reload' }로 브라우저 디스크 캐시를 즉시 우회·덮어써서 실제 JS/CSS 청크가 있으면 무오류 복구!
+                return fetch(event.request, { cache: 'reload' })
+                  .then((freshRes) => {
+                    if (!freshRes) {
+                      return new Response('', { status: 404, statusText: 'Stale Chunk' });
+                    }
+                    const freshCt = (freshRes.headers.get('content-type') || '').toLowerCase();
+                    if (freshCt.includes('text/html')) {
+                      return new Response('', { status: 404, statusText: 'Stale Chunk' });
+                    }
+                    if (freshRes.ok) {
+                      cache.put(event.request, freshRes.clone());
+                    }
+                    return freshRes;
+                  })
+                  .catch(() => new Response('', { status: 404, statusText: 'Stale Chunk' }));
               }
               if (res.ok) {
                 cache.put(event.request, res.clone());

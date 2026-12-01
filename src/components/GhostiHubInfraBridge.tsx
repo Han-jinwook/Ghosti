@@ -53,6 +53,7 @@ import {
 import { resetSharedMonsterChatToWelcome } from '../services/monsterChatRouter';
 import { syncCloudPassportsAndReconcileStore } from '../services/passportRegistrationFlow';
 import {
+  broadcastDeviceIntegrationStateUpdate,
   clearPcZCoreClipboardAuthContext,
   getThisDeviceIdentity,
   loadCachedDeviceIntegrationSnapshot,
@@ -227,6 +228,7 @@ const GhostiHubGlobalModals: React.FC = () => {
   const wasLoggedInRef = useRef(false);
   const lastAuthedEmailRef = useRef('');
   const logoutInProgressRef = useRef(false);
+  const lastActiveSessionTokenRef = useRef('');
   const pendingLogoutWipeRef = useRef<(() => void) | null>(null);
 
   const detachPendingLogoutWipe = useCallback(() => {
@@ -262,8 +264,20 @@ const GhostiHubGlobalModals: React.FC = () => {
     }
     if (typeof window !== 'undefined') {
       try {
-        const preLogoutToken = (localStorage.getItem('merlin_session_token') || '').trim();
-        const thisDeviceId = getThisDeviceIdentity().deviceId;
+        const preLogoutToken = (
+          localStorage.getItem('merlin_session_token') ||
+          lastActiveSessionTokenRef.current ||
+          curState.merlinAuth?.token ||
+          ''
+        ).trim();
+        lastActiveSessionTokenRef.current = '';
+        const thisDeviceId = getThisDeviceIdentity(prevAuthedEmail || undefined).deviceId;
+        if (thisDeviceId) {
+          // 같은 이메일로 켜져 있는 PC에 0.2초 만에 즉시 연동 해제 실시간 통지
+          broadcastDeviceIntegrationStateUpdate({
+            revokedDeviceId: thisDeviceId,
+          });
+        }
         if (preLogoutToken && thisDeviceId) {
           localStorage.setItem('ghosti_revoked_by_own_logout', '1');
           void fetch(resolveHubSupabaseBridgeEndpoint(), {
@@ -358,6 +372,7 @@ const GhostiHubGlobalModals: React.FC = () => {
         matchedVaultPhotos: [],
         pcAgentPairedMobile: false,
         thisDeviceRevoked: false,
+        lastPhoneBackupFolderPath: null,
         connectedDevices: [],
         devicePairingCode6: null,
         deviceEntitlement: null,
@@ -425,6 +440,9 @@ const GhostiHubGlobalModals: React.FC = () => {
       typeof window !== 'undefined' ? localStorage.getItem('merlin_session_token') || '' : '';
 
     if (isLoggedIn && user?.id && user?.email) {
+      if (token) {
+        lastActiveSessionTokenRef.current = token;
+      }
       detachPendingLogoutWipe();
       clearGhostiLogoutLock();
       const cleanUserEmail = user.email.trim().toLowerCase();
@@ -466,6 +484,7 @@ const GhostiHubGlobalModals: React.FC = () => {
         syncedClipboardItems: loadCachedSyncedClips(cleanUserEmail),
         ...(isAccountTransition
           ? {
+              lastPhoneBackupFolderPath: null,
               activeSharedRoomId: null,
               activeJoinedRoomMeta: null,
               joinedSharedRooms: [],

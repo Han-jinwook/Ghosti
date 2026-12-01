@@ -1079,8 +1079,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
     const liveDeviceCount = livePeers.length;
     const hasOtherPeer =
       livePeers.some((d) => d.device_id && d.device_id !== myDevId) ||
-      liveDeviceCount >= 2 ||
-      Boolean(get().pcAgentPairedMobile);
+      liveDeviceCount >= 2;
     if (!hasOtherPeer) {
       set((state) => ({
         syncState: {
@@ -1228,10 +1227,10 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
         connectedDevices: hb.ok ? hb.devices : state.connectedDevices,
         devicePairingCode6: hb.pairingCode ?? state.devicePairingCode6,
         deviceEntitlement: liveEnt ?? state.deviceEntitlement,
-        pcAgentPairedMobile:
-          liveDeviceCount >= 2 ||
-          (hb.ok && hb.devices.some((d) => d.device_kind === 'mobile')) ||
-          state.pcAgentPairedMobile,
+        pcAgentPairedMobile: hb.ok
+          ? hb.devices.some((d) => d.device_kind === 'mobile') && hb.devices.length >= 2
+          : state.connectedDevices.some((d) => d.device_kind === 'mobile') &&
+            state.connectedDevices.length >= 2,
         syncState: {
           ...state.syncState,
           syncing: false,
@@ -1244,8 +1243,10 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
           state.syncState.privateSyncStrategy === 'shadow'
             ? `일치화가 완료되었습니다(총 ${totalSyncedCount}건 · 다른 기기 사진 ${remotePhotoCountNow}장 · 문서 ${remoteDocCountNow}건).`
             : getThisDeviceIdentity().deviceKind === 'mobile'
-            ? `모바일 원본 백업 전송 완료(신규 업로드 ${syncRes.mirroredUploadCount}장 · 총 ${totalSyncedCount}건). 연결된 PC의 [사진/Ghosti_Phone_Backup] 폴더에 자동 저장됩니다.`
-            : `직통 백업 통로 준비 완료(총 ${totalSyncedCount}건 · 위치: 사진/Ghosti_Phone_Backup). 켜져 있는 스마트폰에서 새 원본 사진을 이 PC 백업 폴더로 자동 전송합니다.`,
+            ? `일치화가 완료되었습니다(신규 원본 백업 ${syncRes.mirroredUploadCount}장 · 총 ${totalSyncedCount}건).`
+            : syncRes.mobileSyncAcked
+            ? `일치화가 완료되었습니다(신규 원본 백업 ${syncRes.mobileSyncedCount ?? 0}장 · 총 ${totalSyncedCount}건).`
+            : `직통 백업 통로 준비 완료(총 ${totalSyncedCount}건). 스마트폰 앱을 켜두면 새 원본 사진이 이 PC 백업 폴더로 자동 전송됩니다.`,
       };
     });
 
