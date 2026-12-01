@@ -37,6 +37,7 @@ import {
 import { MonsterStandardChatColumn } from '../MonsterStandardChatColumn';
 import { MonsterInteractiveCardView } from '../MonsterInteractiveCards';
 import { SilentIndexingStatusBar } from '../SilentIndexingStatusBar';
+import { silentIndexingBrake } from '../../services/silentIndexingBrake';
 import { PassportRegistrationPanel } from '../PassportRegistrationPanel';
 import { GhostSecretaryFirstGuard } from '../GhostSecretaryFirstGuard';
 import { openRealGhostSearchWindowViaDaemon } from '../ghostDojo/GhostSearchTrainingPage';
@@ -810,6 +811,17 @@ export const Stage1MinimalCarePreview: React.FC = () => {
   }, [faceRegTick, faceClusters, activeSubTab]);
 
   const [pcAuditBusy, setPcAuditBusy] = useState(() => isPcOpticalAuditInProgress());
+  const [excludedDevFolders, setExcludedDevFolders] = useState<string[]>(
+    () => silentIndexingBrake.getSnapshot().excludedDevFolders || []
+  );
+  useEffect(() => {
+    return silentIndexingBrake.subscribe((snap) => {
+      const next = Array.isArray(snap.excludedDevFolders) ? snap.excludedDevFolders : [];
+      setExcludedDevFolders((prev) =>
+        prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next
+      );
+    });
+  }, []);
   useEffect(() => {
     const syncAudit = () => setPcAuditBusy(isPcOpticalAuditInProgress());
     window.addEventListener(PC_OPTICAL_AUDIT_EVENT, syncAudit);
@@ -1543,6 +1555,17 @@ export const Stage1MinimalCarePreview: React.FC = () => {
 
           {activeSubTab === 'photo_clean' && (
             <>
+
+          {excludedDevFolders.length > 0 && (
+            <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[12px] text-slate-600 flex items-center gap-2">
+              <span className="shrink-0">💻</span>
+              <span className="break-keep">
+                개발 프로젝트 폴더 <strong className="text-slate-800">{excludedDevFolders.length}개</strong> 사진 스캔 자동 제외 (
+                {excludedDevFolders.slice(0, 3).join(', ')}
+                {excludedDevFolders.length > 3 ? ` 외 ${excludedDevFolders.length - 3}개` : ''})
+              </span>
+            </div>
+          )}
 
           {mobileGalleryLimitedAccess && isCapacitorNativeMobileRuntime() && (
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
