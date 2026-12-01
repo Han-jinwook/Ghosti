@@ -1,13 +1,16 @@
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 1PC 1업무방 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-01 14:19 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:58 (KST · 운영 중)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.15.79`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.158 (158)`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.16.9`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.158 (158)`**
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
-0. **탐색기 `S:\` 동시열기 3버튼 토스트 무소음 미노출 근본 해결 (`429f9ffd-2c1d-802a-8d08-daeebeca5d2f`, `Z-Core v2.15.79`)**
+0. **『3단 하이브리드 P2P』 2단 `WebRTC DataChannel` 1:1 직통 + 허브 `1KB` 악수 실구현 및 2.5MB E2E 완결 (`Z-Core v2.16.9`, 멀린님 승인)**
+   - **PC Z-Core (`plugin_webrtc_p2p_bridge.py`, `POST /__webrtc/offer`)**: `aiortc` 기반 영속 이벤트 루프 + 무료 공용 STUN(`stun.cloudflare.com` · `stun.l.google.com`) + `256-bit` 다중 키 인증(`Work`/`Device`/`Photo`) + 21바이트 바이너리 멀티플렉싱(`48KB` 청크 + SCTP 4MB 역압 제어)으로 `127.0.0.1:5199` 직결.
+   - **프론트엔드 (`src/services/webrtcP2pTransport.ts`, `workRoomSyncService.ts`)**: `fetchViaWebRtcOrHttpFallback`이 기존 터널·무저장 RAM 파이프로 `~1KB` SDP 악수만 1회 교환한 뒤 모든 대용량 업로드/다운로드를 **유저 기기 간 `WebRTC DataChannel` 1:1 직통(`Render` 대역폭 `0 Byte`)**으로 전송하고, 엄격한 UDP 차단 방화벽(1~2% 예외) 시 `3.5초` 내 자동으로 3단 HTTPS(`cloudflared` / `os.sundreamer.app` RAM 파이프)로 무중단 폴백.
+1. **탐색기 `S:\` 동시열기 3버튼 토스트 무소음 미노출 근본 해결 (`429f9ffd-2c1d-802a-8d08-daeebeca5d2f`, `Z-Core v2.15.79`)**
    - **원인 2종 포렌식 적발**: ① `Merlin_Z_Core_Setup.exe` 패키지에 `_tkinter`가 미포함되어 토스트 생성이 100% 무소음 실패하던 문제, ② `plugin_paid_work_sdrive.py` 모듈 상단에 `from ctypes import wintypes`가 누락되어 한글(`.hwp`)·엑셀·메모장 열린 창 감지(`_collect_open_editor_windows_win32`)가 `NameError`로 매 틱 빈 배열을 반환하던 문제를 동시 적발.
    - **해결**: `tkinter`를 영구 폐기하고 무의존 순수 Win32 `CreateWindowExW` 3버튼 토스트(`[창 닫기]` · `[읽기 전용으로 열기]` · `[다른 이름으로 새로 만들기]` · `[✕]`)로 전면 교체, `from ctypes import wintypes` 복구, 전 편집기 창 제목 감지 확장 및 `/__work/peer-locks` `4.5초` 재시도 보강 완료.
 1. **PC 웹 관리·설정 전용 심플화 · 탐색기 `S:\` 삭제 시 윈도우 `[휴지통]` 자동 구출 가드 · `2호컴` 4병렬 `SHA-256` 무결성 미러링 & 손상 사진 자가 치유 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.15.69`, 멀린님 승인)**

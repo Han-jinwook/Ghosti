@@ -6,15 +6,19 @@
 
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-01 12:43 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:55 (KST · 운영 중)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`Z-Core v2.15.29`**, **모바일 `v1.0.153 (153)`**, **`3대 모드 전환기 v1.6.1`**
+- **최신 커밋 & 버전**: **`Z-Core v2.15.99`**, **모바일 `v1.0.162 (162)`**, **`3대 모드 전환기 v1.6.1`**
 - **노션 QA 상태**: `[1귀신]` 발견 버그 전건 수정 및 `[재테스트 대기]` 전환 완료
 
 ---
 
 ## 🚀 완료 내역 (2026-12-01)
+
+### 0-0F. 운전·이동 중 스마트폰 전용 ‘버튼 1번’ 원탭 카카오톡 파일 보내기 구현 및 불필요한 PC 카톡 자동 장전 제거 (`v1.0.162`)
+- **모바일 네이티브 원탭 카카오톡 파일 전송 (`GhostiMobileCarePlugin.java`, `SceneDelegate.swift`, `ghostiMobileCareBridge.ts`, `mobileDocumentImportService.ts`)**: 스마트폰 갤러리 원본 사진(`MediaStore` / `PHAsset` 무변환 원본) 및 내 폰 문서 원본 바이너리(`IndexedDB doc_blobs`)를 찾아 **`[💬 카카오톡으로 바로 보내기]` 대형 버튼 1개**만 띄우고, 버튼 1회 터치 즉시 Android `com.kakao.talk` 대화방 선택 화면(iOS `UIActivityViewController`)으로 실물 파일을 직결.
+- **PC 환경 불필요한 카톡 파일 장전·`Ctrl+V` 안내 완전 제거 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`, `searchSlice.ts`, `ghostSecretaryEngine.ts`)**: 마우스·탐색기를 바로 쓸 수 있는 PC에서 억지로 카톡 창을 제어하거나 클립보드 붙여넣기를 안내하던 구 분기와 PC용 카톡 전달 추천 칩을 전수 소거하고, 스마트폰 전용 기능 안내 및 파일 폴더 위치 확인으로 정합화.
 
 ### 0-0E. 귀신비서 사진 정리 후보·중복 연사 세트 수(`4세트 / 136장` 역행) 불일치 재발 근본 해결 (`assistantOnboardingSlice.ts`, `mobilePhotoPicker.ts`)
 - **정적 코퍼스 비동기 보강(`pendingStaticCorpusHydration`) 시 광학 감사 결과 덮어쓰기 경합 제거**: 첫 화면 즉시 렌더링 직후 백그라운드 정적 코퍼스(`hydratedDs`)가 도착할 때, 이미 IndexedDB 광학 캐시(`applyCachedPcOpticalAuditInstant`)로 계산된 전체 실제 연사(`56세트`)와 `trashCategory`·`selectedTrashIds`를 정적 JSON 임시 값(`4세트`)으로 덮어쓰고 `sessionStorage` 스냅샷까지 오염시키던 레이스 컨디션을 제거(보강 직후 `applyCachedPcOpticalAuditInstant` 즉시 재적용 + `Stage 1` 직렬 대기 + `sessionStorage` 키 `v4` 갱신).
@@ -26,10 +30,6 @@
 ### 0-0C. 귀신비서 은행·관공서 보안프로그램(`INISAFE CrossWeb EX Client` 등) 트레이·백그라운드 미종료 및 자가보호(`AhnLab Safe Transaction`) 탐지 근본 해결 (`Z-Core v2.15.9`)
 - **표준 권한 프로세스 경로 조회(`QueryFullProcessImageNameW`) & 보안 벤더 폴더 매칭 (`plugin_ghosti_care_suite.py`, `security_services_whitelist.json`)**: 관리자(`High IL`) 권한으로 떠 있는 `INISAFE CrossWeb EX Client Tray`(`CWEXClient.exe` 등) 및 `AhnLab Safe Transaction`(`StSess.exe`/`StSess32.exe`)에서 `psutil` `exe` 경로가 비어 누락되던 문제를 `OpenProcess(0x1000) + QueryFullProcessImageNameW` 및 보안사 설치 경로 매칭으로 100% 포착.
 - **최고권한 헬퍼 트레이 동반 종료 + `WM_CLOSE` 트레이 아이콘 회수 + SCM 자동 복구(`sc failure`) 차단**: 서비스만 중지되고 관리자 권한 트레이 프로세스가 살아남거나 SCM `FailureActions`로 되살아나던 결함을 `WM_CLOSE(0x0010)` 선행 전송(트레이 아이콘 자진 제거) + 승격 헬퍼 Zero-Trust `bridgePids` 종료 + `sc failure reset= 0 actions= ""`로 근본 차단하고, `AhnLab Safe Transaction` 등 커널 자가보호 상주 사유 안내를 명확화(`monsterChatRouter.ts`).
-
-### 0-0B. 귀신비서 카카오톡 파일 보내기(`카톡 보내기` · `카톡 나에게 보내기`) 실물 파일 복사 및 어순 무관 발화 분기 근본 해결 (`Z-Core v2.14.89`)
-- **Windows 탐색기 Ctrl+C 5종 표준 클립보드 포맷 완벽 구현 (`seq_paste_daemon.py`, `plugin_senstalk.py`, `merlin_z_core_daemon.py`)**: 원시 `CF_HDROP` 단일 포맷만 넣거나 `나` 친구 검색 시 복수 매칭 180초 대기·클립보드 소거가 발생하던 문제를 해결하기 위해 `CF_HDROP` + `Shell IDList Array(CIDA)` + `Preferred DropEffect` + `FileNameW` + `FileName` 및 워커 스레드 `SetThreadDesktop` 연결을 적용하고, `'나'` 발송 시 타인 창 오매칭·친구 검색 블로킹을 원천 차단(`quickSingleFile`).
-- **`카톡 보내기` · `카톡으로 보내기` 외부 AI 점프 박멸 및 맥락 파일 안내 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`)**: `'보내기'` 어미 누락으로 외부 AI로 빠지던 정규식을 어순 무관 통합 슬롯 파서로 교체하고, 직전 검색 파일이 없을 때 엉뚱한 파일(`캡처3.JPG`)을 잡는 대신 보낼 파일명을 친절히 되묻도록 정합화 및 `engineAlive` 오판 수정.
 
 ### 0-0A. 안드로이드 모바일 앱 `[1. 귀신비서]` 악성 클리너·광고앱 상시 점검 안내 통합 및 iOS 구독 안내 정합화 (`v1.0.153`)
 - **Android `[안 쓰는 앱 솎아내기 · 악성 클리너 점검]` 카드 인라인 점검 섹션 탑재 (`MobileUnusedAppsCleanerCard.tsx`, `MobileCleanerRescueBanner.tsx`)**: 평시 0건일 때 상단 0층 배너는 `0px` 비노출 원칙을 유지하면서도, 안드로이드 전용 카드 내부 최상단에 `[사용 정보 접근 허용]` 전에도 즉시 작동하는 **`악성 클리너 · 광고앱 점검 (178종 기준)`** 상태 안내와 `[Play 정기구독 확인]`·`[구글 계정 권한 확인]`·`[다시 점검]` 버튼을 상시 노출(감지 시 3단 구출 전환, iOS는 `return null` 영구 비노출 유지).
@@ -50,9 +50,8 @@
 - **좌측 패널 등록 가족 목록(`현재 등록된 가족 얼굴 인식키 N명`) 상시 확인 & 비서 선택지 개선**: `PassportRegistrationPanel.tsx` 상단에 `👤 내 얼굴 인식키` / `👨‍👩‍👧 가족 얼굴 인식키` 전환 탭과 등록된 가족별 확정 사진·개별 `🗑` 삭제·`+ 독사진 1장 추가` 섹션을 제공하고, 가족 등록 완료 후 새 후보가 0명일 때는 비서 선택지를 `[등록된 가족 얼굴 확인·추가]`로 전환해 중복 등록 권유를 제거.
 - **관계 호칭(`'엄마·아드님·따님'` 등) 실명 검증 & 독립 `귀신검색창` 0.001초 다중 창 검색 동기화**: `RELATION_TAG_RE`에 `'아드·따'` 등 존칭 변형을 보강하고 미입력 카드는 유령 확정 대신 건너뛰기로 처리하며, 수동 독사진 업로드의 `__폴더_해시6` 원본 파일명 매칭 + `ontologyPrimaryTags` 폴더명 노이즈 면역 + `storage` 이벤트 실시간 동기화로 이미 열려 있는 독립 `👻 귀신검색창`(`?ghostSearchWindow=1`)에서도 새로고침 없이 등록된 모든 실명·별명이 100% 검색 적중하도록 완결.
 
-### 1. `Z-Core v2.14.58` 카톡 순수 `CF_HDROP` 파일 전송 픽스 · `sw.js` `ERR_FAILED` 근본 제거 (`f3ba28f4`, `4d07bc2b`, `48dff807`)
-- **카톡 파일 붙여넣기 충돌 해결 (`v2.14.58`)**: PC 카카오톡 `RICHEDIT50W` 입력창이 클립보드에 텍스트(`CF_UNICODETEXT`)와 파일(`CF_HDROP`)이 공존할 때 텍스트만 우선 붙여넣고 파일을 버리던 문제를 해결하기 위해 순수 `CF_HDROP`(`label_text=None`) 단독 장전 및 `'나'·'나에게'·'나와의 채팅'` 열린 창 직접 타겟팅 반영 후 `deploy_z_core_cluster.py`로 배포 완료.
-- **PWA `public/sw.js` 네비게이션 가로채기 철거**: `sw.js`(`ghosti-pwa-v20261201-v31`)의 `fetch` 이벤트 가로채기를 제거하여 새로고침 시 간헐적 `ERR_FAILED` 오류를 근본 차단.
+### 1. PWA `sw.js` `ERR_FAILED` 근본 제거 및 얼굴 인식키 1인 독사진 정책 (`4d07bc2b`, `48dff807`)
+- **PWA `public/sw.js` 네비게이션 가로채기 철거**: `sw.js`(`ghosti-pwa-v20261201-v32`)의 네비게이션 가로채기를 제거하여 새로고침 시 간헐적 `ERR_FAILED` 오류를 근본 차단.
 - **얼굴 인식키 수동 업로드 1인 독사진 전용 정책 & 무한 로딩 해소 (`48dff807`)**: 2명 이상 얼굴이 검출된 단체·커플 사진 수동 업로드를 즉시 차단하고 백그라운드 전체 스캔 비블로킹화로 `'얼굴 확인 중...'` 멈춤을 제거.
 
 ### 1. `Merlin Z-Core` 포트 5199 커널 좀비 잠금 근본 방어 (`v2.14.52` ➔ `v2.14.56`)
@@ -64,9 +63,6 @@
 - **방해 팝업 영구 해제**: `PassportRegistrationPanel.tsx` · `FaceMemberRegistryModal.tsx` 전체 루트에 `data-allow-secretary-jump="true"` 적용.
 - **본인·가족 공통 1인 독사진 수동 직접 등록 + 2명 이상 단체사진 차단 + 타인 차단 + 5장 상한 강제**: 자동 후보(3장+)가 없어도 독사진 1장으로 직접 등록 가능하며, 2명 이상 얼굴이 함께 나온 사진은 즉시 차단하고 독사진 선택을 안내. 이미 등록된 인물과 다른 얼굴(코사인 유사도 `< 0.42`)도 즉시 차단하며 시기 바구니(성인 10년 / 미성년 5년 주기)당 최대 5장 상한을 수동 추가·조회·삭제 모두에 엄격 적용.
 - **노션 카드 `'여권'` ➔ `'얼굴 인식키'` 일원화**: 카드 `422f9ffd-2c1d-8195-9fae-fe90140ffb6e` 제목·본문 전면 수정 후 완료.
-
-### 3. 카톡 실물 파일 보내기 클립보드 보존 (`2f758b93`, `f3ba28f4`, `v2.14.58`)
-- **원인 및 조치**: `/api/senstalk/dispatch` 친구 검색 중 클립보드가 덮어써지던 문제를 해결하고, 카톡 `RICHEDIT50W`가 텍스트만 우선 소비하지 않도록 순수 실물 파일(`CF_HDROP` 단독)을 Windows 클립보드에 장전(`plugin_senstalk.py`, `merlin_z_core_daemon.py`, `plugin_ghosti_os.py`).
 
 ### 4. 은행·관공서 보안절전 실제 제품명 표기 & 자식 트레이 종료 (`0b359c0f`, `v2.14.56`)
 - **제품명 투명 표기**: `security_services_whitelist.json`을 익명 문구 대신 실제 제품명(`INISAFE CrossWeb EX`, `TouchEn nxKey`, `VeraPort` 등) + 중립 기능 설명으로 교체하고, 커널 자가보호 모듈(`AhnLab Safe Transaction` 등)은 `[안 쓰는 보안앱 완전 삭제]` 권장 대상으로 구분 안내.
@@ -85,7 +81,7 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 14:07 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:54 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -94,7 +90,15 @@
   - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-80bd` 재테스트 (`'공'·'문'·'해'·'꽃' 및 '1글자+사진' 입력 시 초반 무관 사진 대량 점멸 후 본 결과로 바뀌는 오류`) 근본 해결**
+1. **노션 카드 `429f9ffd-806a` 2차 재테스트 (`'안경'·'안경 쓴 사진' 검색 시 맨얼굴 오탐 노출 및 다수 안경 사진 중 1장만 뜨는 오류`) 5중 근본 해결**
+   - **원인**: ① `embeddingAiWorker.ts`의 `MODEL_ID`가 `'onnx-community/gemma-4-E2B-it-ONNX'`(생성형 LLM, `sentence_embedding` 미출력)로 오기재되어 워커 경유 텍스트·비전 임베딩이 빈 배열/예외를 반환, ② `getContrastiveEyewearAnchorVecs`가 `'안경이나 선글라스를 쓰지 않은... without glasses'`를 `encodeMultimodalSearchQueryVecs`로 인코딩해 부정어 역오염 및 `'안경'` 확장어 자기주입 발생 + 단문 `'안경'` 길이 편향으로 맨얼굴 초상화가 대조 게이트를 통과, ③ `executeTextSearch`에서 대조 `continue` 필터링 이후 생존자만으로 `medVisionSim`을 계산해 다수 안경 사진 중 2·3번째 중거리/2인 사진을 스스로 절단하고 콜드 스타트 시 대조 앵커 타임아웃(`700ms`)이 조기 만료됨, ④ 무캡션 로컬 사진의 간판·화면 `OCR:` 텍스트 내 `'안경'` 단어가 시각 착용물 검색에 어휘 오탐 유발.
+   - **해결**: ① `embeddingAiWorker.ts` `MODEL_ID`를 `'onnx-community/embeddinggemma-2-ONNX'` SSOT로 바로잡고 `image_token_id`·비어있지 않은 `sentence_embedding` 검증 보강, ② `aiSharedRuntime.ts`에 `encodeDirectAnchorPrompts` 및 실측 보정된 9종 무부정어·대칭 길이 프로브(`getContrastiveEyewearProbePack`: `eyeglasses`·`sunglasses`·`bareFace`·`otherNonEyewear`) 탑재, ③ `aiPhotoFaceEngine.ts`에서 전체 무캡션 코퍼스 기준 분포(`allCorpusVisionEvals`·`corpusMedVisionSim`) 분리 계산 + `verifiedEyewearAdmitThreshold` 및 콜드 타임아웃(`vecTimeoutMs`) 일원화로 클로즈업·반신·2인·중거리 안경 사진 전량 검출 및 맨얼굴·선글라스 오탐 `0건` 달성, ④ `aiPhotoFaceEngine.ts`·`searchSlice.ts`에서 시각 안경/선글라스 일반 검색 시 로컬 `OCR:` 문자열 어휘 오탐 차단.
+
+2. **노션 카드 `427f9ffd-813a` (`파일 읽기 진행 중(1~99%) 1줄 슬림 진행 바 & 100% 완료 시 자동 숨김 검증` — 새 사진 추가 무반응·검색 직후 일시 0건 표시·1줄 바 미점등) 근본 해결**
+   - **원인**: ① `refreshLiveLocalFilesInSearchWindow`가 `REUSE_WINDOW` 채널에서만 호출되고 창 포커스(`focus`/`visibilitychange`)나 열려 있는 귀신검색창 포그라운드 감시에 연결되지 않아 탐색기에서 새 사진·문서를 추가해도 무반응이었고, 독립 귀신검색창(`isStandaloneSearchWin`) 초기 부팅 분기에 `startSilentRealMediaVisionIndexing` 호출이 누락됨, ② `startSilentRealMediaVisionIndexing` 실행 중 신규 파일 추가 시 후속 큐잉 없이 조기 반환되고 모델 준비 전까지 1줄 진행 바가 켜지지 않음, ③ 검색 실행 중(`isSearchPending`) 3대 탭 카운트가 일시적으로 `0`으로 찍혔다가 본 결과로 바뀌는 착시 발생.
+   - **해결**: ① `Stage1MinimalSearchPreview.tsx`에 창 포커스·가시성 복귀 및 무변동 무부하 포그라운드 실시간 감지(`refreshLiveLocalFilesInSearchWindow` 델타 비교)와 초기 유휴 인코더 선로딩 연결 + `assistantOnboardingSlice.ts` 독립 귀신검색창에서도 미색인 파일 존재 시 `startSilentRealMediaVisionIndexing` 자동 기동(평상시 100% 완료 상태는 1ms 즉시 종료·0px 완전 숨김 유지), ② `aiPhotoFaceEngine.ts` 미색인 사진 발견 즉시 `1~99%` 1줄 바 점등·OCR 단계 진행 반영·실행 중 추가분 후속 큐잉·`finally` 100% 자동 숨김 보장, ③ `isSearchPending` 동안 탭 배지 가짜 `0` 노출 차단(`…`) 및 `1~99%` 진행 중 0건 검색 시 `'⏳ 아직 내 파일을 N%까지 읽었어요!'` 안심 안내 노출 후 완료 즉시 자동 소거.
+
+2. **노션 카드 `429f9ffd-80bd` 재테스트 (`'공'·'문'·'해'·'꽃' 및 '1글자+사진' 입력 시 초반 무관 사진 대량 점멸 후 본 결과로 바뀌는 오류`) 근본 해결**
    - **원인**: ① `searchSlice.ts`의 `0.001초` 1차 즉시 프리뷰(`instantPhotoResults` · `instantVaultMap`)와 `Stage1MinimalSearchPreview.tsx` `scoreSampleItems`가 어간 경계 매칭 대신 단순 부분 문자열 `.includes(v)`를 사용해, `'공 사진'` 입력 즉시 `#공원` 36장이 먼저 뜨고 `'문'` 입력 즉시 `문제3`·`틀린문`·`#창밖·풍경`·`#문서·설명서`가 먼저 뜬 뒤 ONNX 텍스트 인코더 콜드 로딩(약 1.5~2.2초) 완료 후 `executeTextSearch` 정밀 결과로 뒤늦게 교체됨, ② `extractKoStems`에서 `KO_PARTICLE_RX` 용언 어미(`다/한/할/된`) 절단이 1음절 어간(`산다→산`, `차다→차`)까지 허용됨.
    - **해결**: ① `searchSlice.ts`(`instantPhotoResults`·`instantVaultMap`) 및 `Stage1MinimalSearchPreview.tsx`에서도 본 검색과 100% 동일한 `extractKoStems` + `matchKoTokenInStems` 경계 매칭으로 일원화해 1글자 부분 문자열 오탐 점멸을 `0건`으로 원천 차단, ② 검색창 포커스(`onFocus`) 시점 `ensureTextQueryEncoderLoaded()` 선로딩 + `isSearchPending` 전환 가드로 체감 지연을 제거, ③ `aiSharedRuntime.ts` 1음절 어간 분리를 순수 격조사(`KO_MONOSYLLABLE_SAFE_PARTICLE_RX`)로 제한하고 `'문'→출입문/현관문/대문`·`'해'→태양/햇빛` 동의어 및 시각 프롬프트·1음절 비전 임계치 보강.
 
@@ -205,14 +209,17 @@
 
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 1PC 1업무방 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-01 14:19 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:58 (KST · 운영 중)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.15.79`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.158 (158)`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.16.9`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.158 (158)`**
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
-0. **탐색기 `S:\` 동시열기 3버튼 토스트 무소음 미노출 근본 해결 (`429f9ffd-2c1d-802a-8d08-daeebeca5d2f`, `Z-Core v2.15.79`)**
+0. **『3단 하이브리드 P2P』 2단 `WebRTC DataChannel` 1:1 직통 + 허브 `1KB` 악수 실구현 및 2.5MB E2E 완결 (`Z-Core v2.16.9`, 멀린님 승인)**
+   - **PC Z-Core (`plugin_webrtc_p2p_bridge.py`, `POST /__webrtc/offer`)**: `aiortc` 기반 영속 이벤트 루프 + 무료 공용 STUN(`stun.cloudflare.com` · `stun.l.google.com`) + `256-bit` 다중 키 인증(`Work`/`Device`/`Photo`) + 21바이트 바이너리 멀티플렉싱(`48KB` 청크 + SCTP 4MB 역압 제어)으로 `127.0.0.1:5199` 직결.
+   - **프론트엔드 (`src/services/webrtcP2pTransport.ts`, `workRoomSyncService.ts`)**: `fetchViaWebRtcOrHttpFallback`이 기존 터널·무저장 RAM 파이프로 `~1KB` SDP 악수만 1회 교환한 뒤 모든 대용량 업로드/다운로드를 **유저 기기 간 `WebRTC DataChannel` 1:1 직통(`Render` 대역폭 `0 Byte`)**으로 전송하고, 엄격한 UDP 차단 방화벽(1~2% 예외) 시 `3.5초` 내 자동으로 3단 HTTPS(`cloudflared` / `os.sundreamer.app` RAM 파이프)로 무중단 폴백.
+1. **탐색기 `S:\` 동시열기 3버튼 토스트 무소음 미노출 근본 해결 (`429f9ffd-2c1d-802a-8d08-daeebeca5d2f`, `Z-Core v2.15.79`)**
    - **원인 2종 포렌식 적발**: ① `Merlin_Z_Core_Setup.exe` 패키지에 `_tkinter`가 미포함되어 토스트 생성이 100% 무소음 실패하던 문제, ② `plugin_paid_work_sdrive.py` 모듈 상단에 `from ctypes import wintypes`가 누락되어 한글(`.hwp`)·엑셀·메모장 열린 창 감지(`_collect_open_editor_windows_win32`)가 `NameError`로 매 틱 빈 배열을 반환하던 문제를 동시 적발.
    - **해결**: `tkinter`를 영구 폐기하고 무의존 순수 Win32 `CreateWindowExW` 3버튼 토스트(`[창 닫기]` · `[읽기 전용으로 열기]` · `[다른 이름으로 새로 만들기]` · `[✕]`)로 전면 교체, `from ctypes import wintypes` 복구, 전 편집기 창 제목 감지 확장 및 `/__work/peer-locks` `4.5초` 재시도 보강 완료.
 1. **PC 웹 관리·설정 전용 심플화 · 탐색기 `S:\` 삭제 시 윈도우 `[휴지통]` 자동 구출 가드 · `2호컴` 4병렬 `SHA-256` 무결성 미러링 & 손상 사진 자가 치유 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.15.69`, 멀린님 승인)**

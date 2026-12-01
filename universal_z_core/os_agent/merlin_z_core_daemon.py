@@ -298,8 +298,9 @@ import ghosti_setup_parity  # noqa: E402
 import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
+from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.0"
+CORE_VERSION = "2.16.9"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1258,10 +1259,6 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         # [3귀신 업무 공유(S: 드라이브) 네이티브 마운트 · 실시간 파일/잠금(~$) 스캔 · 원본 다운로드 API]
         if path in ("/__work/s-drive", "/api/work/s-drive"):
             self._send_json(plugin_paid_work_sdrive.inspect_s_drive_status(str(qp.get("driveLetter") or "S:")))
-            return
-
-        if path in ("/__webrtc/offer", "/api/webrtc/offer"):
-            self._send_json(plugin_webrtc_p2p_bridge.handle_webrtc_offer(body))
             return
 
         if path in ("/__work/tunnel", "/api/work/tunnel"):

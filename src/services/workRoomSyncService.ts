@@ -12,6 +12,7 @@ import {
   isIosMobileBrowserOrApp,
 } from './ghostiMobileCareBridge';
 import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
+import { fetchViaWebRtcOrHttpFallback } from './webrtcP2pTransport';
 
 export interface WorkLoungeDocDto {
   id: string;
@@ -2052,8 +2053,10 @@ export async function uploadWorkFileToNativeSDrive(opts: {
         tunnelHost = ep.tunnelUrl.slice(0, 60);
       }
       try {
-        const tRes = await fetchWithTimeout(
-          withWorkRoomQuery(`${ep.tunnelUrl}/__work/upload`, ep.roomId),
+        const uploadPath = withWorkRoomQuery('/__work/upload', ep.roomId);
+        const tRes = await fetchViaWebRtcOrHttpFallback(
+          ep.tunnelUrl,
+          uploadPath,
           {
             method: 'POST',
             headers: {
