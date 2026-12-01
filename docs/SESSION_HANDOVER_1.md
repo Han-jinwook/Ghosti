@@ -1,18 +1,21 @@
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-01 14:55 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 16:04 (KST · 운영 중)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`Z-Core v2.15.99`**, **모바일 `v1.0.162 (162)`**, **`3대 모드 전환기 v1.6.1`**
-- **노션 QA 상태**: `[1귀신]` 발견 버그 전건 수정 및 `[재테스트 대기]` 전환 완료
+- **최신 커밋 & 버전**: **`Z-Core v2.16.0`**, **모바일 `v1.0.165 (165)`**, **`3대 모드 전환기 v1.6.1`**
+- **노션 QA 상태**: `[1귀신]` 발견 버그 0건 (`완료 9건 · 재테스트 대기 4건 · 테스트 중 2건 · 테스트 미션 13건`)
 
 ---
 
 ## 🚀 완료 내역 (2026-12-01)
 
-### 0-0F. 운전·이동 중 스마트폰 전용 ‘버튼 1번’ 원탭 카카오톡 파일 보내기 구현 및 불필요한 PC 카톡 자동 장전 제거 (`v1.0.162`)
-- **모바일 네이티브 원탭 카카오톡 파일 전송 (`GhostiMobileCarePlugin.java`, `SceneDelegate.swift`, `ghostiMobileCareBridge.ts`, `mobileDocumentImportService.ts`)**: 스마트폰 갤러리 원본 사진(`MediaStore` / `PHAsset` 무변환 원본) 및 내 폰 문서 원본 바이너리(`IndexedDB doc_blobs`)를 찾아 **`[💬 카카오톡으로 바로 보내기]` 대형 버튼 1개**만 띄우고, 버튼 1회 터치 즉시 Android `com.kakao.talk` 대화방 선택 화면(iOS `UIActivityViewController`)으로 실물 파일을 직결.
-- **PC 환경 불필요한 카톡 파일 장전·`Ctrl+V` 안내 완전 제거 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`, `searchSlice.ts`, `ghostSecretaryEngine.ts`)**: 마우스·탐색기를 바로 쓸 수 있는 PC에서 억지로 카톡 창을 제어하거나 클립보드 붙여넣기를 안내하던 구 분기와 PC용 카톡 전달 추천 칩을 전수 소거하고, 스마트폰 전용 기능 안내 및 파일 폴더 위치 확인으로 정합화.
+### 0-0G. 얼굴 인식키 동일 인물 분할 서브 묶음 전수 흡수(`0.38` + `Cannot-Link` + 타인 배타 마진 `+0.04`) 및 다른 각도·날짜 사진 누락 근본 해결 (`2372ac5b`, `v1.0.165`)
+- **클라우드·로컬 얼굴 인식키 동기화 2단계 서브 묶음 전수 흡수 (`ghostPassportSync.ts`, `passportRegistrationFlow.ts`, `onDeviceFacePassportEngine.ts`)**: `reconcileCloudPassportsWithFaceClusters`가 가장 유사한 딱 1개 묶음만 매칭하고 동일 인물의 나머지 분할 서브 묶음(다른 날·다른 표정·각도)을 누락하던 결함을 수정하고, OpenCV SFace 128D 공식 동일인 기준(`0.363`)에 맞춘 `0.38` 하한 + `Cannot-Link`(같은 사진 동시 등장 차단) + 타 등록 인물 대비 `+0.04` 배타 마진(`matchesExclusiveRegisteredPerson`)을 적용해 타 가족 혼입 없이 동일 인물 사진 전수를 검색 적중하도록 개선.
+
+### 0-0F. 운전·이동 중 스마트폰 전용 ‘말로 찾아 카톡 자동 올리기 & 상대방 이름 클립보드 자동 복사’ 구현 및 불필요한 PC 카톡 자동 장전 제거 (`9e3f230a`, `73ea3574`, `v1.0.164`)
+- **모바일 네이티브 즉시 자동 오픈 (`GhostiMobileCarePlugin.java`, `SceneDelegate.swift`, `ghostiMobileCareBridge.ts`, `mobileDocumentImportService.ts`)**: 스마트폰에서 말/글로 카톡 전달을 요청하면 비서가 갤러리 원본 사진(`MediaStore` / `PHAsset` 무변환 원본) 또는 내 폰 문서 원본 바이너리(`IndexedDB doc_blobs`)를 찾아 **중간 버튼 대기 없이 곧바로 카카오톡 전송 화면을 자동 오픈**하고, 상대방 이름(`김 대리님` 등)도 클립보드에 자동 복사해 유저가 대화방 선택 후 전송만 누르도록 완결.
+- **PC 환경 불필요한 카톡 파일 장전·`Ctrl+V` 안내 완전 제거 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`, `searchSlice.ts`, `ghostSecretaryEngine.ts`)**: 마우스·탐색기를 바로 쓸 수 있는 PC에서 억지로 카톡 창을 제어하거나 클립보드 붙여넣기를 안내하던 구 분기와 PC용 카톡 전달 추천 칩·구 노션 미션 카드를 전수 소거하고, 스마트폰 전용 기능 안내 및 파일 위치 확인으로 정합화.
 
 ### 0-0E. 귀신비서 사진 정리 후보·중복 연사 세트 수(`4세트 / 136장` 역행) 불일치 재발 근본 해결 (`assistantOnboardingSlice.ts`, `mobilePhotoPicker.ts`)
 - **정적 코퍼스 비동기 보강(`pendingStaticCorpusHydration`) 시 광학 감사 결과 덮어쓰기 경합 제거**: 첫 화면 즉시 렌더링 직후 백그라운드 정적 코퍼스(`hydratedDs`)가 도착할 때, 이미 IndexedDB 광학 캐시(`applyCachedPcOpticalAuditInstant`)로 계산된 전체 실제 연사(`56세트`)와 `trashCategory`·`selectedTrashIds`를 정적 JSON 임시 값(`4세트`)으로 덮어쓰고 `sessionStorage` 스냅샷까지 오염시키던 레이스 컨디션을 제거(보강 직후 `applyCachedPcOpticalAuditInstant` 즉시 재적용 + `Stage 1` 직렬 대기 + `sessionStorage` 키 `v4` 갱신).
