@@ -1603,6 +1603,24 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
         .select(baseInsertSelect)) as unknown as typeof insertRes;
     }
 
+    // 모바일 갤러리 피커 복귀 직후 일시적 소켓 끊김/세션 워밍업으로 1회 실패하는 경우 0.6초 후 1회 자동 재시도
+    if (insertRes.error) {
+      await new Promise((r) => setTimeout(r, 600));
+      const retryRes = await authed
+        .from('ghosti_room_shared_photos')
+        .insert(rowsToInsert)
+        .select(`${baseInsertSelect}, feed_track`);
+      if (!retryRes.error) {
+        insertRes = retryRes;
+      } else if (/feed_track/i.test(String(retryRes.error.message || ''))) {
+        const fallbackRows = rowsToInsert.map(({ feed_track: _omit, ...rest }) => rest);
+        insertRes = (await authed
+          .from('ghosti_room_shared_photos')
+          .insert(fallbackRows)
+          .select(baseInsertSelect)) as unknown as typeof insertRes;
+      }
+    }
+
     const { data, error } = insertRes;
     if ((error || !Array.isArray(data)) && upgradedItems.length === 0) {
       return { ok: false, uploadedPhotos: [], error: error?.message || 'INSERT_FAILED' };
@@ -2536,6 +2554,7 @@ async function postOriginalToRoomTunnelTargets(opts: {
         },
         body: JSON.stringify({
           roomLabel: opts.roomLabel,
+          sharedPhotoId: opts.sharedPhotoId,
           photoId: opts.sharedPhotoId,
           fileName: opts.fileName,
           base64Data: opts.base64Data,

@@ -580,6 +580,15 @@ export const FreePhotoShareOverlays: React.FC = () => {
         void flushPendingRoomTunnelOriginals(activeSharedRoomId || undefined);
       }
     }
+    const pendingFlushTimer = !zCoreBridge.isConnected
+      ? window.setInterval(() => {
+          if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+          if (!isSharedPhotoLounge(useSaySeeStore.getState().activeLoungeType)) return;
+          void flushPendingRoomTunnelOriginals(
+            useSaySeeStore.getState().activeSharedRoomId || undefined
+          );
+        }, 15_000)
+      : null;
     let lastFocusSyncTs = Date.now();
     const onFocusOrVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -602,6 +611,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
+      if (pendingFlushTimer !== null) window.clearInterval(pendingFlushTimer);
       window.removeEventListener('ghostiSupabaseUserSynced', onUserSynced);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);

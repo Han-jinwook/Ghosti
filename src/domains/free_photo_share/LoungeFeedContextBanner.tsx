@@ -213,18 +213,18 @@ export const LoungeFeedContextBanner: React.FC = () => {
     getPrewarmedRoomInviteTokenSync(activeLoungeType, activeFamilyRoom)?.roomId ||
     '';
 
-  // 방장/업로더 PC에서 사진 공유방 진입 시 듀얼 엔진 아웃바운드 HTTPS 직통 터널을 백그라운드 등록 (타 멤버 고화질 원본 직통 다운로드용)
+  // 방장/업로더 PC에서 사진 공유방 진입 및 Z-코어 연결 복귀 시 아웃바운드 HTTPS 직통 터널을 자동 등록·유지
+  // (타 멤버 스마트폰 원본 직통 업로드 및 고화질 다운로드 100% 보장)
   useEffect(() => {
-    if (
-      !activeTargetRoomId ||
-      isGuestPreviewMode ||
-      !hasAuthenticatedHubAccountSession() ||
-      !zCoreBridge.isConnected
-    ) {
+    if (!activeTargetRoomId || isGuestPreviewMode || !hasAuthenticatedHubAccountSession()) {
       return;
     }
     let cancelled = false;
-    void (async () => {
+    let retryTimer: number | null = null;
+    let keepAliveTimer: number | null = null;
+
+    const pushHostPhotoTunnelNow = async (attempt = 0) => {
+      if (cancelled || !zCoreBridge.isConnected || !hasAuthenticatedHubAccountSession()) return;
       try {
         const resp = await fetch(getZCoreUrl('/__club/tunnel'), {
           method: 'POST',
@@ -243,13 +243,42 @@ export const LoungeFeedContextBanner: React.FC = () => {
             tunnelUrl: data.tunnelUrl,
             photoTunnelKey: data.photoTunnelKey,
           });
+          return;
+        }
+        // Z-코어 터널 초기 기동(1~3초) 중이면 2.5초 간격으로 최대 4회 자동 재시도
+        if (!cancelled && attempt < 4) {
+          retryTimer = window.setTimeout(() => {
+            void pushHostPhotoTunnelNow(attempt + 1);
+          }, 2500);
         }
       } catch {
-        /* ignore transient tunnel startup */
+        if (!cancelled && attempt < 3) {
+          retryTimer = window.setTimeout(() => {
+            void pushHostPhotoTunnelNow(attempt + 1);
+          }, 3000);
+        }
       }
-    })();
+    };
+
+    if (zCoreBridge.isConnected) {
+      void pushHostPhotoTunnelNow(0);
+    }
+    const unsubZCore = zCoreBridge.subscribe((connected) => {
+      if (connected && !cancelled) {
+        void pushHostPhotoTunnelNow(0);
+      }
+    });
+    keepAliveTimer = window.setInterval(() => {
+      if (zCoreBridge.isConnected && !cancelled) {
+        void pushHostPhotoTunnelNow(0);
+      }
+    }, 45_000);
+
     return () => {
       cancelled = true;
+      unsubZCore();
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      if (keepAliveTimer !== null) window.clearInterval(keepAliveTimer);
     };
   }, [activeTargetRoomId, isGuestPreviewMode]);
 
