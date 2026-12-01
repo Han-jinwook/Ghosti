@@ -97,7 +97,7 @@
 - **최종 갱신 일시**: 2026-12-01 02:08 (KST)
 - **담당 역할**: `[3귀신]` (`3. 사진 공유` · `4. 내 기기 통합 Pro` · 모바일 웹 브릿지 · 양대 스토어 앱)
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · 3·4귀신 테스터는 해나라님이 아닌 달나라님으로 호칭)
-- **최신 배포 버전**: **Merlin Z-Core `v2.14.41`** · 양대 스토어 **`v1.0.142 (142)`** (Google Play & Apple TestFlight 동시 출시)
+- **최신 배포 버전**: **Merlin Z-Core `v2.14.41`** · 양대 스토어 **`v1.0.143 (143)`** (Google Play & Apple TestFlight 동시 출시)
 - **세션 창 제목**: `3귀신`
 
 ## 최근 완료 내역 (최근 5건 핵심 요약)
@@ -155,9 +155,10 @@
 1. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
    - **SQL·서버 (`ghosti_zero_cloud_schema.sql`, `workAndDeviceBridgeOps.mjs`)**: `ghosti_lounge_rooms.require_host_approval`(기본 `false`) 및 `ghosti_lounge_members.real_name`/`job_title`/`approval_status` 정식 컬럼 반영, `work_set_room_settings` / `work_update_member_profile` / `work_review_member_approval` 엔드포인트 신설 및 `pending` 상태 멤버에 대한 터널 주소·문서 목록·`S:` 마운트 서버 원천 차단.
    - **프론트 UI (`workRoomSyncService.ts`, `WorkLoungeB2BHub.tsx`, `WorkLoungeHostAdminPanels.tsx`)**: 첫 입장 및 실명·직책 미입력 기존 팀원 진입 시 2칸 필수 입력 카드(`work-invite-profile-gate-card` / `work-existing-profile-gate-card`), 내 카드 `[✏️ 이름 변경]` 2칸 편집, 방장 상단 합류·승인 요청 즉시 알림 배너(`work-host-join-alert-banner`) 및 `[🔒 방장 승인 후 열람]` 토글 + 승인 대기 요청 목록(`[✓ 승인]`/`[✕ 거절]`), 대기 팀원 5초 자동 해금 폴링까지 완결.
-1. **방장 PC `S:` 휴지통 복원 파일 재삭제 무한 루프 및 목록 미노출 근본 해결 (`428f9ffd-2c1d-802a-ab1d-ce4011c8eb9a`)**
-   - **원인**: 과거 오삭제 기록(`deletedTombstones`)이 서버·로컬에 남은 상태에서 방장 PC 윈도우 `[휴지통]`에서 파일을 복원하면 윈도우가 예전 `mtime`을 유지하기 때문에, ① 방장 PC 자신이 `pullSyncRemoteWorkFilesToLocalSDrive`를 실행해 복원된 파일을 다시 휴지통으로 보내고, ② `mtime <= deletedAt + 5초` 조건에 걸려 방장 PC 목록에서도 숨겨지던 연쇄 버그 확인.
-   - **4중 근본 수정 (`WorkLoungeB2BHub.tsx`, `workRoomSyncService.ts`, `workAndDeviceBridgeOps.mjs`, `plugin_paid_work_sdrive.py`)**: ① 방장 PC는 정본이므로 자기 자신에 대한 `pull-sync`·삭제 기록 역반영을 영구 차단(`isJoinedInvitedMember` 전용), ② 방장 PC 정본 디스크에 실존하는 파일은 `mtime`과 무관하게 항상 목록 노출 + 로컬/엔진/서버(`work_upsert_files`)의 낡은 삭제 기록 자동 소거, ③ 2호컴 터널 조회 시 방장 실존 파일의 낡은 삭제 기록 자동 무시, ④ Z-코어 `list_work_files`도 삭제 후 5초 경과 시 실존 파일 부활을 `now - deletedAt > 5초` 기준으로 자동 해제.
+1. **방장 PC `S:` 휴지통 복원 파일 재삭제 무한 루프 · 2호컴 실명+직책 저장 화면 고착(`sortWorkRoomServerMembers` 필드 누락) & 2호컴 탐색기 `S:` 미러링 복원 근본 해결 (`428f9ffd-2c1d-802a-ab1d-ce4011c8eb9a`)**
+   - **원인 1 (휴지통 복원 재삭제)**: 과거 오삭제 기록(`deletedTombstones`)이 남은 상태에서 방장 PC 윈도우 `[휴지통]`에서 파일을 복원하면 예전 `mtime`이 유지되어 방장 자신이 `pullSyncRemoteWorkFilesToLocalSDrive`를 실행해 재삭제하고 목록에서 숨겨지던 연쇄 버그 확인 ➔ 방장 PC 정본에 실존하는 파일은 `mtime` 무관 목록 노출 및 로컬/엔진/서버 삭제 기록 자동 소거로 해결.
+   - **원인 2 (2호컴 실명+직책 저장 화면 무한 루프 & 2호컴 탐색기 `S:\` 미동기화)**: `workRoomSyncService.ts`의 `sortWorkRoomServerMembers()`가 멤버 객체를 재구성할 때 `realName`·`jobTitle`·`approvalStatus` 필드를 복사하지 않고 누락시켜, 서버에 실명+직책을 저장해도 클라이언트 `myServerMemberRow.realName/jobTitle`이 항상 `undefined`가 되어 `needsExistingMemberProfile === true` 게이트 카드에 영구히 갇히고 문서함·탐색기 `S:\` 동기화로 넘어가지 못하던 치명적 버그 확인.
+   - **근본 수정 (`workRoomSyncService.ts`, `workAndDeviceBridgeOps.mjs`)**: `sortWorkRoomServerMembers`에서 `realName`·`jobTitle`·`approvalStatus`·`requestedAt`을 100% 보존하고, `pullSyncRemoteWorkFilesToLocalSDrive`가 `preferServerFirst: true`로 최신 방장 터널을 받아오며 파일 payload 미수신 시 `ok: false`를 반환해 `lastPullSyncSigRef`가 영구 잠기지 않도록 수정.
 2. **업무 파일 추가 시 `04_현장시공_도면_미디어` 임의 폴더 자동 생성 원천 차단 & 모바일 LTE/5G 첫 업로드 무지연 1회 직송 강화 (`428f9ffd-2c1d-8078-8907-eef1324d8a72`)**
    - **원인 & 근본 수정**: ① `[+ 업무 파일 추가]` 시 `relPath`를 비워 보내면 Z-코어가 구버전 확장자 자동분류(`01_계약서_법무문서`/`02_견적서_엑셀문서`/`04_현장시공_도면_미디어`)로 미존재 폴더를 자동 생성하던 경로를 웹(`workRoomSyncService.ts`)과 Z-코어 양단(`plugin_paid_work_sdrive.py`)에서 제거해 **`S:\` 최상단 직저장**으로 통일. ② 모바일 LTE/5G에서 첫 업로드 시 로컬 캐시된 구 터널 주소에 `60초` 타임아웃으로 매달려 `[업로드 중..]`이 길게 뜬 뒤 재시도해야 올라가던 현상을 해결하기 위해, 터널 업로드 시 서버 최신 터널 주소(`preferServerFirst: true`)를 파일 읽기와 병렬 선조회 + `2.2초` 사전 생존 핑(`probeTunnelAliveFast`) + 1.8MB 초과 모바일 고해상도 이미지 `2560px/88%` 경량화 + `14초/22초` 3단계 자동 재시도를 적용해 재시도 버튼 클릭 없이 첫 시도에 바로 도착하도록 개선.
    - **감시병 누락 수정 (`notion_qa.py`)**: `is_ghosti_card` 판별 목록에 `[4귀신` / `4귀신]`을 추가해 본문에 `ghosti.sundreamer.app` URL이 들어간 `[4귀신]` 카드가 오필터링되지 않도록 수정.

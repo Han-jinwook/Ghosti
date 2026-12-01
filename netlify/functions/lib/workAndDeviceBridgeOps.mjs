@@ -2154,7 +2154,13 @@ export async function handleAuthedWorkAndDeviceAction({
         ? { ...m, role: dbRole }
         : m
     );
-    const sortedMembers = sortAndMapWorkMembers(nextRawMembers, ctx.room.master_email);
+    const { state: roleState } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const sortedMembers = sortAndMapWorkMembers(
+      nextRawMembers,
+      ctx.room.master_email,
+      '',
+      roleState.memberProfiles
+    );
     return {
       status: 200,
       body: {

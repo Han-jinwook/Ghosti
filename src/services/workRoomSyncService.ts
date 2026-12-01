@@ -205,12 +205,21 @@ export function sortWorkRoomServerMembers(
   for (const m of members) {
     const cleanEmail = String(m?.email || '').trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) continue;
-    const cleanNick = !isGenericWorkPlaceholderNickname(m.nickname)
-      ? String(m.nickname).trim()
-      : cleanEmail.split('@')[0];
+    const cleanReal = String(m.realName || '').trim().slice(0, 20);
+    const cleanJob = String(m.jobTitle || '').trim().slice(0, 20);
+    const cleanNick =
+      cleanReal && cleanJob
+        ? `${cleanReal} ${cleanJob}`
+        : !isGenericWorkPlaceholderNickname(m.nickname)
+        ? String(m.nickname).trim()
+        : cleanEmail.split('@')[0];
     dedup.set(cleanEmail, {
       email: cleanEmail,
       nickname: cleanNick,
+      ...(cleanReal ? { realName: cleanReal } : {}),
+      ...(cleanJob ? { jobTitle: cleanJob } : {}),
+      approvalStatus: m.approvalStatus === 'pending' ? 'pending' : 'approved',
+      ...(m.requestedAt ? { requestedAt: m.requestedAt } : {}),
       role: m.role === 'master' ? 'master' : m.role === 'viewer' ? 'viewer' : 'editor',
       joinedAt: m.joinedAt || null,
     });
@@ -2334,7 +2343,7 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
 
   // 인라인 Base64가 없는 파일(.gsheet 가상 스텁 포함)은 방 번호(roomId)로 결속된 방장 PC 직통 터널(/__work/file-sync-payload)에서 직접 가져와 동기화 (서버 저장 0 Byte)
   let tunnel = opts?.roomId
-    ? (await resolveHostTunnelForRoom(opts.roomId)).session
+    ? (await resolveHostTunnelForRoom(opts.roomId, { preferServerFirst: true })).session
     : activeHostTunnelSession;
   let refreshedTunnelOnce = false;
   if (tunnel?.tunnelUrl) {
@@ -2395,6 +2404,7 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
 
   let syncedTotal = 0;
   let removedTotal = 0;
+  let pullHttpOk = true;
 
   if (
     inlineItems.length > 0 ||
@@ -2432,13 +2442,18 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
         };
         syncedTotal += Number(json?.syncedCount || 0);
         removedTotal += Number(json?.removedByTombstoneCount || 0);
+      } else {
+        pullHttpOk = false;
       }
     } catch {
-      /* ignore */
+      pullHttpOk = false;
     }
   }
 
-  return { ok: true, syncedCount: syncedTotal, removedCount: removedTotal };
+  const allRemoteFetched =
+    remoteDocs.filter((d) => !lookupWorkTombstone(tombstones, d.relPath)).length === 0 ||
+    inlineItems.length > 0;
+  return { ok: pullHttpOk && allRemoteFetched, syncedCount: syncedTotal, removedCount: removedTotal };
 }
 
 export interface WorkFileDownloadProgressInfo {
