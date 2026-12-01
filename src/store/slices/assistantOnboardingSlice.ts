@@ -890,11 +890,11 @@ export const createAssistantOnboardingSlice: StateCreator<
       window.addEventListener('storage', (ev) => {
         if (
           ev.key &&
-          ev.key !== ONDEVICE_FACE_CACHE_KEY &&
-          ev.key !== PASSPORT_REG_STATE_KEY &&
-          ev.key !== 'ghosti_custom_face_registrations_v2' &&
-          ev.key !== 'ghosti_passport_v1' &&
-          ev.key !== 'ghosti_ghost_passport_v1'
+          !ev.key.startsWith(ONDEVICE_FACE_CACHE_KEY) &&
+          !ev.key.startsWith(PASSPORT_REG_STATE_KEY) &&
+          !ev.key.startsWith('ghosti_custom_face_registrations_v2') &&
+          !ev.key.startsWith('ghosti_passport_v1') &&
+          !ev.key.startsWith('ghosti_ghost_passport_v1')
         ) {
           return;
         }

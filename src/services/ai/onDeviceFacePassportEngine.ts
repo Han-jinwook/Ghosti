@@ -11,6 +11,28 @@ import type { WorkerDetectedFace } from './facePassportWorker';
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
 export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v14';
+
+export function resolveActiveFaceAccountScope(): string {
+  if (typeof window === 'undefined') return '__guest__';
+  try {
+    const tok = (localStorage.getItem('merlin_session_token') || '').trim();
+    if (!tok) return '__guest__';
+    const email = (
+      localStorage.getItem('ghosti_hub_user_email') ||
+      localStorage.getItem('userEmail') ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    return email || '__guest__';
+  } catch {
+    return '__guest__';
+  }
+}
+
+export function getScopedFaceStorageKey(baseKey: string): string {
+  return `${baseKey}::${resolveActiveFaceAccountScope()}`;
+}
 const MAX_SCAN_PHOTOS = 260;
 /** 인물별 시기 바구니(성인 10년 / 미성년 5년) 1개당 5대 스타일 슬롯 최대 선별 장수 (전 생애 누적 장수·인물 수는 무제한) */
 const MAX_CUTS_PER_TIMELINE_BUCKET = 5;
@@ -115,13 +137,20 @@ let cachedFaceClustersMem: {
   clusters: FaceMemberCluster[];
   fingerprint: string;
 } | null = null;
+let cachedFaceClustersMemScope = '';
 let activeFacePassportWorker: Worker | null = null;
 let isFacePassportPageUnloading = false;
 
+export function invalidateOnDeviceFaceClusterMemoryCache(): void {
+  cachedFaceClustersMem = null;
+  cachedFaceClustersMemScope = '';
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (ev) => {
-    if (!ev.key || ev.key === ONDEVICE_FACE_CACHE_KEY) {
+    if (!ev.key || ev.key.startsWith(ONDEVICE_FACE_CACHE_KEY)) {
       cachedFaceClustersMem = null;
+      cachedFaceClustersMemScope = '';
     }
   });
   const onFacePassportUnload = () => {
@@ -144,17 +173,21 @@ export function loadCachedOnDeviceFaceClusters(): {
   clusters: FaceMemberCluster[];
   fingerprint: string;
 } {
-  if (cachedFaceClustersMem) {
+  const scope = resolveActiveFaceAccountScope();
+  if (cachedFaceClustersMem && cachedFaceClustersMemScope === scope) {
     return cachedFaceClustersMem;
   }
   try {
-    const raw = localStorage.getItem(ONDEVICE_FACE_CACHE_KEY);
+    const scopedKey = getScopedFaceStorageKey(ONDEVICE_FACE_CACHE_KEY);
+    const raw = localStorage.getItem(scopedKey);
     if (!raw) {
+      cachedFaceClustersMemScope = scope;
       cachedFaceClustersMem = { latestCorpusYear: new Date().getFullYear(), clusters: [], fingerprint: '' };
       return cachedFaceClustersMem;
     }
     const parsed = JSON.parse(raw) as CachedFaceStore;
     if (!parsed || !Array.isArray(parsed.clusters)) {
+      cachedFaceClustersMemScope = scope;
       cachedFaceClustersMem = { latestCorpusYear: new Date().getFullYear(), clusters: [], fingerprint: '' };
       return cachedFaceClustersMem;
     }
@@ -162,11 +195,13 @@ export function loadCachedOnDeviceFaceClusters(): {
     const seenIds = new Set<string>();
     for (const c of parsed.clusters) {
       if (!c?.clusterId || seenIds.has(c.clusterId)) {
+        cachedFaceClustersMemScope = scope;
         cachedFaceClustersMem = { latestCorpusYear: new Date().getFullYear(), clusters: [], fingerprint: '' };
         return cachedFaceClustersMem;
       }
       seenIds.add(c.clusterId);
     }
+    cachedFaceClustersMemScope = scope;
     cachedFaceClustersMem = {
       latestCorpusYear: Number(parsed.latestCorpusYear) || new Date().getFullYear(),
       clusters: parsed.clusters,
@@ -184,6 +219,8 @@ export function saveCachedOnDeviceFaceClusters(
   fingerprint?: string
 ): void {
   try {
+    const scope = resolveActiveFaceAccountScope();
+    const scopedKey = getScopedFaceStorageKey(ONDEVICE_FACE_CACHE_KEY);
     const prev = loadCachedOnDeviceFaceClusters();
     const nextFp = fingerprint ?? prev.fingerprint;
     const payload: CachedFaceStore = {
@@ -192,12 +229,13 @@ export function saveCachedOnDeviceFaceClusters(
       latestCorpusYear,
       clusters,
     };
+    cachedFaceClustersMemScope = scope;
     cachedFaceClustersMem = {
       latestCorpusYear,
       clusters,
       fingerprint: nextFp,
     };
-    localStorage.setItem(ONDEVICE_FACE_CACHE_KEY, JSON.stringify(payload));
+    localStorage.setItem(scopedKey, JSON.stringify(payload));
   } catch {
     /* ignore quota errors */
   }

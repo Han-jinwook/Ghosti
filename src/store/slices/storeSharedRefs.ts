@@ -1,4 +1,5 @@
 import { getZCoreUrl, zCoreBridge } from '../../services/zCoreBridge';
+import { getScopedFaceStorageKey } from '../../services/ai/onDeviceFacePassportEngine';
 import {
   hasAuthenticatedHubAccountSession,
   readGhostiAuthedJwtClaims,
@@ -962,7 +963,7 @@ export function loadCustomFaceRegistrations(): Record<string, CustomFaceOverride
   try {
     const raw =
       typeof localStorage !== 'undefined'
-        ? localStorage.getItem(CUSTOM_FACE_REGISTRATIONS_KEY)
+        ? localStorage.getItem(getScopedFaceStorageKey(CUSTOM_FACE_REGISTRATIONS_KEY))
         : null;
     if (!raw) return {};
     return JSON.parse(raw) as Record<string, CustomFaceOverride>;
@@ -984,7 +985,7 @@ export function saveCustomFaceRegistration(clusterId: string, patch: CustomFaceO
         : prevItem.roomPersonas,
     };
     prev[clusterId] = nextItem;
-    localStorage.setItem(CUSTOM_FACE_REGISTRATIONS_KEY, JSON.stringify(prev));
+    localStorage.setItem(getScopedFaceStorageKey(CUSTOM_FACE_REGISTRATIONS_KEY), JSON.stringify(prev));
   } catch {
     /* ignore */
   }
@@ -997,7 +998,7 @@ export function restoreAllExcludedCustomFaceRegistrations(): void {
     for (const k of Object.keys(prev)) {
       prev[k] = { ...prev[k], excludedAsPasserby: false };
     }
-    localStorage.setItem(CUSTOM_FACE_REGISTRATIONS_KEY, JSON.stringify(prev));
+    localStorage.setItem(getScopedFaceStorageKey(CUSTOM_FACE_REGISTRATIONS_KEY), JSON.stringify(prev));
   } catch {
     /* ignore */
   }

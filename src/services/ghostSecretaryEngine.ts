@@ -12,6 +12,7 @@ import { setGhostiSoundEnabled } from './babyGhostSound';
 import { isAndroidMobileBrowserOrApp, isIosMobileBrowserOrApp } from './ghostiMobileCareBridge';
 import { updateProfile as updateHubProfile } from './merlin-hub-sdk/Auth/auth';
 import { getSessionToken } from './merlin-hub-sdk/CoreLogic/client';
+import { getScopedFaceStorageKey } from './ai/onDeviceFacePassportEngine';
 
 // ─────────────────────────────────────────────────────────────
 // 대본집 타입 & 로딩
@@ -914,11 +915,11 @@ export interface GhostPassportBook {
 }
 
 export function loadGhostPassportBook(): GhostPassportBook {
-  const b = readJson<GhostPassportBook>(GHOST_PASSPORT_KEY, { members: [] });
+  const b = readJson<GhostPassportBook>(getScopedFaceStorageKey(GHOST_PASSPORT_KEY), { members: [] });
   return { self: b.self, members: Array.isArray(b.members) ? b.members : [] };
 }
 export function saveGhostPassportBook(b: GhostPassportBook): void {
-  writeJson(GHOST_PASSPORT_KEY, b);
+  writeJson(getScopedFaceStorageKey(GHOST_PASSPORT_KEY), b);
   try {
     window.dispatchEvent(new CustomEvent('ghosti_ghost_passport_updated', { detail: b }));
   } catch {

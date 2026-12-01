@@ -26,6 +26,10 @@ import {
 } from '../services/pcSingleAccountGuard';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import { hasCompletedOrRunningConnectedInitApp } from '../store/slices/assistantOnboardingSlice';
+import {
+  invalidateOnDeviceFaceClusterMemoryCache,
+  loadCachedOnDeviceFaceClusters,
+} from '../services/ai/onDeviceFacePassportEngine';
 import { storeSharedRefs } from '../store/slices/storeSharedRefs';
 import { zCoreBridge } from '../services/zCoreBridge';
 import {
@@ -473,6 +477,14 @@ const GhostiHubGlobalModals: React.FC = () => {
       bindGhostSecretaryAccountOwner(user.email, cleanHubNick);
 
       if (isAccountTransition) {
+        // [얼굴 인식키 계정별 완전 분리]: A➔B 계정 교대 로그인 시 이전 계정의 얼굴 인식키가 남지 않도록
+        // 메모리 캐시를 즉시 무효화하고 새 계정의 전용 스코프 캐시만 로드합니다.
+        invalidateOnDeviceFaceClusterMemoryCache();
+        const nextAccountFaceCache = loadCachedOnDeviceFaceClusters();
+        useSaySeeStore.setState({
+          faceClusters: nextAccountFaceCache.clusters,
+          latestCorpusYear: nextAccountFaceCache.latestCorpusYear,
+        });
         resetSharedMonsterChatToWelcome();
         // [4귀신 근본 수정] F5 새로고침 시 세션 복원(didTransitionFromGuest) 때마다 'ghosti_jump_to_secretary'를 쏘면
         // DesktopSidebarAndHeader가 현재 탭(업무 공유·귀신검색·사진 공유·내 기기 통합)을 무조건 귀신비서 탭으로 강제 이동시킴.

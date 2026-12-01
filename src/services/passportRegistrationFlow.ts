@@ -25,6 +25,7 @@ import {
 } from './ghostPassportSync';
 import {
   extractSingleFaceFromFileForPassport,
+  getScopedFaceStorageKey,
   isOnDeviceFaceScanRunning,
   runOnDeviceFacePassportScan,
   saveCachedOnDeviceFaceClusters,
@@ -126,7 +127,7 @@ const EMPTY_STATE: PassportRegState = {
 
 export function loadPassportRegState(): PassportRegState {
   try {
-    const raw = localStorage.getItem(PASSPORT_REG_STATE_KEY);
+    const raw = localStorage.getItem(getScopedFaceStorageKey(PASSPORT_REG_STATE_KEY));
     if (!raw) return { ...EMPTY_STATE };
     const parsed = JSON.parse(raw) as Partial<PassportRegState>;
     return {
@@ -174,7 +175,7 @@ export function loadPassportFlowState(): {
 
 export function savePassportRegState(next: PassportRegState): void {
   try {
-    localStorage.setItem(PASSPORT_REG_STATE_KEY, JSON.stringify(next));
+    localStorage.setItem(getScopedFaceStorageKey(PASSPORT_REG_STATE_KEY), JSON.stringify(next));
     window.dispatchEvent(new CustomEvent(PASSPORT_REG_STATE_EVENT, { detail: next }));
   } catch {
     /* ignore */
