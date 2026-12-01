@@ -17,6 +17,7 @@ import {
   type PassportRegMode,
 } from '../services/passportRegistrationFlow';
 import { jumpToGhostSecretary } from './GhostSecretaryFirstGuard';
+import { zCoreBridge } from '../services/zCoreBridge';
 
 interface SilentIndexingStatusBarProps {
   variant?: 'search-bar' | 'lounge-top';
@@ -30,6 +31,7 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
   const [snap, setSnap] = useState<SilentIndexingBrakeSnapshot>(() =>
     silentIndexingBrake.getSnapshot()
   );
+  const [isZCoreConnected, setIsZCoreConnected] = useState<boolean>(() => zCoreBridge.isConnected);
   const [passportChipMode, setPassportChipMode] = useState<PassportRegMode | null>(null);
   useEffect(() => {
     if (variant !== 'search-bar') return;
@@ -57,12 +59,18 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
   } = useSaySeeStore();
 
   useEffect(() => {
-    return silentIndexingBrake.subscribe(setSnap);
+    const unsubBrake = silentIndexingBrake.subscribe(setSnap);
+    const unsubZCore = zCoreBridge.subscribe((connected) => setIsZCoreConnected(connected));
+    return () => {
+      unsubBrake();
+      unsubZCore();
+    };
   }, []);
 
   const isTurbo = snap.speedMode === 'turbo';
   const guard = snap.hardwareGuard;
   const sharedMode = isSharedPhotoLounge(activeLoungeType);
+  const includeLocalDocs = !sharedMode && isZCoreConnected;
 
   const activePhotos = useMemo(() => {
     const sourcePhotos = resolveLoungePhotoCorpus({
@@ -136,11 +144,16 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
             <div className="flex flex-wrap items-center justify-between gap-2 w-full">
               <div className="flex flex-wrap items-center gap-1.5 text-[12px] min-w-0">
                 <span className="font-semibold text-teal-800">
-                  ⏳ 내 사진·문서 속 글자를 읽는 중입니다 ({effectivePct}% ·{' '}
+                  {includeLocalDocs
+                    ? '⏳ 내 사진·동영상·문서를 분석 중입니다'
+                    : '⏳ 내 사진·동영상의 얼굴과 장면을 분석 중입니다'}{' '}
+                  ({effectivePct}% ·{' '}
                   {effectiveDone.toLocaleString('ko-KR')}/{effectiveTotal.toLocaleString('ko-KR')}건)
                 </span>
                 <span className="text-slate-600">
-                  — 읽은 파일부터 먼저 검색됩니다
+                  {includeLocalDocs
+                    ? '— 분석된 파일부터 먼저 검색됩니다'
+                    : '— 분석된 사진부터 바로 찾을 수 있습니다'}
                 </span>
                 {guard.thermalOrBatteryPaused && guard.pauseReason && (
                   <span className="text-amber-700 font-medium">
@@ -217,7 +230,9 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
 
           <span className="text-slate-300">·</span>
           <span className="text-slate-600">
-            전체 {totalReadyCount.toLocaleString('ko-KR')}개 (사진 {gallerySceneCount.toLocaleString('ko-KR')} · 동영상 {totalVideoCount.toLocaleString('ko-KR')} · 문서 {totalIndexedDocs.toLocaleString('ko-KR')})
+            {includeLocalDocs
+              ? `전체 ${totalReadyCount.toLocaleString('ko-KR')}개 (사진 ${gallerySceneCount.toLocaleString('ko-KR')} · 동영상 ${totalVideoCount.toLocaleString('ko-KR')} · 문서 ${totalIndexedDocs.toLocaleString('ko-KR')})`
+              : `전체 ${totalReadyCount.toLocaleString('ko-KR')}개 (사진 ${gallerySceneCount.toLocaleString('ko-KR')} · 동영상 ${totalVideoCount.toLocaleString('ko-KR')})`}
           </span>
 
           <span className="text-slate-300">·</span>
