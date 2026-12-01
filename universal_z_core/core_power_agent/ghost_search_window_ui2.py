@@ -1445,15 +1445,17 @@ def build_ui2_search_window(
                 pass
             cm.geometry(f"{mw}x{mh}+{mx}+{my}")
             cm.deiconify()
+            cm.attributes("-topmost", True)
+            cm.lift()
             _apply_modern_rounded_chrome(cm, mw, mh, radius=10)
-            cm.bind("<FocusOut>", lambda _e: _close_context_menu())
             cm.bind("<Escape>", lambda _e: _close_context_menu())
-            cm.focus_force()
+            # [우클릭 메뉴 즉사 방지]: overrideredirect(True) 팝업은 FocusOut이 생성 직후 오발화하므로
+            # FocusOut 즉사 바인딩을 제거하고, 본창 클릭/항목 클릭/Esc로만 깔끔하게 닫습니다.
         except Exception:
             _close_context_menu()
         return "break"
 
-    for _rw in (outer, hdr, ic_lbl, title_badge, search_box):
+    for _rw in (outer, hdr, ic_lbl, title_badge, search_box, s_entry):
         _rw.bind("<Button-3>", lambda e: _show_context_menu(e, None))
         _rw.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
 
@@ -1692,9 +1694,12 @@ def build_ui2_search_window(
             recent_q_chips.append(chip)
 
 
-    # 3단 결과 영역
+    # 3단 결과 영역 (빈 영역 우클릭도 메뉴 오픈 + 좌클릭 시 열린 메뉴 닫기)
     body_frame = tk.Frame(outer, bg="#0D1424")
     body_frame.pack(fill="both", expand=True)
+    for _bf_w in (fbar, body_frame):
+        _bf_w.bind("<Button-3>", lambda e: _show_context_menu(e, None))
+        _bf_w.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
 
     def _resize_for_stage(activate: bool = True) -> None:
         st_now = st_state["stage"]
@@ -1828,18 +1833,10 @@ def build_ui2_search_window(
             st_state["pref_large_w"] = nw
             st_state["pref_large_h"] = nh
             st_state["user_pos"] = (nx, ny)
-            # B1-Motion 내부에서는 update_idletasks/SetWindowRgn 절대 호출 금지 (재진입 프리징 0%)
-            hwnd_rsz = int(_rsz_state.get("hwnd") or 0)
-            if sys.platform == "win32" and hwnd_rsz > 0:
-                try:
-                    u32_s = ctypes.windll.user32
-                    u32_s.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
-                    u32_s.SetWindowPos.restype = wintypes.BOOL
-                    u32_s.SetWindowPos(wintypes.HWND(hwnd_rsz), wintypes.HWND(-1), nx, ny, nw, nh, 0x0010 | 0x0040)
-                except Exception:
-                    win.geometry(f"{nw}x{nh}+{nx}+{ny}")
-            else:
-                win.geometry(f"{nw}x{nh}+{nx}+{ny}")
+            # [리사이즈 울림(드드드득) 0% 근본 처치]:
+            # Win32 SetWindowPos를 직접 호출하면 Tkinter geometry manager와 서로 크기를 되돌리려 싸우며 심하게 떨립니다.
+            # Tkinter 네이티브 win.geometry() 단일 호출로 통일하여 울림·떨림 0%를 보장합니다.
+            win.geometry(f"{nw}x{nh}+{nx}+{ny}")
             if isinstance(win_rect_ref, list) and win_rect_ref:
                 win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
         except Exception:
@@ -1862,13 +1859,13 @@ def build_ui2_search_window(
         return "break"
 
     # 8방향 탐색기형 자유 리사이즈 핸들 (4변: n/s/w/e + 4모서리 대각선: nw/ne/sw/se)
-    rsz_top = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
-    rsz_bottom = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
-    rsz_left = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
-    rsz_right = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
-    rsz_nw = tk.Frame(win, bg="#0D1424", width=12, height=12, cursor="size_nw_se")
-    rsz_ne = tk.Frame(win, bg="#0D1424", width=10, height=10, cursor="size_ne_sw")
-    rsz_sw = tk.Frame(win, bg="#0D1424", width=14, height=14, cursor="size_ne_sw")
+    rsz_top = tk.Frame(win, bg="#0D1424", height=4, cursor="size_ns")
+    rsz_bottom = tk.Frame(win, bg="#0D1424", height=5, cursor="size_ns")
+    rsz_left = tk.Frame(win, bg="#0D1424", width=5, cursor="size_we")
+    rsz_right = tk.Frame(win, bg="#0D1424", width=5, cursor="size_we")
+    rsz_nw = tk.Frame(win, bg="#0D1424", width=10, height=10, cursor="size_nw_se")
+    rsz_ne = tk.Frame(win, bg="#0D1424", width=8, height=8, cursor="size_ne_sw")
+    rsz_sw = tk.Frame(win, bg="#0D1424", width=12, height=12, cursor="size_ne_sw")
     rsz_grip = tk.Canvas(win, width=16, height=16, bg="#0D1424", highlightthickness=0, cursor="size_nw_se")
     rsz_grip.create_line(5, 14, 14, 5, fill="#475569", width=1.5)
     rsz_grip.create_line(9, 14, 14, 9, fill="#64748B", width=1.5)
@@ -1909,6 +1906,7 @@ def build_ui2_search_window(
         try:
             if current_win[0] is not win or not win.winfo_exists():
                 return
+            _close_context_menu()
             is_hovered[0] = True
             was_mouse_down[0] = True
             opened_at[0] = time.time()
@@ -1917,26 +1915,13 @@ def build_ui2_search_window(
             wx = int(win.winfo_x())
             wy = int(win.winfo_y())
             ww = max(120, int(win.winfo_width() or 520))
-            wh = max(80, int(win.winfo_height() or 330))
-            hwnd_d = 0
-            if sys.platform == "win32":
-                try:
-                    u32_d = ctypes.windll.user32
-                    wid_d = win.winfo_id()
-                    hwnd_d = int(u32_d.GetParent(wid_d) or wid_d) if wid_d else 0
-                    if hwnd_d and u32_d.IsWindow(hwnd_d):
-                        rc_d = wintypes.RECT()
-                        if u32_d.GetWindowRect(hwnd_d, ctypes.byref(rc_d)) and rc_d.right > rc_d.left and rc_d.bottom > rc_d.top:
-                            wx, wy = int(rc_d.left), int(rc_d.top)
-                            ww, wh = int(rc_d.right - rc_d.left), int(rc_d.bottom - rc_d.top)
-                except Exception:
-                    hwnd_d = 0
+            wh = max(60, int(win.winfo_height() or 330))
             _drag_state["active"] = True
             _drag_state["dx"] = int(event.x_root) - wx
             _drag_state["dy"] = int(event.y_root) - wy
             _drag_state["w"] = ww
             _drag_state["h"] = wh
-            _drag_state["hwnd"] = hwnd_d
+            _drag_state["hwnd"] = _get_top_hwnd_safe(win)
         except Exception:
             pass
 
@@ -1965,16 +1950,8 @@ def build_ui2_search_window(
                 except Exception:
                     pass
             st_state["user_pos"] = (nx, ny)
-            hwnd_d = int(_drag_state.get("hwnd") or 0)
-            if sys.platform == "win32" and hwnd_d:
-                try:
-                    u32_m = ctypes.windll.user32
-                    # HWND_TOPMOST(-1), SWP_NOSIZE(0x0001) | SWP_NOACTIVATE(0x0010) | SWP_SHOWWINDOW(0x0040)
-                    u32_m.SetWindowPos(hwnd_d, -1, nx, ny, 0, 0, 0x0001 | 0x0010 | 0x0040)
-                except Exception:
-                    win.geometry(f"+{nx:+d}+{ny:+d}")
-            else:
-                win.geometry(f"+{nx:+d}+{ny:+d}")
+            # 확대 후 이동 불가·떨림 방지: Tkinter 네이티브 geometry 단일 이동
+            win.geometry(f"+{nx:+d}+{ny:+d}")
             if isinstance(win_rect_ref, list) and win_rect_ref:
                 win_rect_ref[0] = (nx, ny, nx + ww, ny + wh)
         except Exception:
