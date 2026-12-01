@@ -2331,57 +2331,58 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       />
 
       {/* 상단 헤더 */}
-      <div className="relative z-10 px-4 pt-3.5 pb-3 bg-white/[0.03] backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {/* 밤하늘에 빛나는 둥둥 애기귀신 아바타 */}
-          <div className="relative shrink-0">
-            <div
-              aria-hidden="true"
-              className="ghosti-halo-pulse absolute -inset-1.5 rounded-full blur-md"
-              style={{
-                background: 'radial-gradient(circle, rgba(45,212,191,0.62) 0%, transparent 72%)',
-              }}
-            />
-            <div
-              className={`${
-                busy ? 'ghosti-avatar-thinking' : 'ghosti-avatar-float'
-              } relative w-10 h-10 rounded-2xl bg-slate-900/90 border border-teal-400/45 shadow-[0_0_18px_rgba(45,212,191,0.3)] flex items-center justify-center overflow-hidden`}
-            >
-              <img
-                src={GHOST_SECRETARY_AVATAR_SRC}
-                alt=""
+      <div className="relative z-10 px-4 pt-3.5 pb-3 bg-white/[0.03] backdrop-blur-md border-b border-white/10 flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {/* 밤하늘에 빛나는 둥둥 애기귀신 아바타 */}
+            <div className="relative shrink-0">
+              <div
                 aria-hidden="true"
-                className="w-8 h-8 object-contain drop-shadow-[0_0_8px_rgba(94,234,212,0.6)]"
+                className="ghosti-halo-pulse absolute -inset-1.5 rounded-full blur-md"
+                style={{
+                  background: 'radial-gradient(circle, rgba(45,212,191,0.62) 0%, transparent 72%)',
+                }}
               />
+              <div
+                className={`${
+                  busy ? 'ghosti-avatar-thinking' : 'ghosti-avatar-float'
+                } relative w-10 h-10 rounded-2xl bg-slate-900/90 border border-teal-400/45 shadow-[0_0_18px_rgba(45,212,191,0.3)] flex items-center justify-center overflow-hidden`}
+              >
+                <img
+                  src={GHOST_SECRETARY_AVATAR_SRC}
+                  alt=""
+                  aria-hidden="true"
+                  className="w-8 h-8 object-contain drop-shadow-[0_0_8px_rgba(94,234,212,0.6)]"
+                />
+              </div>
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-teal-400 ring-2 ring-slate-900 shadow-[0_0_8px_#2dd4bf]" />
             </div>
-            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-teal-400 ring-2 ring-slate-900 shadow-[0_0_8px_#2dd4bf]" />
-          </div>
-          <div className="flex flex-col min-w-0">
             <span className="text-[14.5px] font-extrabold text-white tracking-tight whitespace-nowrap">
               귀신비서 Ghosti
             </span>
-            {!isMobileOrStore && (
-              <span className="text-[11.5px] font-medium text-teal-200/85 truncate leading-snug mt-0.5">
-                {careScheduleSummary}
-              </span>
-            )}
           </div>
+          {isMobileOrStore && (
+            <div className="flex items-center justify-end gap-1.5 shrink-0">
+              <VoiceActorControlPill compact />
+            </div>
+          )}
         </div>
-        <div className="flex items-center justify-end gap-1.5 shrink-0">
-          {isMobileOrStore ? (
-            <VoiceActorControlPill compact />
-          ) : (
+        {!isMobileOrStore && (
+          <div className="flex items-center justify-end gap-1 min-w-0">
+            <span className="text-[11.5px] font-medium text-teal-200/85 truncate leading-snug text-right">
+              {careScheduleSummary}
+            </span>
             <button
               type="button"
               onClick={openCareSettingsModal}
-              title="정기 손보기 주기·날짜 설정"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-teal-400/30 bg-white/10 hover:bg-teal-400/20 text-teal-200 text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap"
+              title="정기 손보기 일정 설정"
+              aria-label="정기 손보기 일정 설정"
+              className="inline-flex items-center justify-center w-5 h-5 rounded-full text-teal-200/80 hover:text-teal-200 hover:bg-white/10 transition cursor-pointer shrink-0"
             >
-              <Settings className="w-3.5 h-3.5 shrink-0" />
-              <span>설정</span>
+              <Settings className="w-3.5 h-3.5" />
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* 정기 손보기 설정 작은 팝업 모달 */}
