@@ -1845,7 +1845,7 @@ def build_ui2_search_window(
         cur_q_chk = _get_live_entry_query().strip()
         return (
             (not cur_q_chk)
-            and (not init_selected_fp)
+            and (not pinned_sel_file)
             and (st_state["mode"] == "compact")
             and (st_state["filter"] == "all")
             and (st_state.get("manual_stage") is None)
