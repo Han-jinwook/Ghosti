@@ -36,10 +36,11 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
     version: zCoreBridge.version,
     isTesterMachine: zCoreBridge.isTesterManualUpdateMachine,
     stagedVersion: zCoreBridge.stagedUpdateVersion,
+    supportsPrestaging: zCoreBridge.supportsPrestaging,
     latestVersion: getEffectiveLatestZCoreVersion(),
   }));
   const [isUpdating, setIsUpdating] = useState(false);
-  const [updateStatusLabel, setUpdateStatusLabel] = useState('업데이트 중...');
+  const [updateStatusLabel, setUpdateStatusLabel] = useState('1초 교체 중...');
 
   useEffect(() => {
     const syncSnap = () => {
@@ -48,6 +49,7 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
         version: zCoreBridge.version,
         isTesterMachine: zCoreBridge.isTesterManualUpdateMachine,
         stagedVersion: zCoreBridge.stagedUpdateVersion,
+        supportsPrestaging: zCoreBridge.supportsPrestaging,
         latestVersion: getEffectiveLatestZCoreVersion(),
       });
     };
@@ -57,7 +59,7 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
   }, []);
 
   const isEligibleAudience = useMemo(() => {
-    // 멀린님 확정: 수동 엔진 업데이트 버튼은 2·4호컴(isTesterMachine) 또는 ?dev=true 에서만 노출
+    // 멀린님 확정: 수동 엔진 업데이트 버튼은 1~5호컴(isTesterMachine) 또는 ?dev=true 에서만 노출
     if (snap.isTesterMachine) return true;
     if (typeof window !== 'undefined') {
       try {
@@ -71,7 +73,18 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
     return false;
   }, [snap.isTesterMachine]);
 
-  if (!isEligibleAudience || !snap.connected || !isZCoreOutdated(snap.version)) {
+  const isPreStaged = Boolean(
+    snap.stagedVersion && !isZCoreOutdated(snap.stagedVersion)
+  );
+
+  // [멀린님 확정 UX]: 백그라운드 사전 다운로드·검증이 완료(stagedUpdateVersion 준비)된 상태에서만
+  // 버튼을 띄워 클릭 즉시 1~2초 교체되도록 합니다. (미준비 상태에서 눌러 10초 다운로드 기다리는 현상 원천 차단!)
+  if (
+    !isEligibleAudience ||
+    !snap.connected ||
+    !isZCoreOutdated(snap.version) ||
+    (snap.supportsPrestaging && !isPreStaged)
+  ) {
     return null;
   }
 
@@ -97,10 +110,6 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
     }
   };
 
-  const isPreStaged = Boolean(
-    snap.stagedVersion && !isZCoreOutdated(snap.stagedVersion)
-  );
-
   return (
     <button
       type="button"
@@ -108,7 +117,7 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
       onClick={() => void handleManualUpdateClick()}
       title={
         isPreStaged
-          ? `현재 v${snap.version || '?'} → v${snap.latestVersion} (사전 다운로드 완료 · 클릭 시 1~2초 즉시 교체)`
+          ? `현재 v${snap.version || '?'} → v${snap.stagedVersion || snap.latestVersion} (사전 다운로드 완료 · 클릭 시 1~2초 즉시 교체)`
           : `현재 v${snap.version || '?'} → 최신 v${snap.latestVersion} 수동 업데이트`
       }
       className={`px-2.5 py-1 rounded-lg text-[12px] font-bold whitespace-nowrap transition-all shrink-0 inline-flex items-center gap-1.5 border shadow-xs ${
@@ -119,7 +128,7 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
     >
       <span className={isUpdating ? 'inline-block animate-spin' : ''}>🔄</span>
       <span>
-        {isUpdating ? updateStatusLabel : `엔진 업데이트 v${snap.latestVersion}`}
+        {isUpdating ? updateStatusLabel : `엔진 업데이트 v${snap.stagedVersion || snap.latestVersion}`}
       </span>
     </button>
   );

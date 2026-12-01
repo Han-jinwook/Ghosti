@@ -121,6 +121,7 @@ class ZCoreBridgeManager {
   public version: string | null = null;
   public isTesterManualUpdateMachine: boolean = false;
   public stagedUpdateVersion: string | null = null;
+  public supportsPrestaging: boolean = false;
   public photoDir: string | null = null;
   public photoCount: number = 0;
   private listeners: Set<(connected: boolean) => void> = new Set();
@@ -312,6 +313,7 @@ class ZCoreBridgeManager {
     const deadline = startedAt + 180 * 1000;
     let sawInProgress = false;
     let retriedAfterPrestage = false;
+    let idleNoProgressCount = 0;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 800));
       try {
@@ -348,19 +350,31 @@ class ZCoreBridgeManager {
           }
           if (hData?.selfUpdateInProgress) {
             sawInProgress = true;
+            idleNoProgressCount = 0;
             onStatus?.('다운로드·검증 중...');
           } else if (
             !retriedAfterPrestage &&
-            (sawInProgress || Boolean(hData?.stagedUpdateVersion) || Date.now() - startedAt > 12_000)
+            (sawInProgress || Boolean(hData?.stagedUpdateVersion))
           ) {
-            // 구버전 데몬에서 사전 다운로드만 끝나고 멈춘 경우 즉시 1회 수동 교체 재발사
+            // 사전 다운로드가 막 끝난 경우 즉시 1회 수동 교체 재발사
             retriedAfterPrestage = true;
+            idleNoProgressCount = 0;
             onStatus?.('1초 교체 중...');
             await fireSelfUpdatePost().catch(() => {});
+          } else if (hData?.selfUpdateInProgress === false && !hData?.stagedUpdateVersion) {
+            // 신버전 데몬에서 다운로드/검증이 중단되어 더 이상 진행 중이 아닌 경우 무한 로딩 방지 (8초 내 탈출)
+            idleNoProgressCount += 1;
+            if (idleNoProgressCount >= 10) {
+              return { ok: false, error: 'UPDATE_ABORTED_OR_FAILED' };
+            }
+          } else if (hData?.selfUpdateInProgress === undefined && Date.now() - startedAt > 20_000) {
+            // 구버전 데몬(v2.15.59 이하, SSL 오류 등)에서 20초 이상 변화 없으면 무한 로딩 탈출
+            return { ok: false, error: 'LEGACY_DAEMON_UPDATE_FAILED' };
           }
         }
       } catch {
         /* 핸드오버 1초간 소켓 전환 중일 수 있음 - 계속 폴링 */
+        idleNoProgressCount = 0;
         onStatus?.('엔진 재시작 중...');
       }
     }
@@ -392,16 +406,20 @@ class ZCoreBridgeManager {
       const prevVersion = this.version;
       const prevTesterFlag = this.isTesterManualUpdateMachine;
       const prevStaged = this.stagedUpdateVersion;
+      const prevSupportsPrestaging = this.supportsPrestaging;
       this.isConnected = true;
       this.version = data.version !== undefined ? (data.version || null) : (this.version ?? null);
       if (data.isTesterManualUpdateMachine !== undefined) {
         this.isTesterManualUpdateMachine = Boolean(data.isTesterManualUpdateMachine);
       }
       if (data.stagedUpdateVersion !== undefined) {
+        this.supportsPrestaging = true;
         this.stagedUpdateVersion =
           typeof data.stagedUpdateVersion === 'string' && data.stagedUpdateVersion.trim()
             ? data.stagedUpdateVersion.trim()
             : null;
+      } else {
+        this.supportsPrestaging = false;
       }
       try {
         sessionStorage.setItem('ghosti_one_stop_agreed', '1');
@@ -427,7 +445,8 @@ class ZCoreBridgeManager {
       } else if (
         prevVersion !== this.version ||
         prevTesterFlag !== this.isTesterManualUpdateMachine ||
-        prevStaged !== this.stagedUpdateVersion
+        prevStaged !== this.stagedUpdateVersion ||
+        prevSupportsPrestaging !== this.supportsPrestaging
       ) {
         this.notify();
       }

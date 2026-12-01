@@ -1,6 +1,6 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 15:12 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:54 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -9,11 +9,7 @@
   - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `425f9ffd-81fb` (`라벨링 Ctrl+Z 되돌리기 · 체험 만료 기능별 성적표 검증` — 성적표 미노출 원천 수정 및 노출 위치·테스트 동선 안내) 완료**
-   - **원인**: ① `GhostLabelerActionButton.tsx`(`vault_photo`·`gallery_photo`) 및 `GhostPhotoOcrTeleportModal.tsx`(`zCoreBridge.isConnected` 분기)에서 `recordProFeatureUsage` 호출이 누락되어 PC 실사용 시 사용 횟수가 `0`으로 유지됨, ② `proFeatureGate.ts` `evaluateProFeatureGate`가 로그인 계정의 `deviceEntitlement.trialExpired`를 확인하지 않아 동일 PC의 로컬 기기 원장 잔여일로 우회됨, ③ `[🏷️ 귀신라벨링]` 만료 클릭 시 토스트만 뜨고 성적표 모달이 열리지 않으며 `[OCR]` 만료 화면도 항목별 표 형태가 아니었음.
-   - **해결**: ① 전 라벨러 변종·Z-코어 연결 OCR 및 이번 세션 OS `Ctrl+0` 실행 증분(`syncProFeatureUsageWithZCore`)까지 `recordProFeatureUsage` 누락 없이 기록(미사용 기능은 정확히 `0`회 유지·숨김), ② `ent?.trialExpired` 계정 시 즉시 `'expired'` 판정 및 `ExpiredTrialScorecardBox` / `ExpiredTrialScorecardModal`을 통해 `[OCR]` 클릭 시·`[🏷️ 귀신라벨링]` 클릭 시·`요금제 안내`(`PricingModal.tsx`) 상단 3곳 모두에서 `📊 무료체험 종료 · 나의 절약 성적표`(1회 이상 사용한 기능의 횟수·절약 시간만 표시, 안 써 본 기능 숨김) 즉시 노출, ③ 노션 카드에 정확한 확인 위치·순서 안내 반영.
-
-2. **노션 카드 `429f9ffd-806a` 2차 재테스트 (`'안경'·'안경 쓴 사진' 검색 시 맨얼굴 오탐 노출 및 다수 안경 사진 중 1장만 뜨는 오류`) 5중 근본 해결**
+1. **노션 카드 `429f9ffd-806a` 2차 재테스트 (`'안경'·'안경 쓴 사진' 검색 시 맨얼굴 오탐 노출 및 다수 안경 사진 중 1장만 뜨는 오류`) 5중 근본 해결**
    - **원인**: ① `embeddingAiWorker.ts`의 `MODEL_ID`가 `'onnx-community/gemma-4-E2B-it-ONNX'`(생성형 LLM, `sentence_embedding` 미출력)로 오기재되어 워커 경유 텍스트·비전 임베딩이 빈 배열/예외를 반환, ② `getContrastiveEyewearAnchorVecs`가 `'안경이나 선글라스를 쓰지 않은... without glasses'`를 `encodeMultimodalSearchQueryVecs`로 인코딩해 부정어 역오염 및 `'안경'` 확장어 자기주입 발생 + 단문 `'안경'` 길이 편향으로 맨얼굴 초상화가 대조 게이트를 통과, ③ `executeTextSearch`에서 대조 `continue` 필터링 이후 생존자만으로 `medVisionSim`을 계산해 다수 안경 사진 중 2·3번째 중거리/2인 사진을 스스로 절단하고 콜드 스타트 시 대조 앵커 타임아웃(`700ms`)이 조기 만료됨, ④ 무캡션 로컬 사진의 간판·화면 `OCR:` 텍스트 내 `'안경'` 단어가 시각 착용물 검색에 어휘 오탐 유발.
    - **해결**: ① `embeddingAiWorker.ts` `MODEL_ID`를 `'onnx-community/embeddinggemma-2-ONNX'` SSOT로 바로잡고 `image_token_id`·비어있지 않은 `sentence_embedding` 검증 보강, ② `aiSharedRuntime.ts`에 `encodeDirectAnchorPrompts` 및 실측 보정된 9종 무부정어·대칭 길이 프로브(`getContrastiveEyewearProbePack`: `eyeglasses`·`sunglasses`·`bareFace`·`otherNonEyewear`) 탑재, ③ `aiPhotoFaceEngine.ts`에서 전체 무캡션 코퍼스 기준 분포(`allCorpusVisionEvals`·`corpusMedVisionSim`) 분리 계산 + `verifiedEyewearAdmitThreshold` 및 콜드 타임아웃(`vecTimeoutMs`) 일원화로 클로즈업·반신·2인·중거리 안경 사진 전량 검출 및 맨얼굴·선글라스 오탐 `0건` 달성, ④ `aiPhotoFaceEngine.ts`·`searchSlice.ts`에서 시각 안경/선글라스 일반 검색 시 로컬 `OCR:` 문자열 어휘 오탐 차단.
 
