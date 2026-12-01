@@ -717,7 +717,7 @@ export async function fetchRealtimePcContextForLlm(): Promise<CachedPcContext> {
   if (!specRes.ok && !osRes.ok) {
     return {
       fetchedAt: Date.now(),
-      summaryText: '내 PC 엔진을 켜 주시면 실시간 사양과 폴더 상태까지 함께 점검해 드려요.',
+      summaryText: '현재 내 PC 엔진(Z-코어)은 꺼져 있습니다. (일상 대화나 일반 질문은 엔진 없이도 바로 답변 가능)',
     };
   }
 
@@ -6195,9 +6195,8 @@ export async function processUnifiedMonsterChatQuery(params: {
   const hasDateFileSearchIntent =
     Boolean(earlyTemporalFilter) &&
     (earlySearchIntent.isSimpleSearchIntent ||
-      analyzedEarlySearch.targetTokens.length > 0 ||
       analyzedEarlySearch.fileExtScope.length > 0 ||
-      /(?:파일|문서|서류|내역|자료|사진|이미지|영상|동영상|엑셀|피디에프|pdf|xlsx|xls|docx|hwp|txt|csv|계약|견적|영수증|명세|송장|다운로드|바탕\s*화면|저장|받은|작성|생성|만든|올린|찍은|찾아|보여|검색|있어|있나|꺼|거|것|자)/i.test(
+      /(?:파일|문서|서류|내역|자료|사진|이미지|영상|동영상|엑셀|피디에프|pdf|xlsx|xls|docx|hwp|txt|csv|계약|견적|영수증|명세|송장|다운로드|바탕\s*화면|저장|받은|작성|생성|만든|올린|찍은|찾아|보여|검색|꺼|거|것)/i.test(
         clean
       ) ||
       /^(?:\d{6}|\d{8})$/.test(clean));

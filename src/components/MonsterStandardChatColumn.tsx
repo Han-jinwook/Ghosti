@@ -1719,10 +1719,25 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
             /* ignore */
           }
           const isBootOrStartupDiagOffline = /부팅|켜\s*둔|경과\s*시간|시작\s*프로그램/i.test(raw);
+          const isAdOrSecurityOffline = /광고|팝업|백신|보안|알약|v3|노턴|멀웨어/i.test(raw);
+          const isStorageOrOldAppOffline = /용량|묵은\s*앱|안\s*쓰는\s*앱|임시\s*캐시|임시\s*파일|큰\s*파일/i.test(raw);
+          const isDesktopCleanOffline = /바탕\s*화면|정돈/i.test(raw);
+          const isPhotoCleanOffline = /사진|중복|흔들린/i.test(raw);
+          const isRestoreOffline = /복원|되돌|지웠던|타임머신/i.test(raw);
           const riteText = isImpatientIntent(raw)
             ? `${nickLabel}, 실제 내 사진·문서를 찾으시려면 먼저 **내 컴퓨터 연결**을 켜주셔야 합니다.\n연결 즉시 내 파일을 읽어들여 검색할 수 있도록 연결 안내 창을 열어드렸습니다.`
             : isBootOrStartupDiagOffline
             ? `${nickLabel}, 시작프로그램 목록 점검과 자동실행 정리는 내 PC 1대에서 무료로 이용할 수 있습니다.\n윈도우 가동 시간과 시작프로그램 목록을 확인하려면 **내 컴퓨터 연결**을 켜주시면 됩니다. 연결 즉시 목록부터 먼저 보여드릴게요.`
+            : isAdOrSecurityOffline
+            ? `${nickLabel}, 연결하셔도 임의로 백신이나 프로그램을 지우지 않습니다.\n**내 컴퓨터 연결**을 켜주시면 중복 백신과 광고·상주 앱을 분석해 목록부터 먼저 보여드리겠습니다.`
+            : isStorageOrOldAppOffline
+            ? `${nickLabel}, 연결하셔도 임의로 파일이나 앱을 삭제하지 않습니다.\n**내 컴퓨터 연결**을 켜주시면 임시캐시와 묵은 앱·큰 파일 목록을 분석해 확보 가능 용량부터 보여드리겠습니다.`
+            : isDesktopCleanOffline
+            ? `${nickLabel}, 연결하셔도 임의로 바탕화면 파일을 지우지 않습니다.\n**내 컴퓨터 연결**을 켜주시면 바탕화면의 설치파일·임시파일 정돈 후보를 먼저 보여드리겠습니다.`
+            : isPhotoCleanOffline
+            ? `${nickLabel}, 중복·흔들린 사진 정리는 원본을 임의로 삭제하지 않고 후보만 먼저 추려드립니다.\n**내 컴퓨터 연결**을 켜주시거나 왼쪽 **[사진 정리]** 탭에서 폴더를 선택해 주세요.`
+            : isRestoreOffline
+            ? `${nickLabel}, 지웠거나 정리한 항목은 언제든 되돌릴 수 있습니다.\n상단 **[복원 기록]** 또는 **내 컴퓨터 연결**을 켜시면 최근 정리 내역을 바로 확인해 복원하실 수 있습니다.`
             : `${nickLabel}, 연결하셔도 임의로 프로그램을 지우거나 설정을 바꾸지 않습니다.\n**내 컴퓨터 연결**을 켜주시면 속도 저하 원인을 분석해 목록부터 먼저 보여드리겠습니다.`;
 
           setSharedMonsterMessages((prev) => [
