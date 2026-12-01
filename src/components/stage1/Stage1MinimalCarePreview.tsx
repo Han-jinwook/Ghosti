@@ -36,6 +36,7 @@ import {
 } from '../../services/ghostiMobileCareBridge';
 import { MonsterStandardChatColumn } from '../MonsterStandardChatColumn';
 import { MonsterInteractiveCardView } from '../MonsterInteractiveCards';
+import { SilentIndexingStatusBar } from '../SilentIndexingStatusBar';
 import { PassportRegistrationPanel } from '../PassportRegistrationPanel';
 import { GhostSecretaryFirstGuard } from '../GhostSecretaryFirstGuard';
 import { openRealGhostSearchWindowViaDaemon } from '../ghostDojo/GhostSearchTrainingPage';
@@ -1440,6 +1441,8 @@ export const Stage1MinimalCarePreview: React.FC = () => {
               </div>
             )}
           </section>
+
+          <SilentIndexingStatusBar variant="search-bar" />
 
           {activeSubTab === 'face_keys' && (
             <SecretarySubPanelErrorBoundary>
