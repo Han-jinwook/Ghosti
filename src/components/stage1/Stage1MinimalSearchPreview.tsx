@@ -25,6 +25,7 @@ import {
   pushRecentSearch,
 } from '../../services/recentSearchHistory';
 import {
+  handleLocalPhotoImgError,
   requestConnectMyComputer,
   zCoreBridge,
 } from '../../services/zCoreBridge';
@@ -476,6 +477,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
     openLocalFolder,
     isStoreAppMode,
     setSelectedPhoto,
+    pruneUnreachableLocalPhoto,
     setSelectedVideoModal,
     setSelectedDocModal,
     toggleBookmark,
@@ -1631,21 +1633,18 @@ export const Stage1MinimalSearchPreview: React.FC<{
                       >
                         <div className="flex items-center gap-2.5">
                           <img
-                            crossOrigin={vp.thumbUrl?.startsWith('http://127.0.0.1') ? 'anonymous' : undefined}
+                            crossOrigin={
+                              vp.thumbUrl?.startsWith('http://127.0.0.1') &&
+                              !vp.thumbUrl?.includes('/__work/download')
+                                ? 'anonymous'
+                                : undefined
+                            }
                             src={vp.thumbUrl}
                             alt={vp.name}
                             loading="lazy"
-                            onError={(e) => {
-                              const imgEl = e.currentTarget;
-                              if (!imgEl.dataset.retried && vp.fullUrl && imgEl.src !== vp.fullUrl) {
-                                imgEl.dataset.retried = '1';
-                                imgEl.src = vp.fullUrl;
-                              } else if (imgEl.dataset.retried === '1' && vp.thumbUrl) {
-                                imgEl.dataset.retried = '2';
-                                const sep = vp.thumbUrl.includes('?') ? '&' : '?';
-                                imgEl.src = `${vp.thumbUrl}${sep}r=${Date.now()}`;
-                              }
-                            }}
+                            onError={(e) =>
+                              handleLocalPhotoImgError(e.currentTarget, vp, pruneUnreachableLocalPhoto)
+                            }
                             className="w-14 h-14 rounded-lg object-cover bg-slate-100 border border-slate-200 shrink-0"
                           />
                           <div className="min-w-0 flex-1">
@@ -1806,23 +1805,24 @@ export const Stage1MinimalSearchPreview: React.FC<{
                           } w-full overflow-hidden bg-zinc-950`}
                         >
                           <img
-                            crossOrigin={item.photo.thumbUrl?.startsWith('http://127.0.0.1') ? 'anonymous' : undefined}
+                            crossOrigin={
+                              item.photo.thumbUrl?.startsWith('http://127.0.0.1') &&
+                              !item.photo.thumbUrl?.includes('/__work/download')
+                                ? 'anonymous'
+                                : undefined
+                            }
                             src={item.photo.thumbUrl}
                             alt={item.photo.name}
                             loading={gIdx < 16 ? 'eager' : 'lazy'}
                             fetchPriority={gIdx < 8 ? 'high' : 'auto'}
                             decoding="async"
-                            onError={(e) => {
-                              const imgEl = e.currentTarget;
-                              if (!imgEl.dataset.retried && item.photo.fullUrl && imgEl.src !== item.photo.fullUrl) {
-                                imgEl.dataset.retried = '1';
-                                imgEl.src = item.photo.fullUrl;
-                              } else if (imgEl.dataset.retried === '1' && item.photo.thumbUrl) {
-                                imgEl.dataset.retried = '2';
-                                const sep = item.photo.thumbUrl.includes('?') ? '&' : '?';
-                                imgEl.src = `${item.photo.thumbUrl}${sep}r=${Date.now()}`;
-                              }
-                            }}
+                            onError={(e) =>
+                              handleLocalPhotoImgError(
+                                e.currentTarget,
+                                item.photo,
+                                pruneUnreachableLocalPhoto
+                              )
+                            }
                             className="w-full h-full object-cover"
                           />
 

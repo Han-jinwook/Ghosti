@@ -1,6 +1,6 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 12:48 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 13:01 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -9,7 +9,11 @@
   - **모바일 양대 스토어**: **`v1.0.132 (132)`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-80bd` (`귀신검색창 검색어 입력 후 1% 로딩 고착 오류` — `"공 사진"`) 3중 근본 해결**
+1. **노션 카드 `429f9ffd-ed4c` 2차 재테스트 (`연사·연관 스트립 내 S: 드라이브 이미지 403 깨짐 및 미존재 유령 사진 잔존`) 근본 해결**
+   - **원인**: ① `S:\` 가상드라이브(`AppData\Local\Merlin\업무공유폴더_S` 마운트)의 사진(`캡처.JPG`, `캡처2.JPG`, `캡처3.JPG`)이 `/__photos/file` 호출 시 `resolve()` 경로의 `\appdata\local\` 가드에 걸려 403 반환, ② 디스크에서 삭제·이동된 과거 캐시 항목이나 미고정 클라우드 0바이트 플레이스홀더가 모든 URL 재시도 실패 후에도 연사 비교(`#1`)·하단 연관 스트립·검색 목록에 검은 깨진 박스로 잔존.
+   - **해결**: ① `zCoreBridge.ts`에 `extractWorkSDriveRelPath`·`resolveWorkSDriveDownloadUrl`·`handleLocalPhotoImgError` SSOT를 구축해 `S:\` 사진을 `/__work/download?relPath=...&inline=1` 직통 서빙으로 연결(`aiPhotoFaceEngine.ts`, `PhotoDetailModal.tsx`, `Stage1MinimalSearchPreview.tsx`), ② `searchSlice.ts`에 `pruneUnreachableLocalPhoto`(Z-코어 정상 연결 상태에서만 동작, 자가 업데이트 유예 구간 제외)를 신설해 실물이 존재하지 않는 유령 사진을 `photos`·`duplicateGroups`·`searchResults`·세션 스냅샷에서 즉시 자동 정화.
+
+2. **노션 카드 `429f9ffd-80bd` (`귀신검색창 검색어 입력 후 1% 로딩 고착 오류` — `"공 사진"`) 3중 근본 해결**
    - **원인**: ① `aiPhotoFaceEngine.ts` `startSilentRealMediaVisionIndexing`에서 이미 인덱싱 완료된 로컬 동영상(`12건`)을 제외하지 않은 채 비전 모델 준비 전에 `isIndexingActive=true`(`1% · 1/12건`)를 먼저 켜고 `callEmbeddingWorker`에 타임아웃이 없어 진행 바가 `1%`에 영구 고착, ② `Stage1MinimalSearchPreview.tsx`가 검색 완료 후 0건 상태를 모래시계(`⏳ 아직 내 파일을 1%까지 읽었어요!`)로 덮어써 무한 로딩처럼 오인 유발, ③ `aiSharedRuntime.ts` `extractKoStems`가 `next.length >= 2`만 보존해 `'공을'`·`'꽃이'`·`'산에'` 등 1음절 한국어 명사(`'공 사진'`) 어간이 탈락하고 구체어 확장이 부재.
    - **해결**: ① `isLocalVideoAlreadyVisionIndexed` 사전 필터링 + 비전 인코더 실준비 완료 시점에만 진행 바 활성화 + `callEmbeddingWorker` 28초 타임아웃 추가, ② 검색 0건 시 모래시계 로딩 문구 대신 즉시 결과 안내 후 실진행 중(`processed > 0`)일 때만 보조 안내 노출, ③ `CORE_KO_MONOSYLLABLE_NOUNS` 조사 분리 보존 및 `'공'→'축구공/농구공/야구공/비치볼'` 등 1음절 구체 명사 동의어·시맨틱 프롬프트 보강.
 

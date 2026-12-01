@@ -361,6 +361,10 @@ class ZCoreBridgeManager {
     return this.isConnected;
   }
 
+  public isInSelfUpdateGrace(): boolean {
+    return Date.now() < this.selfUpdateGraceUntil;
+  }
+
   public startHealthPolling(intervalMs: number = 3000) {
     if (this.pollTimer) clearInterval(this.pollTimer);
     void this.checkHealth();
@@ -528,6 +532,69 @@ export function ensureLoginAndZCoreReady(_actionName = '실행'): boolean {
  * [로컬 Z-코어 URL 라우팅 헬퍼]
  * - 브라우저 웹(`ghosti.sundreamer.app` 등)이거나 로컬 개발 시 5199 포트로 직결 연결합니다.
  */
+export function extractWorkSDriveRelPath(fullPath?: string | null): string | null {
+  const fp = String(fullPath || '').trim();
+  if (!fp) return null;
+  if (/^s:[\\/]/i.test(fp)) {
+    const rel = fp.replace(/^s:[\\/]+/i, '').replace(/\\/g, '/').trim();
+    return rel || null;
+  }
+  const m = fp.match(/업무공유폴더_s[\\/](.+)$/i);
+  if (m && m[1]) {
+    return m[1].replace(/\\/g, '/').trim() || null;
+  }
+  return null;
+}
+
+export function resolveWorkSDriveDownloadUrl(fullPath?: string | null): string | null {
+  const rel = extractWorkSDriveRelPath(fullPath);
+  if (!rel) return null;
+  return getZCoreUrl(`/__work/download?relPath=${encodeURIComponent(rel)}&inline=1`);
+}
+
+export function handleLocalPhotoImgError(
+  imgEl: HTMLImageElement,
+  photo: { id: string; thumbUrl?: string; fullUrl?: string; fullPath?: string },
+  onAllExhausted?: (photoId: string) => void
+): void {
+  const stage = imgEl.dataset.errStage || '0';
+  const sDriveUrl = resolveWorkSDriveDownloadUrl(photo.fullPath);
+  if (stage === '0') {
+    if (sDriveUrl && imgEl.src !== sDriveUrl) {
+      imgEl.dataset.errStage = '1';
+      imgEl.removeAttribute('crossorigin');
+      imgEl.src = sDriveUrl;
+      return;
+    }
+    if (photo.fullUrl && imgEl.src !== photo.fullUrl) {
+      imgEl.dataset.errStage = '1';
+      imgEl.removeAttribute('crossorigin');
+      imgEl.src = photo.fullUrl;
+      return;
+    }
+  }
+  if ((stage === '0' || stage === '1') && sDriveUrl && imgEl.src !== sDriveUrl) {
+    imgEl.dataset.errStage = '2';
+    imgEl.removeAttribute('crossorigin');
+    imgEl.src = sDriveUrl;
+    return;
+  }
+  if (stage !== '3' && (photo.thumbUrl || photo.fullUrl)) {
+    const base = sDriveUrl || photo.thumbUrl || photo.fullUrl || '';
+    if (base) {
+      imgEl.dataset.errStage = '3';
+      imgEl.removeAttribute('crossorigin');
+      const sep = base.includes('?') ? '&' : '?';
+      imgEl.src = `${base}${sep}_r=1`;
+      return;
+    }
+  }
+  if (imgEl.dataset.pruned !== '1') {
+    imgEl.dataset.pruned = '1';
+    onAllExhausted?.(photo.id);
+  }
+}
+
 export function getZCoreUrl(path: string): string {
   if (!path) return '';
   if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {

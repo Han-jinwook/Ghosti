@@ -10,7 +10,12 @@ import {
 } from '../services/deviceIntegrationService';
 import { recognizeDataUrlWithPaddleOcr } from '../services/ai/aiPaddleOcrEngine';
 import { copyTextSafeToClipboard } from '../services/proFeatureGate';
-import { getZCoreUrl, zCoreBridge } from '../services/zCoreBridge';
+import {
+  getZCoreUrl,
+  handleLocalPhotoImgError,
+  resolveWorkSDriveDownloadUrl,
+  zCoreBridge,
+} from '../services/zCoreBridge';
 import { fetchSharedPhotoRoomTunnel } from '../services/sharedPhotoRoomSupabase';
 import { useCustomFamilyRoomSlots } from '../domains/free_photo_share/customFamilyRoomSlots';
 import type { PhotoItem } from '../types/saysee';
@@ -30,7 +35,9 @@ export function resolvePhotoPreviewCandidates(
     }
   };
 
+  const sDriveDirectUrl = resolveWorkSDriveDownloadUrl(photo.fullPath);
   pushUnique(overrideOriginalUrl);
+  pushUnique(sDriveDirectUrl);
   pushUnique(photo.fullUrl);
 
   const rawFull = String(photo.fullUrl || '').trim();
@@ -215,6 +222,7 @@ export const PhotoDetailModal: React.FC = () => {
     selectedPhoto,
     selectedBurstGroup,
     setSelectedPhoto,
+    pruneUnreachableLocalPhoto,
     photos,
     searchResults,
     matchedVaultPhotos,
@@ -1101,18 +1109,14 @@ export const PhotoDetailModal: React.FC = () => {
                       src={bp.thumbUrl || bp.fullUrl}
                       alt={bp.name}
                       crossOrigin={
-                        (bp.thumbUrl || bp.fullUrl)?.startsWith('http://127.0.0.1')
+                        (bp.thumbUrl || bp.fullUrl)?.startsWith('http://127.0.0.1') &&
+                        !(bp.thumbUrl || bp.fullUrl)?.includes('/__work/download')
                           ? 'anonymous'
                           : undefined
                       }
-                      onError={(e) => {
-                        const imgEl = e.currentTarget;
-                        if (!imgEl.dataset.retried && bp.fullUrl && imgEl.src !== bp.fullUrl) {
-                          imgEl.dataset.retried = '1';
-                          imgEl.removeAttribute('crossorigin');
-                          imgEl.src = bp.fullUrl;
-                        }
-                      }}
+                      onError={(e) =>
+                        handleLocalPhotoImgError(e.currentTarget, bp, pruneUnreachableLocalPhoto)
+                      }
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-semibold text-white">
@@ -1196,6 +1200,10 @@ export const PhotoDetailModal: React.FC = () => {
                     } else {
                       advance();
                     }
+                  } else if (selectedPhoto.thumbUrl && thumbBackdropFailed) {
+                    pruneUnreachableLocalPhoto(selectedPhoto.id);
+                  } else if (!selectedPhoto.thumbUrl) {
+                    pruneUnreachableLocalPhoto(selectedPhoto.id);
                   }
                 }}
                 className={`max-h-[380px] w-auto object-contain transition-opacity duration-150 ${
@@ -1418,18 +1426,14 @@ export const PhotoDetailModal: React.FC = () => {
                       src={item.thumbUrl || item.fullUrl}
                       alt={item.name}
                       crossOrigin={
-                        (item.thumbUrl || item.fullUrl)?.startsWith('http://127.0.0.1')
+                        (item.thumbUrl || item.fullUrl)?.startsWith('http://127.0.0.1') &&
+                        !(item.thumbUrl || item.fullUrl)?.includes('/__work/download')
                           ? 'anonymous'
                           : undefined
                       }
-                      onError={(e) => {
-                        const imgEl = e.currentTarget;
-                        if (!imgEl.dataset.retried && item.fullUrl && imgEl.src !== item.fullUrl) {
-                          imgEl.dataset.retried = '1';
-                          imgEl.removeAttribute('crossorigin');
-                          imgEl.src = item.fullUrl;
-                        }
-                      }}
+                      onError={(e) =>
+                        handleLocalPhotoImgError(e.currentTarget, item, pruneUnreachableLocalPhoto)
+                      }
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     />
                     <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-medium">

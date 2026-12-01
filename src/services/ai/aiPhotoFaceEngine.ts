@@ -6,7 +6,12 @@ import {
   RawImage,
 } from '@huggingface/transformers';
 import { cacheStats, requestPersist, resetCacheStats } from '../opfsCache';
-import { getZCoreUrl, zCoreBridge, hasActiveGhostiLoginSession } from '../zCoreBridge';
+import {
+  extractWorkSDriveRelPath,
+  getZCoreUrl,
+  zCoreBridge,
+  hasActiveGhostiLoginSession,
+} from '../zCoreBridge';
 import { normalizeSpokenKoreanQuery } from '../voiceSearchAndAiBatonEngine';
 import { silentIndexingBrake } from '../silentIndexingBrake';
 import type {
@@ -67,6 +72,7 @@ import {
   loadWithR2Fallback,
   matchKoTokenInStems,
   matchesAnalyzedClauseGroups,
+  matchesTemporalDateFilter,
   normalizeVector,
   persistMediaCacheEntry,
   staticCaptionedPhotoIds,
@@ -448,6 +454,20 @@ export function groupBurstSearchResults(
  */
 
 let lastPhotoDatasetFetchOk = false;
+const unreachableLocalPhotoKeys = new Set<string>();
+
+export function markLocalPhotoUnreachable(photoId: string, fullPath?: string): void {
+  const cleanId = String(photoId || '').trim();
+  if (cleanId) unreachableLocalPhotoKeys.add(cleanId);
+  const cleanFp = String(fullPath || '').trim().toLowerCase();
+  if (cleanFp) unreachableLocalPhotoKeys.add(cleanFp);
+}
+
+export function isLocalPhotoMarkedUnreachable(photoId?: string, fullPath?: string): boolean {
+  if (photoId && unreachableLocalPhotoKeys.has(photoId)) return true;
+  if (fullPath && unreachableLocalPhotoKeys.has(fullPath.trim().toLowerCase())) return true;
+  return false;
+}
 
 export function wasLastPhotoDatasetFetchOk(): boolean {
   return lastPhotoDatasetFetchOk;
@@ -524,6 +544,8 @@ export async function loadInitialPhotoDataset(
       /* offline fallback */
     }
   }
+
+  fileList = fileList.filter((f) => !isLocalPhotoMarkedUnreachable(f.path, f.fullPath));
 
   const semanticByPhoto = new Map<
     string,
@@ -943,6 +965,7 @@ export async function loadInitialPhotoDataset(
     const locParam = isQuarantined ? '&loc=quarantine' : '';
     const fpParam = f.fullPath ? `&fp=${encodeURIComponent(f.fullPath)}` : '';
     const hasRealLocalFile = Boolean(zCoreBridge.isConnected && f.fullPath);
+    const sDriveRelPath = hasRealLocalFile && !isQuarantined ? extractWorkSDriveRelPath(f.fullPath) : null;
     // 미연결 체험 샘플 파일만 정적 번들에서 서빙하고, Z-코어 연결 시 실물 파일(f.fullPath)은 100% 실제 로컬 경로에서 서빙합니다.
     const isBundledSampleFile =
       !hasRealLocalFile &&
@@ -950,12 +973,15 @@ export async function loadInitialPhotoDataset(
     const isVideoFrameStillFile =
       !hasRealLocalFile &&
       /^(20240719_105706_|20240720_134808_|20240722_052422_|20260918_202442_).*\.jpg$/i.test(f.path);
-    const fullUrl = isBundledSampleFile
+    const fullUrl = sDriveRelPath
+      ? getZCoreUrl(`/__work/download?relPath=${encodeURIComponent(sDriveRelPath)}&inline=1`)
+      : isBundledSampleFile
       ? `/sample_photos_301/${encodeURIComponent(f.path)}`
       : isVideoFrameStillFile
       ? `/poc/results/video_frames/${encodeURIComponent(f.path)}`
       : getZCoreUrl(`/__photos/file?p=${encodeURIComponent(f.path)}${locParam}${fpParam}`);
-    const thumbUrl = isBundledSampleFile || isVideoFrameStillFile ? fullUrl : `${fullUrl}&thumb=1`;
+    const thumbUrl =
+      sDriveRelPath || isBundledSampleFile || isVideoFrameStillFile ? fullUrl : `${fullUrl}&thumb=1`;
 
     const rawNameForDate = f.originalName || f.path;
     const dateFromFilenameMatch = rawNameForDate.match(

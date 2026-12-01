@@ -10,7 +10,9 @@ import {
 import {
   analyzeMobilePickedPhotoFiles,
   saveCachedMobileGalleryIndex,
+  saveSessionCachedPcCleanupSnapshot,
 } from '../../services/mobilePhotoPicker';
+import { markLocalPhotoUnreachable } from '../../services/ai/aiPhotoFaceEngine';
 import {
   isCapacitorNativeMobileRuntime,
   openNativeMobileVideoPlayerModal,
@@ -200,7 +202,7 @@ export interface SearchSlice {
   selectedPhoto: PhotoItem | null;
   selectedBurstGroup: PhotoItem[] | null;
   setSelectedPhoto: (photo: PhotoItem | null, burstGroup?: PhotoItem[] | null) => void;
-
+  pruneUnreachableLocalPhoto: (photoId: string) => void;
 }
 
 const RAW_GPS_COORD_PAIR_RX =
@@ -2079,6 +2081,87 @@ export const createSearchSlice: StateCreator<
     set({
       selectedPhoto: safePhoto,
       selectedBurstGroup: safeBurst,
+    });
+  },
+  pruneUnreachableLocalPhoto: (photoId) => {
+    if (!photoId || !zCoreBridge.isConnected || zCoreBridge.isInSelfUpdateGrace()) {
+      return;
+    }
+    const cur = get();
+    const target = cur.photos.find((p) => p.id === photoId);
+    if (!target) return;
+    const isLocalZCoreItem =
+      Boolean(target.fullPath) ||
+      String(target.fullUrl || '').includes('127.0.0.1') ||
+      String(target.thumbUrl || '').includes('127.0.0.1');
+    if (!isLocalZCoreItem) return;
+
+    markLocalPhotoUnreachable(photoId, target.fullPath);
+
+    set((state) => {
+      if (!state.photos.some((p) => p.id === photoId)) return {};
+      const nextDupGroups: DuplicateGroup[] = [];
+      const singletonReleasedIds = new Set<string>();
+      const newBestIds = new Set<string>();
+      for (const grp of state.duplicateGroups) {
+        const remainingIds = grp.photoIds.filter((id) => id !== photoId);
+        if (remainingIds.length >= 2) {
+          const nextBest = remainingIds.includes(grp.bestPhotoId) ? grp.bestPhotoId : remainingIds[0];
+          if (nextBest !== grp.bestPhotoId) newBestIds.add(nextBest);
+          nextDupGroups.push({ ...grp, photoIds: remainingIds, bestPhotoId: nextBest });
+        } else if (remainingIds.length === 1) {
+          singletonReleasedIds.add(remainingIds[0]);
+        }
+      }
+
+      const nextPhotos = state.photos
+        .filter((p) => p.id !== photoId)
+        .map((p) => {
+          if (singletonReleasedIds.has(p.id)) {
+            return {
+              ...p,
+              duplicateGroupId: undefined,
+              isBestInDuplicateGroup: false,
+              trashCategory: p.trashCategory === 'duplicate' ? undefined : p.trashCategory,
+              tags: (p.tags || []).filter((t) => t !== '#연사·중복사본'),
+            };
+          }
+          if (newBestIds.has(p.id)) {
+            return {
+              ...p,
+              isBestInDuplicateGroup: true,
+              trashCategory: p.trashCategory === 'duplicate' ? undefined : p.trashCategory,
+              tags: (p.tags || []).filter((t) => t !== '#연사·중복사본'),
+            };
+          }
+          return p;
+        });
+
+      saveSessionCachedPcCleanupSnapshot(nextPhotos, nextDupGroups);
+
+      const nextBurst = state.selectedBurstGroup
+        ? state.selectedBurstGroup.filter((p) => p.id !== photoId)
+        : null;
+      const validNextBurst = nextBurst && nextBurst.length >= 2 ? nextBurst : null;
+
+      let nextSelected = state.selectedPhoto;
+      if (state.selectedPhoto?.id === photoId) {
+        nextSelected =
+          validNextBurst?.[0] ||
+          nextBurst?.[0] ||
+          state.searchResults.find((r) => r.photo.id !== photoId)?.photo ||
+          nextPhotos.find((p) => !p.quarantined) ||
+          null;
+      }
+
+      return {
+        photos: nextPhotos,
+        duplicateGroups: nextDupGroups,
+        searchResults: state.searchResults.filter((r) => r.photo.id !== photoId),
+        matchedVaultPhotos: state.matchedVaultPhotos.filter((r) => r.photo.id !== photoId),
+        selectedBurstGroup: validNextBurst,
+        selectedPhoto: nextSelected,
+      };
     });
   },
 
