@@ -250,6 +250,12 @@ export function stripKoSearchParticle(rawWord: string, isSingleWordQuery = false
   return cur;
 }
 
+const CORE_KO_MONOSYLLABLE_NOUNS = new Set([
+  '공', '꽃', '산', '눈', '비', '옷', '집', '밥', '빵', '떡', '술', '약', '책', '차', '배', '개', '말', '별', '달', '불', '컵', '손', '발', '물', '숲', '강', '섬', '길', '문', '방', '창', '칼',
+]);
+const KO_MONOSYLLABLE_SAFE_PARTICLE_RX =
+  /(?:으로|에서|에게|한테|부터|까지|처럼|같이|마다|조차|마저|이랑|하고|을|를|이|가|은|는|에|도|과|와)$/;
+
 export function extractKoStems(text: string): string[] {
   const intactEojeols = text
     .toLowerCase()
@@ -278,8 +284,13 @@ export function extractKoStems(text: string): string[] {
       continue;
     }
     const next = raw.replace(KO_PARTICLE_RX, '');
-    if (next && next.length >= 2 && next !== raw) {
+    if (next && next !== raw && (next.length >= 2 || CORE_KO_MONOSYLLABLE_NOUNS.has(next))) {
       stems.add(next);
+    } else if (raw.length >= 2 && raw.length <= 3) {
+      const monoCand = raw.replace(KO_MONOSYLLABLE_SAFE_PARTICLE_RX, '');
+      if (monoCand.length === 1 && monoCand !== raw && CORE_KO_MONOSYLLABLE_NOUNS.has(monoCand)) {
+        stems.add(monoCand);
+      }
     }
   }
   return Array.from(stems);
@@ -409,6 +420,9 @@ const KO_UNIFIED_SYNONYM_AND_LOANWORD_GROUPS: readonly (readonly string[])[] = [
   ['여권사진', '여권'],
   ['가족사진', '가족'],
   ['스크린샷', '화면캡처', '캡처'],
+  ['공', '축구공', '농구공', '야구공', '배구공', '골프공', '테니스공', '탁구공', '볼링공', '비치볼', '짐볼'],
+  ['꽃', '꽃다발', '벚꽃', '장미꽃', '튤립', '해바라기', '수국'],
+  ['빵', '식빵', '베이커리', '크루아상', '베이글'],
 ];
 
 const FORTIS_LOAN_INITIAL_MAP: ReadonlyArray<readonly [string, string]> = [
@@ -1423,7 +1437,8 @@ function getOrCreateEmbeddingWorker(): Worker | null {
 
 function callEmbeddingWorker<T>(
   payload: Record<string, any>,
-  transfer: Transferable[] = []
+  transfer: Transferable[] = [],
+  timeoutMs = 28000
 ): Promise<T> {
   const w = getOrCreateEmbeddingWorker();
   if (!w) return Promise.reject(new Error('EMB_WORKER_UNAVAILABLE'));
@@ -1433,7 +1448,22 @@ function callEmbeddingWorker<T>(
       ? window.location.origin
       : 'https://ghosti.sundreamer.app';
   return new Promise<T>((resolve, reject) => {
-    embWorkerPending.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      if (embWorkerPending.has(id)) {
+        embWorkerPending.delete(id);
+        reject(new Error('EMB_WORKER_TIMEOUT'));
+      }
+    }, timeoutMs);
+    embWorkerPending.set(id, {
+      resolve: (val: any) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      reject: (err: any) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    });
     w.postMessage(
       {
         id,
@@ -1888,6 +1918,7 @@ const VISUAL_QUERY_CONCEPT_EXPANSIONS: Array<[RegExp, string]> = [  [/석양|노
   [/아기|어린이|아이|유아|꼬마|자녀/, '귀여운 아기 어린이 아이 모습 cute young child kid baby playing'],
   [/선글라스|썬글라스/, '선글라스를 착용한 사람 얼굴 person wearing dark sunglasses outdoors'],
   [/웃는|웃고|미소|웃음|활짝|해맑/, '활짝 웃는 밝은 미소 행복한 표정 인물 person smiling happily bright grin'],
+  [/(?:^|\s)공(?:\s|사진|영상|동영상|을|이|으로|$)|축구공|농구공|야구공|배구공|골프공|테니스공|탁구공|볼링공|비치볼/, '둥근 공 축구공 농구공 야구공 비치볼 공놀이 round ball soccer ball basketball beach ball playing with ball'],
   [/꽃|벚꽃|장미|튤립|화단|꽃밭/, '활짝 핀 아름다운 꽃 벚꽃 꽃잎 정원 blooming colorful flowers cherry blossoms petals garden'],
   [/공원|산책|숲|나무|잔디|나무다리/, '푸른 공원 초록 나무 잔디밭 산책로 자연 풍경 green park trees lawn walking trail nature'],
   [/하늘|구름|맑은\s*날/, '푸른 하늘과 하얀 뭉게구름 맑은 날씨 clear blue sky fluffy white clouds sunny day'],

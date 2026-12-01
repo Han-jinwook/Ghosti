@@ -1,6 +1,6 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 12:33 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 12:48 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -9,7 +9,11 @@
   - **모바일 양대 스토어**: **`v1.0.132 (132)`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-ed4c` 재테스트 피드백 (`귀신검색창 상세보기 이미지 미표시`) 4중 근본 해결**
+1. **노션 카드 `429f9ffd-80bd` (`귀신검색창 검색어 입력 후 1% 로딩 고착 오류` — `"공 사진"`) 3중 근본 해결**
+   - **원인**: ① `aiPhotoFaceEngine.ts` `startSilentRealMediaVisionIndexing`에서 이미 인덱싱 완료된 로컬 동영상(`12건`)을 제외하지 않은 채 비전 모델 준비 전에 `isIndexingActive=true`(`1% · 1/12건`)를 먼저 켜고 `callEmbeddingWorker`에 타임아웃이 없어 진행 바가 `1%`에 영구 고착, ② `Stage1MinimalSearchPreview.tsx`가 검색 완료 후 0건 상태를 모래시계(`⏳ 아직 내 파일을 1%까지 읽었어요!`)로 덮어써 무한 로딩처럼 오인 유발, ③ `aiSharedRuntime.ts` `extractKoStems`가 `next.length >= 2`만 보존해 `'공을'`·`'꽃이'`·`'산에'` 등 1음절 한국어 명사(`'공 사진'`) 어간이 탈락하고 구체어 확장이 부재.
+   - **해결**: ① `isLocalVideoAlreadyVisionIndexed` 사전 필터링 + 비전 인코더 실준비 완료 시점에만 진행 바 활성화 + `callEmbeddingWorker` 28초 타임아웃 추가, ② 검색 0건 시 모래시계 로딩 문구 대신 즉시 결과 안내 후 실진행 중(`processed > 0`)일 때만 보조 안내 노출, ③ `CORE_KO_MONOSYLLABLE_NOUNS` 조사 분리 보존 및 `'공'→'축구공/농구공/야구공/비치볼'` 등 1음절 구체 명사 동의어·시맨틱 프롬프트 보강.
+
+2. **노션 카드 `429f9ffd-ed4c` 재테스트 피드백 (`귀신검색창 상세보기 이미지 미표시`) 4중 근본 해결**
    - **원인**: ① `assistantOnboardingSlice.ts` 독립 귀신검색창(`isStandaloneSearchWin`) 초기 부팅에서 캐시 전용 복원(`applyCachedPcOpticalAuditInstant`) 대신 전체 재감사(`auditRealPcPhotosAndCluster`)가 호출되어 최대 2,000건의 `127.0.0.1:5199` 썸네일 요청이 크롬 6소켓 풀을 점유, ② `PhotoDetailModal.tsx` 메인 프리뷰 `<img>`에 불필요한 `crossOrigin="anonymous"`(PNA 프리플라이트·CORS 캐시 불일치 유발)가 걸려 있고 `onError` 복구·캐시 썸네일 선표시가 전무하여 Z-코어 자가 업데이트 재시작 구간이나 HEIC·특수 코덱·클라우드 미고정 파일 열람 시 깨진 이미지 아이콘이 그대로 노출, ③ `index.css` `.bg-zinc-950` 라이트 테마 예외 누락.
    - **해결**: ① `PhotoDetailModal.tsx`에 `resolvePhotoPreviewCandidates` SSOT 및 `0ms` 캐시 썸네일 선표시(Layer A) + 고해상도 원본 무결성 승격(Layer B: 원본 ➔ 380ms 소켓 재시도 ➔ `&thumb=1` JPEG 변환 ➔ 캐시 썸네일 폴백 + `zCoreConnected` 자동 고화질 재승격) 탑재 및 불필요 `crossOrigin` 제거(`GhostPhotoOcrTeleportModal.tsx` 동시 적용), ② `assistantOnboardingSlice.ts` 귀신검색창 부팅 시 `applyCachedPcOpticalAuditInstant` 직결로 불필요 백그라운드 소켓 점유 0건화, ③ `App.tsx` 유휴 시점 `PhotoDetailModal` 청크 선로드 및 `index.css` 다크 프리뷰 프레임 보존 반영.
 

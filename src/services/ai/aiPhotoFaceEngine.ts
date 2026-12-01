@@ -78,6 +78,7 @@ import {
 import {
   embedSingleLocalVideoIfNeeded,
   extractVideoScreenTextOnDemand,
+  isLocalVideoAlreadyVisionIndexed,
   type VideoOcrLineItem,
 } from './aiVideoEngine';
 import {
@@ -2982,7 +2983,8 @@ export async function startSilentRealMediaVisionIndexing(params: {
       .filter(
         (v) =>
           !v.isAllBlack &&
-          (String(v.id || '').startsWith('local_vid_') || String(v.id || '').startsWith('mobile_vid_'))
+          (String(v.id || '').startsWith('local_vid_') || String(v.id || '').startsWith('mobile_vid_')) &&
+          !isLocalVideoAlreadyVisionIndexed(v, 2)
       )
       .slice(0, isMobileEnv ? 3 : params.videos.length);
 
@@ -2996,26 +2998,36 @@ export async function startSilentRealMediaVisionIndexing(params: {
     }
 
     const totalEligiblePhotos = params.photos.filter((p) => !p.quarantined && !p.cloudOnly).length;
-    const totalEligibleVideos = localVids.length;
-    const totalTrackCount = Math.max(1, totalEligiblePhotos + totalEligibleVideos);
+    const totalAllLocalVids = params.videos.filter(
+      (v) =>
+        !v.isAllBlack &&
+        (String(v.id || '').startsWith('local_vid_') || String(v.id || '').startsWith('mobile_vid_'))
+    ).length;
+    const totalTrackCount = Math.max(1, totalEligiblePhotos + totalAllLocalVids);
     const alreadyDonePhotos = Math.max(0, totalEligiblePhotos - unindexedPhotos.length);
-    let completedWorkItems = alreadyDonePhotos;
-    silentIndexingBrake.reportRealIndexingProgress({
-      active: true,
-      processedCount: completedWorkItems,
-      totalCount: totalTrackCount,
-    });
+    const alreadyDoneVids = Math.max(0, totalAllLocalVids - localVids.length);
+    let completedWorkItems = alreadyDonePhotos + alreadyDoneVids;
+    let progressBarActivated = false;
 
     let visionEncoderReady = false;
     let conceptVecMap: Map<string, Float32Array> | null = null;
-    const ensureVisionAndConceptsReady = async () => {
+    const ensureVisionAndConceptsReady = async (): Promise<Map<string, Float32Array> | null> => {
       if (!visionEncoderReady) {
         await waitForUserTypingAndModalQuiet();
-        await acquireSharedVisionEncoder();
+        const ok = await acquireSharedVisionEncoder();
+        if (!ok) return null;
         visionEncoderReady = true;
       }
       if (!conceptVecMap) {
         conceptVecMap = await ensureGemma2ConceptProbeVecs(isMobileEnv);
+      }
+      if (!progressBarActivated) {
+        progressBarActivated = true;
+        silentIndexingBrake.reportRealIndexingProgress({
+          active: true,
+          processedCount: completedWorkItems,
+          totalCount: totalTrackCount,
+        });
       }
       return conceptVecMap;
     };
@@ -3042,7 +3054,8 @@ export async function startSilentRealMediaVisionIndexing(params: {
       let decodedThumb = item.thumbUrl || item.fullUrl;
 
       if (!vec || vec.length !== DEFAULT_DIM) {
-        await ensureVisionAndConceptsReady();
+        const readyMap = await ensureVisionAndConceptsReady();
+        if (!readyMap) break;
         const t0 = performance.now();
         try {
           const res = await fetch(item.thumbUrl || item.fullUrl);
@@ -3076,6 +3089,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
       if (vec && vec.length === DEFAULT_DIM) {
         item.vec = vec;
         const activeConceptMap = await ensureVisionAndConceptsReady();
+        if (!activeConceptMap) break;
         // [Gemma 2 중앙값 마진 보정 의미 분류]: 모든 프롬프트에 유사도가 높은 UI/문서 허브 이미지가
         // 엉뚱한 풍경·음식·가족 태그를 강제로 받지 않도록, 이미지별 중앙값 대비 분리도(>= 0.052) 및 최소 임계치(>= 0.655) 통과 항목만 부착!
         const rankedConcepts: Array<{ probe: Gemma2ConceptProbe; sim: number }> = [];
@@ -3158,12 +3172,14 @@ export async function startSilentRealMediaVisionIndexing(params: {
           await persistMediaCacheEntry(pKey, vec, undefined, finalMeta);
         }
       }
-      completedWorkItems = Math.min(totalTrackCount, alreadyDonePhotos + i + 1);
-      silentIndexingBrake.reportRealIndexingProgress({
-        active: true,
-        processedCount: completedWorkItems,
-        totalCount: totalTrackCount,
-      });
+      completedWorkItems = Math.min(totalTrackCount, alreadyDonePhotos + alreadyDoneVids + i + 1);
+      if (progressBarActivated) {
+        silentIndexingBrake.reportRealIndexingProgress({
+          active: true,
+          processedCount: completedWorkItems,
+          totalCount: totalTrackCount,
+        });
+      }
     }
 
     // 2) 동영상 키프레임 비전 임베딩
@@ -3172,7 +3188,8 @@ export async function startSilentRealMediaVisionIndexing(params: {
         return;
       }
       await waitForUserTypingAndModalQuiet();
-      await ensureVisionAndConceptsReady();
+      const readyMap = await ensureVisionAndConceptsReady();
+      if (!readyMap) break;
       await silentIndexingBrake.waitForIndexingSlot(i);
       await embedSingleLocalVideoIfNeeded(
         localVids[i],
@@ -3182,13 +3199,15 @@ export async function startSilentRealMediaVisionIndexing(params: {
       );
       completedWorkItems = Math.min(
         totalTrackCount,
-        alreadyDonePhotos + unindexedPhotos.length + i + 1
+        alreadyDonePhotos + alreadyDoneVids + unindexedPhotos.length + i + 1
       );
-      silentIndexingBrake.reportRealIndexingProgress({
-        active: true,
-        processedCount: completedWorkItems,
-        totalCount: totalTrackCount,
-      });
+      if (progressBarActivated) {
+        silentIndexingBrake.reportRealIndexingProgress({
+          active: true,
+          processedCount: completedWorkItems,
+          totalCount: totalTrackCount,
+        });
+      }
       await new Promise((r) => setTimeout(r, isMobileEnv ? 380 : 120));
     }
 

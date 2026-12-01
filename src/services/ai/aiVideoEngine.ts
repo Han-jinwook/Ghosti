@@ -1857,6 +1857,16 @@ function selectTargetFrameSecsForVideo(vid: VideoSceneItem, maxCheckpoints: numb
   return Array.from(new Set([f0.timeSec, fMid.timeSec, fEnd.timeSec]));
 }
 
+export function isLocalVideoAlreadyVisionIndexed(
+  vid: VideoSceneItem,
+  maxCheckpoints = 2
+): boolean {
+  if (!vid.videoFileName || vid.isAllBlack) return true;
+  const normVid = normalizeLocalVideoSceneItem(vid);
+  const targetSecs = selectTargetFrameSecsForVideo(normVid, maxCheckpoints);
+  return targetSecs.every((s) => localVideoFrameVecMap.has(getVideoFrameCacheKey(normVid, s)));
+}
+
 export async function embedSingleLocalVideoIfNeeded(
   vid: VideoSceneItem,
   maxCheckpoints: number,

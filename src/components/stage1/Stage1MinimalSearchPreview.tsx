@@ -697,7 +697,6 @@ export const Stage1MinimalSearchPreview: React.FC<{
   const indexingPct = isIndexingInProgress
     ? Math.min(99, Math.max(1, indexingSnap.archiveProgressPercent))
     : 100;
-  const indexingRemainPct = Math.max(1, 100 - indexingPct);
 
   // [미완료 인덱싱 중 검색 결과 실시간 자동 갱신]:
   // 백그라운드 파일·사진·영상 글자 읽기가 진행되거나 100% 완료될 때,
@@ -1303,19 +1302,23 @@ export const Stage1MinimalSearchPreview: React.FC<{
             {matchedVideoScenes.length === 0 ? (
               <div className="w-full py-12 px-6 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center gap-2">
                 <span className="material-symbols-outlined text-3xl text-slate-400">
-                  {isInitialCorpusLoading || (isIndexingInProgress && hasExecutedUserSearch && activeQuery)
-                    ? 'hourglass_top'
-                    : 'videocam_off'}
+                  {isInitialCorpusLoading ? 'hourglass_top' : 'videocam_off'}
                 </span>
                 <p className="text-[14.5px] font-semibold text-slate-700">
                   {isInitialCorpusLoading
                     ? '내 기기의 동영상 파일을 불러오는 중입니다…'
                     : hasExecutedUserSearch && activeQuery
-                    ? isIndexingInProgress
-                      ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 영상이 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
-                      : `“${activeQuery}”와 일치하는 동영상이 없습니다.`
+                    ? `“${activeQuery}”와 일치하는 동영상이 없습니다.`
                     : '표시할 동영상이 없습니다.'}
                 </p>
+                {hasExecutedUserSearch &&
+                  activeQuery &&
+                  isIndexingInProgress &&
+                  indexingSnap.archiveProcessedCount > 0 && (
+                    <p className="text-[12.5px] text-teal-700 font-medium">
+                      새 파일 글자를 백그라운드에서 추가로 읽는 중({indexingPct}%)이며, 일치 영상 발견 시 자동으로 표시됩니다.
+                    </p>
+                  )}
                 {videoSceneItems.length > 0 && (
                   <button
                     type="button"
@@ -1464,19 +1467,23 @@ export const Stage1MinimalSearchPreview: React.FC<{
             {matchedLocalDocs.length === 0 && matchedVaultPhotos.length === 0 ? (
               <div className="w-full py-12 px-6 rounded-xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-center gap-2">
                 <span className="material-symbols-outlined text-3xl text-slate-400">
-                  {isInitialCorpusLoading || (isIndexingInProgress && hasExecutedUserSearch && activeQuery)
-                    ? 'hourglass_top'
-                    : 'description'}
+                  {isInitialCorpusLoading ? 'hourglass_top' : 'description'}
                 </span>
                 <p className="text-[14.5px] font-semibold text-slate-700">
                   {isInitialCorpusLoading
                     ? '내 기기의 문서 파일을 불러오는 중입니다…'
                     : hasExecutedUserSearch && activeQuery
-                    ? isIndexingInProgress
-                      ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 문서가 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
-                      : `“${activeQuery}”와 일치하는 문서가 없습니다.`
+                    ? `“${activeQuery}”와 일치하는 문서가 없습니다.`
                     : '표시할 문서가 없습니다.'}
                 </p>
+                {hasExecutedUserSearch &&
+                  activeQuery &&
+                  isIndexingInProgress &&
+                  indexingSnap.archiveProcessedCount > 0 && (
+                    <p className="text-[12.5px] text-teal-700 font-medium">
+                      새 파일 글자를 백그라운드에서 추가로 읽는 중({indexingPct}%)이며, 일치 문서 발견 시 자동으로 표시됩니다.
+                    </p>
+                  )}
                 {totalIndexedDocs > 0 && hasExecutedUserSearch && (
                   <button
                     type="button"
@@ -1896,19 +1903,23 @@ export const Stage1MinimalSearchPreview: React.FC<{
             ) : (
               <div className="py-14 px-6 rounded-xl bg-slate-50 border border-slate-200 text-center flex flex-col items-center gap-2">
                 <span className="material-symbols-outlined text-slate-400 text-[34px]">
-                  {isInitialCorpusLoading || (isIndexingInProgress && hasExecutedUserSearch && activeQuery)
-                    ? 'hourglass_top'
-                    : 'image_search'}
+                  {isInitialCorpusLoading ? 'hourglass_top' : 'image_search'}
                 </span>
                 <p className="text-[14.5px] text-slate-600 font-medium">
                   {isInitialCorpusLoading
                     ? '내 기기의 사진 파일을 불러오는 중입니다…'
-                    : isIndexingInProgress && hasExecutedUserSearch && activeQuery
-                    ? `⏳ 아직 내 파일을 ${indexingPct}%까지 읽었어요! 찾으시는 “${activeQuery}” 사진이 남은 ${indexingRemainPct}%에 있을 수 있으니, 완료되면 바로 찾아드릴게요.`
                     : hasExecutedUserSearch && activeQuery
                     ? '일치하는 사진을 찾지 못했습니다. 다른 단어로 검색해 보세요.'
                     : '표시할 사진이 없습니다.'}
                 </p>
+                {hasExecutedUserSearch &&
+                  activeQuery &&
+                  isIndexingInProgress &&
+                  indexingSnap.archiveProcessedCount > 0 && (
+                    <p className="text-[12.5px] text-teal-700 font-medium">
+                      새 파일 글자를 백그라운드에서 추가로 읽는 중({indexingPct}%)이며, 일치 사진 발견 시 자동으로 표시됩니다.
+                    </p>
+                  )}
               </div>
             )}
           </section>
