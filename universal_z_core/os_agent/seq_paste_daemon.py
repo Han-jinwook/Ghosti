@@ -5913,8 +5913,11 @@ def _toast_worker() -> None:
                 # 마우스가 귀신창/귀신검색창 좌표 안(inside_rect)에 있는데 WindowFromPoint가
                 # 타 프로세스 오버레이 창(oCam 캡처 프레임 등)에 가로막혀 클릭이 안 먹히는 현상을
                 # 0.005ms 히트체크 + 즉시 HWND_TOPMOST 복원으로 원천 차단합니다.
+                # Win11 DWM 둥근 모서리(8px) 가장자리 및 리사이즈/드래그 중에는 불필요한 Z-Order 재호출 차단
+                _inside_core = (wx1 + 8 <= pt_click.x <= wx2 - 8 and wy1 + 8 <= pt_click.y <= wy2 - 8)
                 if (
-                    inside_rect
+                    _inside_core
+                    and (not ui_dragging[0])
                     and _CURRENT_OPEN_WIN_HWND
                     and active_mode[0] in ("ui1", "ui2", "ui3", "ui4")
                 ):

@@ -441,6 +441,9 @@ def _get_or_make_small_thumb_bytes(img_path_str: str) -> bytes:
                     sh_im.save(bio, "PNG")
                     tb = bio.getvalue()
         if not tb:
+            with _UI2_CACHE_LOCK:
+                _UI2_SMALL_THUMB_CACHE[sig] = b""
+                _UI2_SMALL_THUMB_BY_PATH[norm_p] = b""
             return b""
         with _UI2_CACHE_LOCK:
             if len(_UI2_SMALL_THUMB_CACHE) > 360:
@@ -1099,8 +1102,9 @@ def build_ui2_search_window(
             pass
 
     outer = tk.Frame(win, bg="#0D1424", highlightbackground="#1E3A4C", highlightthickness=1, padx=10, pady=8)
-    outer.pack(fill="both", expand=True)
+    outer.place(x=0, y=0, relwidth=1.0, relheight=1.0)
     outer.pack_propagate(False)
+    outer.grid_propagate(False)
 
     # 1단 헤더: 일체형 모던 1줄 검색바 ([애기귀신] [귀검창/귀신검색창] + [넓은 검색 입력창] + [↗↙] [✕])
     hdr = tk.Frame(outer, bg="#0D1424", padx=2, pady=2)
@@ -1590,9 +1594,70 @@ def build_ui2_search_window(
     )
     trial_lbl.pack(side="right")
 
+    # 2.4단 백그라운드 인덱싱 1줄 진행 바 (전체 위젯 파괴·재생성 없이 라벨 텍스트만 제자리 갱신하여 창 떨림 0% 보장)
+    idx_prog_bar = tk.Frame(
+        outer,
+        bg="#132A2E",
+        highlightbackground="#2DD4BF",
+        highlightthickness=1,
+        padx=6,
+        pady=3,
+    )
+    idx_prog_lbl = tk.Label(
+        idx_prog_bar,
+        text="",
+        fg="#5EEAD4",
+        bg="#132A2E",
+        font=("Malgun Gothic", 8, "bold"),
+        anchor="w",
+        justify="left",
+    )
+    idx_prog_lbl.pack(side="left", fill="x", expand=True)
+    for _ip_w in (idx_prog_bar, idx_prog_lbl):
+        _ip_w.bind("<Button-3>", lambda e: _show_context_menu(e, None))
+        _ip_w.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
+
+    _ext_indexing_lbl_ref: list[Any] = [None]
+
     # 2.5단 스마트 알림 슬롯 (글자 많은 영상 감지 시 👻 아기귀신 1줄 메시지 자동 노출)
     smart_tip_frame = tk.Frame(outer, bg="#0D1424")
     smart_tip_frame.pack(fill="x")
+
+    def _sync_indexing_progress_bar(cur_w_hint: int | None = None) -> tuple[bool, int]:
+        ip_cur = get_indexing_progress_banner() if callable(get_indexing_progress_banner) else None
+        active_p = bool(
+            isinstance(ip_cur, dict)
+            and ip_cur.get("active")
+            and 1 <= int(ip_cur.get("pct") or 0) < 100
+        )
+        pct_p = min(99, max(1, int((ip_cur or {}).get("pct") or 50))) if active_p else 100
+        if active_p and isinstance(ip_cur, dict) and (not _is_idle_bar_now()):
+            done_p = max(1, int(ip_cur.get("done") or 1))
+            tot_p = max(done_p + 1, int(ip_cur.get("total") or 100))
+            w_eff = int(cur_w_hint or st_state.get("custom_w") or win.winfo_width() or 520)
+            if w_eff < 680:
+                txt_p = f"⏳ 파일 글자 읽는 중 ({pct_p}% · {done_p:,}/{tot_p:,}건) — 읽은 파일부터 검색"
+            else:
+                txt_p = f"⏳ 내 사진·문서 속 글자를 읽는 중 ({pct_p}% · {done_p:,}/{tot_p:,}건) — 읽은 파일부터 먼저 검색됩니다"
+            try:
+                if idx_prog_lbl.cget("text") != txt_p:
+                    idx_prog_lbl.config(text=txt_p)
+                if not idx_prog_bar.winfo_manager():
+                    if smart_tip_frame.winfo_manager():
+                        idx_prog_bar.pack(fill="x", pady=(0, 4), before=smart_tip_frame)
+                    elif body_frame.winfo_manager():
+                        idx_prog_bar.pack(fill="x", pady=(0, 4), before=body_frame)
+                    else:
+                        idx_prog_bar.pack(fill="x", pady=(0, 4))
+            except Exception:
+                pass
+        else:
+            try:
+                if idx_prog_bar.winfo_manager():
+                    idx_prog_bar.pack_forget()
+            except Exception:
+                pass
+        return active_p, pct_p
 
     # [확정 ②] 2.7단 슬림 최근 검색어 5개 바 (1줄 검색바 모드에서는 숨김)
     recent_q_frame = tk.Frame(outer, bg="#0D1424", padx=6, pady=2)
@@ -1652,6 +1717,7 @@ def build_ui2_search_window(
     body_frame = tk.Frame(outer, bg="#0D1424")
     body_frame.pack(fill="both", expand=True)
     body_frame.pack_propagate(False)
+    body_frame.grid_propagate(False)
     for _bf_w in (fbar, body_frame):
         _bf_w.bind("<Button-3>", lambda e: _show_context_menu(e, None))
         _bf_w.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
@@ -1713,75 +1779,231 @@ def build_ui2_search_window(
             except Exception:
                 pass
 
-    # [탐색기형 테두리·모서리 실화면 무떨림 자유 크기 조절 (Resize) + 마지막 크기 로컬 저장]:
-    # outer/body_frame에 pack_propagate(False)를 적용해 자식 그리드의 역방향 크기 간섭(드드드득 떨림)을 차단하고,
-    # 숫자 오버레이 없이 실제 검색 화면 내용물을 그대로 보여준 채 부드럽게 크기를 조절합니다.
-    _rsz_state: dict[str, Any] = {"active": False, "edge": "", "sx": 0, "sy": 0, "sw": 520, "sh": 330, "wx": 0, "wy": 0, "hwnd": 0, "last_ts": 0.0}
+    # [탐색기형 8방향 실화면 무진동 자유 크기 조절 (Resize) & 드래그 이동 — 물리 커서 폴링 + 단일 원자 SetWindowPos]:
+    # 1) <B1-Motion> + win.geometry()의 비동기 큐 적체(드롭 후 잔여 떨림) 및 자식 HWND 이동 피드백 진동(드드득)을 원천 차단하기 위해
+    #    로컬 독립 WinDLL(user32)의 GetCursorPos / GetAsyncKeyState 물리 폴링 + 단일 원자 SetWindowPos를 사용합니다.
+    # 2) 드래그 도중에는 리사이즈 핸들 자식 HWND를 일시 숨기고 결과 카드 래퍼(content_wrap)의 레이아웃 재계산을 동결하여
+    #    안쪽 실제 검색 화면은 100% 그대로 보여준 채 카드 지글거림 0%로 테두리·헤더만 부드럽게 따라가며, 드롭 순간 1회 정돈합니다.
+    _u32_ui2_drag = None
+    if sys.platform == "win32":
+        try:
+            _u32_ui2_drag = ctypes.WinDLL("user32", use_last_error=True)
+            _u32_ui2_drag.GetParent.argtypes = [wintypes.HWND]
+            _u32_ui2_drag.GetParent.restype = wintypes.HWND
+            _u32_ui2_drag.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            _u32_ui2_drag.GetWindowRect.restype = wintypes.BOOL
+            _u32_ui2_drag.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+            _u32_ui2_drag.GetCursorPos.restype = wintypes.BOOL
+            _u32_ui2_drag.GetAsyncKeyState.argtypes = [ctypes.c_int]
+            _u32_ui2_drag.GetAsyncKeyState.restype = ctypes.c_short
+            _u32_ui2_drag.GetSystemMetrics.argtypes = [ctypes.c_int]
+            _u32_ui2_drag.GetSystemMetrics.restype = ctypes.c_int
+            _u32_ui2_drag.SetWindowPos.argtypes = [
+                wintypes.HWND,
+                wintypes.HWND,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_uint,
+            ]
+            _u32_ui2_drag.SetWindowPos.restype = wintypes.BOOL
+        except Exception:
+            _u32_ui2_drag = None
+
+    def _get_top_hwnd_and_rect() -> tuple[int, int, int, int, int]:
+        wx_f = int(win.winfo_x())
+        wy_f = int(win.winfo_y())
+        ww_f = max(500, int(win.winfo_width() or 520))
+        wh_f = max(62, int(win.winfo_height() or 330))
+        if _u32_ui2_drag is not None:
+            try:
+                wid_c = int(win.winfo_id() or 0)
+                if wid_c > 0:
+                    par_c = int(_u32_ui2_drag.GetParent(wintypes.HWND(wid_c)) or 0)
+                    hwnd_c = par_c if par_c > 0 else wid_c
+                    rc_c = wintypes.RECT()
+                    if _u32_ui2_drag.GetWindowRect(wintypes.HWND(hwnd_c), ctypes.byref(rc_c)):
+                        rw_c = int(rc_c.right - rc_c.left)
+                        rh_c = int(rc_c.bottom - rc_c.top)
+                        if rw_c > 50 and rh_c > 30:
+                            return hwnd_c, int(rc_c.left), int(rc_c.top), rw_c, rh_c
+                    return hwnd_c, wx_f, wy_f, ww_f, wh_f
+            except Exception:
+                pass
+        return 0, wx_f, wy_f, ww_f, wh_f
+
+    def _is_primary_mouse_phys_down() -> bool:
+        if _u32_ui2_drag is None:
+            return True
+        try:
+            vk_btn = 0x02 if _u32_ui2_drag.GetSystemMetrics(23) else 0x01
+            return (_u32_ui2_drag.GetAsyncKeyState(vk_btn) & 0x8000) != 0
+        except Exception:
+            return False
+
+    def _read_phys_cursor_xy(fallback_x: int = 0, fallback_y: int = 0) -> tuple[int, int]:
+        if _u32_ui2_drag is not None:
+            try:
+                pt_c = wintypes.POINT()
+                if _u32_ui2_drag.GetCursorPos(ctypes.byref(pt_c)):
+                    return int(pt_c.x), int(pt_c.y)
+            except Exception:
+                pass
+        return fallback_x, fallback_y
+
+    _edge_cursor_map = {
+        "n": "size_ns",
+        "s": "size_ns",
+        "w": "size_we",
+        "e": "size_we",
+        "nw": "size_nw_se",
+        "se": "size_nw_se",
+        "ne": "size_ne_sw",
+        "sw": "size_ne_sw",
+    }
+
+    _rsz_state: dict[str, Any] = {
+        "active": False,
+        "edge": "",
+        "sx": 0,
+        "sy": 0,
+        "sw": 520,
+        "sh": 330,
+        "wx": 0,
+        "wy": 0,
+        "hwnd": 0,
+        "last_pt": (0, 0),
+        "last_rect": (0, 0, 520, 330),
+        "poll_job": None,
+    }
+
+    def _poll_live_resize_tick() -> None:
+        _rsz_state["poll_job"] = None
+        if not _rsz_state.get("active"):
+            return
+        if current_win[0] is not win or not win.winfo_exists():
+            _rsz_state["active"] = False
+            if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
+                ui_dragging_ref[0] = False
+            return
+        if not _is_primary_mouse_phys_down():
+            _on_edge_resize_end()
+            return
+        try:
+            is_hovered[0] = True
+            was_mouse_down[0] = True
+            opened_at[0] = time.time()
+            cx, cy = _read_phys_cursor_xy(_rsz_state["last_pt"][0], _rsz_state["last_pt"][1])
+            if (cx, cy) != _rsz_state["last_pt"]:
+                _rsz_state["last_pt"] = (cx, cy)
+                edge = str(_rsz_state.get("edge") or "se")
+                dx = cx - int(_rsz_state["sx"])
+                dy = cy - int(_rsz_state["sy"])
+                wa_l, wa_t, wa_r, wa_b = work_area
+                max_w = max(540, (wa_r - wa_l) - 24)
+                max_h = max(280, (wa_b - wa_t) - 24)
+                min_w, min_h = 520, 240
+                ox, oy = int(_rsz_state["wx"]), int(_rsz_state["wy"])
+                ow, oh = int(_rsz_state["sw"]), int(_rsz_state["sh"])
+                nx, ny, nw, nh = ox, oy, ow, oh
+
+                if "e" in edge:
+                    nw = max(min_w, min(ow + dx, max_w))
+                if "w" in edge:
+                    right_anchor = ox + ow
+                    nw = max(min_w, min(ow - dx, max_w))
+                    nx = right_anchor - nw
+                if "s" in edge:
+                    nh = max(min_h, min(oh + dy, max_h))
+                if "n" in edge:
+                    bottom_anchor = oy + oh
+                    nh = max(min_h, min(oh - dy, max_h))
+                    ny = bottom_anchor - nh
+
+                if (nx, ny, nw, nh) != _rsz_state["last_rect"]:
+                    _rsz_state["last_rect"] = (nx, ny, nw, nh)
+                    st_state["mode"] = "large"
+                    st_state["manual_stage"] = "large"
+                    st_state["stage"] = "large"
+                    st_state["custom_w"] = nw
+                    st_state["custom_h"] = nh
+                    st_state["pref_large_w"] = nw
+                    st_state["pref_large_h"] = nh
+                    st_state["user_pos"] = (nx, ny)
+                    outer.place_configure(x=0, y=0, relwidth="", relheight="", width=nw, height=nh)
+                    hwnd_t = int(_rsz_state.get("hwnd") or 0)
+                    if _u32_ui2_drag is not None and hwnd_t > 0:
+                        # SWP_NOZORDER(0x0004) | SWP_NOACTIVATE(0x0010) | SWP_NOCOPYBITS(0x0100) | SWP_NOOWNERZORDER(0x0200)
+                        _u32_ui2_drag.SetWindowPos(
+                            wintypes.HWND(hwnd_t),
+                            wintypes.HWND(-1),
+                            nx,
+                            ny,
+                            nw,
+                            nh,
+                            0x0004 | 0x0010 | 0x0100 | 0x0200,
+                        )
+                    else:
+                        win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
+                    if isinstance(win_rect_ref, list) and win_rect_ref:
+                        win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
+        except Exception:
+            pass
+        if _rsz_state.get("active"):
+            try:
+                _rsz_state["poll_job"] = win.after(10, _poll_live_resize_tick)
+            except Exception:
+                pass
 
     def _on_edge_resize_start(event, edge: str) -> str:
         try:
             if current_win[0] is not win or not win.winfo_exists():
                 return "break"
+            if _drag_state.get("active"):
+                return "break"
+            prev_pj = _rsz_state.get("poll_job")
+            if prev_pj is not None:
+                try:
+                    win.after_cancel(prev_pj)
+                except Exception:
+                    pass
+                _rsz_state["poll_job"] = None
             _close_context_menu()
             is_hovered[0] = True
             was_mouse_down[0] = True
             opened_at[0] = time.time()
             if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
                 ui_dragging_ref[0] = True
-            wx, wy = int(win.winfo_x()), int(win.winfo_y())
-            ww, wh = max(500, int(win.winfo_width() or 520)), max(62, int(win.winfo_height() or 330))
-            _rsz_state.update({"active": True, "edge": edge, "sx": int(event.x_root), "sy": int(event.y_root), "sw": ww, "sh": wh, "wx": wx, "wy": wy, "hwnd": 0, "last_ts": 0.0})
-        except Exception:
-            pass
-        return "break"
-
-    def _on_edge_resize_motion(event) -> str:
-        if not _rsz_state.get("active"):
-            return "break"
-        now_m = time.time()
-        if (now_m - float(_rsz_state.get("last_ts") or 0.0)) < 0.016:
-            return "break"
-        _rsz_state["last_ts"] = now_m
-        try:
-            is_hovered[0] = True
-            was_mouse_down[0] = True
-            edge = str(_rsz_state.get("edge") or "se")
-            dx = int(event.x_root) - int(_rsz_state["sx"])
-            dy = int(event.y_root) - int(_rsz_state["sy"])
-            wa_l, wa_t, wa_r, wa_b = work_area
-            max_w = max(540, (wa_r - wa_l) - 24)
-            max_h = max(280, (wa_b - wa_t) - 24)
-            min_w, min_h = 520, 240
-            ox, oy = int(_rsz_state["wx"]), int(_rsz_state["wy"])
-            ow, oh = int(_rsz_state["sw"]), int(_rsz_state["sh"])
-            nx, ny, nw, nh = ox, oy, ow, oh
-
-            if "e" in edge:
-                nw = max(min_w, min(ow + dx, max_w))
-            if "w" in edge:
-                right_e = ox + ow
-                cand_w = max(min_w, min(ow - dx, max_w))
-                nx = right_e - cand_w
-                nw = cand_w
-            if "s" in edge:
-                nh = max(min_h, min(oh + dy, max_h))
-            if "n" in edge:
-                bottom_e = oy + oh
-                cand_h = max(min_h, min(oh - dy, max_h))
-                ny = bottom_e - cand_h
-                nh = cand_h
-
-            st_state["mode"] = "large"
-            st_state["manual_stage"] = "large"
-            st_state["stage"] = "large"
-            st_state["custom_w"] = nw
-            st_state["custom_h"] = nh
-            st_state["pref_large_w"] = nw
-            st_state["pref_large_h"] = nh
-            st_state["user_pos"] = (nx, ny)
-            win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
-            if isinstance(win_rect_ref, list) and win_rect_ref:
-                win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
+            hwnd_c, wx, wy, ww, wh = _get_top_hwnd_and_rect()
+            sx, sy = _read_phys_cursor_xy(int(getattr(event, "x_root", wx)), int(getattr(event, "y_root", wy)))
+            # 드래그 도중 8개 리사이즈 핸들 자식 HWND 이동 피드백을 원천 차단하고 결과 목록 래퍼의 폭·높이를 일시 고정
+            _set_resize_handles_visible(False)
+            win.config(cursor=_edge_cursor_map.get(edge, "size_nw_se"))
+            for _bw_ch in body_frame.winfo_children():
+                try:
+                    bw_cur = max(460, int(body_frame.winfo_width() or (ww - 22)))
+                    bh_cur = max(120, int(body_frame.winfo_height() or (wh - 90)))
+                    _bw_ch.place_configure(x=0, y=0, relwidth="", relheight="", width=bw_cur, height=bh_cur)
+                except Exception:
+                    pass
+            outer.place_configure(x=0, y=0, relwidth="", relheight="", width=ww, height=wh)
+            _rsz_state.update(
+                {
+                    "active": True,
+                    "edge": edge,
+                    "sx": sx,
+                    "sy": sy,
+                    "sw": ww,
+                    "sh": wh,
+                    "wx": wx,
+                    "wy": wy,
+                    "hwnd": hwnd_c,
+                    "last_pt": (sx, sy),
+                    "last_rect": (wx, wy, ww, wh),
+                    "poll_job": win.after(10, _poll_live_resize_tick),
+                }
+            )
         except Exception:
             pass
         return "break"
@@ -1790,26 +2012,50 @@ def build_ui2_search_window(
         if not _rsz_state.get("active"):
             return "break"
         _rsz_state["active"] = False
+        prev_pj = _rsz_state.get("poll_job")
+        if prev_pj is not None:
+            try:
+                win.after_cancel(prev_pj)
+            except Exception:
+                pass
+            _rsz_state["poll_job"] = None
         opened_at[0] = time.time()
         was_mouse_down[0] = True
         is_hovered[0] = True
         if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
             ui_dragging_ref[0] = False
-        nw = int(st_state.get("custom_w") or 900)
-        nh = int(st_state.get("custom_h") or 580)
+        try:
+            win.config(cursor="")
+        except Exception:
+            pass
+        nx, ny, nw, nh = _rsz_state["last_rect"]
+        st_state["mode"] = "large"
+        st_state["manual_stage"] = "large"
+        st_state["stage"] = "large"
+        st_state["custom_w"] = nw
+        st_state["custom_h"] = nh
+        st_state["pref_large_w"] = nw
+        st_state["pref_large_h"] = nh
+        st_state["user_pos"] = (nx, ny)
+        try:
+            outer.place_configure(x=0, y=0, width="", height="", relwidth=1.0, relheight=1.0)
+            win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
+        except Exception:
+            pass
+        if isinstance(win_rect_ref, list) and win_rect_ref:
+            win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
         _save_ui2_window_state("large", nw, nh)
         _render_search_results(force=True)
-        _resize_for_stage(activate=False)
         return "break"
 
     # 8방향 탐색기형 자유 리사이즈 핸들 (4변: n/s/w/e + 4모서리 대각선: nw/ne/sw/se)
-    rsz_top = tk.Frame(win, bg="#0D1424", height=4, cursor="size_ns")
-    rsz_bottom = tk.Frame(win, bg="#0D1424", height=5, cursor="size_ns")
-    rsz_left = tk.Frame(win, bg="#0D1424", width=5, cursor="size_we")
-    rsz_right = tk.Frame(win, bg="#0D1424", width=5, cursor="size_we")
-    rsz_nw = tk.Frame(win, bg="#0D1424", width=10, height=10, cursor="size_nw_se")
-    rsz_ne = tk.Frame(win, bg="#0D1424", width=8, height=8, cursor="size_ne_sw")
-    rsz_sw = tk.Frame(win, bg="#0D1424", width=12, height=12, cursor="size_ne_sw")
+    rsz_top = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
+    rsz_bottom = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
+    rsz_left = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
+    rsz_right = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
+    rsz_nw = tk.Frame(win, bg="#0D1424", width=14, height=14, cursor="size_nw_se")
+    rsz_ne = tk.Frame(win, bg="#0D1424", width=9, height=9, cursor="size_ne_sw")
+    rsz_sw = tk.Frame(win, bg="#0D1424", width=14, height=14, cursor="size_ne_sw")
     rsz_grip = tk.Canvas(win, width=16, height=16, bg="#0D1424", highlightthickness=0, cursor="size_nw_se")
     rsz_grip.create_line(5, 14, 14, 5, fill="#475569", width=1.5)
     rsz_grip.create_line(9, 14, 14, 9, fill="#64748B", width=1.5)
@@ -1826,6 +2072,8 @@ def build_ui2_search_window(
     )
 
     def _set_resize_handles_visible(show_flag: bool) -> None:
+        if _rsz_state.get("active") and show_flag:
+            return
         for _w_r, _ek, _pl in _all_rsz_handles:
             try:
                 if show_flag:
@@ -1835,69 +2083,122 @@ def build_ui2_search_window(
                     _w_r.place_forget()
             except Exception:
                 pass
+        if _ctx_menu_ref[0] is not None:
+            try:
+                _ctx_menu_ref[0].lift()
+            except Exception:
+                pass
 
     for _rw_w, _edge_k, _pl_cfg in _all_rsz_handles:
         _rw_w.bind("<ButtonPress-1>", lambda e, ek=_edge_k: _on_edge_resize_start(e, ek))
-        _rw_w.bind("<B1-Motion>", _on_edge_resize_motion)
         _rw_w.bind("<ButtonRelease-1>", _on_edge_resize_end)
+    win.bind("<ButtonRelease-1>", lambda _e: _on_edge_resize_end() if _rsz_state.get("active") else None, add="+")
     _set_resize_handles_visible(True)
 
-    # [상단 헤더·필터바 드래그 자유 이동 (멀티모니터 지원 · 바깥 클릭 오닫힘 0%)]:
-    # 버튼·검색 입력칸을 제외한 헤더(로고·배지·빈 공간)·필터바 빈 공간을 좌클릭 드래그해 원하는 위치로 즉시 이동합니다.
-    _drag_state: dict[str, Any] = {"active": False, "dx": 0, "dy": 0, "w": 520, "h": 330, "hwnd": 0}
+    # [상단 헤더·필터바 드래그 자유 이동 (멀티모니터 지원 · 물리 커서 폴링 + 원자적 SetWindowPos · 바깥 클릭 오닫힘 0%)]:
+    # 버튼·검색 입력칸·외곽 테두리를 제외한 헤더(로고·배지·빈 공간)·필터바 빈 공간을 좌클릭 드래그해 원하는 위치로 즉시 이동합니다.
+    _drag_state: dict[str, Any] = {
+        "active": False,
+        "dx": 0,
+        "dy": 0,
+        "w": 520,
+        "h": 330,
+        "hwnd": 0,
+        "last_pt": (0, 0),
+        "poll_job": None,
+    }
+
+    def _poll_live_drag_tick() -> None:
+        _drag_state["poll_job"] = None
+        if not _drag_state.get("active"):
+            return
+        if current_win[0] is not win or not win.winfo_exists():
+            _drag_state["active"] = False
+            if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
+                ui_dragging_ref[0] = False
+            return
+        if not _is_primary_mouse_phys_down():
+            _on_drag_end()
+            return
+        try:
+            is_hovered[0] = True
+            was_mouse_down[0] = True
+            opened_at[0] = time.time()
+            cx, cy = _read_phys_cursor_xy(_drag_state["last_pt"][0], _drag_state["last_pt"][1])
+            if (cx, cy) != _drag_state["last_pt"]:
+                _drag_state["last_pt"] = (cx, cy)
+                ww = int(_drag_state["w"])
+                wh = int(_drag_state["h"])
+                nx = cx - int(_drag_state["dx"])
+                ny = cy - int(_drag_state["dy"])
+                if _u32_ui2_drag is not None:
+                    try:
+                        vx = int(_u32_ui2_drag.GetSystemMetrics(76))
+                        vy = int(_u32_ui2_drag.GetSystemMetrics(77))
+                        vw = int(_u32_ui2_drag.GetSystemMetrics(78)) or 1920
+                        vh = int(_u32_ui2_drag.GetSystemMetrics(79)) or 1080
+                        nx = max(vx - ww + 100, min(nx, vx + vw - 100))
+                        ny = max(vy, min(ny, vy + vh - 48))
+                    except Exception:
+                        pass
+                st_state["user_pos"] = (nx, ny)
+                hwnd_d = int(_drag_state.get("hwnd") or 0)
+                if _u32_ui2_drag is not None and hwnd_d > 0:
+                    # SWP_NOSIZE(0x0001) | SWP_NOZORDER(0x0004) | SWP_NOACTIVATE(0x0010) | SWP_NOOWNERZORDER(0x0200)
+                    _u32_ui2_drag.SetWindowPos(
+                        wintypes.HWND(hwnd_d),
+                        wintypes.HWND(-1),
+                        nx,
+                        ny,
+                        0,
+                        0,
+                        0x0001 | 0x0004 | 0x0010 | 0x0200,
+                    )
+                else:
+                    win.geometry(f"{nx:+d}{ny:+d}")
+                if isinstance(win_rect_ref, list) and win_rect_ref:
+                    win_rect_ref[0] = (nx, ny, nx + ww, ny + wh)
+        except Exception:
+            pass
+        if _drag_state.get("active"):
+            try:
+                _drag_state["poll_job"] = win.after(10, _poll_live_drag_tick)
+            except Exception:
+                pass
 
     def _on_drag_start(event) -> None:
         try:
             if current_win[0] is not win or not win.winfo_exists():
                 return
+            if _rsz_state.get("active"):
+                return
+            prev_dj = _drag_state.get("poll_job")
+            if prev_dj is not None:
+                try:
+                    win.after_cancel(prev_dj)
+                except Exception:
+                    pass
+                _drag_state["poll_job"] = None
             _close_context_menu()
             is_hovered[0] = True
             was_mouse_down[0] = True
             opened_at[0] = time.time()
             if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
                 ui_dragging_ref[0] = True
-            wx = int(win.winfo_x())
-            wy = int(win.winfo_y())
-            ww = max(120, int(win.winfo_width() or 520))
-            wh = max(60, int(win.winfo_height() or 330))
-            _drag_state["active"] = True
-            _drag_state["dx"] = int(event.x_root) - wx
-            _drag_state["dy"] = int(event.y_root) - wy
-            _drag_state["w"] = ww
-            _drag_state["h"] = wh
-            _drag_state["hwnd"] = 0
-        except Exception:
-            pass
-
-    def _on_drag_motion(event) -> None:
-        if not _drag_state.get("active"):
-            return
-        try:
-            if current_win[0] is not win or not win.winfo_exists():
-                _drag_state["active"] = False
-                return
-            is_hovered[0] = True
-            was_mouse_down[0] = True
-            nx = int(event.x_root) - int(_drag_state["dx"])
-            ny = int(event.y_root) - int(_drag_state["dy"])
-            ww = int(_drag_state["w"])
-            wh = int(_drag_state["h"])
-            if sys.platform == "win32":
-                try:
-                    u32_m = ctypes.windll.user32
-                    vx = int(u32_m.GetSystemMetrics(76))
-                    vy = int(u32_m.GetSystemMetrics(77))
-                    vw = int(u32_m.GetSystemMetrics(78)) or 1920
-                    vh = int(u32_m.GetSystemMetrics(79)) or 1080
-                    nx = max(vx - ww + 100, min(nx, vx + vw - 100))
-                    ny = max(vy, min(ny, vy + vh - 48))
-                except Exception:
-                    pass
-            st_state["user_pos"] = (nx, ny)
-            # [치명적 오타 수정]: f"+{nx:+d}+{ny:+d}"는 "++510++230" TclError를 유발해 이동이 100% 먹통이 되었음!
-            win.geometry(f"{nx:+d}{ny:+d}")
-            if isinstance(win_rect_ref, list) and win_rect_ref:
-                win_rect_ref[0] = (nx, ny, nx + ww, ny + wh)
+            hwnd_c, wx, wy, ww, wh = _get_top_hwnd_and_rect()
+            cx, cy = _read_phys_cursor_xy(int(getattr(event, "x_root", wx)), int(getattr(event, "y_root", wy)))
+            _drag_state.update(
+                {
+                    "active": True,
+                    "dx": cx - wx,
+                    "dy": cy - wy,
+                    "w": ww,
+                    "h": wh,
+                    "hwnd": hwnd_c,
+                    "last_pt": (cx, cy),
+                    "poll_job": win.after(10, _poll_live_drag_tick),
+                }
+            )
         except Exception:
             pass
 
@@ -1905,6 +2206,13 @@ def build_ui2_search_window(
         if not _drag_state.get("active"):
             return
         _drag_state["active"] = False
+        prev_dj = _drag_state.get("poll_job")
+        if prev_dj is not None:
+            try:
+                win.after_cancel(prev_dj)
+            except Exception:
+                pass
+            _drag_state["poll_job"] = None
         opened_at[0] = time.time()
         was_mouse_down[0] = True
         is_hovered[0] = True
@@ -1913,11 +2221,16 @@ def build_ui2_search_window(
         user_p = st_state.get("user_pos")
         if isinstance(user_p, tuple) and len(user_p) == 2:
             try:
-                win.geometry(f"{int(user_p[0]):+d}{int(user_p[1]):+d}")
+                ww = int(_drag_state.get("w") or 520)
+                wh = int(_drag_state.get("h") or 330)
+                ux, uy = int(user_p[0]), int(user_p[1])
+                win.geometry(f"{ww}x{wh}{ux:+d}{uy:+d}")
+                if isinstance(win_rect_ref, list) and win_rect_ref:
+                    win_rect_ref[0] = (ux, uy, ux + ww, uy + wh)
             except Exception:
                 pass
 
-    _drag_widgets: list[Any] = [hdr, title_badge, fbar, trial_lbl, outer]
+    _drag_widgets: list[Any] = [hdr, title_badge, fbar, trial_lbl]
     if ghost_symbol_photo is not None:
         try:
             ic_lbl.config(cursor="fleur")
@@ -1929,7 +2242,6 @@ def build_ui2_search_window(
             if _dw in (hdr, fbar, trial_lbl):
                 _dw.config(cursor="fleur")
             _dw.bind("<ButtonPress-1>", _on_drag_start, add="+")
-            _dw.bind("<B1-Motion>", _on_drag_motion, add="+")
             _dw.bind("<ButtonRelease-1>", _on_drag_end, add="+")
         except Exception:
             pass
@@ -2136,7 +2448,7 @@ def build_ui2_search_window(
             if not force and _last_ui_render_sig[0] == ("IDLE_BAR",):
                 return
             _last_ui_render_sig[0] = ("IDLE_BAR",)
-            for _hf in (fbar, smart_tip_frame, recent_q_frame, body_frame):
+            for _hf in (fbar, idx_prog_bar, smart_tip_frame, recent_q_frame, body_frame):
                 try:
                     _hf.pack_forget()
                 except Exception:
@@ -2163,11 +2475,19 @@ def build_ui2_search_window(
             pass
 
         _render_recent_queries_bar(_get_live_entry_query())
+        _ext_indexing_lbl_ref[0] = None
         for ch in smart_tip_frame.winfo_children():
             ch.destroy()
         for ch in body_frame.winfo_children():
             ch.destroy()
         thumb_refs.clear()
+
+        content_wrap = tk.Frame(body_frame, bg="#0D1424")
+        content_wrap.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+        content_wrap.pack_propagate(False)
+        content_wrap.grid_propagate(False)
+        content_wrap.bind("<Button-3>", lambda e: _show_context_menu(e, None))
+        content_wrap.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
 
         flt_now = st_state["filter"]
         for k, b in filter_btns.items():
@@ -2177,7 +2497,7 @@ def build_ui2_search_window(
         active_vid_rec = st_state.get("video_ocr_modal_rec")
         if active_vid_rec is not None:
             v_title = Path(str(active_vid_rec.get("file_path") or "동영상")).name
-            hdr_box = tk.Frame(body_frame, bg="#0F172A", highlightbackground="#2DD4BF", highlightthickness=1, padx=8, pady=6)
+            hdr_box = tk.Frame(content_wrap, bg="#0F172A", highlightbackground="#2DD4BF", highlightthickness=1, padx=8, pady=6)
             hdr_box.pack(fill="x", pady=(2, 6))
             tk.Label(
                 hdr_box,
@@ -2203,7 +2523,7 @@ def build_ui2_search_window(
             )
 
             txt_box = tk.Text(
-                body_frame,
+                content_wrap,
                 height=11,
                 fg="#F8FAFC",
                 bg="#0F172A",
@@ -2218,7 +2538,7 @@ def build_ui2_search_window(
             txt_box.insert("1.0", st_state.get("video_ocr_result_text") or "")
             txt_box.config(state="disabled")
 
-            act_row = tk.Frame(body_frame, bg="#0B1120")
+            act_row = tk.Frame(content_wrap, bg="#0D1424")
             act_row.pack(fill="x")
             res_str = str(st_state.get("video_ocr_result_text") or "")
             can_copy = (
@@ -2259,7 +2579,7 @@ def build_ui2_search_window(
         if not q:
             recent_terms = _load_ui2_recent_searches()
             if recent_terms:
-                recent_bar = tk.Frame(body_frame, bg="#0F172A")
+                recent_bar = tk.Frame(content_wrap, bg="#0F172A")
                 recent_bar.pack(fill="x", padx=2, pady=(0, 4))
                 tk.Label(
                     recent_bar,
@@ -2643,8 +2963,28 @@ def build_ui2_search_window(
             len(matched) if q else len(pool[:5]),
         )
 
-        max_cnt = 5 if st_now == "small" else (8 if st_now == "medium" else 10)
-        snip_len = 34 if st_now == "small" else (46 if st_now == "medium" else 32)
+        cur_w_eff = (
+            int(st_state.get("custom_w") or st_state.get("pref_large_w") or 900)
+            if st_now == "large"
+            else (960 if st_now == "medium" else 520)
+        )
+        cur_h_eff = (
+            int(st_state.get("custom_h") or st_state.get("pref_large_h") or 580)
+            if st_now == "large"
+            else (640 if st_now == "medium" else 330)
+        )
+        use_two_cols = bool(st_now == "large" and cur_w_eff >= 740)
+        if st_now == "small":
+            max_cnt = 5
+            snip_len = 34
+        elif st_now == "medium":
+            max_cnt = 8
+            snip_len = 46
+        else:
+            rows_fit = max(3, min(14, max(120, cur_h_eff - 118) // 35))
+            max_cnt = rows_fit * (2 if use_two_cols else 1)
+            col_px = (cur_w_eff - 28) // (2 if use_two_cols else 1)
+            snip_len = max(22, min(68, (col_px - 150) // 7))
 
         if not q:
             candidates = pool[:max_cnt]
@@ -2664,31 +3004,10 @@ def build_ui2_search_window(
             candidates = []
             trial_lbl.config(text=f"'{q[:10]}' 일치하는 파일 없음", fg="#FBBF24")
 
-        # ⏳ [내 PC 파일·사진·문서 정리 미완료(1~99%) 시 1줄 슬림 진행 바 (100% 완료 시 높이 0px 완전 숨김)]:
-        idx_prog = get_indexing_progress_banner() if callable(get_indexing_progress_banner) else None
-        idx_prog_active = bool(isinstance(idx_prog, dict) and idx_prog.get("active") and 1 <= int(idx_prog.get("pct") or 0) < 100)
-        idx_prog_pct = min(99, max(1, int((idx_prog or {}).get("pct") or 50))) if idx_prog_active else 100
-        if idx_prog_active and isinstance(idx_prog, dict):
-            idx_done = max(1, int(idx_prog.get("done") or 1))
-            idx_tot = max(idx_done + 1, int(idx_prog.get("total") or 100))
-            prog_bar = tk.Frame(
-                smart_tip_frame,
-                bg="#132A2E",
-                highlightbackground="#2DD4BF",
-                highlightthickness=1,
-                padx=6,
-                pady=3,
-            )
-            prog_bar.pack(fill="x", pady=(0, 4))
-            tk.Label(
-                prog_bar,
-                text=f"⏳ 내 사진·문서 속 글자를 읽는 중입니다 ({idx_prog_pct}% · {idx_done:,}/{idx_tot:,}건) — 읽은 파일부터 먼저 검색됩니다",
-                fg="#5EEAD4",
-                bg="#132A2E",
-                font=("Malgun Gothic", 8, "bold"),
-            ).pack(side="left")
+        # ⏳ [내 PC 파일·사진·문서 정리 미완료(1~99%) 시 1줄 슬림 진행 바 — 제자리 갱신 전용(100% 완료 시 높이 0px 완전 숨김)]:
+        idx_prog_active, idx_prog_pct = _sync_indexing_progress_bar(cur_w_eff)
 
-        # 🔌 [외장/USB 드라이브 생애 1회 질문 · 인덱싱 중 탈착 금지 · 완료 안내 배너]:
+        # 🔌 [외장/USB 드라이브 생애 1회 질문 · 인덱싱 중 탈착 금지 · 완료 안내 배너 (왼쪽 잘림 0% anchor='w')]:
         ext_banner = get_external_drive_banner() if callable(get_external_drive_banner) else None
         if isinstance(ext_banner, dict):
             ext_st = str(ext_banner.get("status") or "")
@@ -2698,24 +3017,35 @@ def build_ui2_search_window(
                 ext_min = int(ext_banner.get("est_min") or 1)
                 ext_bar = tk.Frame(smart_tip_frame, bg="#2A1C08", highlightbackground="#F59E0B", highlightthickness=1, padx=6, pady=4)
                 ext_bar.pack(fill="x", pady=(0, 4))
-                tk.Label(
+                ext_idx_txt = (
+                    f"⏳ 외장({ext_drv}) 인덱싱 {ext_pct}% (약 {ext_min}분) — 완료 전 USB 분리 금지"
+                    if cur_w_eff < 680
+                    else f"⏳ 외장({ext_drv}) 인덱싱 중 ({ext_pct}% · 약 {ext_min}분 소요) — 완료 안내 전까지 절대 USB를 뽑지 마세요!"
+                )
+                ext_idx_lbl = tk.Label(
                     ext_bar,
-                    text=f"⏳ 외장({ext_drv}) 인덱싱 중 ({ext_pct}% · 약 {ext_min}분 소요) — 완료 안내 전까지 절대 USB를 뽑지 마세요!",
+                    text=ext_idx_txt,
                     fg="#FDE047",
                     bg="#2A1C08",
                     font=("Malgun Gothic", 8, "bold"),
-                ).pack(side="left")
+                    anchor="w",
+                    justify="left",
+                )
+                ext_idx_lbl.pack(side="left", fill="x", expand=True)
+                _ext_indexing_lbl_ref[0] = ext_idx_lbl
             elif ext_st == "completed":
                 ext_cnt = int(ext_banner.get("count") or 0)
                 ext_bar = tk.Frame(smart_tip_frame, bg="#0D2824", highlightbackground="#10B981", highlightthickness=1, padx=6, pady=4)
                 ext_bar.pack(fill="x", pady=(0, 4))
                 tk.Label(
                     ext_bar,
-                    text=f"✅ 외장({ext_drv} · {ext_cnt}건) 인덱싱 완료! 캐시는 내 PC에만 안전 보관되었으며 이제 뽑으셔도 됩니다.",
+                    text=f"✅ 외장({ext_drv} · {ext_cnt}건) 인덱싱 완료! 이제 안전하게 뽑으셔도 됩니다.",
                     fg="#5EEAD4",
                     bg="#0D2824",
                     font=("Malgun Gothic", 8, "bold"),
-                ).pack(side="left")
+                    anchor="w",
+                    justify="left",
+                ).pack(side="left", fill="x", expand=True)
             elif ext_st == "prompt":
                 ext_vid = str(ext_banner.get("vol_id") or "")
                 ext_files = int(ext_banner.get("est_files") or 0)
@@ -2763,6 +3093,7 @@ def build_ui2_search_window(
                     bg="#132A2E",
                     font=("Malgun Gothic", 8, "bold"),
                     anchor="w",
+                    justify="left",
                 ).pack(side="left", fill="x", expand=True)
 
         # 👻 [글자 많은 영상 감지 메시지]: 노출된 영상 중 화면 글자(OCR)가 있거나 영상 필터일 때 1줄 팁 표시!
@@ -2780,7 +3111,8 @@ def build_ui2_search_window(
                 fg="#5EEAD4",
                 bg="#132A2E",
                 font=("Malgun Gothic", 8, "bold"),
-            ).pack(side="left")
+                anchor="w",
+            ).pack(side="left", fill="x", expand=True)
         elif flt_now == "video" and any_vid is not None:
             tip_bar = tk.Frame(smart_tip_frame, bg="#132A2E", highlightbackground="#334155", highlightthickness=1, padx=6, pady=3)
             tip_bar.pack(fill="x", pady=(0, 4))
@@ -2790,9 +3122,15 @@ def build_ui2_search_window(
                 fg="#5EEAD4",
                 bg="#132A2E",
                 font=("Malgun Gothic", 8, "bold"),
-            ).pack(side="left")
+                anchor="w",
+            ).pack(side="left", fill="x", expand=True)
 
-        if st_state.get("initial_mapped") and (prev_stage != st_now or prev_h != cur_h) and current_win[0] is win:
+        if (
+            st_state.get("initial_mapped")
+            and (not _rsz_state.get("active"))
+            and (prev_stage != st_now or prev_h != cur_h)
+            and current_win[0] is win
+        ):
             _resize_for_stage(activate=False)
 
         st_state["items"] = candidates
@@ -2819,23 +3157,26 @@ def build_ui2_search_window(
                     if q
                     else "표시할 항목이 없습니다."
                 )
-            tk.Label(
-                body_frame,
+            empty_lbl = tk.Label(
+                content_wrap,
                 text=empty_msg,
                 fg="#5EEAD4" if (not local_files_ready or idx_prog_active) else "#94A3B8",
-                bg="#0B1120",
+                bg="#0D1424",
                 font=("Malgun Gothic", 9),
                 justify="center",
-            ).pack(pady=28)
+            )
+            empty_lbl.pack(pady=28)
+            empty_lbl.bind("<Button-3>", lambda e: _show_context_menu(e, None))
+            empty_lbl.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
             return
 
-        list_parent = body_frame
+        list_parent = content_wrap
         preview_pane = None
         if st_now == "medium":
             # [우측 상세 미리보기 고정 배치]: 우측 상세 미리보기 패널(width=380)을 먼저 side="right"로 고정 배치하고
             # 좌측에는 검색 결과 목록만 깔끔하게 배치하여 960x640 확장 시 우측에 큰 이미지·문서 상세 미리보기가 즉시 펼쳐지게 함
             preview_pane = tk.Frame(
-                body_frame,
+                content_wrap,
                 bg="#0F172A",
                 highlightbackground="#2DD4BF",
                 highlightthickness=1,
@@ -2846,13 +3187,15 @@ def build_ui2_search_window(
             preview_pane.pack(side="right", fill="y", padx=(6, 0))
             preview_pane.pack_propagate(False)
 
-            list_parent = tk.Frame(body_frame, bg="#0B1120")
+            list_parent = tk.Frame(content_wrap, bg="#0D1424")
             list_parent.pack(side="left", fill="both", expand=True)
-        elif st_now == "large":
-            list_parent.grid_columnconfigure(0, weight=1)
-            list_parent.grid_columnconfigure(1, weight=1)
+            list_parent.pack_propagate(False)
+            list_parent.grid_propagate(False)
             list_parent.bind("<Button-3>", lambda e: _show_context_menu(e, None))
             list_parent.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
+        elif use_two_cols:
+            list_parent.grid_columnconfigure(0, weight=1, uniform="ui2lg")
+            list_parent.grid_columnconfigure(1, weight=1, uniform="ui2lg")
 
         pending_thumb_paths: list[str] = []
         for idx_c, rec in enumerate(candidates):
@@ -2868,8 +3211,8 @@ def build_ui2_search_window(
                 pady=4,
                 cursor="hand2",
             )
-            if st_now == "large":
-                card.grid(row=idx_c // 2, column=idx_c % 2, padx=3, pady=3, sticky="nsew")
+            if use_two_cols:
+                card.grid(row=idx_c // 2, column=idx_c % 2, padx=3, pady=2, sticky="ew")
             else:
                 card.pack(fill="x", pady=2)
 
@@ -3464,37 +3807,75 @@ def build_ui2_search_window(
             pass
 
     # [열려 있는 동안 파일 추가·변경·백그라운드 썸네일 디코딩 실시간 자동 반영 (메인 스레드 폴링으로 Tcl 스레드 충돌 0%, 닫혀 있을 때는 타이머 0개로 CPU 0.00%)]
-    last_ext_banner_sig = [""]
-    last_idx_prog_sig = [""]
+    _init_eb = get_external_drive_banner() if callable(get_external_drive_banner) else None
+    _init_eb_struct = f"{_init_eb.get('status')}|{_init_eb.get('vol_id','')}" if isinstance(_init_eb, dict) else ""
+    _init_eb_sig = f"{_init_eb_struct}|{_init_eb.get('pct','')}|{_init_eb.get('est_min','')}" if isinstance(_init_eb, dict) else ""
+    _init_ip = get_indexing_progress_banner() if callable(get_indexing_progress_banner) else None
+    _init_ip_sig = (
+        f"{_init_ip.get('active')}|{_init_ip.get('pct','')}|{_init_ip.get('done','')}"
+        if isinstance(_init_ip, dict) and _init_ip.get("active")
+        else ""
+    )
+    last_ext_banner_sig = [_init_eb_sig]
+    last_ext_struct_sig = [_init_eb_struct]
+    last_idx_prog_sig = [_init_ip_sig]
 
     def _poll_main_thread_ui2_updates() -> None:
         try:
             if current_win[0] is not win or not win.winfo_exists():
                 return
+            # 리사이즈·드래그 이동 도중에는 모든 백그라운드 폴링 UI 변형을 일시 보류하여 손끝 떨림 0% 보장
+            if _rsz_state.get("active") or _drag_state.get("active"):
+                win.after(70, _poll_main_thread_ui2_updates)
+                return
             if callable(get_indexing_progress_banner):
                 ip_now = get_indexing_progress_banner()
                 ip_sig = (
                     f"{ip_now.get('active')}|{ip_now.get('pct','')}|{ip_now.get('done','')}"
-                    if isinstance(ip_now, dict)
+                    if isinstance(ip_now, dict) and ip_now.get("active")
                     else ""
                 )
                 if ip_sig != last_idx_prog_sig[0]:
-                    prev_was_active = last_idx_prog_sig[0].startswith("True|")
+                    prev_was_active = bool(last_idx_prog_sig[0])
                     last_idx_prog_sig[0] = ip_sig
-                    st_state["bg_ui_dirty"] = True
-                    # 백그라운드 인덱싱이 진행 중이거나 방금 완료(True -> '')되었을 때 로컬 파일 캐시도 최신화
+                    # [드롭 후 창 떨림 0% 근본 해결]: 진행 숫자가 바뀔 때 전체 목록 위젯을 부수지 않고 1줄 라벨 텍스트만 제자리 갱신!
+                    _sync_indexing_progress_bar()
                     if prev_was_active and not ip_sig and callable(refresh_lightweight_local_files_async):
-                        refresh_lightweight_local_files_async(lambda: st_state.update({"bg_ui_dirty": True}))
+                        def _on_idx_finish_refresh() -> None:
+                            if not st_state.get("items"):
+                                st_state["bg_ui_dirty"] = True
+                        refresh_lightweight_local_files_async(_on_idx_finish_refresh)
             if callable(get_external_drive_banner):
                 eb_now = get_external_drive_banner()
+                eb_struct = (
+                    f"{eb_now.get('status')}|{eb_now.get('vol_id','')}"
+                    if isinstance(eb_now, dict)
+                    else ""
+                )
                 eb_sig = (
-                    f"{eb_now.get('status')}|{eb_now.get('vol_id','')}|{eb_now.get('pct','')}"
+                    f"{eb_struct}|{eb_now.get('pct','')}|{eb_now.get('est_min','')}"
                     if isinstance(eb_now, dict)
                     else ""
                 )
                 if eb_sig != last_ext_banner_sig[0]:
                     last_ext_banner_sig[0] = eb_sig
-                    st_state["bg_ui_dirty"] = True
+                    if eb_struct != last_ext_struct_sig[0]:
+                        last_ext_struct_sig[0] = eb_struct
+                        st_state["bg_ui_dirty"] = True
+                    elif isinstance(eb_now, dict) and str(eb_now.get("status") or "") == "indexing" and _ext_indexing_lbl_ref[0] is not None:
+                        try:
+                            ext_drv_p = str(eb_now.get("drive") or "")
+                            ext_pct_p = int(eb_now.get("pct") or 10)
+                            ext_min_p = int(eb_now.get("est_min") or 1)
+                            w_cur_p = int(st_state.get("custom_w") or win.winfo_width() or 520)
+                            new_ext_t = (
+                                f"⏳ 외장({ext_drv_p}) 인덱싱 {ext_pct_p}% (약 {ext_min_p}분) — 완료 전 USB 분리 금지"
+                                if w_cur_p < 680
+                                else f"⏳ 외장({ext_drv_p}) 인덱싱 중 ({ext_pct_p}% · 약 {ext_min_p}분 소요) — 완료 안내 전까지 절대 USB를 뽑지 마세요!"
+                            )
+                            _ext_indexing_lbl_ref[0].config(text=new_ext_t)
+                        except Exception:
+                            pass
             if st_state.get("bg_ocr_done_payload") is not None:
                 ft_done = st_state["bg_ocr_done_payload"]
                 st_state["bg_ocr_done_payload"] = None
