@@ -2932,11 +2932,14 @@ export async function runOnboardingIndexingPipeline(params: {
   shouldCancel: () => boolean;
 }): Promise<void> {
   const { targetPhotos: rawTargetPhotos, useRealWebGpuVision, onUpdate, shouldCancel } = params;
-  // 1단계: 수정일(mtimeMs) 기준 최근 90일(3개월) 이내 파일부터 최우선 정렬
-  // (클라우드 전용 사진은 원본 대량 다운로드 방지를 위해 AI 내용 분석에서 제외하고 파일명·폴더명으로만 검색)
-  const targetPhotos = silentIndexingBrake.sortPhotosRecent90DaysFirst(
+  // 1단계: 로컬 사진 1순위(최근 90일 우선) / cloudOnly(셸 썸네일 보유) 2순위 후순위 큐 분리
+  const localEligible = silentIndexingBrake.sortPhotosRecent90DaysFirst(
     rawTargetPhotos.filter((p) => !p.cloudOnly)
   );
+  const cloudThumbEligible = silentIndexingBrake.sortPhotosRecent90DaysFirst(
+    rawTargetPhotos.filter((p) => p.cloudOnly && Boolean(p.thumbUrl))
+  );
+  const targetPhotos = [...localEligible, ...cloudThumbEligible];
   const total = targetPhotos.length;
   if (total === 0) return;
 
@@ -2989,8 +2992,10 @@ export async function runOnboardingIndexingPipeline(params: {
       let liveVec64: number[] = [];
 
       if (useRealWebGpuVision && visionModel && visionProcessor) {
-        // 실제 WebGPU 비전 인코더 추론 (장당 ~2.66초)
-        const res = await fetch(item.fullUrl);
+        // 실제 WebGPU 비전 인코더 추론 (cloudOnly는 원본 다운로드 차단을 위해 오직 thumbUrl 셸 썸네일만 사용)
+        const targetImgUrl = item.cloudOnly ? item.thumbUrl : item.fullUrl;
+        if (!targetImgUrl) continue;
+        const res = await fetch(targetImgUrl);
         const blob = await res.blob();
         const bmp = await createImageBitmap(blob, {
           imageOrientation: 'from-image',
@@ -3382,8 +3387,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
     const isDesktopWorkerLight = !isMobileEnv;
 
     // 1) 이미 IndexedDB에 비전 벡터·시맨틱/OCR 메타가 캐싱된 사진은 전체 사진에 대해 모델 로딩 없이 0.5ms 배치로 즉시 복원하고,
-    //    진짜 미색인 실기기 사진(로컬 PC·모바일)에 대해서만 배치 상한을 적용합니다.
-    const unindexedCandidates: PhotoItem[] = [];
+    //    미색인 사진은 [1순위: 로컬 PC·모바일 사진] / [2순위: cloudOnly 셸 썸네일 보유 사진] 큐로 엄격 분리합니다.
+    const unindexedLocalCandidates: PhotoItem[] = [];
+    const unindexedCloudCandidates: PhotoItem[] = [];
     for (const item of params.photos) {
       if (item.quarantined) continue;
       if (item.vec && item.vec.length === DEFAULT_DIM) continue;
@@ -3437,20 +3443,37 @@ export async function startSilentRealMediaVisionIndexing(params: {
           ...(item.captionKo ? { captionKo: item.captionKo } : {}),
         });
       } else if (
-        !item.cloudOnly &&
+        (!item.cloudOnly || Boolean(item.thumbUrl)) &&
         !attemptedSessionPhotoKeys.has(pKey) &&
         (Boolean(item.fullPath) ||
           String(item.id || '').startsWith('local_') ||
           String(item.id || '').startsWith('mobile_'))
       ) {
-        unindexedCandidates.push(item);
+        if (item.cloudOnly) {
+          unindexedCloudCandidates.push(item);
+        } else {
+          unindexedLocalCandidates.push(item);
+        }
       }
     }
 
+    const unindexedCandidates: PhotoItem[] = [
+      ...unindexedLocalCandidates,
+      ...unindexedCloudCandidates,
+    ];
     const photoBatchCap = isMobileEnv ? 80 : 120;
-    const unindexedPhotos = silentIndexingBrake
-      .sortPhotosRecent90DaysFirst(unindexedCandidates)
-      .slice(0, photoBatchCap);
+    const cloudBatchCap = isMobileEnv ? 20 : 40;
+    // [안전장치 3 — 로컬 1순위 / cloudOnly 썸네일 2순위(후순위·저부하) 큐 분리]:
+    // 로컬 미분석 사진이 1장이라도 남아 있으면 로컬 1순위만 먼저 처리하고,
+    // 로컬이 모두 끝난 뒤에만 cloudOnly 셸 썸네일 배치를 저속으로 처리합니다.
+    const unindexedPhotos =
+      unindexedLocalCandidates.length > 0
+        ? silentIndexingBrake
+            .sortPhotosRecent90DaysFirst(unindexedLocalCandidates)
+            .slice(0, photoBatchCap)
+        : silentIndexingBrake
+            .sortPhotosRecent90DaysFirst(unindexedCloudCandidates)
+            .slice(0, cloudBatchCap);
 
     const allUnindexedLocalVids = params.videos.filter((v) => {
       if (v.isAllBlack) return false;
@@ -3472,7 +3495,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
       return;
     }
 
-    const totalEligiblePhotos = params.photos.filter((p) => !p.quarantined && !p.cloudOnly).length;
+    const totalEligiblePhotos = params.photos.filter(
+      (p) => !p.quarantined && (!p.cloudOnly || Boolean(p.thumbUrl))
+    ).length;
     const totalAllLocalVids = params.videos.filter(
       (v) =>
         !v.isAllBlack &&
@@ -3508,7 +3533,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
     const driveTotalMap = new Map<string, number>();
     const driveRemainingMap = new Map<string, number>();
     for (const p of params.photos) {
-      if (p.quarantined || p.cloudOnly) continue;
+      if (p.quarantined || (p.cloudOnly && !p.thumbUrl)) continue;
       const d = extractDriveLabel(p.fullPath);
       if (d) driveTotalMap.set(d, (driveTotalMap.get(d) || 0) + 1);
     }
@@ -3652,15 +3677,20 @@ export async function startSilentRealMediaVisionIndexing(params: {
         currentTopFolder: extractDriveTopFolder(item.fullPath),
       });
       let vec = hydratedPhotoVecMap.get(pKey) || null;
-      let decodedThumb = item.thumbUrl || item.fullUrl;
+      let decodedThumb = item.cloudOnly ? item.thumbUrl : (item.thumbUrl || item.fullUrl);
       let queuedForPass2Ocr = false;
 
       if (!vec || vec.length !== DEFAULT_DIM) {
+        // [안전장치 1 — cloudOnly는 절대 fullUrl로 폴백하지 않고 오직 thumbUrl 셸 썸네일만 fetch]
+        const fetchTargetUrl = item.cloudOnly ? item.thumbUrl : (item.thumbUrl || item.fullUrl);
+        if (!fetchTargetUrl) {
+          attemptedSessionPhotoKeys.add(pKey);
+        } else {
         const readyMap = await ensureVisionAndConceptsReady();
         if (!readyMap) break;
         const t0 = performance.now();
         try {
-          const res = await fetch(item.thumbUrl || item.fullUrl, {
+          const res = await fetch(fetchTargetUrl, {
             signal: AbortSignal.timeout(6000),
           });
           if (res.ok) {
@@ -3686,6 +3716,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
                 await new Promise((r) =>
                   setTimeout(r, Math.max(220, Math.min(900, Math.round(inferElapsed * 0.75))))
                 );
+              } else if (item.cloudOnly) {
+                // 2순위 클라우드 썸네일은 저속 양보(120ms)로 PC 부하 급증 방지
+                await new Promise((r) => setTimeout(r, 120));
               } else if (silentIndexingBrake.getSnapshot().speedMode !== 'turbo') {
                 await new Promise((r) => setTimeout(r, 55));
               }
@@ -3697,6 +3730,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
           }
         } catch {
           attemptedSessionPhotoKeys.add(pKey);
+        }
         }
       }
 

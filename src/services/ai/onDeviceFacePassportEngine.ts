@@ -1200,7 +1200,12 @@ export async function runOnDeviceFacePassportScan(
             !p.isVaultDocument &&
             !AI_OR_STOCK_IMAGE_NAME_RX.test(p.name || '')
         );
-  const candidates = selectStratifiedFaceScanCandidates(basePool, MAX_SCAN_PHOTOS);
+  // [안전장치 3 — 로컬 사진 1순위 / cloudOnly 썸네일 2순위(후순위) 정렬]
+  const prioritizedBasePool = [
+    ...basePool.filter((p) => !p.cloudOnly),
+    ...basePool.filter((p) => p.cloudOnly),
+  ];
+  const candidates = selectStratifiedFaceScanCandidates(prioritizedBasePool, MAX_SCAN_PHOTOS);
 
   if (candidates.length === 0) {
     return { clusters: existingClusters, latestCorpusYear: new Date().getFullYear() };
@@ -1371,6 +1376,22 @@ export async function runOnDeviceFacePassportScan(
             featCtx
           );
           if (!isRealHumanFace) continue;
+          // [안전장치 2 — 클라우드 256px급 셸 썸네일 얼굴 인식 최소 크기·품질 컷오프 (오매칭 원천 방지)]:
+          // 단체사진·원거리 사진의 뭉개진 작은 얼굴이 타인으로 오매칭되지 않도록
+          // 선명한 독사진·중거리(최소 56px 이상, 프레임 대비 16% 이상, 신뢰도 0.88 이상)만 얼굴 인식키에 등록합니다.
+          if (photo.cloudOnly) {
+            const faceRatioW = Math.max(0, f.x2 - f.x1);
+            const faceRatioH = Math.max(0, f.y2 - f.y1);
+            const srcH =
+              activeSource instanceof HTMLImageElement
+                ? activeSource.naturalHeight
+                : activeSource.height;
+            const facePxH = Math.round(faceRatioH * Math.max(1, srcH));
+            const minFacePx = Math.min(facePxW, facePxH);
+            if (minFacePx < 56 || Math.max(faceRatioW, faceRatioH) < 0.16 || f.score < 0.88) {
+              continue;
+            }
+          }
           const embedding = await embedInWorker(faceBgr112);
           if (!embedding) continue;
           extracted.push({

@@ -4748,10 +4748,28 @@ def _win32_shell_extract_media_thumb(src_path: Path, out_jpg: Path, max_px: int 
             )
             get_image = GetImageProto(vtbl[3])
             hbm = ctypes.wintypes.HBITMAP()
-            # SIIGBF_THUMBNAILONLY (0x08) 우선 시도 ➔ 미지원 시 SIIGBF_RESIZETOFIT (0x00)
-            hr_img = get_image(ppv, _WIN32_SIZE(max_px, max_px), 0x08, ctypes.byref(hbm))
-            if (hr_img != 0 or not hbm.value) and not thumbnail_only:
-                hr_img = get_image(ppv, _WIN32_SIZE(max_px, max_px), 0x00, ctypes.byref(hbm))
+            # [안전장치 1 — 클라우드 원본 강제 다운로드(하이드레이션) 원천 차단]:
+            # 1) thumbnail_only=True(클라우드 전용 파일)일 때는 반드시 SIIGBF_THUMBNAILONLY|SIIGBF_INCACHEONLY(0x09)를
+            #    최우선 시도하여 OS 셸 캐시에 이미 존재하는 썸네일만 0바이트 원본 다운로드 없이 추출합니다.
+            # 2) OneDrive/MYBOX 등 OFFLINE/RECALL 속성이 걸린 클라우드 파일은 0x09(INCACHEONLY)만 허용해
+            #    셸 공급자의 원본 강제 다운로드를 100% 차단합니다.
+            # 3) Google DriveFS(가상 드라이브)만 0x09 미스 시 0x08(THUMBNAILONLY) 원격 썸네일(약 90KB)까지만 허용하며
+            #    절대 SIIGBF_RESIZETOFIT(0x00)이나 원본 파일 열기로 폴백하지 않습니다.
+            if thumbnail_only:
+                hr_img = get_image(ppv, _WIN32_SIZE(max_px, max_px), 0x09, ctypes.byref(hbm))
+                if (hr_img != 0 or not hbm.value):
+                    try:
+                        _attrs = int(os.stat(str(src_path)).st_file_attributes or 0)
+                    except Exception:
+                        _attrs = 0
+                    _has_unpinned_attr = bool(_attrs & _UNPINNED_CLOUD_ATTR_MASK)
+                    if (not _has_unpinned_attr) and _is_virtual_cloud_drive_path(src_path):
+                        hr_img = get_image(ppv, _WIN32_SIZE(max_px, max_px), 0x08, ctypes.byref(hbm))
+            else:
+                # 로컬 파일: SIIGBF_THUMBNAILONLY (0x08) 우선 시도 ➔ 미지원 시 SIIGBF_RESIZETOFIT (0x00)
+                hr_img = get_image(ppv, _WIN32_SIZE(max_px, max_px), 0x08, ctypes.byref(hbm))
+                if hr_img != 0 or not hbm.value:
+                    hr_img = get_image(ppv, _WIN32_SIZE(max_px, max_px), 0x00, ctypes.byref(hbm))
             if hr_img != 0 or not hbm.value:
                 return False
             try:
