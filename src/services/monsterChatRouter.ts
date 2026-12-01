@@ -1741,7 +1741,7 @@ export async function executeDeepUninstallApproval(
       userApprovalTypedText: userTypedText,
       selectedFolders: payload.selectedFolderPaths,
     }),
-    35000
+    95000
   );
 
   if (!r.ok || !r.data?.ok) {

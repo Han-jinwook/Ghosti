@@ -1428,7 +1428,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           )}
 
           {message.deepUninstallPayload.executionError && !message.deepUninstallPayload.executed && (
-            <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+            <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs whitespace-pre-line">
               {message.deepUninstallPayload.executionError}
             </div>
           )}

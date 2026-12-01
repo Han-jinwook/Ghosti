@@ -3230,16 +3230,35 @@ def scan_deep_uninstall_target(app_query: str) -> Dict[str, Any]:
         installed_entries or running_processes or matched_services or scheduled_tasks or startup_entries or residual_folders
     )
 
+    is_self_defense_target = any(
+        sd_tok in f"{target_label} {app_query}".lower()
+        for sd_tok in ("ahnlab", "안랩", "v3", "astx", "safe transaction", "safetransaction", "alyac", "알약", "nprotect", "엔프로텍트")
+    ) or any(
+        any(sd_p in str(p.get("name") or "").lower() for sd_p in ("asdsvc", "v3l4sp", "v3svc", "stsess", "ayagent", "nossvc"))
+        for p in running_processes
+    )
+
     if found_any:
-        briefing_ko = (
-            f"🧹 **[{target_label} — 심층 제거 사전 검진 완료]**\n"
-            f"• **발견된 상주 프로세스**: **{len(running_processes)}개** (점유 메모리 약 {estimated_ram_mb}MB)\n"
-            f"• **부활형 서비스·스케줄러·시작프로그램**: **{svc_and_task_count}개** "
-            f"(서비스 {len(matched_services)} · 스케줄러 {len(scheduled_tasks)} · 시작Run {len(startup_entries)})\n"
-            f"• **설치 엔트리 및 잔여 캐시 폴더**: 설치 항목 **{len(installed_entries)}건** · 잔여 폴더 **{len(residual_folders)}곳 ({total_residual_mb}MB)**\n\n"
-            f"마음대로 영구 삭제하지 않습니다! 아래 버튼을 누르시거나 채팅창에 **\"응 진행해\"**라고 입력하시면, "
-            f"공식 언인스톨러 실행 후 남은 잔여 캐시 폴더는 **평소 쓰시는 Windows [휴지통]으로 안전하게 이동**시켜 언제든 휴지통에서 되살리실 수 있습니다."
-        )
+        if is_self_defense_target:
+            briefing_ko = (
+                f"🛡️ **[{target_label} — 자가보호 보안 프로그램 제거 사전 검진 완료]**\n"
+                f"• **발견된 상주 프로세스**: **{len(running_processes)}개** (점유 메모리 약 {estimated_ram_mb}MB · 커널 자가보호 작동 중)\n"
+                f"• **부활형 서비스·스케줄러·시작프로그램**: **{svc_and_task_count}개** "
+                f"(서비스 {len(matched_services)} · 스케줄러 {len(scheduled_tasks)} · 시작Run {len(startup_entries)})\n"
+                f"• **설치 엔트리 및 잔여 캐시 폴더**: 설치 항목 **{len(installed_entries)}건** · 잔여 폴더 **{len(residual_folders)}곳 ({total_residual_mb}MB)**\n\n"
+                f"💡 **안내**: 안랩 V3·Safe Transaction·알약 등 보안 프로그램은 랜섬웨어 방어용 **윈도우 커널 자가보호**가 걸려 있어 조용히 강제 삭제할 수 없습니다.\n"
+                f"아래 **[제거 실행]** 버튼을 누르시거나 **\"응 진행해\"**라고 입력하시면 **공식 제거 창**을 화면에 바로 띄워드리며, 창에서 직접 **[예/제거]**를 완료하시는 즉시 남은 잔여 폴더를 **Windows [휴지통]**으로 안전하게 정리해 드립니다!"
+            )
+        else:
+            briefing_ko = (
+                f"🧹 **[{target_label} — 심층 제거 사전 검진 완료]**\n"
+                f"• **발견된 상주 프로세스**: **{len(running_processes)}개** (점유 메모리 약 {estimated_ram_mb}MB)\n"
+                f"• **부활형 서비스·스케줄러·시작프로그램**: **{svc_and_task_count}개** "
+                f"(서비스 {len(matched_services)} · 스케줄러 {len(scheduled_tasks)} · 시작Run {len(startup_entries)})\n"
+                f"• **설치 엔트리 및 잔여 캐시 폴더**: 설치 항목 **{len(installed_entries)}건** · 잔여 폴더 **{len(residual_folders)}곳 ({total_residual_mb}MB)**\n\n"
+                f"마음대로 영구 삭제하지 않습니다! 아래 버튼을 누르시거나 채팅창에 **\"응 진행해\"**라고 입력하시면, "
+                f"공식 언인스톨러 실행 후 남은 잔여 캐시 폴더는 **평소 쓰시는 Windows [휴지통]으로 안전하게 이동**시켜 언제든 휴지통에서 되살리실 수 있습니다."
+            )
     elif protected_matched_labels:
         prot_disp = ", ".join(protected_matched_labels[:3])
         briefing_ko = (
@@ -3292,6 +3311,146 @@ def _normalize_msi_uninstall_cmd(raw_cmd: str) -> str:
     return cmd
 
 
+def _split_uninstall_exe_and_args(raw_cmd: str) -> Tuple[str, str]:
+    """
+    레지스트리 UninstallString('C:\\Program Files\\AhnLab\\V3Lite40\\Uninst.exe /U' 등 따옴표 없는 공백 경로 포함)을
+    (실행파일 절대경로, 인자 문자열)로 100% 정확하게 분리합니다.
+    """
+    s = os.path.expandvars((raw_cmd or "").strip())
+    if not s:
+        return "", ""
+    m_q = re.match(r'^"([^"]+)"\s*(.*)$', s)
+    if m_q:
+        exe_cand = m_q.group(1).strip()
+        rest_args = m_q.group(2).strip()
+        resolved, ok = _resolve_command_executable(f'"{exe_cand}"')
+        return (resolved if ok else exe_cand), rest_args
+
+    m_abs = re.match(
+        r"^([A-Za-z]:[\\/].+?\.(?:exe|bat|cmd|vbs|ps1|msc|cpl|msi))(?:\s+(.*))?$",
+        s,
+        flags=re.IGNORECASE,
+    )
+    if m_abs:
+        return m_abs.group(1).strip(), (m_abs.group(2) or "").strip()
+
+    first_tok, _, tail_args = s.partition(" ")
+    resolved_sys, ok_sys = _resolve_command_executable(first_tok)
+    return (resolved_sys if ok_sys else first_tok), tail_args.strip()
+
+
+class _SHELLEXECUTEINFOW(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("fMask", wintypes.ULONG),
+        ("hwnd", wintypes.HWND),
+        ("lpVerb", wintypes.LPCWSTR),
+        ("lpFile", wintypes.LPCWSTR),
+        ("lpParameters", wintypes.LPCWSTR),
+        ("lpDirectory", wintypes.LPCWSTR),
+        ("nShow", ctypes.c_int),
+        ("hInstApp", wintypes.HINSTANCE),
+        ("lpIDList", ctypes.c_void_p),
+        ("lpClass", wintypes.LPCWSTR),
+        ("hkeyClass", wintypes.HKEY),
+        ("dwHotKey", wintypes.DWORD),
+        ("hIconOrMonitor", wintypes.HANDLE),
+        ("hProcess", wintypes.HANDLE),
+    ]
+
+
+def _launch_uninstaller_and_wait(
+    exe_part: str,
+    arg_part: str,
+    entry_meta: Dict[str, Any],
+    show_window: bool = True,
+    max_wait_sec: float = 60.0,
+) -> Dict[str, Any]:
+    """
+    ShellExecuteExW(SEE_MASK_NOCLOSEPROCESS)로 공식 언인스톨러를 인터랙티브 데스크톱에 관리자 권한 실행하고,
+    프로세스 종료 및 레지스트리 설치 엔트리 소멸 여부를 실시간 폴링합니다.
+    """
+    if sys.platform != "win32" or not exe_part:
+        return {"launched": False, "uacCancelled": False}
+    try:
+        u32_d = ctypes.windll.user32
+        h_desk = u32_d.OpenInputDesktop(0, False, 0x01FF)
+        if h_desk:
+            u32_d.SetThreadDesktop(h_desk)
+            u32_d.CloseDesktop(h_desk)
+    except Exception:
+        pass
+
+    sh32 = ctypes.windll.shell32
+    k32 = ctypes.windll.kernel32
+    sh32.ShellExecuteExW.argtypes = [ctypes.POINTER(_SHELLEXECUTEINFOW)]
+    sh32.ShellExecuteExW.restype = wintypes.BOOL
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    sei = _SHELLEXECUTEINFOW()
+    sei.cbSize = ctypes.sizeof(_SHELLEXECUTEINFOW)
+    sei.fMask = 0x00000040  # SEE_MASK_NOCLOSEPROCESS
+    sei.hwnd = None
+    sei.lpVerb = None if is_running_as_admin() else "runas"
+    sei.lpFile = exe_part
+    sei.lpParameters = arg_part or None
+    work_dir = os.path.dirname(exe_part)
+    sei.lpDirectory = work_dir if (work_dir and os.path.isdir(work_dir)) else None
+    sei.nShow = 1 if show_window else 0  # SW_SHOWNORMAL(1) vs SW_HIDE(0)
+
+    launched = bool(sh32.ShellExecuteExW(ctypes.byref(sei)))
+    if not launched:
+        err_code = int(ctypes.GetLastError() or 0)
+        if err_code == 1223:  # ERROR_CANCELLED (유저가 UAC 창에서 '아니오' 클릭)
+            return {"launched": False, "uacCancelled": True}
+        # runas가 필요 없는 일반 사용자 설치 앱 폴백
+        sei.lpVerb = "open"
+        launched = bool(sh32.ShellExecuteExW(ctypes.byref(sei)))
+        if not launched:
+            return {"launched": False, "uacCancelled": False}
+
+    h_proc = sei.hProcess
+    uninst_str = str(entry_meta.get("uninstallString") or entry_meta.get("quietUninstallString") or "")
+    inst_loc = str(entry_meta.get("installLocation") or "")
+    t0 = time.monotonic()
+    proc_exited = False
+    try:
+        while (time.monotonic() - t0) < max_wait_sec:
+            if h_proc:
+                w_rc = k32.WaitForSingleObject(h_proc, 500)
+                if w_rc == 0:  # WAIT_OBJECT_0
+                    proc_exited = True
+            else:
+                time.sleep(0.5)
+
+            if not _is_uninstall_entry_actually_installed(uninst_str, inst_loc, ""):
+                time.sleep(0.8)  # 파일 핸들 완전 해제 대기
+                return {"launched": True, "uacCancelled": False, "removedVerified": True}
+
+            if proc_exited:
+                # 일부 언인스톨러(NSIS/AhnLab 등)는 임시 폴더(_Au_.exe) 자식 창을 띄우고 부모는 1초 만에 종료하므로
+                # 실제 언인스톨 관련 프로세스가 떠 있는 동안에는 최대 45초까지 레지스트리 소멸을 계속 감시합니다.
+                if (time.monotonic() - t0) >= 4.0:
+                    still_has_uninst_win = any(
+                        any(u_tok in str(p.get("name") or "").lower() for u_tok in ("uninst", "_au_", "au_", "setup", "msiexec"))
+                        for p in _iter_windows_processes_stdlib()
+                    )
+                    if not still_has_uninst_win:
+                        break
+                time.sleep(0.5)
+    finally:
+        if h_proc:
+            try:
+                k32.CloseHandle(h_proc)
+            except Exception:
+                pass
+
+    removed_now = not _is_uninstall_entry_actually_installed(uninst_str, inst_loc, "")
+    return {"launched": True, "uacCancelled": False, "removedVerified": removed_now}
+
+
 def execute_deep_uninstall_target(
     app_query: str,
     invoke_official_uninstaller: bool = True,
@@ -3299,9 +3458,10 @@ def execute_deep_uninstall_target(
     selected_folder_paths: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
-    [심층 제거 실행 — 영구 삭제(rmtree) 전면 금지 · Windows 기본 휴지통 직행]
-    1) 상주 프로세스 종료 -> 2) 공식 언인스톨러 실행 및 종료 대기(파일 락 해제) ->
-    3) 부활 스케줄러·시작 Run 정리 -> 4) 남은 잔여 캐시 폴더를 Windows OS [휴지통]으로 안전 이동!
+    [심층 제거 실행 — 영구 삭제(rmtree) 전면 금지 · Windows 기본 휴지통 직행 · 거짓 완료 보고 0% 진실 검증]
+    1) 상주 프로세스 종료 -> 2) 공식 언인스톨러 정확 파싱·실행 및 완료 대기 ->
+    3) 부활 스케줄러·시작 Run 정리 -> 4) 남은 잔여 캐시 폴더를 Windows OS [휴지통]으로 안전 이동 ->
+    5) 사후 재스캔(post_scan)으로 실제 삭제 여부를 검증하여 미삭제(커널 자가보호 등) 시 거짓 '제거 완료'를 절대 반환하지 않습니다!
     """
     _ensure_care_dir()
     AUDIT_LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -3320,6 +3480,14 @@ def execute_deep_uninstall_target(
     ts_str = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     audit_log_path = AUDIT_LOG_DIR / f"uninstall_{slug}_{ts_str}.json"
 
+    is_self_defense_app = any(
+        sd_tok in f"{target_label} {app_query}".lower()
+        for sd_tok in ("ahnlab", "안랩", "v3", "astx", "safe transaction", "safetransaction", "alyac", "알약", "nprotect", "엔프로텍트")
+    ) or any(
+        any(sd_p in str(p.get("name") or "").lower() for sd_p in ("asdsvc", "v3l4sp", "v3svc", "stsess", "ayagent", "nossvc"))
+        for p in (scan.get("runningProcesses") or [])
+    )
+
     killed_procs: List[str] = []
     disabled_services: List[str] = []
     deleted_tasks: List[str] = []
@@ -3327,6 +3495,7 @@ def execute_deep_uninstall_target(
     recycled_folders: List[str] = []
     reclaimed_bytes = 0
     uninstaller_triggered: List[str] = []
+    uac_cancelled_any = False
 
     allowed_folder_set = (
         {str(Path(p).resolve()).lower() for p in selected_folder_paths if p}
@@ -3335,7 +3504,7 @@ def execute_deep_uninstall_target(
     )
 
     if sys.platform == "win32":
-        # 1) 실행 중인 상주 프로세스 종료
+        # 1) 실행 중인 상주 프로세스 1차 종료 (자가보호 백신은 공식 언인스톨러가 스스로 드라이버를 내려야 종료됨)
         for pinfo in scan.get("runningProcesses", []):
             pid = pinfo.get("pid")
             pname = str(pinfo.get("name") or pid)
@@ -3348,12 +3517,12 @@ def execute_deep_uninstall_target(
                     timeout=2.5,
                     creationflags=CREATE_NO_WINDOW,
                 )
-                if r_k.returncode == 0:
+                if r_k.returncode == 0 and not _is_pid_running(int(pid)):
                     killed_procs.append(f"{pname}(PID {pid})")
             except Exception:
                 pass
 
-        # 2) 대상 앱 서비스 안전 정지 (웹보안 화이트리스트는 승격 헬퍼로, 일반 앱 서비스는 보호목록 검증 후 정지)
+        # 2) 대상 앱 서비스 안전 정지
         svc_names = [str(s.get("serviceName") or "") for s in scan.get("services", []) if s.get("serviceName")]
         if svc_names:
             elev_res = execute_elevated_service_control("sleep", svc_names, allow_uac_prompt=True)
@@ -3370,64 +3539,75 @@ def execute_deep_uninstall_target(
                 except Exception:
                     pass
 
-        # 3) 공식 언인스톨러 실행 (관리자 권한 runas 승격 직결 — Access is denied 방지 · MsiExec /I -> /X 변환 및 종료 대기)
+        # 3) 공식 언인스톨러 실행 (공백 경로 안전 파싱 + 자가보호 앱은 대화형 공식 제거창 강제 표시 + 완료 대기)
         if invoke_official_uninstaller:
-            for entry in scan.get("installedEntries", [])[:5]:
-                raw_cmd = str(entry.get("quietUninstallString") or entry.get("uninstallString") or "").strip()
+            initial_entries = list(scan.get("installedEntries") or [])[:5]
+            for entry in initial_entries:
                 disp = str(entry.get("displayName") or "")
+                # 자가보호 백신(AhnLab V3·Safe Transaction·알약 등)은 무소음(/S) 삭제를 커널이 거부하므로 반드시 대화형 uninstallString을 사용
+                raw_cmd = (
+                    str(entry.get("uninstallString") or entry.get("quietUninstallString") or "").strip()
+                    if is_self_defense_app
+                    else str(entry.get("quietUninstallString") or entry.get("uninstallString") or "").strip()
+                )
                 cmd = _normalize_msi_uninstall_cmd(raw_cmd)
+                if is_self_defense_app:
+                    cmd = re.sub(r"(?i)\s+(?:/s|/silent|/verysilent|/quiet)\b", "", cmd).strip()
                 if not cmd:
                     continue
-                try:
-                    is_msi = cmd.lower().startswith("msiexec") or '"msiexec' in cmd.lower()
-                    if is_running_as_admin():
-                        proc_u = subprocess.Popen(
-                            cmd,
-                            shell=True,
-                            creationflags=(CREATE_NO_WINDOW if is_msi else 0),
-                        )
-                        uninstaller_triggered.append(disp or cmd[:40])
-                        try:
-                            proc_u.wait(timeout=25.0)
-                        except subprocess.TimeoutExpired:
-                            pass
-                    else:
-                        # 일반 권한 데몬에서는 ShellExecuteW("runas")로 관리자 권한 UAC 승격 실행하여 HKLM/서비스 삭제 권한 확보
-                        parts = _split_windows_cmdline(cmd)
-                        exe_part = parts[0] if parts else "cmd.exe"
-                        if parts and len(parts) > 1:
-                            arg_part = subprocess.list2cmdline(parts[1:])
-                        elif not parts:
-                            arg_part = f"/c {cmd}"
-                        else:
-                            arg_part = ""
-                        ret_uac = int(
-                            ctypes.windll.shell32.ShellExecuteW(
-                                None,
-                                "runas",
-                                exe_part,
-                                arg_part,
-                                None,
-                                0 if is_msi else 1,
-                            )
-                        )
-                        if ret_uac > 32:
-                            uninstaller_triggered.append(f"{disp or exe_part} (관리자 권한 실행)")
-                            time.sleep(2.5)
-                        else:
-                            # UAC 취소 또는 실행 불가 시 일반 권한 폴백
-                            proc_u = subprocess.Popen(
-                                cmd,
-                                shell=True,
-                                creationflags=(CREATE_NO_WINDOW if is_msi else 0),
-                            )
-                            uninstaller_triggered.append(disp or cmd[:40])
-                            try:
-                                proc_u.wait(timeout=15.0)
-                            except subprocess.TimeoutExpired:
-                                pass
-                except Exception:
+                exe_part, arg_part = _split_uninstall_exe_and_args(cmd)
+                if not exe_part:
                     continue
+                is_msi_quiet = (
+                    not is_self_defense_app
+                    and "msiexec" in exe_part.lower()
+                    and any(q in arg_part.lower() for q in ("/qn", "/quiet"))
+                )
+                wait_res = _launch_uninstaller_and_wait(
+                    exe_part=exe_part,
+                    arg_part=arg_part,
+                    entry_meta=entry,
+                    show_window=not is_msi_quiet,
+                    max_wait_sec=60.0,
+                )
+                if wait_res.get("uacCancelled"):
+                    uac_cancelled_any = True
+                elif wait_res.get("launched"):
+                    uninstaller_triggered.append(disp or os.path.basename(exe_part))
+
+            # 레지스트리 설치 엔트리가 아예 없는데 자가보호 프로세스만 떠 있는 경우 Windows '설치된 앱' 설정창 오픈 보조
+            if not initial_entries and is_self_defense_app and not killed_procs:
+                try:
+                    os.startfile("ms-settings:appsfeatures")
+                    uninstaller_triggered.append("Windows 설치된 앱 설정창")
+                except Exception:
+                    pass
+
+        # 공식 언인스톨러 종료 후 아직 남아 있던 일반 프로세스 2차 정리
+        already_killed_pids = {
+            int(m.group(1))
+            for kp in killed_procs
+            for m in [re.search(r"PID\s*(\d+)", kp)]
+            if m
+        }
+        for pinfo in scan.get("runningProcesses", []):
+            pid = int(pinfo.get("pid") or 0)
+            pname = str(pinfo.get("name") or pid)
+            if pid <= 4 or pid in already_killed_pids or not _is_pid_running(pid):
+                if pid > 4 and pid not in already_killed_pids and not _is_pid_running(pid):
+                    killed_procs.append(f"{pname}(PID {pid})")
+                continue
+            try:
+                r_k2 = subprocess.run(
+                    ["taskkill", "/F", "/PID", str(pid), "/T"],
+                    capture_output=True,
+                    timeout=2.0,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+                if r_k2.returncode == 0 and not _is_pid_running(pid):
+                    killed_procs.append(f"{pname}(PID {pid})")
+            except Exception:
+                pass
 
         # 4) 부활형 작업 스케줄러 안전 비활성화 (/delete 영구삭제 대신 /disable로 언제든 복원 가능 보장)
         du_restore_ops: List[Dict[str, Any]] = []
@@ -3536,6 +3716,56 @@ def execute_deep_uninstall_target(
     reclaimed_ram_mb = round(float(scan.get("estimatedRamMb") or 0.0), 1) if killed_procs else 0.0
     total_removed_triggers = len(killed_procs) + len(disabled_services) + len(deleted_tasks) + len(removed_startups)
 
+    # [사후 진실 검증 게이트 — 실제로 지워지지 않았는데 '제거 완료'라고 거짓 보고하는 행위 영구 차단]
+    post_scan = scan_deep_uninstall_target(app_query)
+    had_installed_before = len(scan.get("installedEntries") or []) > 0
+    still_installed_after = len(post_scan.get("installedEntries") or []) > 0
+    still_running_after = len(post_scan.get("runningProcesses") or []) > 0
+
+    if (had_installed_before and still_installed_after) or (
+        not had_installed_before
+        and still_running_after
+        and total_removed_triggers == 0
+        and len(recycled_folders) == 0
+    ):
+        if uac_cancelled_any:
+            honest_fail_ko = (
+                f"🛡️ **[{target_label} — 관리자 권한 승인이 취소되어 삭제가 진행되지 않았습니다]**\n"
+                f"• 프로그램을 삭제하려면 윈도우 관리자 권한 확인 창에서 **[예]**를 눌러 주셔야 합니다.\n"
+                f"• 아래 **[제거 실행]** 버튼을 다시 누르신 뒤, 화면(또는 작업 표시줄 방패 아이콘)의 승인 창에서 **[예]**를 선택해 주세요!"
+            )
+            err_code = "UAC_CANCELLED"
+        elif is_self_defense_app:
+            launched_note = (
+                f"방금 화면(또는 작업 표시줄)에 띄워 드린 **{', '.join(uninstaller_triggered)} 공식 제거 창**에서 직접 **[예 / 제거]**(보안문자 입력 포함)를 눌러 삭제를 마쳐 주세요!"
+                if uninstaller_triggered
+                else f"**Windows 설정 > 앱 > 설치된 앱**에서 **{target_label}**의 `[제거]` 버튼을 눌러 공식 제거 창에서 삭제를 진행해 주세요!"
+            )
+            honest_fail_ko = (
+                f"🛡️ **[{target_label} — 윈도우 커널 자가보호로 인해 무인 자동 삭제가 차단되었습니다]**\n"
+                f"• **삭제되지 않은 정확한 원인**: 안랩 V3·Safe Transaction·알약 등 보안 백신은 해킹·랜섬웨어가 백신을 몰래 삭제하지 못하도록 **윈도우 커널 자가보호(Self-Defense)**가 작동 중이어서, 외부 프로그램이 강제로 프로세스를 종료하거나 폴더(`C:\\ProgramData\\AhnLab` 등)를 휴지통으로 이동시키는 것을 OS 커널이 차단합니다.\n"
+                f"• **삭제 완료 방법**: {launched_note}\n"
+                f"• *(공식 제거 창에서 삭제가 끝난 뒤 **[제거 실행]**을 한 번 더 누르시면 자가보호가 해제된 남은 캐시 폴더까지 휴지통으로 깔끔히 이동됩니다.)*"
+            )
+            err_code = "SELF_DEFENSE_MANUAL_CONFIRM_REQUIRED"
+        else:
+            honest_fail_ko = (
+                f"ℹ️ **[{target_label} — 공식 제거 창에서 삭제가 아직 완료되지 않았습니다]**\n"
+                f"• 프로그램이 아직 내 컴퓨터에 남아 있어 거짓으로 '제거 완료' 처리하지 않았습니다.\n"
+                f"• 화면(또는 아래 작업 표시줄)에 열린 **공식 제거 창**에서 삭제 확인 버튼을 끝까지 눌러 완료하신 뒤 다시 확인해 주세요!"
+            )
+            err_code = "UNINSTALL_NOT_COMPLETED_YET"
+
+        return {
+            "ok": False,
+            "error": err_code,
+            "manualConfirmRequired": True,
+            "targetAppLabel": target_label,
+            "uninstallerTriggered": uninstaller_triggered,
+            "reportKo": honest_fail_ko,
+            "message": honest_fail_ko,
+        }
+
     report_ko = (
         f"🔥 **[{target_label} — 심층 제거 완료 보고]**\n"
         f"• **정리된 상주 프로세스·스케줄러·서비스**: 총 **{total_removed_triggers}개** "
@@ -3544,7 +3774,7 @@ def execute_deep_uninstall_target(
         f"• **안심 복구 안내**: 지운 잔여 폴더는 별도 격리함 없이 평소 쓰시는 바탕화면 **[휴지통]**에 그대로 들어 있어 언제든 우클릭 `[복원]`으로 되살릴 수 있습니다!"
     )
     if uninstaller_triggered:
-        report_ko += f"\n• **공식 언인스톨러 실행 완료**: {', '.join(uninstaller_triggered)}"
+        report_ko += f"\n• **공식 언인스톨러 제거 완료**: {', '.join(uninstaller_triggered)}"
 
     return {
         "ok": True,

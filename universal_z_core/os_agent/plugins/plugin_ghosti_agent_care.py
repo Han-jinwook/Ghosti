@@ -1165,14 +1165,26 @@ def scan_security_and_pup_2tier() -> Dict[str, Any]:
 # 3. [과제 2 + 보완 1] Zero-Trust 헬퍼 기반 2-Pass 배치 언인스톨 & PUP 적출
 # ---------------------------------------------------------------------------
 def _detect_silent_uninstall_cmd(raw_cmd: str, quiet_cmd: str = "") -> Tuple[str, bool]:
-    """(정규화 커맨드, 무소음(Silent) 확정 여부) 반환"""
+    """(정규화·따옴표 보정 커맨드, 무소음(Silent) 확정 여부) 반환 — 자가보호 백신은 무소음 강제 실행 제외"""
     import plugin_ghosti_care_suite as care_suite
 
-    if quiet_cmd and quiet_cmd.strip():
-        return care_suite._normalize_msi_uninstall_cmd(quiet_cmd.strip()), True
-    cmd = (raw_cmd or "").strip()
+    comb_low = f"{raw_cmd} {quiet_cmd}".lower()
+    is_self_def = any(k in comb_low for k in ("ahnlab", "v3lite", "safetransaction", "safe transaction", "astx", "alyac", "nprotect"))
+
+    def _quote_unquoted_exe(c_in: str) -> str:
+        exe_p, arg_p = care_suite._split_uninstall_exe_and_args(c_in)
+        if exe_p and " " in exe_p and not c_in.lstrip().startswith('"'):
+            return f'"{exe_p}" {arg_p}'.strip()
+        return c_in
+
+    if not is_self_def and quiet_cmd and quiet_cmd.strip():
+        return _quote_unquoted_exe(care_suite._normalize_msi_uninstall_cmd(quiet_cmd.strip())), True
+    cmd = _quote_unquoted_exe((raw_cmd or "").strip())
     if not cmd:
         return "", False
+    if is_self_def:
+        cmd_gui = re.sub(r"(?i)\s+(?:/s|/silent|/verysilent|/quiet)\b", "", cmd).strip()
+        return cmd_gui, False
     low = cmd.lower()
     if re.match(r'^"?msiexec(\.exe)?"?\b', cmd, flags=re.IGNORECASE):
         c2 = re.sub(r"(?i)(/\s*i)(\s*\{[0-9a-fA-F\-]+\})", r"/X\2", cmd)
