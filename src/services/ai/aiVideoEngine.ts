@@ -25,10 +25,12 @@ import {
   createCanvas2D,
   decodeImageBlobToRawAndThumb,
   embedRawImageWithSharedVision,
+  encodeConceptTokenVecs,
   encodeMultimodalSearchQueryVecs,
   ensureHubnessReferenceVecsLoaded,
   expandUnifiedSearchTokenVariants,
   extractKoStems,
+  getContrastiveAdultOnlyAnchorVecs,
   getContrastiveNonAnimalAnchorVecs,
   getStaticCorpusCached,
   hasResolvedStaticCorpusCache,
@@ -41,6 +43,7 @@ import {
   localVideoFrameVecMap,
   localVideoRepThumbMap,
   matchKoTokenInStems,
+  matchesAnalyzedClauseGroups,
   matchKoreanOcrFuzzyToken,
   persistMediaCacheEntry,
   stripCollisionKeySuffix,
@@ -956,11 +959,21 @@ export async function searchVideoSceneItemsAsync(
   }
 
   const isAnimalOnlyQuery = isNonHumanAnimalSearchQuery(q);
+  const isChildVideoQuery = analyzedAsync.targetTokens.some((tk) =>
+    /^(?:아이|아기|어린이|유아|키즈|아들|딸|남매|손주)$/.test(tk)
+  );
+  const hasMultiConceptVideoClause = analyzedAsync.clauseSlots.some((cl) => cl.length >= 2);
   const isTextBoundVideoQuery = isTextOrIdentityBoundQuery(q);
-  const [queryVecs, hubRefVecs, nonAnimalAnchorVecs] = await Promise.all([    encodeMultimodalSearchQueryVecs(q, 1400),
-    ensureHubnessReferenceVecsLoaded(),
-    isAnimalOnlyQuery ? getContrastiveNonAnimalAnchorVecs(900) : Promise.resolve([]),
-  ]);
+  const [queryVecs, hubRefVecs, nonAnimalAnchorVecs, adultOnlyAnchorVecs, conceptTokenVecMap] =
+    await Promise.all([
+      encodeMultimodalSearchQueryVecs(q, 1400),
+      ensureHubnessReferenceVecsLoaded(),
+      isAnimalOnlyQuery ? getContrastiveNonAnimalAnchorVecs(900) : Promise.resolve([]),
+      isChildVideoQuery ? getContrastiveAdultOnlyAnchorVecs(900) : Promise.resolve([]),
+      hasMultiConceptVideoClause && !isTextBoundVideoQuery
+        ? encodeConceptTokenVecs(analyzedAsync.targetTokens, 900)
+        : Promise.resolve(new Map<string, Float32Array>()),
+    ]);
 
   // 동일 날짜·인접 시각 실제 촬영 사진 중 쿼리와 일치하는 앵커 시각 수집:
   // 사진 검색 결과(matchedPhotoResults)가 이미 전달된 경우(예: '강아지' 검색 ➔ 사진 0장),
@@ -1080,6 +1093,29 @@ export async function searchVideoSceneItemsAsync(
             if (ns > nonAnimalSim) nonAnimalSim = ns;
           }
           if (fSim < nonAnimalSim + 0.012) {
+            return;
+          }
+        }
+        if (!lexicalByKey.has(key) && adultOnlyAnchorVecs.length > 0) {
+          let adultSim = -1;
+          for (const av of adultOnlyAnchorVecs) {
+            const asim = cosineSimilarity(av, fVec);
+            if (asim > adultSim) adultSim = asim;
+          }
+          if (fSim < adultSim + 0.015) {
+            return;
+          }
+        }
+        if (!lexicalByKey.has(key) && conceptTokenVecMap.size >= 2) {
+          const passesCompositional = analyzedAsync.clauseSlots.some((clause) =>
+            clause.every((slot) =>
+              slot.some((tk) => {
+                const cVec = conceptTokenVecMap.get(tk);
+                return cVec ? cosineSimilarity(cVec, fVec) >= 0.59 : false;
+              })
+            )
+          );
+          if (!passesCompositional) {
             return;
           }
         }
@@ -1521,17 +1557,7 @@ export function searchVideoSceneItems(
   }
 
   const isSiblingVideoQuery =
-    rawTokens.length >= 2 && (hasDisjunctiveMarker || areTokensSemanticSiblings(rawTokens));
-  const requiredTokenMatches =
-    fieldScope === 'filename'
-      ? hasDisjunctiveMarker
-        ? 1
-        : rawTokens.length
-      : isSiblingVideoQuery
-      ? 1
-      : rawTokens.length <= 2
-      ? rawTokens.length
-      : Math.max(2, Math.ceil(rawTokens.length * 0.67));
+    rawTokens.length >= 2 && areTokensSemanticSiblings(rawTokens);
 
   const buildCenteredOcrSnippet = (rawText: string, tokens: string[], maxLen = 130): string => {
     const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
@@ -1560,7 +1586,14 @@ export function searchVideoSceneItems(
   }[] = [];
 
   for (const ev of evals) {
-    if (ev.matchedTokenCount < requiredTokenMatches) continue;
+    const passesVideoClause =
+      fieldScope === 'filename'
+        ? matchesAnalyzedClauseGroups(
+            analyzed,
+            (tk) => ev.tokenFieldKind.get(tk) === 'filename'
+          )
+        : matchesAnalyzedClauseGroups(analyzed, (tk) => ev.tokenFieldKind.has(tk));
+    if (!passesVideoClause) continue;
     let bm25Score = 0;
     for (const [tk, kind] of ev.tokenFieldKind.entries()) {
       const idf = idfByToken.get(tk) || 1.0;

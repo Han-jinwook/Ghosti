@@ -166,14 +166,15 @@ const KO_SINGLE_PARTICLE_RX =
 
 const KO_PARTICLE_RX =
   /(?:들)?(?:에서부터|으로부터|에게서|에서|에게|으로|이랑|하고|부터|까지|처럼|보다|마다|대로|밖에|마저|조차|이나|이란|이고|이며|하는|있는|없는|되는|했던|하던|해서|하며|된|한|할|님|씨|이|가|은|는|을|를|의|에|로|와|과|랑|도|만|나|란|다)$/;
-const LOAN_TAILS = /^(이크|패드|디어|라인|스크림|언맨|사이트|이드|이즈|이트|콘|폰|템)$/;
-const ADMIN_PLACE_TAILS = /^(시|군|구|동|읍|면|리|역)$/;
+const LOAN_TAILS =
+  /^(?:이크|패드|디어|라인|스크림|언맨|사이트|이드|이즈|이트|콘|폰|템|마켓|뱅크|쇼핑|몰|페이|케어|클라우드|시스템|테크|소프트|넷|톡|튜버|스튜디오|플러스|프로|존|랜드|월드|파크|타워)/;
+const ADMIN_PLACE_TAILS = /^(?:시|군|구|동|읍|면|리|역)(?:청|소|$)/;
 
-// 부분 문자열 착시 차단 사전 (예: '튜브'≠'유튜브', '아이'≠'아이콘/아이폰', '다리'≠'사다리', '고기'≠'물고기', '고양'≠'고양시')
+// 부분 문자열 착시 차단 사전 (예: '튜브'≠'유튜브', '아이'≠'아이콘/아이폰/아이마켓', '다리'≠'사다리', '고기'≠'물고기', '고양'≠'고양시')
 const KO_SUBSTRING_FALSE_FRIEND_RX: Record<string, RegExp> = {
   고양이: /고양시/,
   고양: /고양시/,
-  아이: /아이콘|아이폰|아이패드|아이디|아이템|아이디어|아이스|아이언|아이라인|아이섀도/,
+  아이: /아이콘|아이폰|아이패드|아이디|아이템|아이디어|아이스|아이언|아이라인|아이섀도|아이마켓|아이뱅크|아이쇼핑|아이케어|아이넷/,
   튜브: /유튜브/,
   다리: /사다리|기다리|다리미/,
   고기: /물고기/,
@@ -320,13 +321,13 @@ export function matchKoTokenInStems(
     if (st === tk) return true;
     if (tk.length === 1) continue;
     if (falseFriendRx && falseFriendRx.test(st)) continue;
-    if (allowFileSubKo && st.includes(tk)) return true;
     if (tk.length === 2) {
       if (st.startsWith(tk)) {
         const rem = st.slice(tk.length);
-        if (ADMIN_PLACE_TAILS.test(rem)) continue;
+        if (ADMIN_PLACE_TAILS.test(rem) || LOAN_TAILS.test(rem)) continue;
         if (
-          (rem.length >= 2 && !LOAN_TAILS.test(rem)) ||
+          allowFileSubKo ||
+          rem.length >= 2 ||
           (rem.length === 1 && /^[가-힣]$/.test(rem) && !'은는이가을를의에로와과도만'.includes(rem))
         ) {
           return true;
@@ -334,7 +335,14 @@ export function matchKoTokenInStems(
       }
       if (st.endsWith(tk)) {
         const rem = st.slice(0, st.length - tk.length);
-        if (rem.length >= 2) return true;
+        if (allowFileSubKo || rem.length >= 2) return true;
+      }
+      if (allowFileSubKo) {
+        const idx = st.indexOf(tk);
+        if (idx > 0) {
+          const rem = st.slice(idx + tk.length);
+          if (!ADMIN_PLACE_TAILS.test(rem) && !LOAN_TAILS.test(rem)) return true;
+        }
       }
       continue;
     }
@@ -354,14 +362,19 @@ export function matchKoTokenInStems(
 // ============================================================================
 
 export type SearchFieldScope = 'any' | 'filename' | 'body';
+export type SearchMediaScope = 'any' | 'photo' | 'video' | 'doc';
 
 export interface AnalyzedKoreanSearchQuery {
   rawQuery: string;
   fieldScope: SearchFieldScope;
+  mediaScope: SearchMediaScope;
+  fileExtScope: string[];
   hasDisjunctiveMarker: boolean;
   targetTokens: string[];
   modifierTokens: string[];
   explicitTargetSet: Set<string>;
+  /** DNF 논리 절 구조: [절1(OR), 절2(OR), ...], 각 절은 [동의어슬롯1(AND), 동의어슬롯2(AND), ...] */
+  clauseSlots: string[][][];
 }
 
 const KO_UNIFIED_SYNONYM_AND_LOANWORD_GROUPS: readonly (readonly string[])[] = [
@@ -466,46 +479,81 @@ export function expandUnifiedSearchTokenVariants(rawToken: string): string[] {
   return Array.from(variants);
 }
 
+const CONCEPT_SIBLING_BUCKETS: readonly (readonly string[])[] = [
+  ['여권', '여권사진', '운전면허증', '면허증', '신분증', '주민등록증'],
+  ['칠판', '화이트보드', '판서'],
+  ['맛집', '음식', '식당', '레스토랑', '식사', '식도락', '요리'],
+  ['주차장', '지하주차장', '기둥', '주차기둥'],
+  ['연말정산', '원천징수'],
+];
+
+export function areTokensSameConceptNode(aRaw: string, bRaw: string): boolean {
+  const a = String(aRaw || '').toLowerCase().trim();
+  const b = String(bRaw || '').toLowerCase().trim();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aVars = expandUnifiedSearchTokenVariants(a);
+  if (aVars.includes(b)) return true;
+  const bVars = expandUnifiedSearchTokenVariants(b);
+  for (const bucket of CONCEPT_SIBLING_BUCKETS) {
+    if (aVars.some((v) => bucket.includes(v)) && bVars.some((v) => bucket.includes(v))) {
+      return true;
+    }
+  }
+  const aNodes = new Set<string>();
+  for (const v of aVars) {
+    ONTOLOGY_TOKEN_META_MAP.get(v)?.nodeIds.forEach((id) => aNodes.add(id));
+  }
+  if (aNodes.size === 0) return false;
+  for (const v of bVars) {
+    const meta = ONTOLOGY_TOKEN_META_MAP.get(v);
+    if (meta) {
+      for (const nid of meta.nodeIds) {
+        if (aNodes.has(nid)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
- * 다중 명사 질의에서 부분 일치(Union/Sibling) 허용 여부를 온톨로지 도메인으로 판별합니다.
- * - 동일 온톨로지 노드(예: '여권'·'운전면허증'·'신분증' = doc.id_passport, '칠판'·'화이트보드' = doc.whiteboard) 또는
- *   서류/문서 도메인 열거('영수증'·'세금계산서'·'계약서')는 유사·형제 재진술로 인정하여 BM25 랭킹을 허용합니다.
- * - 반면 직교 도메인 교차 질의(예: '청라'[geo] + '보트'[vehicle])에서 동시 출현 항목이 0건이면 억지 OR 폴백 없이 0건을 유지합니다.
+ * 다중 명사 질의에서 동일 개념 슬롯(동의·형제 재진술) 여부를 판별합니다.
+ * - 동일 온톨로지 세부 노드(예: '여권'·'운전면허증'·'신분증', '칠판'·'화이트보드', '맛집'·'음식')만 형제로 인정하고,
+ * - 서로 다른 서류/사물 결합(예: '카드'+'영수증', '임대차'+'계약서'+'위약금', '청라'+'보트')은 엄격한 교집합(AND)을 유지합니다.
  */
 export function areTokensSemanticSiblings(tokens: string[]): boolean {
   if (tokens.length < 2) return true;
-  const expandedMeta = tokens.map((tk) => {
-    const cats = new Set<string>();
-    const nodeIds = new Set<string>();
-    for (const v of expandUnifiedSearchTokenVariants(tk)) {
-      const meta = ONTOLOGY_TOKEN_META_MAP.get(v);
-      if (meta) {
-        meta.categories.forEach((c) => cats.add(c));
-        meta.nodeIds.forEach((id) => nodeIds.add(id));
-      }
-      if (/여권|신분증|면허|등본|초본|등록증|증명서|계약|견적|계산서|영수증|전표|명세서|청구서|통장|명함|칠판|화이트보드|회의|판서/.test(v)) {
-        cats.add('doc');
-      }
-    }
-    return { tk, cats, nodeIds };
-  });
+  const first = tokens[0];
+  return tokens.slice(1).every((tk) => areTokensSameConceptNode(first, tk));
+}
 
-  // 모든 토큰이 서류/문서 자산 도메인('doc')에 속하는 열거형 질의
-  if (expandedMeta.every((m) => m.cats.has('doc'))) {
-    return true;
-  }
-
-  // 모든 토큰이 최소 1개 이상의 동일 온톨로지 세부 노드(nodeId)를 공유하는 동의어·유의어 재진술
-  const firstNodes = expandedMeta[0].nodeIds;
-  if (firstNodes.size > 0) {
-    for (const nid of firstNodes) {
-      if (expandedMeta.every((m) => m.nodeIds.has(nid))) {
-        return true;
-      }
+export function collapseTokensIntoConceptSlots(tokens: string[]): string[][] {
+  const slots: string[][] = [];
+  for (const tk of tokens) {
+    const existing = slots.find((slot) => slot.some((s) => areTokensSameConceptNode(s, tk)));
+    if (existing) {
+      if (!existing.includes(tk)) existing.push(tk);
+    } else {
+      slots.push([tk]);
     }
   }
+  return slots;
+}
 
-  return false;
+export function matchesAnalyzedClauseGroups(
+  analyzed: AnalyzedKoreanSearchQuery,
+  hasTokenFn: (tk: string) => boolean
+): boolean {
+  const clauses = analyzed.clauseSlots;
+  if (!clauses || clauses.length === 0) {
+    if (analyzed.targetTokens.length === 0) return false;
+    return collapseTokensIntoConceptSlots(analyzed.targetTokens).every((slot) =>
+      slot.some((tk) => hasTokenFn(tk))
+    );
+  }
+  return clauses.some((clause) =>
+    clause.every((slot) => slot.some((tk) => hasTokenFn(tk)))
+  );
 }
 
 const KEEP_VISUAL_STATE_WORDS = new Set([
@@ -536,7 +584,9 @@ const FRAMING_PREDICATE_MORPH_RX =
 const GENERIC_SOFT_MODIFIER_SET = new Set([
   '예쁜', '멋진', '귀여운', '맛있는', '시원한', '따뜻한', '즐거운', '신나는', '행복한', '좋은',
   '큰', '작은', '많은', '맑은', '푸른', '넓은', '활짝', '환하게', '해맑게', '밝게', '다정하게',
-  '예전', '옛날', '최근', '어제', '오늘', '작년', '올해', '고화질', '클로즈업', '초근접촬영', '포즈',
+  '예전', '옛날', '최근', '어제', '오늘', '작년', '올해', '지난달', '이번달', '주말',
+  '봄', '여름', '가을', '겨울', '여행', '나들이', '휴가',
+  '고화질', '클로즈업', '초근접촬영', '포즈',
 ]);
 
 const MEDIA_CONTAINER_NOUN_SET = new Set([
@@ -580,16 +630,19 @@ export function analyzeKoreanSearchQuery(rawQuery: string): AnalyzedKoreanSearch
     return {
       rawQuery: '',
       fieldScope: 'any',
+      mediaScope: 'any',
+      fileExtScope: [],
       hasDisjunctiveMarker: false,
       targetTokens: [],
       modifierTokens: [],
       explicitTargetSet: new Set(),
+      clauseSlots: [],
     };
   }
 
   let working = qOrig
     .toLowerCase()
-    .replace(/[?!.,"'“”‘’()[\]{}#~]/g, ' ')
+    .replace(/[?!."'“”‘’()[\]{}#~]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -609,128 +662,238 @@ export function analyzeKoreanSearchQuery(rawQuery: string): AnalyzedKoreanSearch
     working = working.replace(bodyScopeRx, ' ').replace(/\s+/g, ' ').trim();
   }
 
+  // 1-B) 명시적 매체 범위(mediaScope: 'photo' | 'video' | 'doc') 및 문서 확장자 지정어(fileExtScope) 추출
+  let mediaScope: SearchMediaScope = 'any';
+  const fileExtScope: string[] = [];
+  if (fieldScope !== 'filename') {
+    const mentionsPhoto = /(?:사진|셀카|이미지|인물컷|스냅)/.test(working);
+    const mentionsVideo = /(?:동영상|영상|비디오|클립)/.test(working);
+    const mentionsDoc =
+      /(?:문서|서류|엑셀|스프레드시트|한글\s*파일|워드|피디에프|\bpdf\b|\bxlsx?\b|\bdocx?\b|\bhwpx?\b|\bcsv\b|\bpptx?\b)/.test(
+        working
+      );
+    if (mentionsVideo && !mentionsPhoto && !mentionsDoc) {
+      mediaScope = 'video';
+    } else if (mentionsDoc && !mentionsPhoto && !mentionsVideo) {
+      mediaScope = 'doc';
+    } else if (mentionsPhoto && !mentionsVideo && !mentionsDoc) {
+      mediaScope = 'photo';
+    }
+
+    const addExts = (exts: string[]) => {
+      for (const e of exts) {
+        if (!fileExtScope.includes(e)) fileExtScope.push(e);
+      }
+    };
+    if (/(?:^|\s)(?:pdf|피디에프)(?=\s|파일|문서|사본|$)/.test(working)) {
+      addExts(['pdf']);
+      working = working.replace(/(?:^|\s)(?:pdf|피디에프)(?=\s|파일|문서|사본|$)/g, ' ');
+    }
+    if (/(?:^|\s)(?:엑셀|스프레드시트|xlsx|xls|csv)(?=\s|파일|문서|시트|$)/.test(working)) {
+      addExts(['xlsx', 'xls', 'csv', 'gsheet']);
+      working = working.replace(/(?:^|\s)(?:엑셀|스프레드시트|xlsx|xls|csv)(?=\s|파일|문서|시트|$)/g, ' ');
+    }
+    if (/(?:^|\s)(?:워드|docx)(?=\s|파일|문서|$)/.test(working)) {
+      addExts(['docx', 'doc']);
+      working = working.replace(/(?:^|\s)(?:워드|docx)(?=\s|파일|문서|$)/g, ' ');
+    }
+    if (/(?:^|\s)(?:한글\s*파일|hwpx|hwp)(?=\s|파일|문서|$)/.test(working)) {
+      addExts(['hwp', 'hwpx']);
+      working = working.replace(/(?:^|\s)(?:한글\s*파일|hwpx|hwp)(?=\s|파일|문서|$)/g, ' ');
+    }
+    if (/(?:^|\s)(?:파워포인트|피피티|pptx|ppt)(?=\s|파일|문서|$)/.test(working)) {
+      addExts(['pptx', 'ppt', 'gslides']);
+      working = working.replace(/(?:^|\s)(?:파워포인트|피피티|pptx|ppt)(?=\s|파일|문서|$)/g, ' ');
+    }
+    working = working.replace(/\s+/g, ' ').trim();
+  }
+
   // 2) 선택·열거형 표지 감지 ('이나/나/또는/혹은/아니면/이랑/랑' 또는 쉼표·슬래시 나열)
   const hasDisjunctiveMarker =
     /(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b|[가-힣a-z0-9]{2,}\s*[/,|]\s*[가-힣a-z0-9]{2,})/i.test(
       working
     );
 
-  // 띄어쓰기된 복합 용언('찾아 줘', '들어가 있는', '포함되어 있는', '찍어 둔' 등) 결합 및
-  // 한국어 구어체 관형사형+의존명사 붙여쓰기('웃는거', '들어간것을', '찍어둔거', '포함된걸' 등) 형태 분리
-  working = working
-    .replace(/웃고\s*있는/g, '웃는')
-    .replace(/(들어가|들어|포함되어|포함돼|적혀|쓰여|써|나와|끼고|쓰고|입고|타고|앉아|서|들고)\s+(있는|있던|있어|있나)/g, '$1$2')
-    .replace(/(찍어|적어|써)\s+(둔|놓은|논)/g, '$1$2')
-    .replace(/(찾아|보여|알려|읽어|들려|모아|골라|열어|틀어|띄워|검색해|확인해|낭독해|요약해|해)\s+(줘|봐|달라|줄래|주세요)/g, '$1$2')
-    .replace(
-      /([가-힣]+(?:는|은|던|진|힌|인|된|간|온|운|한))((?:것|거|걸)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠)?)(?=\s|$)/g,
-      '$1 $2'
-    )
-    .replace(
-      /([가-힣]+(?:는|은|던))(건(?:들)?(?:을|를|이|가|은|는|도|만)?)(?=\s|$)/g,
-      '$1 $2'
-    )
-    .replace(/[/,|·]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const normalizeSubClauseText = (txt: string): string =>
+    txt
+      .replace(/웃고\s*있는/g, '웃는')
+      .replace(/(들어가|들어|포함되어|포함돼|적혀|쓰여|써|나와|끼고|쓰고|입고|타고|앉아|서|들고)\s+(있는|있던|있어|있나)/g, '$1$2')
+      .replace(/(찍어|적어|써)\s+(둔|놓은|논)/g, '$1$2')
+      .replace(/(찾아|보여|알려|읽어|들려|모아|골라|열어|틀어|띄워|검색해|확인해|낭독해|요약해|해)\s+(줘|봐|달라|줄래|주세요)/g, '$1$2')
+      .replace(
+        /([가-힣]+(?:는|은|던|진|힌|인|된|간|온|운|한))((?:것|거|걸)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠)?)(?=\s|$)/g,
+        '$1 $2'
+      )
+      .replace(
+        /([가-힣]+(?:는|은|던))(건(?:들)?(?:을|를|이|가|은|는|도|만)?)(?=\s|$)/g,
+        '$1 $2'
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
 
-  const rawWords = working.split(/\s+/).filter(Boolean);
-  const explicitTargetSet = new Set<string>();
+  working = normalizeSubClauseText(working);
 
-  // 3) 포함·기재 관계절('[대상어] + 들어간/포함된/적힌/쓰인/있는')의 목적어 명사 보호
-  for (let i = 0; i < rawWords.length - 1; i++) {
-    const nextW = rawWords[i + 1];
-    if (CONTAINMENT_MODIFIER_RX.test(nextW)) {
-      const cand = stripKoSearchParticle(rawWords[i], false);
-      if (cand && !FRAMING_HELPER_EXACT_SET.has(cand) && !CONTAINMENT_MODIFIER_RX.test(cand)) {
-        explicitTargetSet.add(cand);
+  // [절(Clause) 단위 DNF 분해]:
+  // 1) 매체 경계 선택('맛집 음식 사진이나 카드 영수증 내역 사진', '주차장 기둥 사진이랑 영수증 사진') 및 '또는/혹은/쉼표/슬래시'를 상위 절로 분리하고,
+  // 2) 단일 절 내부의 국소 선택('임대차 계약서에서 위약금이나 특약사항', '견적서나 세금계산서 단가')은 공통 문맥을 보존한 2개 절로 분배합니다.
+  const rawTopClauses = working
+    .replace(
+      /(사진들?|동영상들?|영상들?|문서들?|서류들?|파일들?|사본|장면|내역)(?:이나|나|이랑|랑)(?=\s+[가-힣a-z0-9])/g,
+      '$1 ||| '
+    )
+    .replace(/\s+(?:또는|혹은|아니면)\s+/g, ' ||| ')
+    .replace(/\s*[,/|]\s*/g, ' ||| ')
+    .split('|||')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const expandedClauseStrings: string[] = [];
+  for (const tc of rawTopClauses) {
+    const localOrMatch = tc.match(
+      /^(.*?\s+)?([가-힣a-z0-9]{2,}?)(?:이나|나)\s+([가-힣a-z0-9]{2,})(\s+.*)?$/
+    );
+    if (localOrMatch) {
+      const prefix = (localOrMatch[1] || '').trim();
+      const leftRaw = localOrMatch[2].trim();
+      const rightRaw = localOrMatch[3].trim();
+      const suffix = (localOrMatch[4] || '').trim();
+      // '이나/나' 앞 단어가 보호 명사가 아닌 단순 어미 오탐이 아닌지 점검
+      if (leftRaw.length >= 2) {
+        expandedClauseStrings.push([prefix, leftRaw, suffix].filter(Boolean).join(' '));
+        expandedClauseStrings.push([prefix, rightRaw, suffix].filter(Boolean).join(' '));
+        continue;
       }
     }
+    expandedClauseStrings.push(tc);
   }
 
-  // 1차로 명백한 서술어·의존명사·매체 컨테이너를 제외한 후보 수를 세어 1단어 단독 질의 여부 판단
-  const nonHelperCount = rawWords.filter(
-    (w) => !isKoreanFramingOrHelperToken(w) && (!MEDIA_CONTAINER_NOUN_SET.has(w) || explicitTargetSet.has(w))
-  ).length;
-  const isSingleWordQuery = nonHelperCount <= 1 && rawWords.length <= 2;
+  const parseTokensFromWords = (wordsInput: string[]) => {
+    const localExplicit = new Set<string>();
+    for (let i = 0; i < wordsInput.length - 1; i++) {
+      const nextW = wordsInput[i + 1];
+      if (CONTAINMENT_MODIFIER_RX.test(nextW)) {
+        const cand = stripKoSearchParticle(wordsInput[i], false);
+        if (cand && !FRAMING_HELPER_EXACT_SET.has(cand) && !CONTAINMENT_MODIFIER_RX.test(cand)) {
+          localExplicit.add(cand);
+        }
+      }
+    }
+    const nonHelperCnt = wordsInput.filter(
+      (w) => !isKoreanFramingOrHelperToken(w) && (!MEDIA_CONTAINER_NOUN_SET.has(w) || localExplicit.has(w))
+    ).length;
+    const single = nonHelperCnt <= 1 && wordsInput.length <= 2;
+    const tOut: string[] = [];
+    const mOut: string[] = [];
+    const cOut: string[] = [];
+    const pushU = (arr: string[], v: string) => {
+      if (v && !arr.includes(v)) arr.push(v);
+    };
 
-  const targetTokens: string[] = [];
-  const modifierTokens: string[] = [];
-  const containerFallbackTokens: string[] = [];
+    for (const w0 of wordsInput) {
+      if (KEEP_VISUAL_STATE_WORDS.has(w0)) {
+        pushU(tOut, w0 === '웃고' ? '웃는' : w0);
+        continue;
+      }
+      if (GENERIC_SOFT_MODIFIER_SET.has(w0)) {
+        pushU(mOut, w0);
+        continue;
+      }
+      if (isKoreanFramingOrHelperToken(w0)) continue;
 
-  const pushUnique = (arr: string[], val: string) => {
-    if (val && !arr.includes(val)) arr.push(val);
+      let stripped = stripKoSearchParticle(w0, single && !localExplicit.has(w0));
+      if (!stripped) continue;
+      if (stripped === '웃고') stripped = '웃는';
+      if (
+        stripped.length >= 3 &&
+        COMPOUND_MEDIA_SUFFIX_RX.test(stripped) &&
+        !KEEP_VISUAL_STATE_WORDS.has(stripped) &&
+        !localExplicit.has(stripped)
+      ) {
+        const baseStem = stripped.replace(COMPOUND_MEDIA_SUFFIX_RX, '');
+        if (baseStem.length >= 2) stripped = baseStem;
+      }
+      if (GENERIC_SOFT_MODIFIER_SET.has(stripped)) {
+        pushU(mOut, stripped);
+        continue;
+      }
+      if (!localExplicit.has(stripped) && isKoreanFramingOrHelperToken(stripped)) continue;
+      if (MEDIA_CONTAINER_NOUN_SET.has(stripped) && !localExplicit.has(stripped)) {
+        pushU(cOut, stripped);
+        continue;
+      }
+      if (stripped === '여름휴가') {
+        pushU(mOut, '여름');
+        pushU(mOut, '휴가');
+      } else if (stripped === '생일케이크') {
+        pushU(tOut, '생일');
+        pushU(tOut, '케이크');
+      } else {
+        pushU(tOut, stripped);
+      }
+    }
+
+    // 주차장·기둥 절에서 부수 명사 '번호'나 견적서 절에서 일반 수식어 '거래처'는 핵심 대상이 이미 있을 때 가점 수식어로 전환
+    if (tOut.includes('번호') && (tOut.includes('주차장') || tOut.includes('기둥'))) {
+      tOut.splice(tOut.indexOf('번호'), 1);
+      pushU(mOut, '번호');
+    }
+    if (tOut.includes('거래처') && (tOut.includes('견적서') || tOut.includes('세금계산서') || tOut.includes('명세서'))) {
+      tOut.splice(tOut.indexOf('거래처'), 1);
+      pushU(mOut, '거래처');
+    }
+    if (tOut.includes('회의') && (tOut.includes('칠판') || tOut.includes('화이트보드'))) {
+      tOut.splice(tOut.indexOf('회의'), 1);
+      pushU(mOut, '회의');
+    }
+
+    if (tOut.length === 0) {
+      if (cOut.length > 0) {
+        for (const ct of cOut) pushU(tOut, ct);
+      } else if (mOut.length > 0) {
+        for (const mt of mOut) pushU(tOut, mt);
+      }
+    }
+    return { tOut, mOut, localExplicit };
   };
 
-  for (const w0 of rawWords) {
-    if (KEEP_VISUAL_STATE_WORDS.has(w0)) {
-      pushUnique(targetTokens, w0 === '웃고' ? '웃는' : w0);
-      continue;
-    }
-    if (GENERIC_SOFT_MODIFIER_SET.has(w0)) {
-      pushUnique(modifierTokens, w0);
-      continue;
-    }
-    if (isKoreanFramingOrHelperToken(w0)) {
-      continue;
-    }
+  const fullWords = working.replace(/[,/|·]+/g, ' ').split(/\s+/).filter(Boolean);
+  const fullParsed = parseTokensFromWords(fullWords);
+  const targetTokens = fullParsed.tOut;
+  const modifierTokens = fullParsed.mOut;
+  const explicitTargetSet = fullParsed.localExplicit;
 
-    let stripped = stripKoSearchParticle(w0, isSingleWordQuery && !explicitTargetSet.has(w0));
-    if (!stripped) continue;
-
-    // '여름휴가' -> ['여름', '휴가'], '생일케이크' -> ['생일', '케이크'] 등 복합명사 분해
-    if (stripped === '웃고') stripped = '웃는';
-    if (
-      stripped.length >= 3 &&
-      COMPOUND_MEDIA_SUFFIX_RX.test(stripped) &&
-      !KEEP_VISUAL_STATE_WORDS.has(stripped) &&
-      !explicitTargetSet.has(stripped)
-    ) {
-      const baseStem = stripped.replace(COMPOUND_MEDIA_SUFFIX_RX, '');
-      if (baseStem.length >= 2) {
-        stripped = baseStem;
+  const clauseSlots: string[][][] = [];
+  if (expandedClauseStrings.length >= 2) {
+    for (const cs of expandedClauseStrings) {
+      const cWords = cs.replace(/[,/|·]+/g, ' ').split(/\s+/).filter(Boolean);
+      const cp = parseTokensFromWords(cWords);
+      for (const tk of cp.tOut) {
+        if (!targetTokens.includes(tk)) targetTokens.push(tk);
+      }
+      for (const mk of cp.mOut) {
+        if (!modifierTokens.includes(mk)) modifierTokens.push(mk);
+      }
+      cp.localExplicit.forEach((v) => explicitTargetSet.add(v));
+      if (cp.tOut.length > 0) {
+        // '여권이나 운전면허증 신분증'처럼 절 내부 토큰들이 전부 동일 개념군이면 각각 독립 선택지로, 아니면 교집합 슬롯으로 구성
+        const slots = collapseTokensIntoConceptSlots(cp.tOut);
+        clauseSlots.push(slots);
       }
     }
-
-    if (GENERIC_SOFT_MODIFIER_SET.has(stripped)) {
-      pushUnique(modifierTokens, stripped);
-      continue;
-    }
-    if (!explicitTargetSet.has(stripped) && isKoreanFramingOrHelperToken(stripped)) {
-      continue;
-    }
-    if (MEDIA_CONTAINER_NOUN_SET.has(stripped) && !explicitTargetSet.has(stripped)) {
-      pushUnique(containerFallbackTokens, stripped);
-      continue;
-    }
-
-    if (stripped === '여름휴가') {
-      pushUnique(targetTokens, '여름');
-      pushUnique(targetTokens, '휴가');
-    } else if (stripped === '생일케이크') {
-      pushUnique(targetTokens, '생일');
-      pushUnique(targetTokens, '케이크');
-    } else {
-      pushUnique(targetTokens, stripped);
-    }
-  }
-
-  // '파일' 단독 검색처럼 다른 목표 명사가 전혀 없을 때만 컨테이너 명사를 실제 검색 타깃으로 승격
-  if (targetTokens.length === 0) {
-    if (containerFallbackTokens.length > 0) {
-      for (const ct of containerFallbackTokens) pushUnique(targetTokens, ct);
-    } else if (modifierTokens.length > 0) {
-      for (const mt of modifierTokens) pushUnique(targetTokens, mt);
-    }
+  } else if (targetTokens.length > 0) {
+    clauseSlots.push(collapseTokensIntoConceptSlots(targetTokens));
   }
 
   return {
     rawQuery: qOrig,
     fieldScope,
+    mediaScope,
+    fileExtScope,
     hasDisjunctiveMarker,
     targetTokens,
     modifierTokens,
     explicitTargetSet,
+    clauseSlots,
   };
 }
 
@@ -1983,6 +2146,81 @@ export async function getContrastiveBeachWaterAnchorVecs(
     }
   })();
   return pendingContrastiveBeachWaterPromise;
+}
+
+let cachedContrastiveAdultOnlyVecs: Float32Array[] | null = null;
+let pendingContrastiveAdultOnlyPromise: Promise<Float32Array[]> | null = null;
+
+/**
+ * ['아이·어린이·아기' 실사진 대조 검증(Contrastive Margin) 앵커 벡터]:
+ * '바닷가에서 아이가 뛰어노는...' 검색 시 성인 남녀 독사진·셀카·커플 서핑 사진이 배경 유사도로 섞이는 오탐을 원천 차단합니다.
+ */
+export async function getContrastiveAdultOnlyAnchorVecs(
+  maxWaitMs = 900
+): Promise<Float32Array[]> {
+  if (cachedContrastiveAdultOnlyVecs && cachedContrastiveAdultOnlyVecs.length > 0) {
+    return cachedContrastiveAdultOnlyVecs;
+  }
+  if (pendingContrastiveAdultOnlyPromise) {
+    return pendingContrastiveAdultOnlyPromise;
+  }
+  pendingContrastiveAdultOnlyPromise = (async () => {
+    try {
+      const adultVecs = await encodeMultimodalSearchQueryVecs(
+        '성인 남성 성인 여성 남녀 커플 어른 독사진 셀카 adult man adult woman couple selfie without child',
+        maxWaitMs
+      );
+      const combined = adultVecs.slice(0, 2);
+      if (combined.length > 0) {
+        cachedContrastiveAdultOnlyVecs = combined;
+      }
+      return combined;
+    } catch {
+      return [];
+    } finally {
+      pendingContrastiveAdultOnlyPromise = null;
+    }
+  })();
+  return pendingContrastiveAdultOnlyPromise;
+}
+
+const cachedConceptTokenVecMap = new Map<string, Float32Array>();
+
+/**
+ * 다중 개념 조합 질의(예: '바닷가' + '아이', '선글라스' + '웃는' + '가족')에서
+ * 개별 개념 토큰별 768D 벡터를 캐시·추출하여, 무캡션 실사진에서도 모든 필수 시각 개념이 실제로 존재하는지 검증합니다.
+ */
+export async function encodeConceptTokenVecs(
+  tokens: string[],
+  maxWaitMs = 900
+): Promise<Map<string, Float32Array>> {
+  const result = new Map<string, Float32Array>();
+  const missing: string[] = [];
+  for (const raw of tokens) {
+    const tk = raw.trim().toLowerCase();
+    if (!tk) continue;
+    const hit = cachedConceptTokenVecMap.get(tk);
+    if (hit) {
+      result.set(tk, hit);
+    } else if (!missing.includes(tk)) {
+      missing.push(tk);
+    }
+  }
+  if (missing.length === 0) return result;
+  await Promise.all(
+    missing.slice(0, 5).map(async (tk) => {
+      try {
+        const vecs = await encodeMultimodalSearchQueryVecs(tk, maxWaitMs);
+        if (vecs.length > 0) {
+          cachedConceptTokenVecMap.set(tk, vecs[0]);
+          result.set(tk, vecs[0]);
+        }
+      } catch {
+        /* ignore */
+      }
+    })
+  );
+  return result;
 }
 
 let sharedVisionModel: any = null;

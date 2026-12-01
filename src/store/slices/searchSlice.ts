@@ -94,6 +94,7 @@ import {
   hasUnindexedLocalVideos,
   isLocalVideosOcrIndexingPending,
   isTextQueryEncoderReady,
+  matchesAnalyzedClauseGroups,
   normalizeLocalVideoSceneItem,
   loadInitialPhotoDataset,
   wasLastPhotoDatasetFetchOk,
@@ -1262,11 +1263,23 @@ export const createSearchSlice: StateCreator<
         }))
       : basePhotosForSearch;
 
-    // [사진 전용 질의 감지]: 사용자가 명시적으로 "바다 사진", "강아지 사진" 등 '사진/셀카/이미지'를 찾아달라고 한 경우,
-    // 문서 본문 텍스트나 동영상을 불필요하게 뒤지지 않고 사진 검색에만 집중!
-    const isExplicitPhotoOnlyQuery =
-      /(?:사진|셀카|이미지|풍경|인물컷|스냅)/.test(query) &&
-      !/문서|서류|파일|계약|영수증|전표|엑셀|시트|글자|동영상|영상/.test(query);
+    // [Layer 0 단일 SSOT] 1ms 즉시 어휘 프리뷰도 사진·동영상·문서 본 검색과 100% 동일한 형태·필드범위·매체범위·DNF 논리절 공유
+    const analyzedInstant = analyzeKoreanSearchQuery(cleanedSearchQuery || query);
+    const {
+      fieldScope: instantFieldScope,
+      mediaScope: instantMediaScope,
+      fileExtScope: instantFileExtScope,
+    } = analyzedInstant;
+    const rawTokens = analyzedInstant.targetTokens;
+
+    // [매체 범위 1:1 정합]: 사용자가 명시적으로 '사진' / '동영상' / '문서(엑셀·PDF·한글)'를 지정한 경우
+    // 요청하지 않은 타 매체 탭을 억지로 뒤지거나 무관한 타 탭으로 강제 점프하지 않고 해당 매체에만 집중!
+    const isExplicitPhotoOnlyQuery = !sharedMode && instantMediaScope === 'photo';
+    const isExplicitVideoOnlyQuery = !sharedMode && instantMediaScope === 'video';
+    const isExplicitDocOnlyQuery = !sharedMode && instantMediaScope === 'doc';
+    const hasOfficeOnlyExtScope = instantFileExtScope.some((ext) =>
+      ['xlsx', 'xls', 'csv', 'gsheet', 'docx', 'doc', 'hwp', 'hwpx', 'pptx', 'ppt', 'gslides'].includes(ext)
+    );
 
     const isPureBrowseVideoIntent =
       /^(?:내\s*컴퓨터\s*|내\s*폰\s*|전체\s*|모든\s*|샘플\s*)?(?:동영상|영상)(?:들)?(?:\s*(?:찾아\s*줘|보여\s*줘|열어\s*줘|틀어\s*줘|목록|보기))?[!?.~]*$/i.test(
@@ -1279,41 +1292,46 @@ export const createSearchSlice: StateCreator<
 
     const encoderReadyBeforeQuery = isTextQueryEncoderReady();
 
-    // [규칙 1 & 2: 명시적 탭 고정 및 다중 탭 우선순위 판정]
-    // 사용자가 [문서]·[동영상]·[사진] 탭을 직접 눌러 진입한 상태(hasUserSelectedSearchTab === true)에서는
-    // 검색어 자체에 다른 매체 지정("OO 동영상", "OO 사진")이 없는 한 현재 보고 있는 탭을 절대 강제 전환하지 않습니다.
     const isExplicitVideoIntent =
       !sharedMode &&
-      !isExplicitPhotoOnlyQuery &&
-      /영상|동영상|장면|구간|순간|말하는\s*부분|외치는|화이트보드|판서/.test(query);
+      (isExplicitVideoOnlyQuery ||
+        (!isExplicitPhotoOnlyQuery &&
+          !isExplicitDocOnlyQuery &&
+          /영상|동영상|장면|구간|순간|말하는\s*부분|외치는|화이트보드|판서/.test(query)));
     const isExplicitDocIntent =
       !sharedMode &&
-      !isExplicitPhotoOnlyQuery &&
-      /문서|서류|파일|계약|견적|영수증|전표|엑셀|시트|한글|워드|피디에프|pdf|xlsx|xls|docx|hwp|txt/i.test(query);
+      (isExplicitDocOnlyQuery ||
+        (!isExplicitPhotoOnlyQuery &&
+          !isExplicitVideoOnlyQuery &&
+          /문서|서류|파일|계약|견적|영수증|전표|엑셀|시트|한글|워드|피디에프|pdf|xlsx|xls|docx|hwp|txt/i.test(query)));
 
-    // [Layer 0 단일 SSOT] 1ms 즉시 어휘 프리뷰도 사진·동영상·문서 본 검색과 100% 동일한 형태·필드범위·동의어 분석기 공유
-    const analyzedInstant = analyzeKoreanSearchQuery(cleanedSearchQuery || query);
-    const {
-      fieldScope: instantFieldScope,
-      hasDisjunctiveMarker: isDisjunctiveInstantQuery,
-    } = analyzedInstant;
-    const rawTokens = analyzedInstant.targetTokens;
-    const isSiblingInstantQuery =
-      rawTokens.length >= 2 &&
-      (isDisjunctiveInstantQuery || areTokensSemanticSiblings(rawTokens));
-    const instantTokenVariants = rawTokens.map((tk) => expandUnifiedSearchTokenVariants(tk));
+    const instantTokenVariantMap = new Map<string, string[]>();
+    for (const tk of rawTokens) {
+      instantTokenVariantMap.set(tk, expandUnifiedSearchTokenVariants(tk));
+    }
+    const qLowerInstant = query.toLowerCase();
+    const allowInstantBlurry =
+      instantFieldScope === 'filename' || /흔들린|흐릿|흐린|초점|블러|손상|깨진/.test(qLowerInstant);
+    const allowInstantScreenshot =
+      instantFieldScope === 'filename' ||
+      /스크린샷|화면\s*캡처|화면캡처|캡처|화면\s*오류|앱\s*오류|앱오류|로그인|게임|알림|문자/.test(qLowerInstant);
+    const allowInstantMemoVault =
+      instantFieldScope === 'filename' ||
+      /주차장|기둥|택배|상자|현수막|영수증|전표|문서|서류|설명서|매뉴얼|신분증|신분|여권|학생증|명함|계약|견적|세금계산서|계산서|종이|세금|계산|사업자등록증|등록증|운전면허증|면허증|운전|면허|보험|증권|청구서|명세서|고지서|증명서|증명|등본|초본|통장|탑승권|결제|주문|화이트보드|칠판|회의|메모/.test(
+        qLowerInstant
+      );
     const isInstantTreeOnly =
       instantFieldScope === 'any' &&
-      /(?:^|\s)(?:나무|나무들|수목|가로수|숲|숲길)(?:$|\s|사진|이미지|풍경)/.test(query.toLowerCase()) &&
+      /(?:^|\s)(?:나무|나무들|수목|가로수|숲|숲길)(?:$|\s|사진|이미지|풍경)/.test(qLowerInstant) &&
       !/바다|해변|바닷가|수영장|보트|요트|선착장|데크|나무다리|목조다리|야자수|벤치|의자|테이블/.test(
-        query.toLowerCase()
+        qLowerInstant
       );
     const isInstantSmileOnly =
       instantFieldScope === 'any' &&
       /웃는|웃고|미소|웃음|환하게\s*웃|해맑|활짝\s*웃|smile/i.test(query);
 
     const instantDocMatches =
-      isExplicitPhotoOnlyQuery || sharedMode
+      isExplicitPhotoOnlyQuery || isExplicitVideoOnlyQuery || sharedMode
         ? []
         : isPureBrowseDocIntent
         ? localDocuments
@@ -1346,7 +1364,13 @@ export const createSearchSlice: StateCreator<
         .replace(/^파일이\s+/, '화면이 ');
 
     const instantVaultMap = new Map<string, SearchResultItem>();
-    if (!sharedMode && !isExplicitPhotoOnlyQuery && rawTokens.length > 0) {
+    if (
+      !sharedMode &&
+      !isExplicitPhotoOnlyQuery &&
+      !isExplicitVideoOnlyQuery &&
+      !hasOfficeOnlyExtScope &&
+      rawTokens.length > 0
+    ) {
       for (const p of photosForSearch) {
         if (p.quarantined || !p.isVaultDocument) continue;
         const folderNoise = extractFolderSetForInstant(p);
@@ -1368,10 +1392,9 @@ export const createSearchSlice: StateCreator<
             : instantFieldScope === 'body'
             ? bodyCorpus
             : `${cleanFileStem} ${bodyCorpus}`;
-        const hitVault =
-          instantFieldScope === 'filename' && !isDisjunctiveInstantQuery
-            ? instantTokenVariants.every((vars) => vars.some((v) => targetCorpus.includes(v)))
-            : instantTokenVariants.some((vars) => vars.some((v) => targetCorpus.includes(v)));
+        const hitVault = matchesAnalyzedClauseGroups(analyzedInstant, (tk) =>
+          (instantTokenVariantMap.get(tk) || [tk]).some((v) => targetCorpus.includes(v))
+        );
         if (hitVault) {
           instantVaultMap.set(p.id, {
             photo: p,
@@ -1385,11 +1408,19 @@ export const createSearchSlice: StateCreator<
     const instantVaultPhotos = Array.from(instantVaultMap.values());
 
     // 사진(searchResults) 개수도 동영상·문서와 똑같이 0.001초 만에 즉시 반영되도록 1차 어휘 매칭 즉시 계산
-    // 단, 백그라운드 재검색(preserveCurrentSpace) 시에는 이미 비전/어휘 평가가 끝난 현재 searchResults를 유지해 깜빡임을 원천 차단합니다!
     const instantPhotoResults: SearchResultItem[] = [];
-    if (!isPureBrowseVideoIntent && !isPureBrowseDocIntent && rawTokens.length > 0) {
+    if (
+      !isPureBrowseVideoIntent &&
+      !isPureBrowseDocIntent &&
+      !isExplicitVideoOnlyQuery &&
+      !isExplicitDocOnlyQuery &&
+      rawTokens.length > 0
+    ) {
       for (const p of photosForSearch) {
         if (p.quarantined) continue;
+        if (p.trashCategory === 'blurry' && !allowInstantBlurry) continue;
+        if (p.trashCategory === 'screenshot' && !allowInstantScreenshot) continue;
+        if ((p.trashCategory === 'memo' || p.isVaultDocument) && !allowInstantMemoVault) continue;
         const folderNoise = extractFolderSetForInstant(p);
         const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
         const cleanFileStem = rawBaseName
@@ -1441,9 +1472,9 @@ export const createSearchSlice: StateCreator<
             : instantFieldScope === 'body'
             ? bodyCorpus
             : `${cleanFileStem} ${bodyCorpus}`;
-        const matchesInstantPhoto = isSiblingInstantQuery
-          ? instantTokenVariants.some((vars) => vars.some((v) => targetCorpus.includes(v)))
-          : instantTokenVariants.every((vars) => vars.some((v) => targetCorpus.includes(v)));
+        const matchesInstantPhoto = matchesAnalyzedClauseGroups(analyzedInstant, (tk) =>
+          (instantTokenVariantMap.get(tk) || [tk]).some((v) => targetCorpus.includes(v))
+        );
         if (matchesInstantPhoto) {
           instantPhotoResults.push({
             photo: p,
@@ -1466,7 +1497,7 @@ export const createSearchSlice: StateCreator<
       instantPhotoResults.length === 0;
 
     const instantVideoLexical =
-      isExplicitPhotoOnlyQuery || sharedMode
+      isExplicitPhotoOnlyQuery || isExplicitDocOnlyQuery || sharedMode
         ? []
         : isPureBrowseVideoIntent
         ? videoSceneItems.map((v) => ({
@@ -1476,13 +1507,15 @@ export const createSearchSlice: StateCreator<
           }))
         : searchVideoSceneItems(cleanedSearchQuery || query, videoSceneItems);
 
-    // [0.001초 즉시 반영]: 어떤 탭(사진·동영상·문서)에서 검색하든 ONNX 시맨틱 추론(1~3초)을 기다리지 않고
-    // 문서·동영상·서류사진 어휘 매칭 개수와 목록을 0.001초 만에 즉시 화면에 선반영합니다!
     const instantHasDirectDocFileHit = instantDocMatches.some((d) => Boolean(d.matchedInFileName));
     const immediateSpace: SearchSpaceMode = preserveCurrentSpace
       ? searchSpace
       : sharedMode || isExplicitPhotoOnlyQuery
       ? 'gallery'
+      : isExplicitVideoOnlyQuery
+      ? 'video'
+      : isExplicitDocOnlyQuery
+      ? 'vault'
       : isExplicitVideoIntent && instantVideoLexical.length > 0
       ? 'video'
       : isExplicitDocIntent && (instantDocMatches.length > 0 || instantVaultPhotos.length > 0)
@@ -1506,18 +1539,27 @@ export const createSearchSlice: StateCreator<
       matchedVideoScenes: instantVideoLexical,
     });
 
-    // [통합 3-Track 고속 병렬 검색] 문서·사진·동영상을 무대기 병렬 평가
-    const [docMatches, photoSearchOut] = await Promise.all([      localDocuments.length > 0 || isExplicitPhotoOnlyQuery || sharedMode || isPureBrowseDocIntent
+    // [통합 3-Track 고속 병렬 검색] 매체 범위(mediaScope)에 맞춰 정밀 병렬 평가
+    const [docMatches, photoSearchOut] = await Promise.all([
+      localDocuments.length > 0 ||
+      isExplicitPhotoOnlyQuery ||
+      isExplicitVideoOnlyQuery ||
+      sharedMode ||
+      isPureBrowseDocIntent
         ? Promise.resolve(instantDocMatches)
         : searchLocalDocumentFilesAsync(cleanedSearchQuery || query, localDocuments),
-      cleanedSearchQuery && !isPureBrowseVideoIntent && !isPureBrowseDocIntent
+      cleanedSearchQuery &&
+      !isPureBrowseVideoIntent &&
+      !isPureBrowseDocIntent &&
+      !isExplicitVideoOnlyQuery &&
+      !isExplicitDocOnlyQuery
         ? executeTextSearch(cleanedSearchQuery, photosForSearch, 'text-direct')
         : Promise.resolve({ results: [], embedMs: 0, searchMs: 0 }),
     ]);
     if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
 
     const videoMatches =
-      isExplicitPhotoOnlyQuery || sharedMode
+      isExplicitPhotoOnlyQuery || isExplicitDocOnlyQuery || sharedMode
         ? []
         : isPureBrowseVideoIntent
         ? instantVideoLexical
@@ -1683,15 +1725,23 @@ export const createSearchSlice: StateCreator<
       }
     }
     const vaultPhotoMatches =
-      sharedMode || isExplicitPhotoOnlyQuery ? [] : Array.from(vaultMap.values());
+      sharedMode || isExplicitPhotoOnlyQuery || isExplicitVideoOnlyQuery || hasOfficeOnlyExtScope
+        ? []
+        : Array.from(vaultMap.values());
 
     const hasDirectDocFileNameMatch = docMatches.some((d) => Boolean(d.matchedInFileName));
     const hasDirectPhotoLexicalMatch = results.some((r) => (r.lexicalHits ?? 0) > 0);
+    const hasExplicitMediaLock =
+      isExplicitPhotoOnlyQuery || isExplicitVideoOnlyQuery || isExplicitDocOnlyQuery;
 
     let targetSpace: SearchSpaceMode = preserveCurrentSpace
       ? searchSpace
       : sharedMode || isExplicitPhotoOnlyQuery
       ? 'gallery'
+      : isExplicitVideoOnlyQuery
+      ? 'video'
+      : isExplicitDocOnlyQuery
+      ? 'vault'
       : isExplicitVideoIntent && videoMatches.length > 0
       ? 'video'
       : isExplicitDocIntent && (docMatches.length > 0 || vaultPhotoMatches.length > 0)
@@ -1704,9 +1754,9 @@ export const createSearchSlice: StateCreator<
       ? 'vault'
       : 'gallery';
 
-    // 사용자가 명시적으로 특정 탭([문서]·[동영상]·[사진])을 선택하지 않은 초기 통합 검색 상태(!hasUserSelectedSearchTab)일 때만
-    // 현재 탭 결과가 0건이면 다른 탭([사진 ➔ 동영상 ➔ 문서])으로 자동 안내하며, 사용자가 직접 누른 탭이나 실시간 파일 감시 갱신(preserveCurrentSpace) 중에는 그대로 유지합니다.
-    if (!hasUserSelectedSearchTab && !preserveCurrentSpace) {
+    // 사용자가 명시적으로 매체('사진' / '동영상' / '문서')를 지정하지 않은 일반 검색어(!hasExplicitMediaLock)일 때만
+    // 현재 탭 결과가 0건이면 결과가 존재하는 탭으로 자동 안내합니다.
+    if (!hasUserSelectedSearchTab && !preserveCurrentSpace && !hasExplicitMediaLock) {
       if (targetSpace === 'gallery' && results.length === 0) {
         if (videoMatches.length > 0) targetSpace = 'video';
         else if (docMatches.length > 0 || vaultPhotoMatches.length > 0) targetSpace = 'vault';

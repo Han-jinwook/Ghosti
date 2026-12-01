@@ -1,6 +1,6 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 11:13 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 11:39 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -11,7 +11,8 @@
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
 1. **전 코드베이스 잔존 땜빵 정규식·불용어 전수 박멸 & Layer 0 단일 SSOT 완전 일원화 + 귀신검색창 초기 로딩 0초 비차단 즉시 렌더링 (`Z-Core v2.14.82`)**
    - **전수 조사 및 6곳 잔존 땜빵 정규식 완전 통합**: ① `aiSharedRuntime.ts` `encodeQueryVectors`의 비경계 부분치환 정규식(`'동영상강의'`·`'부분합'`·`'검색엔진'` 훼손 위험) 제거 ➔ `analyzeKoreanSearchQuery` 직결 및 구어체 붙여쓰기(`'웃는거'`, `'들어간거'`, `'찍어둔거'`) 형태 분리 추가, ② `voiceSearchAndAiBatonEngine.ts` 중복 `DOC_QUERY_STOP_WORDS`(55단어)·한글 무효 `\b` 정규식·빈 토큰 1점 반환 버그 제거 ➔ Layer 0 SSOT + `fieldScope` 직결, ③ `shortformCurationEngine.ts` 6개 고정 어미 정규식 ➔ 한국어 용언 어간+생산적 어미 형태 인식 전환, ④ `Stage1MinimalSearchPreview.tsx`·`GhostSearchTrainingPage.tsx` 인라인 `conversationalStop` 폐기 ➔ Layer 0 SSOT 직결, ⑤ `vite.config.ts` `SOFT_WORDS` 내 `'웃는'` 오분류 제거 및 경음/동의어 확장 동기화, ⑥ PC 엔진 `ghosti_setup_parity.py`·`ghost_search_window_ui2.py`를 웹 Layer 0와 1:1 정합(`_analyze_ko_query`: `fieldScope`, 관계절 목적어 보호, 단독 `'파일'` 전체 문서 노출 버그 제거).
-   - **노션 카드 `429f9ffd` (`귀신검색창 결과에 아무것도 뜨지 않는 오류`) 근본 해결**: `corpus_550_semantic_index.json` 경량화(`17.98MB` ➔ `8.25MB`) + `loadInitialPhotoDataset({ deferStaticCorpus: true })` 비차단 즉시 렌더링(정적 코퍼스 다운로드 대기 제거, 로컬 사진·영상·문서 `0.1초` 내 첫 화면 즉시 표시 후 백그라운드 보강) + `assistantOnboardingSlice.ts` `instantSnap` F5 새로고침 시 `searchResults`·`matchedVaultPhotos` 동시 복원 + `Stage1MinimalSearchPreview.tsx` 초기 적재 중 허위 `'0장 / 일치하는 사진을 찾지 못했습니다'` 표시 차단.
+   - **노션 카드 `429f9ffd-80f7` (`귀신검색창 예시 검색 문장 문맥·절 단위 정밀 매칭`) 근본 해결**: ① 절(Clause) 단위 DNF 논리 분해(`clauseSlots` + `matchesAnalyzedClauseGroups`)로 `'맛집 음식 사진이나 카드 영수증 내역 사진'`에서 단독 `'카드'` 파일(`캡컷카드불가.JPG`) 오탐 차단, ② 명시적 매체·확장자 범위(`mediaScope`: `photo/video/doc`, `fileExtScope`: `PDF/엑셀/한글/워드`) 및 문서 1단어 부분합 폴백 제거 + 외래어 브랜드 접미사(`아이마켓` 등) 가드로 `'바닷가에서 아이가 뛰어노는 동영상'` 검색 시 무관한 문서(`여름수면조사.hwp`, `아이마켓코리아.docx`) 및 성인 서핑/보트 사진 노출 원천 차단, ③ 3대 쓰레기 독립 게이트(`allowBlurry`/`allowScreenshot`/`allowMemoAndVault`) 및 아동↔성인 대조 비전 앵커(`getContrastiveAdultOnlyAnchorVecs`) + 개념별 합성 비전 검증(`encodeConceptTokenVecs`) 적용.
+   - **노션 카드 `429f9ffd-ed4c` (`귀신검색창 결과에 아무것도 뜨지 않는 오류`) 근본 해결**: `corpus_550_semantic_index.json` 경량화(`17.98MB` ➔ `8.25MB`) + `loadInitialPhotoDataset({ deferStaticCorpus: true })` 비차단 즉시 렌더링(정적 코퍼스 다운로드 대기 제거, 로컬 사진·영상·문서 `0.1초` 내 첫 화면 즉시 표시 후 백그라운드 보강) + `assistantOnboardingSlice.ts` `instantSnap` F5 새로고침 시 `searchResults`·`matchedVaultPhotos` 동시 복원 + `Stage1MinimalSearchPreview.tsx` 초기 적재 중 허위 `'0장 / 일치하는 사진을 찾지 못했습니다'` 표시 차단.
 
 2. **스마트 압축 다중 파일 분할 생성 레이스 컨디션 박멸 & `Ctrl+0` 미니바 1초 압축 풀기 직결 (`Z-Core v2.14.34 ~ v2.14.49`, `ffcc78b7`, `f0cfc0cb`, `3533a711`)**
    - `universal_z_core/os_agent/plugin_ghosti_archive.py` (`_cli_smart_zip_coalesced`): 안정화 대기 창 `0.8초` 확대 + `get_explorer_selected_paths_non_destructive()` 합집합 병합 + `smart_zip_done_*.json` 4.5초 중복 차단으로 이미지 3장 이상 드래그 ZIP 묶기 시 2개 분할 생성·누락 버그 원천 해결.

@@ -39,6 +39,7 @@ import {
   disposeSharedVisionEncoderNow,
   embedRawImageWithSharedVision,
   enableOpfsCache,
+  encodeConceptTokenVecs,
   encodeMultimodalSearchQueryVecs,
   ensureGlobalUserInputQuietGuardBound,
   ensureHubnessReferenceVecsLoaded,
@@ -49,6 +50,7 @@ import {
   formatQuickKoreanLabelCore,
   probePhotoExifTakenAtMs,
   loadModelWithWebGpuToWasmFallback,
+  getContrastiveAdultOnlyAnchorVecs,
   getContrastiveBeachWaterAnchorVecs,
   getContrastiveNonAnimalAnchorVecs,
   getContrastiveNonSmileAnchorVecs,
@@ -64,6 +66,7 @@ import {
   isTextQueryEncoderReady,
   loadWithR2Fallback,
   matchKoTokenInStems,
+  matchesAnalyzedClauseGroups,
   normalizeVector,
   persistMediaCacheEntry,
   staticCaptionedPhotoIds,
@@ -1234,12 +1237,28 @@ export async function executeTextSearch(
     await ensureLegacyPocPhotosHydratedForSearch(activePhotos);
   }
 
-  // 쓰레기/문서 전용 검색어인지 판별 (일반 풍경/인물 검색 시 흔들린 사진·스크린샷·주차장메모 혼입 원천 차단)
-  const isTrashOrDocQuery =
+  // [3대 쓰레기·서류함 카테고리별 독립 허용 게이트 — '영수증' 검색 시 #초점이탈·심한흔들림이나 #스크린샷이 섞이는 현상 원천 차단]
+  const allowBlurryPhotos =
+    fieldScope === 'filename' || /흔들린|흐릿|흐린|초점|블러|손상|깨진/.test(qLower);
+  const allowScreenshotPhotos =
     fieldScope === 'filename' ||
-    /흔들린|흐릿|초점|블러|스크린샷|화면\s*캡처|화면캡처|캡처|화면|로그인|앱|오류|게임|주차장|기둥|택배|상자|현수막|영수증|전표|문서|서류|설명서|매뉴얼|신분증|신분|여권|학생증|명함|계약|견적|세금계산서|계산서|종이|세금|계산|사업자등록증|등록증|운전면허증|면허증|운전|면허|보험|증권|청구서|명세서|고지서|증명서|증명|등본|초본|통장|탑승권|결제|주문|화이트보드|칠판|회의/.test(
+    /스크린샷|화면\s*캡처|화면캡처|캡처|화면\s*오류|앱\s*오류|앱오류|로그인|게임|알림|문자/.test(qLower);
+  const allowMemoAndVaultPhotos =
+    fieldScope === 'filename' ||
+    /주차장|기둥|택배|상자|현수막|영수증|전표|문서|서류|설명서|매뉴얼|신분증|신분|여권|학생증|명함|계약|견적|세금계산서|계산서|종이|세금|계산|사업자등록증|등록증|운전면허증|면허증|운전|면허|보험|증권|청구서|명세서|고지서|증명서|증명|등본|초본|통장|탑승권|결제|주문|화이트보드|칠판|회의|메모/.test(
       qLower
     );
+  const isTrashOrDocQuery = allowBlurryPhotos || allowScreenshotPhotos || allowMemoAndVaultPhotos;
+  const isPhotoAllowedByCategoryGate = (p: PhotoItem): boolean => {
+    if (p.trashCategory === 'blurry' && !allowBlurryPhotos) return false;
+    if (p.trashCategory === 'screenshot' && !allowScreenshotPhotos) return false;
+    if ((p.trashCategory === 'memo' || p.isVaultDocument) && !allowMemoAndVaultPhotos) return false;
+    return true;
+  };
+
+  const isChildSubjectQuery = activeTokens.some((tk) =>
+    /^(?:아이|아기|어린이|유아|키즈|아들|딸|남매|손주|손자|손녀)$/.test(tk)
+  );
   const isGroupQuery = /단체|단체사진|모임|여럿|일행|가족|친구들|동료들|아이들|어린이들/.test(qLower);
   const isSoloQuery = /독사진|단독|1명|혼자|셀카|프로필/.test(qLower);
   const isSmileQuery =
@@ -1278,17 +1297,31 @@ export async function executeTextSearch(
   let nonAnimalAnchorVecs: Float32Array[] = [];
   let nonSmileAnchorVecs: Float32Array[] = [];
   let beachWaterAnchorVecs: Float32Array[] = [];
+  let adultOnlyAnchorVecs: Float32Array[] = [];
+  let conceptTokenVecMap = new Map<string, Float32Array>();
+  const hasMultiConceptClause = analyzed.clauseSlots.some((cl) => cl.length >= 2);
   if (fieldScope === 'any' && activePhotos.some((p) => p.vec && p.vec.length === DEFAULT_DIM)) {
     const encoderWarm = isTextQueryEncoderReady();
     const vecTimeoutMs = isTextBoundPhotoQuery || isTrashOrDocQuery ? 380 : encoderWarm ? 950 : 2200;
-    [queryVecs, hubRefVecs, nonAnimalAnchorVecs, nonSmileAnchorVecs, beachWaterAnchorVecs] =
-      await Promise.all([
-        encodeMultimodalSearchQueryVecs(qRaw, vecTimeoutMs),
-        ensureHubnessReferenceVecsLoaded(),
-        isAnimalOnlyPhotoQuery ? getContrastiveNonAnimalAnchorVecs(700) : Promise.resolve([]),
-        isSmileQuery ? getContrastiveNonSmileAnchorVecs(700) : Promise.resolve([]),
-        isTreeForestQuery ? getContrastiveBeachWaterAnchorVecs(700) : Promise.resolve([]),
-      ]);
+    [
+      queryVecs,
+      hubRefVecs,
+      nonAnimalAnchorVecs,
+      nonSmileAnchorVecs,
+      beachWaterAnchorVecs,
+      adultOnlyAnchorVecs,
+      conceptTokenVecMap,
+    ] = await Promise.all([
+      encodeMultimodalSearchQueryVecs(qRaw, vecTimeoutMs),
+      ensureHubnessReferenceVecsLoaded(),
+      isAnimalOnlyPhotoQuery ? getContrastiveNonAnimalAnchorVecs(700) : Promise.resolve([]),
+      isSmileQuery ? getContrastiveNonSmileAnchorVecs(700) : Promise.resolve([]),
+      isTreeForestQuery ? getContrastiveBeachWaterAnchorVecs(700) : Promise.resolve([]),
+      isChildSubjectQuery ? getContrastiveAdultOnlyAnchorVecs(700) : Promise.resolve([]),
+      hasMultiConceptClause && !isTextBoundPhotoQuery
+        ? encodeConceptTokenVecs(activeTokens, 750)
+        : Promise.resolve(new Map<string, Float32Array>()),
+    ]);
   }
   const embedMs = +(performance.now() - t0).toFixed(1);
   const s0 = performance.now();
@@ -1312,13 +1345,7 @@ export async function executeTextSearch(
   if (queryVecs.length > 0) {
     for (const p of activePhotos) {
       if (!p.vec || p.vec.length !== DEFAULT_DIM) continue;
-      const isExcludedTrashForNormalQuery =
-        !isTrashOrDocQuery &&
-        (p.trashCategory === 'blurry' ||
-          p.trashCategory === 'screenshot' ||
-          p.trashCategory === 'memo' ||
-          p.isVaultDocument);
-      if (isExcludedTrashForNormalQuery) continue;
+      if (!isPhotoAllowedByCategoryGate(p)) continue;
 
       let bestS = -1;
       for (const qv of queryVecs) {
@@ -1372,6 +1399,21 @@ export async function executeTextSearch(
               if (bs > beachSim) beachSim = bs;
             }
             if (bestS < beachSim + 0.015) {
+              continue;
+            }
+          }
+        }
+        // ['아이·아기·어린이' 실사진 대조 검증]: 성인 단독·남녀 커플 서핑/보트 사진이 바다 배경 유사도만으로 섞이는 오탐 원천 차단
+        if (isChildSubjectQuery && adultOnlyAnchorVecs.length > 0) {
+          const hasExplicitChildTag =
+            /아이|아기|어린이|유아|키즈|아들|딸|남매/.test(photoTagHint);
+          if (!hasExplicitChildTag) {
+            let adultSim = -1;
+            for (const av of adultOnlyAnchorVecs) {
+              const asim = cosineSimilarity(av, p.vec);
+              if (asim > adultSim) adultSim = asim;
+            }
+            if (bestS < adultSim + 0.015) {
               continue;
             }
           }
@@ -1463,6 +1505,7 @@ export async function executeTextSearch(
   const evals: PhotoLexicalEval[] = [];
 
   for (const photo of activePhotos) {
+    if (!isPhotoAllowedByCategoryGate(photo)) continue;
     const isTrashOrVaultPhoto =
       photo.trashCategory === 'blurry' ||
       photo.trashCategory === 'screenshot' ||
@@ -1517,6 +1560,12 @@ export async function executeTextSearch(
 
     // 2) 시맨틱 가드레일 (정적 AI 시각 캡션이 사전 생성된 코퍼스 사진에만 적용 — 캡션 미생성 실사진은 대조 보정 비전 벡터로 판정)
     if (fieldScope === 'any') {
+      if (isChildSubjectQuery && hasStaticVisualCaption) {
+        const hasChildWord =
+          /아이|아기|어린이|유아|소년|소녀|남매|아들|딸|키즈|초등|유치원/.test(fullText);
+        if (!hasChildWord) continue;
+      }
+
       if (isGroupQuery && hasStaticVisualCaption) {
         const hasSoloWord =
           cap.includes('1명') ||
@@ -1854,48 +1903,57 @@ export async function executeTextSearch(
     }
   }
 
-  const reqCount = activeTokens.length;
-  const isSemanticSiblingMultiQuery =
-    reqCount >= 2 && (hasDisjunctiveMarker || areTokensSemanticSiblings(activeTokens));
-  let finalMatches: typeof scored;
+  // 5) DNF 절 단위 논리 매칭(matchesAnalyzedClauseGroups) + 무캡션 실사진 개념별 비전 교차 검증
+  const satisfiesClauseLogic = (item: (typeof scored)[number]): boolean => {
+    const evMatch = evals.find((e) => e.photo.id === item.photo.id);
+    const hasLexicalToken = (tk: string): boolean => Boolean(evMatch?.tokenMatchKind.has(tk));
 
-  if (fieldScope === 'filename') {
-    finalMatches = hasDisjunctiveMarker
-      ? scored.filter((x) => x.fileHits >= 1)
-      : scored.filter((x) => x.fileHits >= reqCount || x.compoundHit);
-  } else if (reqCount <= 1 || isSemanticSiblingMultiQuery) {
-    // 단일 개념 질의 또는 선택·동의/형제 열거형 질의(예: '여권이나 운전면허증 신분증 찍어둔 사진 찾아줘', '칠판 화이트보드 회의'):
-    // BM25-IDF 상위 점수 순으로 정렬하되 모든 형제/선택 매칭과 대조 검증 비전 벡터 통과 실사진을 누락 없이 통합 랭킹!
-    finalMatches = scored;
-  } else {
-    // 다중 교차 조건 질의(예: '코타키나발루 보트', '바닷가 아이', '청라 보트'):
-    // 동시 출현 사진이 있으면 전 조건 충족 사진 + 고신뢰 벡터 검증 사진만 채택하고,
-    // 직교 도메인에서 동시 출현이 0건인 경우(예: '청라 보트') 억지 OR 폴백 없이 정직하게 0건을 반환합니다.
-    const fullConjunction = scored.filter(
-      (x) => x.totalHits >= reqCount || x.compoundHit
-    );
-    const vecVerifiedMulti = scored.filter(
-      (x) =>
-        x.passesVecGate &&
-        (x.totalHits >= reqCount - 1 || !staticCaptionedPhotoIds.has(x.photo.id))
-    );
-    if (fullConjunction.length > 0 || vecVerifiedMulti.length > 0) {
-      const mergedMap = new Map<string, (typeof scored)[number]>();
-      for (const item of [...fullConjunction, ...vecVerifiedMulti]) {
-        if (!mergedMap.has(item.photo.id)) {
-          mergedMap.set(item.photo.id, item);
-        }
-      }
-      finalMatches = Array.from(mergedMap.values());
-    } else if (reqCount >= 3 && topBm25Raw > 0) {
-      // 3어절 이상 긴 자연어 묘사에서 (reqCount - 1)개 핵심 조건과 상위 72% 이상 BM25-IDF 점수를 충족한 항목 구제
-      finalMatches = scored.filter(
-        (x) => x.totalHits >= reqCount - 1 && x.bm25Raw >= topBm25Raw * 0.72
+    if (fieldScope === 'filename') {
+      return (
+        item.compoundHit ||
+        matchesAnalyzedClauseGroups(
+          analyzed,
+          (tk) => evMatch?.tokenMatchKind.get(tk) === 'filename'
+        )
       );
-    } else {
-      finalMatches = [];
     }
-  }
+
+    if (item.compoundHit || matchesAnalyzedClauseGroups(analyzed, hasLexicalToken)) {
+      return true;
+    }
+
+    // 무캡션 실사진(!isStaticCapPhoto) 또는 단일/유사개념 질의에서 비전 벡터 게이트를 통과한 경우:
+    // 다중 교차 개념 절(예: '바닷가' + '아이', '선글라스' + '웃는' + '가족')에서는 배경 1개만 유사한 사진이 섞이지 않도록
+    // 절 안의 모든 개념 슬롯이 어휘 적중 또는 개별 개념 벡터 임계치(>= 0.595)를 동시에 만족해야 통과!
+    if (!item.passesVecGate) return false;
+    const isStaticCap = staticCaptionedPhotoIds.has(item.photo.id);
+    if (isStaticCap) {
+      // 정적 AI 시각 캡션이 이미 있는 사진은 최소 (절 슬롯 수 - 1)개 어휘 적중 시에만 벡터 보조 허용 (단, 핵심 인물 주체 '아이' 등은 위 가드레일로 이미 검증됨)
+      return analyzed.clauseSlots.some((clause) => {
+        if (clause.length <= 1) return true;
+        const matchedSlots = clause.filter((slot) => slot.some((tk) => hasLexicalToken(tk))).length;
+        return matchedSlots >= clause.length - 1;
+      });
+    }
+
+    const pVec = item.photo.vec;
+    if (!pVec || pVec.length !== DEFAULT_DIM) return false;
+    if (conceptTokenVecMap.size === 0) {
+      return analyzed.clauseSlots.some((clause) => clause.length <= 1);
+    }
+    return analyzed.clauseSlots.some((clause) =>
+      clause.every((slot) =>
+        slot.some((tk) => {
+          if (hasLexicalToken(tk)) return true;
+          const cVec = conceptTokenVecMap.get(tk);
+          if (!cVec) return false;
+          return cosineSimilarity(cVec, pVec) >= 0.595;
+        })
+      )
+    );
+  };
+
+  const finalMatches = scored.filter(satisfiesClauseLogic);
 
   finalMatches.sort((a, b) => {
     if (b.totalHits !== a.totalHits) return b.totalHits - a.totalHits;

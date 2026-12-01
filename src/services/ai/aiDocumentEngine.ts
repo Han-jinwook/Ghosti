@@ -6,6 +6,7 @@ import {
   expandUnifiedSearchTokenVariants,
   extractKoStems,
   matchKoTokenInStems,
+  matchesAnalyzedClauseGroups,
   stripCollisionKeySuffix,
 } from './aiSharedRuntime';
 
@@ -349,12 +350,24 @@ export function searchLocalDocumentFiles(
   const q = query.trim();
   if (!q) return sourceDocs;
 
-  // [Layer 0 단일 SSOT] 한국어 형태·필드범위('파일명에 ~', '본문에 ~') + 포함 관계절 목적어 분석
+  // [Layer 0 단일 SSOT] 한국어 형태·필드범위('파일명에 ~', '본문에 ~') + 파일 포맷(PDF/엑셀/한글/워드) + DNF 절 분석
   const analyzed = analyzeKoreanSearchQuery(q);
-  const { fieldScope, hasDisjunctiveMarker } = analyzed;
+  const { fieldScope, fileExtScope } = analyzed;
   const rawTokens = analyzed.targetTokens;
 
-  if (rawTokens.length === 0) return [];
+  const matchesExtScope = (doc: LocalDocumentFile): boolean => {
+    if (fileExtScope.length === 0) return true;
+    const rawExt = String(doc.ext || doc.fileName?.split('.').pop() || '')
+      .replace(/^\./, '')
+      .trim()
+      .toLowerCase();
+    return fileExtScope.includes(rawExt);
+  };
+
+  const extFilteredDocs = sourceDocs.filter(matchesExtScope);
+  if (rawTokens.length === 0) {
+    return fileExtScope.length > 0 ? extFilteredDocs : [];
+  }
 
   const tokenVariantMap = new Map<string, string[]>();
   const dfByToken = new Map<string, number>();
@@ -375,7 +388,7 @@ export function searchLocalDocumentFiles(
   const docEvals: DocEval[] = [];
   let totalCharLen = 0;
 
-  for (const doc of sourceDocs) {
+  for (const doc of extFilteredDocs) {
     const fileNameStemRaw = stripCollisionKeySuffix(
       String(doc.fileName || '').replace(/\.[^.]+$/, '')
     );
@@ -493,12 +506,16 @@ export function searchLocalDocumentFiles(
     }
 
     const isExactMatch =
-      ev.matchedTokens.length === rawTokens.length ||
-      (hasDisjunctiveMarker && ev.matchedTokens.length >= 1);
-    const matchedInFileName =
       fieldScope === 'filename'
-        ? ev.fileNameHits >= (hasDisjunctiveMarker ? 1 : rawTokens.length)
-        : isExactMatch && ev.fileNameHits >= (hasDisjunctiveMarker ? 1 : rawTokens.length);
+        ? matchesAnalyzedClauseGroups(
+            analyzed,
+            (tk) => ev.tokenFieldKind.get(tk) === 'filename'
+          )
+        : matchesAnalyzedClauseGroups(analyzed, (tk) => ev.tokenFieldKind.has(tk));
+    const matchedInFileName = matchesAnalyzedClauseGroups(
+      analyzed,
+      (tk) => ev.tokenFieldKind.get(tk) === 'filename'
+    );
     const matchType: 'EXACT' | 'SIMILAR' = isExactMatch ? 'EXACT' : 'SIMILAR';
     const similarityNoticeKo =
       !isExactMatch && ev.matchedTokens.length > 0
@@ -530,19 +547,22 @@ export function searchLocalDocumentFiles(
     return b.bm25Score - a.bm25Score;
   });
 
-  if (fieldScope === 'filename') {
-    return scored.filter((s) => s.isExactMatch).map((s) => s.doc);
-  }
-
-  // 100% 일치(또는 명시적 선택형 일치) 문서가 1건 이상 존재하면 정확 일치 문서만 반환
+  // [무차별 1단어 부분합 폴백 전면 폐지]:
+  // DNF 논리 절을 만족하는 정확 일치 문서가 있으면 해당 문서만 반환하고,
+  // 일치 문서가 0건일 때 1단어만 우연히 겹친 무관한 문서(예: '여름수면조사.hwp', '아이마켓코리아.docx')는 절대 반환하지 않습니다.
   const exactDocs = scored.filter((s) => s.isExactMatch);
-  if (exactDocs.length > 0) {
+  if (exactDocs.length > 0 || fieldScope === 'filename' || analyzed.clauseSlots.length > 1) {
     return exactDocs.map((s) => s.doc);
   }
 
-  const topSimBm25 = scored[0]?.bm25Score || 0;
-  return scored
-    .filter((s) => s.bm25Score >= topSimBm25 * 0.55)
-    .map((s) => s.doc);
+  // 단일 절에서 슬롯이 4개 이상인 초장문 질의에 한해서만 (필수 슬롯 - 1, 최소 3개 이상 적중) 유사 문서를 허용
+  const singleClauseLen = analyzed.clauseSlots[0]?.length ?? rawTokens.length;
+  if (singleClauseLen >= 4) {
+    const topSimBm25 = scored[0]?.bm25Score || 0;
+    return scored
+      .filter((s) => s.hits >= singleClauseLen - 1 && s.hits >= 3 && s.bm25Score >= topSimBm25 * 0.65)
+      .map((s) => s.doc);
+  }
+  return [];
 }
 
