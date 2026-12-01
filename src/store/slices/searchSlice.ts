@@ -78,12 +78,15 @@ import {
   OnboardingProgressUpdate,
   PRESET_QUERIES,
   VIDEO_SCENE_ITEMS,
+  analyzeKoreanSearchQuery,
+  areTokensSemanticSiblings,
   detectHardwareTelemetry,
   detectLiveFacesFromPhoto,
   ensureTextQueryEncoderLoaded,
   ensureVideoKeyframesEmbeddedForSearch,
   executeTextSearch,
   executeZeroSttVoiceSearch,
+  expandUnifiedSearchTokenVariants,
   fetchAutonomousFaceClusters,
   fetchIndexedDocumentsSafe,
   fetchIndexedVideosSafe,
@@ -1288,38 +1291,26 @@ export const createSearchSlice: StateCreator<
       !isExplicitPhotoOnlyQuery &&
       /문서|서류|파일|계약|견적|영수증|전표|엑셀|시트|한글|워드|피디에프|pdf|xlsx|xls|docx|hwp|txt/i.test(query);
 
-    const VAULT_STOP_WORDS = new Set([
-      '서류', '문서', '파일', '사본', '사진', '사진들', '사진만', '이미지', '모습', '장면', '및',
-      '찾아줘', '찾아', '보여줘', '보여', '검색', '검색해줘', '모아서', '모아줘', '골라줘', '해줘',
-      '찍어둔', '찍은', '찍힌', '적혀', '적힌', '나온', '나오는', '있는', '보이는',
-      '이나', '나', '또는', '혹은', '아니면', '이랑', '랑', '하고', '에서', '으로',
-    ]);
-    const rawWordsForVault = query
-      .toLowerCase()
-      .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
-      .split(/\s+/)
-      .map((t) => t.trim())
-      .filter((t) => t.length >= 1);
-    const filteredWordsForVault = rawWordsForVault.filter((t) => !VAULT_STOP_WORDS.has(t));
-    // 2어절 이상에서는 '파일/문서/서류/찾아줘/찍어둔'을 불용어로 제거하되, '파일' 등 1단어 단독 검색 시에는 해당 단어를 그대로 보존해 0장 깜빡임을 원천 차단합니다.
-    const wordsForVault =
-      filteredWordsForVault.length > 0 ? filteredWordsForVault : rawWordsForVault;
-    const isSingleVaultWord = wordsForVault.length === 1;
-    const rawTokens = Array.from(
-      new Set(
-        wordsForVault
-          .map((t) => stripKoSearchParticle(t, isSingleVaultWord))
-          .filter(
-            (t) =>
-              t.length >= 1 &&
-              (filteredWordsForVault.length === 0 || !VAULT_STOP_WORDS.has(t))
-          )
-      )
-    );
-    const isDisjunctiveInstantQuery =
-      /(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b)/i.test(
-        query
+    // [Layer 0 단일 SSOT] 1ms 즉시 어휘 프리뷰도 사진·동영상·문서 본 검색과 100% 동일한 형태·필드범위·동의어 분석기 공유
+    const analyzedInstant = analyzeKoreanSearchQuery(cleanedSearchQuery || query);
+    const {
+      fieldScope: instantFieldScope,
+      hasDisjunctiveMarker: isDisjunctiveInstantQuery,
+    } = analyzedInstant;
+    const rawTokens = analyzedInstant.targetTokens;
+    const isSiblingInstantQuery =
+      rawTokens.length >= 2 &&
+      (isDisjunctiveInstantQuery || areTokensSemanticSiblings(rawTokens));
+    const instantTokenVariants = rawTokens.map((tk) => expandUnifiedSearchTokenVariants(tk));
+    const isInstantTreeOnly =
+      instantFieldScope === 'any' &&
+      /(?:^|\s)(?:나무|나무들|수목|가로수|숲|숲길)(?:$|\s|사진|이미지|풍경)/.test(query.toLowerCase()) &&
+      !/바다|해변|바닷가|수영장|보트|요트|선착장|데크|나무다리|목조다리|야자수|벤치|의자|테이블/.test(
+        query.toLowerCase()
       );
+    const isInstantSmileOnly =
+      instantFieldScope === 'any' &&
+      /웃는|웃고|미소|웃음|환하게\s*웃|해맑|활짝\s*웃|smile/i.test(query);
 
     const instantDocMatches =
       isExplicitPhotoOnlyQuery || sharedMode
@@ -1349,21 +1340,39 @@ export const createSearchSlice: StateCreator<
       return out;
     };
 
+    const sanitizeCapForInstant = (capRaw?: string): string =>
+      String(capRaw || '')
+        .replace(/^파일\s*(일부가|하단이|상단이)/, '화면 $1')
+        .replace(/^파일이\s+/, '화면이 ');
+
     const instantVaultMap = new Map<string, SearchResultItem>();
     if (!sharedMode && !isExplicitPhotoOnlyQuery && rawTokens.length > 0) {
       for (const p of photosForSearch) {
         if (p.quarantined || !p.isVaultDocument) continue;
         const folderNoise = extractFolderSetForInstant(p);
         const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
-        const cleanFileName = rawBaseName.replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '');
+        const cleanFileStem = rawBaseName
+          .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '')
+          .replace(/\.[^.]+$/, '')
+          .toLowerCase();
         const cleanTags = p.tags.filter(
           (t) => !folderNoise.has(String(t || '').replace(/^#/, '').trim().toLowerCase())
         );
         const cleanKws = (p.keywordsKo || []).filter(
           (k) => k && !folderNoise.has(k.trim().toLowerCase())
         );
-        const corpus = `${cleanFileName} ${cleanTags.join(' ')} ${cleanKws.join(' ')} ${p.captionKo ?? ''} ${p.vaultCategoryLabel ?? ''}`.toLowerCase();
-        if (rawTokens.some((tk) => corpus.includes(tk))) {
+        const bodyCorpus = `${cleanTags.join(' ')} ${cleanKws.join(' ')} ${sanitizeCapForInstant(p.captionKo)} ${p.vaultCategoryLabel ?? ''}`.toLowerCase();
+        const targetCorpus =
+          instantFieldScope === 'filename'
+            ? cleanFileStem
+            : instantFieldScope === 'body'
+            ? bodyCorpus
+            : `${cleanFileStem} ${bodyCorpus}`;
+        const hitVault =
+          instantFieldScope === 'filename' && !isDisjunctiveInstantQuery
+            ? instantTokenVariants.every((vars) => vars.some((v) => targetCorpus.includes(v)))
+            : instantTokenVariants.some((vars) => vars.some((v) => targetCorpus.includes(v)));
+        if (hitVault) {
           instantVaultMap.set(p.id, {
             photo: p,
             score: 0.91,
@@ -1376,24 +1385,65 @@ export const createSearchSlice: StateCreator<
     const instantVaultPhotos = Array.from(instantVaultMap.values());
 
     // 사진(searchResults) 개수도 동영상·문서와 똑같이 0.001초 만에 즉시 반영되도록 1차 어휘 매칭 즉시 계산
-    // 단, 백그라운드 재검색(preserveCurrentSpace) 시에는 이미 비전/어휘 평가가 끝난 현재 searchResults를 유지해 16 -> 0 -> 16 깜빡임을 원천 차단합니다!
+    // 단, 백그라운드 재검색(preserveCurrentSpace) 시에는 이미 비전/어휘 평가가 끝난 현재 searchResults를 유지해 깜빡임을 원천 차단합니다!
     const instantPhotoResults: SearchResultItem[] = [];
     if (!isPureBrowseVideoIntent && !isPureBrowseDocIntent && rawTokens.length > 0) {
       for (const p of photosForSearch) {
         if (p.quarantined) continue;
         const folderNoise = extractFolderSetForInstant(p);
         const rawBaseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
-        const cleanFileName = rawBaseName.replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '');
+        const cleanFileStem = rawBaseName
+          .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '')
+          .replace(/\.[^.]+$/, '')
+          .toLowerCase();
         const cleanTags = p.tags.filter(
           (t) => !folderNoise.has(String(t || '').replace(/^#/, '').trim().toLowerCase())
         );
         const cleanKws = (p.keywordsKo || []).filter(
           (k) => k && !folderNoise.has(k.trim().toLowerCase())
         );
-        const corpus = `${cleanFileName} ${cleanTags.join(' ')} ${cleanKws.join(' ')} ${p.captionKo ?? ''}`.toLowerCase();
-        const matchesInstantPhoto = isDisjunctiveInstantQuery
-          ? rawTokens.some((tk) => corpus.includes(tk))
-          : rawTokens.every((tk) => corpus.includes(tk));
+        const cleanOnPrimary = p.ontologyPrimaryTags || [];
+        let cleanCap = sanitizeCapForInstant(p.captionKo).toLowerCase();
+        let bodyCorpus = `${cleanTags.join(' ')} ${cleanKws.join(' ')} ${cleanOnPrimary.join(' ')} ${cleanCap}`.toLowerCase();
+
+        if (isInstantTreeOnly && cleanCap) {
+          if (
+            /바다|해변|바닷가|해수욕장|모래사장|백사장|선착장|수영장|풀장|썬베드|선베드|보트|요트|래시가드|수영복|비키니|오션뷰|수변/.test(
+              bodyCorpus
+            )
+          ) {
+            continue;
+          }
+          cleanCap = cleanCap.replace(
+            /나무\s*(?:데크|선착장|다리|벤치|의자|테이블|기둥|난간|계단|바닥|상자|판자|울타리|구조물|조형물|그네)|대나무\s*티피/g,
+            '목재시설'
+          );
+          bodyCorpus = `${cleanTags.join(' ')} ${cleanKws.join(' ')} ${cleanOnPrimary.join(' ')} ${cleanCap}`
+            .toLowerCase()
+            .replace(
+              /나무\s*(?:데크|선착장|다리|벤치|의자|테이블|기둥|난간|계단|바닥|상자|판자|울타리|구조물|조형물|그네)|대나무\s*티피/g,
+              '목재시설'
+            );
+        }
+        if (isInstantSmileOnly && cleanCap) {
+          if (
+            /웃지\s*않|무표정|진지한|실루엣|뒷모습|서로를\s*바라보|서로를\s*다정하게\s*마주보|먼\s*곳을\s*바라보|씨워커|씨워킹|수중\s*헬멧|잠수\s*헬멧/.test(
+              cleanCap
+            )
+          ) {
+            continue;
+          }
+        }
+
+        const targetCorpus =
+          instantFieldScope === 'filename'
+            ? cleanFileStem
+            : instantFieldScope === 'body'
+            ? bodyCorpus
+            : `${cleanFileStem} ${bodyCorpus}`;
+        const matchesInstantPhoto = isSiblingInstantQuery
+          ? instantTokenVariants.some((vars) => vars.some((v) => targetCorpus.includes(v)))
+          : instantTokenVariants.every((vars) => vars.some((v) => targetCorpus.includes(v)));
         if (matchesInstantPhoto) {
           instantPhotoResults.push({
             photo: p,
@@ -1402,6 +1452,9 @@ export const createSearchSlice: StateCreator<
             matchedBy: 'text-direct',
           });
         }
+      }
+      if (instantPhotoResults.length > 36) {
+        instantPhotoResults.length = 36;
       }
     }
     const prevStateForInstant = get();

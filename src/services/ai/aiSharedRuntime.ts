@@ -177,6 +177,7 @@ const KO_SUBSTRING_FALSE_FRIEND_RX: Record<string, RegExp> = {
   튜브: /유튜브/,
   다리: /사다리|기다리|다리미/,
   고기: /물고기/,
+  나무: /나무데크|나무선착장|나무벤치|나무의자|나무테이블|나무기둥|나무난간|나무계단|나무바닥|나무상자|나무판자|나무울타리|나무그네/,
   배: /택배|배달|배경|배터리|배구|배추|담배|선배|후배/,
   말: /말레이시아|말씀|주말|연말|결말|양말|단말/,
   개: /개인|개월|개발|개봉|개선|개설|개시|개수|개념|개요|개최|공개|번개|안개|조개|베개|날개|덮개|지우개/,
@@ -345,6 +346,393 @@ export function matchKoTokenInStems(
     if (noSpace.includes(tk.replace(/\s+/g, ''))) return true;
   }
   return false;
+}
+
+// ============================================================================
+// [Layer 0 단일 SSOT] 한국어 형태·필드범위 분석기 + 외래어 경음 정규화 + BM25-IDF 하이브리드 랭커
+// (개별 문장 정규식·불용어 파편화 영구 폐지 — 사진·동영상·문서·1ms 즉시검색 100% 단일 엔진 공유)
+// ============================================================================
+
+export type SearchFieldScope = 'any' | 'filename' | 'body';
+
+export interface AnalyzedKoreanSearchQuery {
+  rawQuery: string;
+  fieldScope: SearchFieldScope;
+  hasDisjunctiveMarker: boolean;
+  targetTokens: string[];
+  modifierTokens: string[];
+  explicitTargetSet: Set<string>;
+}
+
+const KO_UNIFIED_SYNONYM_AND_LOANWORD_GROUPS: readonly (readonly string[])[] = [
+  ['선글라스', '썬글라스', 'sunglasses'],
+  ['선베드', '썬베드'],
+  ['선크림', '썬크림'],
+  ['카페', '까페', 'cafe'],
+  ['버스', '뻐스'],
+  ['서핑', '써핑', 'surfing'],
+  ['사인', '싸인'],
+  ['소주', '쏘주'],
+  ['자장면', '짜장면'],
+  ['자장', '짜장'],
+  ['케이크', '케익', '케잌', 'cake'],
+  ['바비큐', '바베큐', 'bbq'],
+  ['스노보드', '스노우보드', 'snowboard'],
+  ['악세서리', '악세사리', '액세서리'],
+  ['메시지', '메세지'],
+  ['내비게이션', '네비게이션'],
+  ['파이팅', '화이팅'],
+  ['러닝', '런닝'],
+  ['플래카드', '플랜카드', '현수막'],
+  ['웃는', '웃고', '미소', '웃음'],
+  ['강아지', '반려견', '멍멍이'],
+  ['고양이', '반려묘', '냥이', '길냥이'],
+  ['바다', '바닷가', '해변'],
+  ['노을', '석양', '일몰'],
+  ['일출', '해돋이'],
+  ['등산', '산행', '트레킹'],
+  ['영수증', '카드전표'],
+  ['세금계산서', '계산서'],
+  ['여권사진', '여권'],
+  ['가족사진', '가족'],
+  ['스크린샷', '화면캡처', '캡처'],
+];
+
+const FORTIS_LOAN_INITIAL_MAP: ReadonlyArray<readonly [string, string]> = [
+  ['썬', '선'],
+  ['까', '카'],
+  ['뻐', '버'],
+  ['써', '서'],
+  ['싸', '사'],
+  ['쌘', '샌'],
+  ['쏘', '소'],
+  ['짜', '자'],
+];
+
+const ONTOLOGY_TOKEN_META_MAP: Map<string, { categories: Set<string>; nodeIds: Set<string> }> = (() => {
+  const map = new Map<string, { categories: Set<string>; nodeIds: Set<string> }>();
+  const nodes = Array.isArray((koreanPhotoOntologyData as { nodes?: unknown[] })?.nodes)
+    ? ((koreanPhotoOntologyData as {
+        nodes: Array<{ id: string; category: string; triggers?: string[]; equivalents?: string[]; parents?: string[] }>;
+      }).nodes)
+    : [];
+  const register = (w: string, cat: string, nodeId: string) => {
+    const clean = String(w || '').toLowerCase().trim();
+    if (!clean) return;
+    let entry = map.get(clean);
+    if (!entry) {
+      entry = { categories: new Set(), nodeIds: new Set() };
+      map.set(clean, entry);
+    }
+    entry.categories.add(cat);
+    entry.nodeIds.add(nodeId);
+  };
+  for (const n of nodes) {
+    for (const arr of [n.triggers, n.equivalents, n.parents]) {
+      if (!Array.isArray(arr)) continue;
+      for (const w of arr) register(w, n.category, n.id);
+    }
+  }
+  return map;
+})();
+
+export function expandUnifiedSearchTokenVariants(rawToken: string): string[] {
+  const tk = String(rawToken || '').toLowerCase().trim();
+  if (!tk) return [];
+  const variants = new Set<string>([tk]);
+
+  for (const grp of KO_UNIFIED_SYNONYM_AND_LOANWORD_GROUPS) {
+    if (grp.includes(tk)) {
+      for (const w of grp) variants.add(w);
+    }
+  }
+
+  if (tk.length >= 2) {
+    for (const [fortisCh, plainCh] of FORTIS_LOAN_INITIAL_MAP) {
+      if (tk.startsWith(fortisCh)) {
+        const plainCand = plainCh + tk.slice(1);
+        if (PROTECTED_ONTOLOGY_KO_NOUNS.has(plainCand) || MEDIA_AND_DOC_SEARCH_CATEGORY_NOUNS.has(plainCand)) {
+          variants.add(plainCand);
+        }
+      } else if (tk.startsWith(plainCh)) {
+        const fortisCand = fortisCh + tk.slice(1);
+        if (PROTECTED_ONTOLOGY_KO_NOUNS.has(tk)) {
+          variants.add(fortisCand);
+        }
+      }
+    }
+  }
+
+  return Array.from(variants);
+}
+
+/**
+ * 다중 명사 질의에서 부분 일치(Union/Sibling) 허용 여부를 온톨로지 도메인으로 판별합니다.
+ * - 동일 온톨로지 노드(예: '여권'·'운전면허증'·'신분증' = doc.id_passport, '칠판'·'화이트보드' = doc.whiteboard) 또는
+ *   서류/문서 도메인 열거('영수증'·'세금계산서'·'계약서')는 유사·형제 재진술로 인정하여 BM25 랭킹을 허용합니다.
+ * - 반면 직교 도메인 교차 질의(예: '청라'[geo] + '보트'[vehicle])에서 동시 출현 항목이 0건이면 억지 OR 폴백 없이 0건을 유지합니다.
+ */
+export function areTokensSemanticSiblings(tokens: string[]): boolean {
+  if (tokens.length < 2) return true;
+  const expandedMeta = tokens.map((tk) => {
+    const cats = new Set<string>();
+    const nodeIds = new Set<string>();
+    for (const v of expandUnifiedSearchTokenVariants(tk)) {
+      const meta = ONTOLOGY_TOKEN_META_MAP.get(v);
+      if (meta) {
+        meta.categories.forEach((c) => cats.add(c));
+        meta.nodeIds.forEach((id) => nodeIds.add(id));
+      }
+      if (/여권|신분증|면허|등본|초본|등록증|증명서|계약|견적|계산서|영수증|전표|명세서|청구서|통장|명함|칠판|화이트보드|회의|판서/.test(v)) {
+        cats.add('doc');
+      }
+    }
+    return { tk, cats, nodeIds };
+  });
+
+  // 모든 토큰이 서류/문서 자산 도메인('doc')에 속하는 열거형 질의
+  if (expandedMeta.every((m) => m.cats.has('doc'))) {
+    return true;
+  }
+
+  // 모든 토큰이 최소 1개 이상의 동일 온톨로지 세부 노드(nodeId)를 공유하는 동의어·유의어 재진술
+  const firstNodes = expandedMeta[0].nodeIds;
+  if (firstNodes.size > 0) {
+    for (const nid of firstNodes) {
+      if (expandedMeta.every((m) => m.nodeIds.has(nid))) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+const KEEP_VISUAL_STATE_WORDS = new Set([
+  '웃는', '웃고', '미소', '웃음', '흔들린', '흐릿한', '흐릿', '흐린', '깨진', '손상된', '자는', '잠든',
+  '독사진', '증명사진', '여권사진', '가족사진', '단체사진', '압축파일',
+]);
+
+const CONTAINMENT_MODIFIER_RX =
+  /^(?:들어간|들어가|들어가있는|들어있는|들어있던|포함된|포함되어|포함되어있는|포함한|포함하는|적힌|적혀|적혀있는|적어둔|적어놓은|쓰인|쓰여|쓰여진|써있는|써둔|써놓은|나온|나오는|나와있는|있는|있던)$/;
+
+const FRAMING_HELPER_EXACT_SET = new Set([
+  '거', '것', '건', '걸', '거야', '것들', '거만', '것만', '곳', '데', '중', '중에', '중에서', '때', '날', '적',
+  '이', '그', '저', '이런', '그런', '저런', '어떤', '무슨', '어느', '내', '제', '우리', '저희',
+  '모든', '전체', '전부', '다', '좀', '막', '꼭', '잘', '더', '가장', '제일', '혹시', '굳이',
+  '어디', '어딨어', '어딨지', '어딨나', '언제', '언제야', '누구', '뭐', '뭐야', '뭔가요', '무엇', '얼마', '얼마야', '얼마인가요', '몇', '맞아',
+  '이나', '나', '또는', '혹은', '아니면', '및', '그리고', '하고', '이랑', '랑', '에서', '에게', '으로', '부터', '까지', '처럼', '같이', '함께', '관련', '관한', '대한',
+  '위', '안', '속', '속에', '속에서', '안에', '안에서', '위에서', '아래', '앞에서', '옆에서', '너머', '후', '만',
+  '해줘', '해봐', '해달라', '해주세요', '알려줘', '알려봐', '알려달라', '알려', '보여줘', '보여봐', '보여달라', '보여',
+  '찾아줘', '찾아봐', '찾아달라', '찾아줄래', '찾아', '검색', '검색해', '검색해줘', '모아서', '모아줘', '모아봐', '골라서', '골라줘', '골라봐',
+  '읽어줘', '읽어봐', '읽어', '낭독해줘', '낭독해', '낭독', '들려줘', '들려', '확인해줘', '확인해', '확인', '열어줘', '틀어줘',
+  '요약해서', '핵심만', '간단히',
+]);
+
+// 한국어 용언 어간 + 생산적 관형사형·연결형·종결형 어미 결합 분류기 (개별 활용형 하드코딩 불필요)
+const FRAMING_PREDICATE_MORPH_RX =
+  /^(?:찾|보여|보이|검색하|검색해|모아|모으|골라|고르|열어|틀어|읽어|낭독하|낭독해|들려|알려|알리|확인하|확인해|찍|촬영하|촬영한|적히|적힌|적혀|적어|쓰이|쓰인|쓰여|써있|써둔|써놓|쓴|쓰고|끼고|낀|껴있|입고|입은|착용하|착용한|들어가|들어간|들어있|포함되|포함된|포함하|포함한|나오|나온|나와|있|없|어딨|어디있|타고|타는|탄|앉아|앉은|서있|걷는|걸어가|뛰는|뛰노는|뛰어노는|달리는|노는|보는|먹는|마시는|들고|든|불고|부는|말하|말하며|외치|취하|다가오|돌리|돌아가)(?:고있|어있|아있|고|어|아|여|어서|아서|어다|어두|어둔|어놓|어놓은|어논|었|았|였|던|는|은|을|게|지|네|니|나|냐|다|요|죠|래|줄래|줘|주|봐|보|달라|자|세|시|며|면서)*$/;
+
+const GENERIC_SOFT_MODIFIER_SET = new Set([
+  '예쁜', '멋진', '귀여운', '맛있는', '시원한', '따뜻한', '즐거운', '신나는', '행복한', '좋은',
+  '큰', '작은', '많은', '맑은', '푸른', '넓은', '활짝', '환하게', '해맑게', '밝게', '다정하게',
+  '예전', '옛날', '최근', '어제', '오늘', '작년', '올해', '고화질', '클로즈업', '초근접촬영', '포즈',
+]);
+
+const MEDIA_CONTAINER_NOUN_SET = new Set([
+  '사진', '사진들', '사진만', '이미지', '그림', '모습', '장면', '컷', '스냅',
+  '동영상', '동영상들', '영상', '영상들', '비디오', '클립', '구간', '전구간', '부분', '순간', '타임라인', '해부', '촬영',
+  '문서', '문서들', '서류', '서류들', '서류함', '파일', '파일들', '자료', '사본', '폴더',
+  '내용', '내역', '글자', '텍스트',
+]);
+
+const DEPENDENT_NOUN_INFLECTED_RX =
+  /^(?:것|거|건|걸|곳|데)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠|임|인가|인거)?$/;
+
+const COMPOUND_MEDIA_SUFFIX_RX = /(?:사진들?|동영상들?|영상들?|문서들?|서류들?|파일들?)$/;
+
+function isKoreanFramingOrHelperToken(word: string): boolean {
+  const w = word.toLowerCase().trim();
+  if (!w) return true;
+  if (KEEP_VISUAL_STATE_WORDS.has(w)) return false;
+  if (
+    FRAMING_HELPER_EXACT_SET.has(w) ||
+    DEPENDENT_NOUN_INFLECTED_RX.test(w) ||
+    CONTAINMENT_MODIFIER_RX.test(w)
+  ) {
+    return true;
+  }
+  if (isProtectedKoNoun(w) || MEDIA_AND_DOC_SEARCH_CATEGORY_NOUNS.has(w)) return false;
+  return FRAMING_PREDICATE_MORPH_RX.test(w);
+}
+
+/**
+ * [전사 단일 SSOT] 한국어 자연어 질의 형태·구문·필드범위 통합 분석기:
+ * 1) 메타 필드 범위 슬롯('파일명에 ~', '제목에 ~', '본문에 ~', '내용에 ~')을 자동 인식해
+ *    '파일명'이라는 글자를 본문에서 오검색하는 현상을 원천 차단하고 해당 필드로 스코프를 고정합니다.
+ * 2) 관계절 목적어 보호('[X(이/가/을/를)] + 들어간/포함된/적힌/있는')로 '파일이 들어간 거'처럼
+ *    매체 명사('파일') 자체가 탐색 대상일 때 불용어로 증발하지 않도록 100% 보존합니다.
+ * 3) 한국어 용언 어간+어미 형태 분석으로 유저 말투('찍어놓은', '찾아줄래', '어딨지' 등)마다 정규식을 추가할 필요가 없습니다.
+ */
+export function analyzeKoreanSearchQuery(rawQuery: string): AnalyzedKoreanSearchQuery {
+  const qOrig = String(rawQuery || '').trim();
+  if (!qOrig) {
+    return {
+      rawQuery: '',
+      fieldScope: 'any',
+      hasDisjunctiveMarker: false,
+      targetTokens: [],
+      modifierTokens: [],
+      explicitTargetSet: new Set(),
+    };
+  }
+
+  let working = qOrig
+    .toLowerCase()
+    .replace(/[?!.,"'“”‘’()[\]{}#~]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let fieldScope: SearchFieldScope = 'any';
+
+  // 1) 필드 범위 지정어 슬롯 감지 및 소비 ('파일명에', '파일 이름에', '제목에' vs '본문에', '내용에')
+  const filenameScopeRx =
+    /(?:^|\s)(?:파일\s*이름|파일\s*명|파일명|제목|(?:문서|사진|동영상|영상)\s*이름)(?:에|에서|속에|안에|중에|중에서)(?=\s|$)/g;
+  const bodyScopeRx =
+    /(?:^|\s)(?:본문|문서\s*내용|내용|텍스트|자막)(?:에|에서|속에|안에|중에|중에서)(?=\s|$)/g;
+
+  if (filenameScopeRx.test(working)) {
+    fieldScope = 'filename';
+    working = working.replace(filenameScopeRx, ' ').replace(/\s+/g, ' ').trim();
+  } else if (bodyScopeRx.test(working)) {
+    fieldScope = 'body';
+    working = working.replace(bodyScopeRx, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // 2) 선택·열거형 표지 감지 ('이나/나/또는/혹은/아니면/이랑/랑' 또는 쉼표·슬래시 나열)
+  const hasDisjunctiveMarker =
+    /(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b|[가-힣a-z0-9]{2,}\s*[/,|]\s*[가-힣a-z0-9]{2,})/i.test(
+      working
+    );
+
+  // 띄어쓰기된 복합 용언('찾아 줘', '들어가 있는', '포함되어 있는', '찍어 둔' 등)을 1어절로 결합해 정확히 형태 분석
+  working = working
+    .replace(/(들어가|들어|포함되어|포함돼|적혀|쓰여|써|나와|끼고|쓰고|입고|타고|앉아|서|들고)\s+(있는|있던|있어|있나)/g, '$1$2')
+    .replace(/(찍어|적어|써)\s+(둔|놓은|논)/g, '$1$2')
+    .replace(/(찾아|보여|알려|읽어|들려|모아|골라|열어|틀어|검색해|확인해|낭독해|해)\s+(줘|봐|달라|줄래|주세요)/g, '$1$2')
+    .replace(/[/,|·]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const rawWords = working.split(/\s+/).filter(Boolean);
+  const explicitTargetSet = new Set<string>();
+
+  // 3) 포함·기재 관계절('[대상어] + 들어간/포함된/적힌/쓰인/있는')의 목적어 명사 보호
+  for (let i = 0; i < rawWords.length - 1; i++) {
+    const nextW = rawWords[i + 1];
+    if (CONTAINMENT_MODIFIER_RX.test(nextW)) {
+      const cand = stripKoSearchParticle(rawWords[i], false);
+      if (cand && !FRAMING_HELPER_EXACT_SET.has(cand) && !CONTAINMENT_MODIFIER_RX.test(cand)) {
+        explicitTargetSet.add(cand);
+      }
+    }
+  }
+
+  // 1차로 명백한 서술어·의존명사·매체 컨테이너를 제외한 후보 수를 세어 1단어 단독 질의 여부 판단
+  const nonHelperCount = rawWords.filter(
+    (w) => !isKoreanFramingOrHelperToken(w) && (!MEDIA_CONTAINER_NOUN_SET.has(w) || explicitTargetSet.has(w))
+  ).length;
+  const isSingleWordQuery = nonHelperCount <= 1 && rawWords.length <= 2;
+
+  const targetTokens: string[] = [];
+  const modifierTokens: string[] = [];
+  const containerFallbackTokens: string[] = [];
+
+  const pushUnique = (arr: string[], val: string) => {
+    if (val && !arr.includes(val)) arr.push(val);
+  };
+
+  for (const w0 of rawWords) {
+    if (KEEP_VISUAL_STATE_WORDS.has(w0)) {
+      pushUnique(targetTokens, w0 === '웃고' ? '웃는' : w0);
+      continue;
+    }
+    if (GENERIC_SOFT_MODIFIER_SET.has(w0)) {
+      pushUnique(modifierTokens, w0);
+      continue;
+    }
+    if (isKoreanFramingOrHelperToken(w0)) {
+      continue;
+    }
+
+    let stripped = stripKoSearchParticle(w0, isSingleWordQuery && !explicitTargetSet.has(w0));
+    if (!stripped) continue;
+
+    // '여름휴가' -> ['여름', '휴가'], '생일케이크' -> ['생일', '케이크'] 등 복합명사 분해
+    if (stripped === '웃고') stripped = '웃는';
+    if (
+      stripped.length >= 3 &&
+      COMPOUND_MEDIA_SUFFIX_RX.test(stripped) &&
+      !KEEP_VISUAL_STATE_WORDS.has(stripped) &&
+      !explicitTargetSet.has(stripped)
+    ) {
+      const baseStem = stripped.replace(COMPOUND_MEDIA_SUFFIX_RX, '');
+      if (baseStem.length >= 2) {
+        stripped = baseStem;
+      }
+    }
+
+    if (GENERIC_SOFT_MODIFIER_SET.has(stripped)) {
+      pushUnique(modifierTokens, stripped);
+      continue;
+    }
+    if (!explicitTargetSet.has(stripped) && isKoreanFramingOrHelperToken(stripped)) {
+      continue;
+    }
+    if (MEDIA_CONTAINER_NOUN_SET.has(stripped) && !explicitTargetSet.has(stripped)) {
+      pushUnique(containerFallbackTokens, stripped);
+      continue;
+    }
+
+    if (stripped === '여름휴가') {
+      pushUnique(targetTokens, '여름');
+      pushUnique(targetTokens, '휴가');
+    } else if (stripped === '생일케이크') {
+      pushUnique(targetTokens, '생일');
+      pushUnique(targetTokens, '케이크');
+    } else {
+      pushUnique(targetTokens, stripped);
+    }
+  }
+
+  // '파일' 단독 검색처럼 다른 목표 명사가 전혀 없을 때만 컨테이너 명사를 실제 검색 타깃으로 승격
+  if (targetTokens.length === 0) {
+    if (containerFallbackTokens.length > 0) {
+      for (const ct of containerFallbackTokens) pushUnique(targetTokens, ct);
+    } else if (modifierTokens.length > 0) {
+      for (const mt of modifierTokens) pushUnique(targetTokens, mt);
+    }
+  }
+
+  return {
+    rawQuery: qOrig,
+    fieldScope,
+    hasDisjunctiveMarker,
+    targetTokens,
+    modifierTokens,
+    explicitTargetSet,
+  };
+}
+
+/**
+ * 표준 Robertson-Spärck Jones BM25 역문서빈도(IDF) 계산:
+ * - 흔한 단어(df 높음)는 가중치가 낮아지고, 희소 핵심 명사(df 낮음, 예: '여권', '운전면허증', '구명조끼')는 높은 점수를 부여받습니다.
+ */
+export function computeBm25TokenIdf(totalDocs: number, docFreq: number): number {
+  const N = Math.max(1, totalDocs);
+  const df = Math.max(0, Math.min(N, docFreq));
+  if (df === 0) return 0;
+  return Math.log(1 + (N - df + 0.5) / (df + 0.5));
 }
 
 const OCR_CONFUSABLE_CHO = new Set([  '0:15', '15:0', // ㄱ↔ㅋ
@@ -1509,6 +1897,84 @@ export async function getContrastiveNonAnimalAnchorVecs(
     }
   })();
   return pendingContrastiveNonAnimalPromise;
+}
+
+let cachedContrastiveNonSmileVecs: Float32Array[] | null = null;
+let pendingContrastiveNonSmilePromise: Promise<Float32Array[]> | null = null;
+
+/**
+ * ['웃는 사진' 실사진 대조 검증(Contrastive Margin) 앵커 벡터]:
+ * 정적 캡션이 없는 일반 실사진에서 단순 인물·무표정·뒷모습·사물 사진이 '웃는 사진' 비전 임계치를 통과하는 오탐을 차단합니다.
+ */
+export async function getContrastiveNonSmileAnchorVecs(
+  maxWaitMs = 900
+): Promise<Float32Array[]> {
+  if (cachedContrastiveNonSmileVecs && cachedContrastiveNonSmileVecs.length > 0) {
+    return cachedContrastiveNonSmileVecs;
+  }
+  if (pendingContrastiveNonSmilePromise) {
+    return pendingContrastiveNonSmilePromise;
+  }
+  pendingContrastiveNonSmilePromise = (async () => {
+    try {
+      const [neutralFaceVecs, nonFaceVecs] = await Promise.all([
+        encodeMultimodalSearchQueryVecs(
+          '무표정 진지한 표정 입을 다문 얼굴 옆모습 뒷모습 neutral serious expression unsmiling face back view',
+          maxWaitMs
+        ),
+        encodeMultimodalSearchQueryVecs(
+          '사물 메달 상패 문서 화면 캡처 풍경 건물 object trophy medal document landscape',
+          maxWaitMs
+        ),
+      ]);
+      const combined = [...neutralFaceVecs.slice(0, 2), ...nonFaceVecs.slice(0, 1)];
+      if (combined.length > 0) {
+        cachedContrastiveNonSmileVecs = combined;
+      }
+      return combined;
+    } catch {
+      return [];
+    } finally {
+      pendingContrastiveNonSmilePromise = null;
+    }
+  })();
+  return pendingContrastiveNonSmilePromise;
+}
+
+let cachedContrastiveBeachWaterVecs: Float32Array[] | null = null;
+let pendingContrastiveBeachWaterPromise: Promise<Float32Array[]> | null = null;
+
+/**
+ * ['나무 사진' 실사진 대조 검증(Contrastive Margin) 앵커 벡터]:
+ * '나무 사진' 검색 시 바다·해변·수영장·보트·선착장 사진이 열대 배경 유사도만으로 섞여 나오는 현상을 차단합니다.
+ */
+export async function getContrastiveBeachWaterAnchorVecs(
+  maxWaitMs = 900
+): Promise<Float32Array[]> {
+  if (cachedContrastiveBeachWaterVecs && cachedContrastiveBeachWaterVecs.length > 0) {
+    return cachedContrastiveBeachWaterVecs;
+  }
+  if (pendingContrastiveBeachWaterPromise) {
+    return pendingContrastiveBeachWaterPromise;
+  }
+  pendingContrastiveBeachWaterPromise = (async () => {
+    try {
+      const beachVecs = await encodeMultimodalSearchQueryVecs(
+        '푸른 바다 해변 파도 백사장 수영장 보트 선착장 blue ocean sea sandy beach swimming pool boat pier',
+        maxWaitMs
+      );
+      const combined = beachVecs.slice(0, 2);
+      if (combined.length > 0) {
+        cachedContrastiveBeachWaterVecs = combined;
+      }
+      return combined;
+    } catch {
+      return [];
+    } finally {
+      pendingContrastiveBeachWaterPromise = null;
+    }
+  })();
+  return pendingContrastiveBeachWaterPromise;
 }
 
 let sharedVisionModel: any = null;

@@ -1,9 +1,12 @@
 import { getZCoreUrl, zCoreBridge, hasActiveGhostiLoginSession } from '../zCoreBridge';
 import type { LocalDocumentFile } from '../../types/saysee';
 import {
+  analyzeKoreanSearchQuery,
+  computeBm25TokenIdf,
+  expandUnifiedSearchTokenVariants,
   extractKoStems,
   matchKoTokenInStems,
-  stripKoSearchParticle,
+  stripCollisionKeySuffix,
 } from './aiSharedRuntime';
 
 export const LOCAL_DOCUMENT_FILES: LocalDocumentFile[] = [];
@@ -11,10 +14,21 @@ export const LOCAL_DOCUMENT_FILES: LocalDocumentFile[] = [];
 const SYSTEM_BOILERPLATE_DOC_TEXT_RX =
   /^\[[^\]]+\]\s*폴더에\s*보관된\s*.+?(?:로컬\s*문서\s*파일|클라우드\s*연동\s*문서|PDF\s*문서)입니다\.|^📦\s*\[[^\]]+\]\s*폴더의\s*압축파일\(/i;
 
+const GWORKSPACE_BOILERPLATE_LINE_RX =
+  /구글\s*드라이브\s*웹\s*문서입니다\.\s*파일명으로\s*즉시\s*검색되며\s*원본\s*열기로\s*웹에서\s*바로\s*편집할\s*수\s*있습니다\.?/gi;
+
 export function sanitizeSystemDocExtractedText(rawText: string | undefined | null): string {
   const txt = String(rawText || '').trim();
   if (!txt) return '';
   if (SYSTEM_BOILERPLATE_DOC_TEXT_RX.test(txt)) return '';
+  if (GWORKSPACE_BOILERPLATE_LINE_RX.test(txt)) {
+    const cleaned = txt
+      .replace(GWORKSPACE_BOILERPLATE_LINE_RX, '')
+      .replace(/^\[Google\s*[^\]]*바로가기\s*—[^\]]*\]\s*/im, '')
+      .replace(/^원본\s*열기:\s*\S+\s*/im, '')
+      .trim();
+    return cleaned;
+  }
   return txt;
 }
 
@@ -332,137 +346,203 @@ export function searchLocalDocumentFiles(
   query: string,
   sourceDocs: LocalDocumentFile[] = LOCAL_DOCUMENT_FILES
 ): LocalDocumentFile[] {
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   if (!q) return sourceDocs;
 
-  const cleaned = q
-    .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
-    .replace(
-      /(요약해\s*서?\s*읽어\s*줘?|핵심만\s*읽어\s*줘?|간단히\s*읽어\s*줘?|읽어\s*줘|읽어\s*봐|읽어|낭독\s*해\s*줘|낭독|들려\s*줘|들려|알려\s*줘|알려\s*봐|알려|있어\s*요?|있나\s*요?|있니|얼마\s*야|얼마\s*예?요|얼마|언제\s*야|언제|뭐야|뭔가요|어디\s*야|확인\s*해\s*줘|찾아\s*줘|보여\s*줘)/gi,
-      ' '
-    );
-
-  const DOC_STOP_WORDS = new Set([    '읽어줘', '읽어봐', '읽어', '낭독해줘', '낭독해', '낭독', '들려줘', '들려',
-    '알려줘', '알려달라', '알려봐', '알려', '있어', '있나', '있니', '있나요',
-    '얼마야', '얼마인가요', '얼마', '언제야', '언제', '뭐야', '뭔가요', '뭐',
-    '어디야', '어디', '몇', '누구', '맞아', '확인해줘', '확인', '찾아줘', '보여줘',
-    '요약해서', '핵심만', '간단히', '사진', '문서', '파일', '서류', '서류함', '및', '사본',
-    '이', '그', '저', '내', '우리', '좀', '다', '에서', '중에서', '관련',
-  ]);
-
-  const rawSplitWords = cleaned
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 1);
-
-  const filteredWords = rawSplitWords.filter((t) => !DOC_STOP_WORDS.has(t));
-  // 2어절 이상(예: '근로 파일')에서는 '파일/문서/서류'를 불용어로 제거하되,
-  // '파일' 등 1단어만 단독 검색했을 때는 전체 문서를 쏟아내지 않고 실제 해당 단어가 파일명·본문에 포함된 문서만 찾습니다.
-  const candidateWords = filteredWords.length > 0 ? filteredWords : rawSplitWords;
-  const isSingleWordQuery = candidateWords.length === 1;
-
-  const rawTokens = Array.from(
-    new Set(
-      candidateWords
-        .map((t) => stripKoSearchParticle(t, isSingleWordQuery))
-        .filter((t) => t.length >= 1 && (filteredWords.length === 0 || !DOC_STOP_WORDS.has(t)))
-    )
-  );
+  // [Layer 0 단일 SSOT] 한국어 형태·필드범위('파일명에 ~', '본문에 ~') + 포함 관계절 목적어 분석
+  const analyzed = analyzeKoreanSearchQuery(q);
+  const { fieldScope, hasDisjunctiveMarker } = analyzed;
+  const rawTokens = analyzed.targetTokens;
 
   if (rawTokens.length === 0) return [];
 
-  const scored = sourceDocs
-    .map((doc) => {
-      const fileNameStemRaw = String(doc.fileName || '').replace(/\.[^.]+$/, '');
-      // 시스템 자동 배지(categoryBadge: '📄 로컬 문서 파일' 등)는 제외하고 실제 제목·파일명으로만 매칭
-      const titleAndNameRaw = `${doc.title || ''} ${fileNameStemRaw} ${doc.fileName || ''}`;
-      // 실제 로컬 PC/구글드라이브 문서는 부모 폴더명이 섞인 keywords 및 시스템 자동 템플릿 문구('... 폴더에 보관된 ... 로컬 문서 파일입니다')를 제외하고
-      // 파일명·제목·실제 본문(extractedText)으로만 정밀 매칭!
-      const isRealLocalDoc = Boolean(doc.path || String(doc.id || '').startsWith('local_doc_'));
-      const kwTextRaw = isRealLocalDoc ? '' : (doc.keywords || []).join(' ');
-      const bodyTextRaw = sanitizeSystemDocExtractedText(doc.extractedText);
-      const corpusRaw = `${titleAndNameRaw} ${kwTextRaw} ${bodyTextRaw}`;
-      const fileNameStems = extractKoStems(fileNameStemRaw);
-      const titleStems = extractKoStems(titleAndNameRaw);
-      const kwStems = extractKoStems(kwTextRaw);
-      const docStems = extractKoStems(corpusRaw);
+  const tokenVariantMap = new Map<string, string[]>();
+  const dfByToken = new Map<string, number>();
+  for (const tk of rawTokens) {
+    tokenVariantMap.set(tk, expandUnifiedSearchTokenVariants(tk));
+    dfByToken.set(tk, 0);
+  }
 
-      const matchedTokens: string[] = [];
-      const unmatchedTokens: string[] = [];
-      let weightedScore = 0;
-      let fileNameHits = 0;
+  interface DocEval {
+    doc: LocalDocumentFile;
+    matchedTokens: string[];
+    unmatchedTokens: string[];
+    tokenFieldKind: Map<string, 'filename' | 'title' | 'kw' | 'body'>;
+    fileNameHits: number;
+    docCharLen: number;
+  }
 
-      for (const tk of rawTokens) {
-        let hit = false;
+  const docEvals: DocEval[] = [];
+  let totalCharLen = 0;
+
+  for (const doc of sourceDocs) {
+    const fileNameStemRaw = stripCollisionKeySuffix(
+      String(doc.fileName || '').replace(/\.[^.]+$/, '')
+    );
+    const isRealLocalDoc = Boolean(doc.path || String(doc.id || '').startsWith('local_doc_'));
+    // 실제 로컬 문서는 폴더명이 합쳐진 자동 title 대신 순수 파일명을 쓰고, 샘플/스마트 문서는 문서 제목도 함께 참조
+    const titleOnlyRaw = isRealLocalDoc ? '' : String(doc.title || '');
+    const titleAndNameRaw = `${titleOnlyRaw} ${fileNameStemRaw}`;
+    const kwTextRaw = isRealLocalDoc ? '' : (doc.keywords || []).join(' ');
+    const bodyTextRaw = sanitizeSystemDocExtractedText(doc.extractedText);
+    const corpusRaw = `${titleAndNameRaw} ${kwTextRaw} ${bodyTextRaw}`;
+
+    const fileNameStems = extractKoStems(fileNameStemRaw);
+    const titleStems = extractKoStems(titleAndNameRaw);
+    const kwStems = extractKoStems(kwTextRaw);
+    const bodyStems = extractKoStems(bodyTextRaw);
+    const docStems = extractKoStems(corpusRaw);
+
+    const matchedTokens: string[] = [];
+    const unmatchedTokens: string[] = [];
+    const tokenFieldKind = new Map<string, 'filename' | 'title' | 'kw' | 'body'>();
+    let fileNameHits = 0;
+
+    for (const tk of rawTokens) {
+      const variants = tokenVariantMap.get(tk) || [tk];
+      let hit = false;
+
+      if (fieldScope === 'filename') {
         if (
-          matchKoTokenInStems(tk, fileNameStems, fileNameStemRaw, {
-            allowFilenameSubstring: true,
-          })
+          variants.some((v) =>
+            matchKoTokenInStems(v, fileNameStems, fileNameStemRaw, {
+              allowFilenameSubstring: true,
+            })
+          )
         ) {
-          weightedScore += 25;
+          tokenFieldKind.set(tk, 'filename');
+          fileNameHits += 1;
+          hit = true;
+        }
+      } else if (fieldScope === 'body') {
+        if (variants.some((v) => matchKoTokenInStems(v, bodyStems, bodyTextRaw))) {
+          tokenFieldKind.set(tk, 'body');
+          hit = true;
+        }
+      } else {
+        if (
+          variants.some((v) =>
+            matchKoTokenInStems(v, fileNameStems, fileNameStemRaw, {
+              allowFilenameSubstring: true,
+            })
+          )
+        ) {
+          tokenFieldKind.set(tk, 'filename');
           fileNameHits += 1;
           hit = true;
         } else if (
-          matchKoTokenInStems(tk, titleStems, titleAndNameRaw, {
-            allowFilenameSubstring: true,
-          })
+          variants.some((v) =>
+            matchKoTokenInStems(v, titleStems, titleAndNameRaw, {
+              allowFilenameSubstring: true,
+            })
+          )
         ) {
-          weightedScore += 15;
+          tokenFieldKind.set(tk, 'title');
           hit = true;
-        } else if (matchKoTokenInStems(tk, kwStems, kwTextRaw)) {
-          weightedScore += 12;
+        } else if (variants.some((v) => matchKoTokenInStems(v, kwStems, kwTextRaw))) {
+          tokenFieldKind.set(tk, 'kw');
           hit = true;
-        } else if (matchKoTokenInStems(tk, docStems, corpusRaw)) {
-          weightedScore += 8;
+        } else if (variants.some((v) => matchKoTokenInStems(v, docStems, corpusRaw))) {
+          tokenFieldKind.set(tk, 'body');
           hit = true;
-        }
-
-        if (hit) {
-          matchedTokens.push(tk);
-        } else {
-          unmatchedTokens.push(tk);
         }
       }
 
-      const isExactMatch = matchedTokens.length === rawTokens.length;
-      const matchedInFileName = isExactMatch && fileNameHits === rawTokens.length;
-      const matchType: 'EXACT' | 'SIMILAR' = isExactMatch ? 'EXACT' : 'SIMILAR';
-      const similarityNoticeKo = !isExactMatch && matchedTokens.length > 0
-        ? `검색어와 100% 일치하는 문서가 없어 유사한 문서를 찾았습니다! (일치 키워드: ${matchedTokens
+      if (hit) {
+        matchedTokens.push(tk);
+        dfByToken.set(tk, (dfByToken.get(tk) || 0) + 1);
+      } else {
+        unmatchedTokens.push(tk);
+      }
+    }
+
+    const docCharLen = Math.max(24, corpusRaw.length);
+    totalCharLen += docCharLen;
+
+    if (matchedTokens.length >= 1) {
+      docEvals.push({
+        doc,
+        matchedTokens,
+        unmatchedTokens,
+        tokenFieldKind,
+        fileNameHits,
+        docCharLen,
+      });
+    }
+  }
+
+  if (docEvals.length === 0) return [];
+
+  // 코퍼스 동적 BM25-IDF + 문서 길이 정규화(b = 0.28) 채점
+  const totalDocs = Math.max(1, sourceDocs.length);
+  const avgDocLen = Math.max(60, totalCharLen / totalDocs);
+  const idfByToken = new Map<string, number>();
+  for (const tk of rawTokens) {
+    const df = dfByToken.get(tk) || 0;
+    idfByToken.set(tk, df > 0 ? computeBm25TokenIdf(totalDocs, df) : Math.log(1 + totalDocs));
+  }
+
+  const scored = docEvals.map((ev) => {
+    const lenNorm = 1 - 0.28 + 0.28 * Math.min(3.0, ev.docCharLen / avgDocLen);
+    let bm25Score = 0;
+    for (const [tk, kind] of ev.tokenFieldKind.entries()) {
+      const idf = idfByToken.get(tk) || 1.0;
+      const rawFieldWeight =
+        kind === 'filename' ? 3.2 : kind === 'title' ? 2.1 : kind === 'kw' ? 1.5 : 1.0 / lenNorm;
+      bm25Score += idf * rawFieldWeight;
+    }
+
+    const isExactMatch =
+      ev.matchedTokens.length === rawTokens.length ||
+      (hasDisjunctiveMarker && ev.matchedTokens.length >= 1);
+    const matchedInFileName =
+      fieldScope === 'filename'
+        ? ev.fileNameHits >= (hasDisjunctiveMarker ? 1 : rawTokens.length)
+        : isExactMatch && ev.fileNameHits >= (hasDisjunctiveMarker ? 1 : rawTokens.length);
+    const matchType: 'EXACT' | 'SIMILAR' = isExactMatch ? 'EXACT' : 'SIMILAR';
+    const similarityNoticeKo =
+      !isExactMatch && ev.matchedTokens.length > 0
+        ? `검색어와 100% 일치하는 문서가 없어 유사한 문서를 찾았습니다! (일치 키워드: ${ev.matchedTokens
             .map((k) => `'${k}'`)
             .join(', ')})`
         : undefined;
 
-      return {
-        doc: {
-          ...doc,
-          matchType,
-          matchedQueryTokens: matchedTokens,
-          unmatchedQueryTokens: unmatchedTokens,
-          similarityNoticeKo,
-          matchedInFileName,
-        },
-        hits: matchedTokens.length,
-        fileNameHits,
-        weightedScore,
-        isExactMatch,
-      };
-    })
-    .filter((item) => item.hits >= 1);
+    return {
+      doc: {
+        ...ev.doc,
+        matchType,
+        matchedQueryTokens: ev.matchedTokens,
+        unmatchedQueryTokens: ev.unmatchedTokens,
+        similarityNoticeKo,
+        matchedInFileName,
+      },
+      hits: ev.matchedTokens.length,
+      fileNameHits: ev.fileNameHits,
+      bm25Score,
+      isExactMatch,
+    };
+  });
 
   scored.sort((a, b) => {
     if (a.isExactMatch !== b.isExactMatch) return a.isExactMatch ? -1 : 1;
     if (a.fileNameHits !== b.fileNameHits) return b.fileNameHits - a.fileNameHits;
     if (a.hits !== b.hits) return b.hits - a.hits;
-    return b.weightedScore - a.weightedScore;
+    return b.bm25Score - a.bm25Score;
   });
 
-  // 만약 100% 일치하는 문서가 1건 이상 존재한다면 부분 일치 문서는 섞지 않고 정확 일치 문서만 반환
+  if (fieldScope === 'filename') {
+    return scored.filter((s) => s.isExactMatch).map((s) => s.doc);
+  }
+
+  // 100% 일치(또는 명시적 선택형 일치) 문서가 1건 이상 존재하면 정확 일치 문서만 반환
   const exactDocs = scored.filter((s) => s.isExactMatch);
   if (exactDocs.length > 0) {
     return exactDocs.map((s) => s.doc);
   }
 
-  return scored.map((s) => s.doc);
+  const topSimBm25 = scored[0]?.bm25Score || 0;
+  return scored
+    .filter((s) => s.bm25Score >= topSimBm25 * 0.55)
+    .map((s) => s.doc);
 }
 

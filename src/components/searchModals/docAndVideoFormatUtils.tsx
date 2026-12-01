@@ -1,25 +1,13 @@
 import React from 'react';
-import { stripKoSearchParticle } from '../../services/aiEngine';
-import { formatQuickKoreanLabelCore } from '../../services/ai/aiSharedRuntime';
+import {
+  analyzeKoreanSearchQuery,
+  expandUnifiedSearchTokenVariants,
+  formatQuickKoreanLabelCore,
+} from '../../services/ai/aiSharedRuntime';
 import { executeRealOsAction } from '../../services/setupMonsterEngine';
 import { copyTextSafeToClipboard } from '../../services/proFeatureGate';
 import { getZCoreUrl } from '../../services/zCoreBridge';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
-
-const DOC_SNIPPET_STOP_WORDS = new Set([
-  '찾아줘',
-  '보여줘',
-  '사진',
-  '문서',
-  '파일',
-  '서류함',
-  '최근',
-  '서류',
-  '내역',
-  '전체',
-  '통합',
-  '로컬',
-]);
 
 function escapeRegExpChars(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -27,37 +15,26 @@ function escapeRegExpChars(s: string): string {
 
 function extractDocHighlightTokens(query: string, fallbackKeywords: string[] = []): string[] {
   const rawQ = (query || '').trim();
-  const rawWords = rawQ
-    .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 1);
-  const filteredWords = rawWords.filter((t) => !DOC_SNIPPET_STOP_WORDS.has(t));
-  const candidateWords = filteredWords.length > 0 ? filteredWords : rawWords;
-  const isSingleWord = candidateWords.length === 1;
-
+  const analyzed = analyzeKoreanSearchQuery(rawQ);
   const out: string[] = [];
-  for (const w of candidateWords) {
-    const stem = stripKoSearchParticle(w, isSingleWord);
-    if (
-      stem &&
-      (filteredWords.length === 0 || !DOC_SNIPPET_STOP_WORDS.has(stem)) &&
-      (stem.length >= 2 || isSingleWord)
-    ) {
-      out.push(stem);
-      const koPart = stem.match(/^[가-힣]{2,}(?=[a-zA-Z0-9]+)/)?.[0];
-      if (koPart && koPart.length >= 2) {
-        out.push(koPart);
+
+  for (const tk of analyzed.targetTokens) {
+    for (const v of expandUnifiedSearchTokenVariants(tk)) {
+      if (v.length >= 1) {
+        out.push(v);
+        const koPart = v.match(/^[가-힣]{2,}(?=[a-zA-Z0-9]+)/)?.[0];
+        if (koPart && koPart.length >= 2) {
+          out.push(koPart);
+        }
       }
     }
   }
 
-  // 사용자가 입력한 검색어에서 토큰이 1개 이상 추출되었으면 오직 검색어만 하이라이트합니다.
-  // (fallbackKeywords는 검색어가 비어 있거나 불용어뿐일 때만 보조 하이라이트로 사용)
+  // 사용자가 입력한 검색어에서 목표 토큰이 추출되었으면 오직 검색어(및 정규화 동의어)만 하이라이트합니다.
   if (out.length === 0) {
     for (const fk of fallbackKeywords) {
       const cleanFk = (fk || '').trim();
-      if (cleanFk.length >= 2 && !DOC_SNIPPET_STOP_WORDS.has(cleanFk)) {
+      if (cleanFk.length >= 2) {
         out.push(cleanFk);
       }
     }

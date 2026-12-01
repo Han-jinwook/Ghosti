@@ -15,8 +15,11 @@ import {
   DEFAULT_DIM,
   DecodedKeyframeImage,
   aiRuntimeFlags,
+  analyzeKoreanSearchQuery,
+  areTokensSemanticSiblings,
   bumpSharedVisionIdleDispose,
   canvasToJpegDataUrl,
+  computeBm25TokenIdf,
   computeFrameHubnessScore,
   cosineSimilarity,
   createCanvas2D,
@@ -24,6 +27,7 @@ import {
   embedRawImageWithSharedVision,
   encodeMultimodalSearchQueryVecs,
   ensureHubnessReferenceVecsLoaded,
+  expandUnifiedSearchTokenVariants,
   extractKoStems,
   getContrastiveNonAnimalAnchorVecs,
   getStaticCorpusCached,
@@ -39,7 +43,6 @@ import {
   matchKoreanOcrFuzzyToken,
   persistMediaCacheEntry,
   stripCollisionKeySuffix,
-  stripKoSearchParticle,
 } from './aiSharedRuntime';
 
 export const VIDEO_SCENE_ITEMS: VideoSceneItem[] = [];
@@ -863,8 +866,13 @@ export async function searchVideoSceneItemsAsync(
   const nonBlackVideos = fallbackVideos.filter((v) => !v.isAllBlack);
   if (!q || q.includes('전 구간')) return nonBlackVideos;
 
+  const analyzedAsync = analyzeKoreanSearchQuery(q);
   const localScored = searchVideoSceneItems(q, nonBlackVideos);
-  if (!hasActiveGhostiLoginSession() || !zCoreBridge.isConnected) {
+  if (
+    analyzedAsync.fieldScope !== 'any' ||
+    !hasActiveGhostiLoginSession() ||
+    !zCoreBridge.isConnected
+  ) {
     return localScored;
   }
 
@@ -1290,48 +1298,51 @@ export function searchVideoSceneItems(
   query: string,
   sourceVideos: VideoSceneItem[] = VIDEO_SCENE_ITEMS
 ): VideoSceneItem[] {
-  const q = query.trim().toLowerCase();
+  const qRaw = query.trim();
+  const q = qRaw.toLowerCase();
   if (!q || q.includes('전 구간')) return sourceVideos;
 
-  const STOP_WORDS = new Set([    '찾아줘', '보여줘', '영상', '동영상', '장면', '모습', '클로즈업', '초근접촬영', '포즈',
-    '취하다가', '취하는', '말하며', '말하는', '외치는', '다가오는', '다가옴', '에서', '위에서',
-    '아래', '너머', '앞에서', '옆에서', '입고', '있는', '하는', '찍은', '찍는', '촬영', '화면',
-    '나오는', '고화질', '전구간', '구간', '순간', '부분', '속에서', '속에', '타임라인', '해부',
-    '후', '및', '라고', '이라며', '돌리는', '돌아가는', '보이는',
-  ]);
-
-  const KEEP_VIDEO_NOUNS = new Set<string>();
-  for (const v of sourceVideos) {
-    for (const kw of v.keywords) {
-      if (kw.length >= 2) KEEP_VIDEO_NOUNS.add(kw.toLowerCase());
-    }
-    for (const f of v.timelineFrames) {
-      for (const kw of f.keywords) {
-        if (kw.length >= 2) KEEP_VIDEO_NOUNS.add(kw.toLowerCase());
-      }
-    }
-  }
-
-  const rawSplitWords = q
-    .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 1);
-  const filteredWords = rawSplitWords.filter((t) => !STOP_WORDS.has(t));
-  const candidateWords = filteredWords.length > 0 ? filteredWords : rawSplitWords;
-  const isSingleWordQuery = candidateWords.length === 1;
-
-  const rawTokens = candidateWords
-    .map((t) => (KEEP_VIDEO_NOUNS.has(t) ? t : stripKoSearchParticle(t, isSingleWordQuery)))
-    .filter((t) => t.length >= 1 && (filteredWords.length === 0 || !STOP_WORDS.has(t)));
+  // [Layer 0 단일 SSOT] 한국어 형태·필드범위 분석 + 외래어/동의어 정규화 + BM25-IDF 채점
+  const analyzed = analyzeKoreanSearchQuery(qRaw);
+  const { fieldScope, hasDisjunctiveMarker } = analyzed;
+  const rawTokens = analyzed.targetTokens;
 
   if (rawTokens.length === 0) return [];
 
-  const scored: {
+  const tokenVariantMap = new Map<string, string[]>();
+  const dfByToken = new Map<string, number>();
+  for (const tk of rawTokens) {
+    tokenVariantMap.set(tk, expandUnifiedSearchTokenVariants(tk));
+    dfByToken.set(tk, 0);
+  }
+
+  // 화면 OCR 텍스트는 띄어쓰기가 붙어서 추출되는 경우가 많아(예: '단가및계약서', '중복당첨없음')
+  // 2글자 이상 한글 키워드·3글자 이상 영숫자 키워드의 공백 제거 부분 일치를 추가 허용합니다.
+  const matchOcrDenseToken = (tk: string, rawOcrText: string): boolean => {
+    if (!rawOcrText) return false;
+    if (matchKoreanOcrFuzzyToken(tk, rawOcrText)) return true;
+    const tkClean = tk.replace(/\s+/g, '').toLowerCase();
+    if (/^[가-힣]{2,}$/.test(tkClean) || /^[a-z0-9]{3,}$/.test(tkClean)) {
+      const noSpace = rawOcrText.toLowerCase().replace(/[\s·|_,./()[\]{}:;-]+/g, '');
+      if (noSpace.includes(tkClean)) return true;
+    }
+    return false;
+  };
+
+  interface VideoLexEval {
     vid: VideoSceneItem;
-    totalScore: number;
+    bestFrame: VideoSceneItem['timelineFrames'][number] | undefined;
+    bestFrameScore: number;
+    openingFrameScore: number;
+    bestOcrLine: { timeSec: number; timestamp: string; text: string } | null;
+    bestOcrLineScore: number;
+    openingOcrLineScore: number;
+    tokenFieldKind: Map<string, 'filename' | 'body'>;
+    fileHits: number;
     matchedTokenCount: number;
-  }[] = [];
+  }
+
+  const evals: VideoLexEval[] = [];
 
   for (const vid of sourceVideos) {
     if (vid.isAllBlack) continue;
@@ -1345,14 +1356,14 @@ export function searchVideoSceneItems(
         String(vid.id || '').startsWith('local_vid_') ||
         /로컬\s*동영상\s*파일/.test(String(vid.sceneDescription || ''))
     );
-    // 실제 로컬 동영상은 시스템 자동 템플릿 문구('... 로컬 동영상 파일 (12MB · 전체 길이 ...)') 및 폴더명이 붙은 title('... (카카오워크 받은 파일)')과 locationKo를 제외하고
+    // 실제 로컬 동영상은 시스템 자동 템플릿 문구 및 부모 폴더명이 붙은 title('... (카카오워크 받은 파일)')과 locationKo를 제외하고
     // 실제 파일명·화면 OCR 텍스트로만 정밀 매칭!
     const safeTitle = isRealLocalVid
-      ? String(vid.title || '').replace(/\s*\([^()]*\)\s*$/, '').trim()
+      ? ''
       : vid.title || '';
     const safeSceneDesc = isRealLocalVid ? '' : vid.sceneDescription || '';
     const safeKeywords = isRealLocalVid ? '' : vid.keywords.join(' ');
-    const videoLevelRaw = `${safeTitle} ${videoFileStemRaw} ${safeSceneDesc} ${safeKeywords}`;
+    const videoLevelBodyRaw = `${safeTitle} ${safeSceneDesc} ${safeKeywords}`;
     const videoOcrCorpus = String(vid.ocrFullText || '').toLowerCase();
     const hasVideoOcr = Boolean(vid.hasScreenOcrText || videoOcrCorpus);
     const defaultRepFrame = vid.timelineFrames[0];
@@ -1360,61 +1371,57 @@ export function searchVideoSceneItems(
     let bestFrameScore = 0;
     let openingFrameScore = 0;
 
-    // 화면 OCR 텍스트는 띄어쓰기가 붙어서 추출되는 경우가 많아(예: '단가및계약서', '중복당첨없음')
-    // 2글자 이상 한글 키워드·3글자 이상 영숫자 키워드의 공백 제거 부분 일치를 추가 허용합니다.
-    const matchOcrDenseToken = (tk: string, rawOcrText: string): boolean => {
-      if (!rawOcrText) return false;
-      if (matchKoreanOcrFuzzyToken(tk, rawOcrText)) return true;
-      const tkClean = tk.replace(/\s+/g, '').toLowerCase();
-      if ((/^[가-힣]{2,}$/.test(tkClean) || /^[a-z0-9]{3,}$/.test(tkClean))) {
-        const noSpace = rawOcrText.toLowerCase().replace(/[\s·|_,./()[\]{}:;-]+/g, '');
-        if (noSpace.includes(tkClean)) return true;
-      }
-      return false;
-    };
-
-    for (const frame of vid.timelineFrames) {
-      const isOcrFrame = hasVideoOcr || String(frame.frameId || '').startsWith('f_ocr_');
-      if (isRealLocalVid && !isOcrFrame) continue;
-      const ontoKws = Array.isArray((frame as any).ontologyKeywords)
-        ? ((frame as any).ontologyKeywords as string[]).join(' ')
-        : '';
-      const frameCorpusRaw = `${frame.timestampText} ${frame.phaseLabel} ${frame.sceneCaption} ${frame.keywords.join(' ')} ${ontoKws}`;
-      const frameStems = extractKoStems(frameCorpusRaw);
-      let frameHits = 0;
-      for (const tk of rawTokens) {
-        if (frame.keywords.some((k) => matchKoTokenInStems(tk, extractKoStems(k), k))) {
-          frameHits += 6;
-        } else if (matchKoTokenInStems(tk, frameStems, frameCorpusRaw)) {
-          frameHits += 4;
-        } else if (isOcrFrame && matchOcrDenseToken(tk, `${frame.sceneCaption} ${frame.keywords.join(' ')}`)) {
-          frameHits += 4;
+    if (fieldScope !== 'filename') {
+      for (const frame of vid.timelineFrames) {
+        const isOcrFrame = hasVideoOcr || String(frame.frameId || '').startsWith('f_ocr_');
+        if (isRealLocalVid && !isOcrFrame) continue;
+        const ontoKws = Array.isArray((frame as any).ontologyKeywords)
+          ? ((frame as any).ontologyKeywords as string[]).join(' ')
+          : '';
+        const frameCorpusRaw = `${frame.timestampText} ${frame.phaseLabel} ${frame.sceneCaption} ${frame.keywords.join(' ')} ${ontoKws}`;
+        const frameStems = extractKoStems(frameCorpusRaw);
+        let frameHits = 0;
+        for (const tk of rawTokens) {
+          const variants = tokenVariantMap.get(tk) || [tk];
+          if (
+            variants.some((v) =>
+              frame.keywords.some((k) => matchKoTokenInStems(v, extractKoStems(k), k))
+            )
+          ) {
+            frameHits += 6;
+          } else if (variants.some((v) => matchKoTokenInStems(v, frameStems, frameCorpusRaw))) {
+            frameHits += 4;
+          } else if (
+            isOcrFrame &&
+            variants.some((v) => matchOcrDenseToken(v, `${frame.sceneCaption} ${frame.keywords.join(' ')}`))
+          ) {
+            frameHits += 4;
+          }
         }
-      }
-      if (frame.timeSec <= 2 && frameHits > openingFrameScore) {
-        openingFrameScore = frameHits;
-      }
-      if (frameHits > bestFrameScore) {
-        bestFrameScore = frameHits;
-        bestFrame = frame;
+        if (frame.timeSec <= 2 && frameHits > openingFrameScore) {
+          openingFrameScore = frameHits;
+        }
+        if (frameHits > bestFrameScore) {
+          bestFrameScore = frameHits;
+          bestFrame = frame;
+        }
       }
     }
 
-    // Z-코어/모바일에서 추출한 실제 타임스탬프 OCR 라인(vid.ocrLines)을 직접 스캔하여
-    // timelineFrames에 병합되지 않았거나 초(timeSec)가 어긋난 경우에도 정확한 포착 구간(MM:SS)을 찾아냅니다.
     let bestOcrLine: { timeSec: number; timestamp: string; text: string } | null = null;
     let bestOcrLineScore = 0;
     let openingOcrLineScore = 0;
-    if (Array.isArray(vid.ocrLines) && vid.ocrLines.length > 0) {
+    if (fieldScope !== 'filename' && Array.isArray(vid.ocrLines) && vid.ocrLines.length > 0) {
       for (const line of vid.ocrLines) {
         const lineText = String(line?.text || '').trim();
         if (!lineText) continue;
         const lineStems = extractKoStems(lineText);
         let lineHits = 0;
         for (const tk of rawTokens) {
-          if (matchKoTokenInStems(tk, lineStems, lineText)) {
+          const variants = tokenVariantMap.get(tk) || [tk];
+          if (variants.some((v) => matchKoTokenInStems(v, lineStems, lineText))) {
             lineHits += 6;
-          } else if (matchOcrDenseToken(tk, lineText)) {
+          } else if (variants.some((v) => matchOcrDenseToken(v, lineText))) {
             lineHits += 5;
           }
         }
@@ -1436,7 +1443,7 @@ export function searchVideoSceneItems(
       }
     }
 
-    if (!bestFrame && !bestOcrLine) continue;
+    if (!bestFrame && !bestOcrLine && fieldScope !== 'filename') continue;
     const allFramesCorpus = vid.timelineFrames
       .filter((f) => !isRealLocalVid || hasVideoOcr || String(f.frameId || '').startsWith('f_ocr_'))
       .map((f) => `${f.sceneCaption} ${f.keywords.join(' ')}`)
@@ -1445,100 +1452,162 @@ export function searchVideoSceneItems(
       ? vid.ocrLines.map((l) => String(l?.text || '')).join(' ')
       : '';
     const combinedOcrRaw = `${videoOcrCorpus} ${allOcrLinesCorpus}`;
-    const fullVideoAndFrameCorpusRaw = `${videoLevelRaw} ${combinedOcrRaw} ${allFramesCorpus}`;
-    const fullStems = extractKoStems(fullVideoAndFrameCorpusRaw);
+    const bodyOnlyCorpusRaw = `${videoLevelBodyRaw} ${combinedOcrRaw} ${allFramesCorpus}`;
+    const bodyOnlyStems = extractKoStems(bodyOnlyCorpusRaw);
+
+    const tokenFieldKind = new Map<string, 'filename' | 'body'>();
     let matchedTokenCount = 0;
-    let videoBaseHits = 0;
+    let fileHits = 0;
+
     for (const tk of rawTokens) {
-      if (
-        matchKoTokenInStems(tk, videoFileStems, videoFileStemRaw, {
-          allowFilenameSubstring: true,
-        })
-      ) {
+      const variants = tokenVariantMap.get(tk) || [tk];
+      const hitFile =
+        fieldScope !== 'body' &&
+        variants.some((v) =>
+          matchKoTokenInStems(v, videoFileStems, videoFileStemRaw, {
+            allowFilenameSubstring: true,
+          })
+        );
+      if (hitFile) {
+        tokenFieldKind.set(tk, 'filename');
+        fileHits += 1;
         matchedTokenCount += 1;
-        videoBaseHits += 5;
-      } else if (matchKoTokenInStems(tk, fullStems, fullVideoAndFrameCorpusRaw)) {
-        matchedTokenCount += 1;
-        videoBaseHits += 3;
-      } else if (
-        (hasVideoOcr || allOcrLinesCorpus.length > 0) &&
-        matchOcrDenseToken(tk, `${combinedOcrRaw} ${allFramesCorpus}`)
-      ) {
-        matchedTokenCount += 1;
-        videoBaseHits += 3;
+        dfByToken.set(tk, (dfByToken.get(tk) || 0) + 1);
+      } else if (fieldScope !== 'filename') {
+        const hitBody =
+          variants.some((v) => matchKoTokenInStems(v, bodyOnlyStems, bodyOnlyCorpusRaw)) ||
+          ((hasVideoOcr || allOcrLinesCorpus.length > 0) &&
+            variants.some((v) => matchOcrDenseToken(v, `${combinedOcrRaw} ${allFramesCorpus}`)));
+        if (hitBody) {
+          tokenFieldKind.set(tk, 'body');
+          matchedTokenCount += 1;
+          dfByToken.set(tk, (dfByToken.get(tk) || 0) + 1);
+        }
       }
     }
 
-    const isDisjunctiveVideoQuery =
-      /(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b)/i.test(
-        q
-      );
-    const requiredTokenMatches = isDisjunctiveVideoQuery
+    if (matchedTokenCount >= 1) {
+      evals.push({
+        vid,
+        bestFrame,
+        bestFrameScore,
+        openingFrameScore,
+        bestOcrLine,
+        bestOcrLineScore,
+        openingOcrLineScore,
+        tokenFieldKind,
+        fileHits,
+        matchedTokenCount,
+      });
+    }
+  }
+
+  if (evals.length === 0) return [];
+
+  const totalVids = Math.max(1, sourceVideos.length);
+  const idfByToken = new Map<string, number>();
+  for (const tk of rawTokens) {
+    const df = dfByToken.get(tk) || 0;
+    idfByToken.set(tk, df > 0 ? computeBm25TokenIdf(totalVids, df) : Math.log(1 + totalVids));
+  }
+
+  const isSiblingVideoQuery =
+    rawTokens.length >= 2 && (hasDisjunctiveMarker || areTokensSemanticSiblings(rawTokens));
+  const requiredTokenMatches =
+    fieldScope === 'filename'
+      ? hasDisjunctiveMarker
+        ? 1
+        : rawTokens.length
+      : isSiblingVideoQuery
       ? 1
       : rawTokens.length <= 2
       ? rawTokens.length
       : Math.max(2, Math.ceil(rawTokens.length * 0.67));
 
-    const effectiveHitScore = Math.max(bestFrameScore, bestOcrLineScore);
-    if ((effectiveHitScore > 0 || videoBaseHits > 0) && matchedTokenCount >= requiredTokenMatches) {
-      const effectiveFrameScore = effectiveHitScore > 0 ? effectiveHitScore : 4;
-      const totalScore = videoBaseHits + effectiveFrameScore + matchedTokenCount * 6;
-      const useOcrLineHit =
-        Boolean(bestOcrLine) &&
-        bestOcrLineScore > 0 &&
-        (bestOcrLineScore >= bestFrameScore || !bestFrame || (bestFrame.timeSec <= 2 && (bestOcrLine?.timeSec ?? 0) > 2));
-      const pickedSeekSec = useOcrLineHit && bestOcrLine ? bestOcrLine.timeSec : bestFrame?.timeSec ?? 0;
-      const pickedTs = useOcrLineHit && bestOcrLine
-        ? bestOcrLine.timestamp
-        : bestFrame?.timestampText || '00:00';
-      const buildCenteredOcrSnippet = (rawText: string, tokens: string[], maxLen = 130): string => {
-        const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
-        if (clean.length <= maxLen) return clean;
-        const low = clean.toLowerCase();
-        let hitIdx = -1;
-        for (const tk of tokens) {
-          const idx = low.indexOf(tk.toLowerCase());
-          if (idx >= 0) {
-            hitIdx = idx;
-            break;
-          }
-        }
-        if (hitIdx > 24) {
-          const start = Math.max(0, hitIdx - 32);
-          const end = Math.min(clean.length, start + maxLen);
-          return `${start > 0 ? '…' : ''}${clean.slice(start, end).trim()}${end < clean.length ? '…' : ''}`;
-        }
-        return `${clean.slice(0, maxLen).trim()}…`;
-      };
-      const pickedCaption = useOcrLineHit && bestOcrLine
-        ? `📝 [${bestOcrLine.timestamp} 화면 텍스트 포착] ${buildCenteredOcrSnippet(bestOcrLine.text, rawTokens, 130)}`
-        : bestFrame?.sceneCaption || '';
-      const matchedFrameThumb =
-        normalizeSampleVideoFrameUrl(bestFrame?.thumbUrl) ||
-        normalizeSampleVideoFrameUrl(vid.thumbUrl);
-      const isLocalWholeOrOpening =
-        String(vid.id || '').startsWith('local_vid_') &&
-        (pickedSeekSec <= 2 ||
-          (useOcrLineHit
-            ? openingOcrLineScore > 0 && openingOcrLineScore >= bestOcrLineScore
-            : openingFrameScore > 0 && openingFrameScore >= effectiveHitScore) ||
-          effectiveHitScore === 0);
-      const finalSeekSec = isLocalWholeOrOpening ? 0 : pickedSeekSec;
-      const finalTs = finalSeekSec === 0 ? '00:00' : cleanVideoTimestampLabel(pickedTs);
-      scored.push({
-        vid: {
-          ...vid,
-          thumbUrl: matchedFrameThumb || vid.thumbUrl,
-          matchedSeekSec: finalSeekSec,
-          matchedTimestamp: finalTs,
-          matchedFrameCaption: isLocalWholeOrOpening
-            ? `[00:00~${vid.durationText} 전 구간] 영상 처음부터 “${query.trim()}” 장면·내용이 이어져 00:00부터 재생합니다.`
-            : pickedCaption,
-        },
-        totalScore,
-        matchedTokenCount,
-      });
+  const buildCenteredOcrSnippet = (rawText: string, tokens: string[], maxLen = 130): string => {
+    const clean = String(rawText || '').replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxLen) return clean;
+    const low = clean.toLowerCase();
+    let hitIdx = -1;
+    for (const tk of tokens) {
+      const idx = low.indexOf(tk.toLowerCase());
+      if (idx >= 0) {
+        hitIdx = idx;
+        break;
+      }
     }
+    if (hitIdx > 24) {
+      const start = Math.max(0, hitIdx - 32);
+      const end = Math.min(clean.length, start + maxLen);
+      return `${start > 0 ? '…' : ''}${clean.slice(start, end).trim()}${end < clean.length ? '…' : ''}`;
+    }
+    return `${clean.slice(0, maxLen).trim()}…`;
+  };
+
+  const scored: {
+    vid: VideoSceneItem;
+    totalScore: number;
+    matchedTokenCount: number;
+  }[] = [];
+
+  for (const ev of evals) {
+    if (ev.matchedTokenCount < requiredTokenMatches) continue;
+    let bm25Score = 0;
+    for (const [tk, kind] of ev.tokenFieldKind.entries()) {
+      const idf = idfByToken.get(tk) || 1.0;
+      bm25Score += idf * (kind === 'filename' ? 2.8 : 1.5);
+    }
+    const effectiveHitScore = Math.max(ev.bestFrameScore, ev.bestOcrLineScore);
+    const effectiveFrameScore = effectiveHitScore > 0 ? effectiveHitScore : 4;
+    const totalScore = bm25Score * 4 + effectiveFrameScore + ev.matchedTokenCount * 5;
+
+    const useOcrLineHit =
+      Boolean(ev.bestOcrLine) &&
+      ev.bestOcrLineScore > 0 &&
+      (ev.bestOcrLineScore >= ev.bestFrameScore ||
+        !ev.bestFrame ||
+        (ev.bestFrame.timeSec <= 2 && (ev.bestOcrLine?.timeSec ?? 0) > 2));
+    const pickedSeekSec =
+      fieldScope === 'filename'
+        ? 0
+        : useOcrLineHit && ev.bestOcrLine
+        ? ev.bestOcrLine.timeSec
+        : ev.bestFrame?.timeSec ?? 0;
+    const pickedTs =
+      fieldScope === 'filename'
+        ? '00:00'
+        : useOcrLineHit && ev.bestOcrLine
+        ? ev.bestOcrLine.timestamp
+        : ev.bestFrame?.timestampText || '00:00';
+    const pickedCaption =
+      useOcrLineHit && ev.bestOcrLine
+        ? `📝 [${ev.bestOcrLine.timestamp} 화면 텍스트 포착] ${buildCenteredOcrSnippet(ev.bestOcrLine.text, rawTokens, 130)}`
+        : ev.bestFrame?.sceneCaption || '';
+    const matchedFrameThumb =
+      normalizeSampleVideoFrameUrl(ev.bestFrame?.thumbUrl) ||
+      normalizeSampleVideoFrameUrl(ev.vid.thumbUrl);
+    const isLocalWholeOrOpening =
+      String(ev.vid.id || '').startsWith('local_vid_') &&
+      (pickedSeekSec <= 2 ||
+        (useOcrLineHit
+          ? ev.openingOcrLineScore > 0 && ev.openingOcrLineScore >= ev.bestOcrLineScore
+          : ev.openingFrameScore > 0 && ev.openingFrameScore >= effectiveHitScore) ||
+        effectiveHitScore === 0);
+    const finalSeekSec = isLocalWholeOrOpening ? 0 : pickedSeekSec;
+    const finalTs = finalSeekSec === 0 ? '00:00' : cleanVideoTimestampLabel(pickedTs);
+    scored.push({
+      vid: {
+        ...ev.vid,
+        thumbUrl: matchedFrameThumb || ev.vid.thumbUrl,
+        matchedSeekSec: finalSeekSec,
+        matchedTimestamp: finalTs,
+        matchedFrameCaption: isLocalWholeOrOpening
+          ? `[00:00~${ev.vid.durationText} 전 구간] 영상 처음부터 “${query.trim()}” 장면·내용이 이어져 00:00부터 재생합니다.`
+          : pickedCaption,
+      },
+      totalScore,
+      matchedTokenCount: ev.matchedTokenCount,
+    });
   }
 
   scored.sort((a, b) => {
@@ -1547,7 +1616,7 @@ export function searchVideoSceneItems(
     }
     return b.totalScore - a.totalScore;
   });
-  if (scored.length > 1) {
+  if (scored.length > 1 && !isSiblingVideoQuery && fieldScope !== 'filename') {
     const topScore = scored[0].totalScore;
     const topTokens = scored[0].matchedTokenCount;
     return scored

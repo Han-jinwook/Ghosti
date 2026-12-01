@@ -482,8 +482,8 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
                 <p>폰 앱에서 <strong>[PC에서 가져오기] · [PC로 보내기]</strong>를 상단바에 1번 추가해 두면, 카톡 중 화면 위를 내려 1탭으로 앱 열림 없이 바로 주고받습니다.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
-                <div className="font-bold text-slate-900 mb-1">🍎 아이폰 (제어센터 · 뒷면 2번 탭)</div>
-                <p><strong>제어센터(+ 제어 추가 ➔ 단축어 실행)</strong> 또는 <strong>설정 › 손쉬운 사용 › 터치 › 뒷면 탭</strong>에 귀신같이 「PC에서 가져오기」·「PC로 보내기」를 1번만 연결해 두세요.</p>
+                <div className="font-bold text-slate-900 mb-1">🍎 아이폰 (공유 시트 · 알림 복사)</div>
+                <p>글자·사진을 PC로 보낼 때는 <strong>[공유... ➔ 귀신같이]</strong> 2탭으로 즉시 PC Ctrl+V에 도착합니다. PC 글자는 아래 <strong>[📱 폰으로 보내기]</strong>로 보내면 폰 알림 1탭으로 복사됩니다.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
                 <div className="font-bold text-slate-900 mb-1">🖼️ 폰 사진·글자 ➔ PC 바로 보내기</div>
@@ -507,7 +507,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
                 <span className="text-[12.5px] font-bold text-teal-950 leading-snug break-keep">
                   {isAndroid
                     ? '⚡ 상단바 1탭으로 PC ⇄ 폰 복사·붙여넣기'
-                    : '🍎 제어센터 · 뒷면 탭으로 PC ⇄ 폰 복사·붙여넣기'}
+                    : '🍎 아이폰 ➔ PC 글자·사진 바로 보내기'}
                 </span>
                 {isIos && (
                   <button
@@ -515,7 +515,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
                     onClick={() => setShowIosGuide((v) => !v)}
                     className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-teal-300 text-teal-800 text-[11px] font-semibold shrink-0 cursor-pointer whitespace-nowrap"
                   >
-                    {showIosGuide ? '설정법 접기 ▴' : '10초 설정법 보기 ▾'}
+                    {showIosGuide ? '사용법 접기 ▴' : '사용법 보기 ▾'}
                   </button>
                 )}
               </div>
@@ -528,9 +528,9 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
                   </>
                 ) : (
                   <>
-                    제어센터(+ 제어 추가 ➔ 단축어 실행) 또는 뒷면 2번 탭에{' '}
-                    <span className="whitespace-nowrap font-semibold">「PC에서 가져오기」</span> ·{' '}
-                    <span className="whitespace-nowrap font-semibold">「PC로 보내기」</span>를 한 번만 등록해 두면 앱을 열지 않고 바로 주고받습니다.
+                    사파리·카톡·메모에서 글자나 사진을 선택해{' '}
+                    <span className="whitespace-nowrap font-semibold">[공유... ➔ 귀신같이]</span>를 누르면 앱을 열지 않고 PC{' '}
+                    <strong>Ctrl+V</strong>로 즉시 도착합니다.
                   </>
                 )}
               </p>
@@ -594,23 +594,17 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
             {isIos && showIosGuide && (
               <div className="p-2.5 rounded-lg bg-white border border-teal-200/80 text-[11px] text-slate-700 leading-relaxed flex flex-col gap-1.5 break-keep">
                 <div>
-                  <strong className="text-slate-900">방법 1. 제어센터 1탭 (추천)</strong>
+                  <strong className="text-slate-900">1. 아이폰 ➔ PC 글자·사진 보내기 (앱 열림 없음)</strong>
                   <p>
-                    ① 화면 오른쪽 위를 내려 제어센터 열기 ➔ 왼쪽 위 <strong>(+)</strong> ➔ 하단{' '}
-                    <strong>[제어 항목 추가]</strong>
-                  </p>
-                  <p>
-                    ② <strong>「단축어」</strong>의 <strong>[단축어 실행]</strong> 추가 ➔{' '}
-                    <strong>[선택]</strong> 눌러 귀신같이{' '}
-                    <span className="whitespace-nowrap font-semibold">「PC에서 가져오기」</span> 또는{' '}
-                    <span className="whitespace-nowrap font-semibold">「PC로 보내기」</span> 지정
+                    카톡·사파리·메모·사진첩에서 글자를 드래그하거나 사진을 선택한 뒤{' '}
+                    <strong>[공유... ➔ 귀신같이]</strong>를 누르면 PC <strong>Ctrl+V</strong>에 0.3초 만에 장전됩니다.
                   </p>
                 </div>
                 <div className="pt-1 border-t border-slate-100">
-                  <strong className="text-slate-900">방법 2. 드래그 ➔ [공유...] ➔ [귀신같이] (무권한 직송)</strong>
+                  <strong className="text-slate-900">2. PC ➔ 아이폰 글자 받기 (알림 1탭 복사)</strong>
                   <p>
-                    사파리·메모·카톡에서 글자나 사진을 선택해 <strong>[공유... ➔ 귀신같이]</strong>를 누르면 앱을 열지 않고 PC{' '}
-                    <strong>Ctrl+V</strong>로 즉시 전송됩니다.
+                    PC 웹 <strong>[4. 내 기기 통합]</strong>에서 <strong>[📱 폰으로 보내기]</strong>를 누르면 아이폰 상단에 도착한 알림을 아래로 당겨{' '}
+                    <strong>[📋 복사]</strong> 1탭으로 바로 붙여넣을 수 있습니다.
                   </p>
                 </div>
               </div>

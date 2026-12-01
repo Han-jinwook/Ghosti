@@ -29,7 +29,10 @@ import {
   VISION_TOKEN_BUDGET,
   acquireSharedVisionEncoder,
   aiRuntimeFlags,
+  analyzeKoreanSearchQuery,
+  areTokensSemanticSiblings,
   bumpSharedVisionIdleDispose,
+  computeBm25TokenIdf,
   computeFrameHubnessScore,
   cosineSimilarity,
   decodeImageBlobToRawAndThumb,
@@ -40,12 +43,15 @@ import {
   ensureGlobalUserInputQuietGuardBound,
   ensureHubnessReferenceVecsLoaded,
   ensureTextQueryEncoderLoaded,
+  expandUnifiedSearchTokenVariants,
   extractCrispKoreanLabelTokens,
   extractKoStems,
   formatQuickKoreanLabelCore,
   probePhotoExifTakenAtMs,
   loadModelWithWebGpuToWasmFallback,
+  getContrastiveBeachWaterAnchorVecs,
   getContrastiveNonAnimalAnchorVecs,
+  getContrastiveNonSmileAnchorVecs,
   getOptimalEmbeddingDtype,
   getPhotoMediaCacheKey,
   getStaticCorpusCached,
@@ -54,13 +60,13 @@ import {
   hydratedPhotoVecMap,
   isNonHumanAnimalSearchQuery,
   isTextOrIdentityBoundQuery,
+  isTextQueryEncoderReady,
   loadWithR2Fallback,
   matchKoTokenInStems,
   normalizeVector,
   persistMediaCacheEntry,
   staticCaptionedPhotoIds,
   stripCollisionKeySuffix,
-  stripKoSearchParticle,
   toRows,
   waitForUserTypingAndModalQuiet,
   type CachedPhotoSemanticMeta,
@@ -786,7 +792,7 @@ export async function loadInitialPhotoDataset(): Promise<{
     const isBlurryMisfire =
       pTag === '#흔들린사진' ||
       /^blur_2025/i.test(f.path) ||
-      /오촬영\s*이미지|파일\s*일부가\s*손상/.test(semCap) ||
+      /오촬영\s*이미지|(?:파일|화면)\s*(?:일부|하단|상단)?[이가]?\s*손상/.test(semCap) ||
       (!!audit &&
         pTag !== '#해변·물놀이' &&
         audit.wmRatio < 1.0 &&
@@ -948,7 +954,13 @@ export async function loadInitialPhotoDataset(): Promise<{
       ? formatLocalYmd(audit.ts)
       : f.date;
 
-    if (semMeta?.captionKo) {
+    const sanitizedSemCap = semMeta?.captionKo
+      ? String(semMeta.captionKo)
+          .replace(/^파일\s*(일부가|하단이|상단이)/, '화면 $1')
+          .replace(/^파일이\s+/, '화면이 ')
+      : undefined;
+
+    if (sanitizedSemCap) {
       staticCaptionedPhotoIds.add(f.path);
     } else {
       staticCaptionedPhotoIds.delete(f.path);
@@ -971,7 +983,7 @@ export async function loadInitialPhotoDataset(): Promise<{
           : cachedRealPhotoVec,
       clusterId: semMeta?.clusterId,
       locationKo: semMeta?.locationKo || (folderTokens.length > 0 ? folderTokens.join(' · ') : f.deviceSource),
-      captionKo: semMeta?.captionKo || undefined,
+      captionKo: sanitizedSemCap,
       captionEn: semMeta?.captionEn,
       keywordsKo: Array.from(
         new Set([...(semMeta?.keywordsKo ?? []), ...folderTokens, ...fileMeaningfulTokens])
@@ -1094,35 +1106,15 @@ async function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-const KO_PHOTO_SYNONYM_GROUPS: readonly (readonly string[])[] = [  ['강아지', '반려견', '멍멍이'],
-  ['고양이', '반려묘', '냥이', '길냥이'],
-  ['바다', '바닷가', '해변'],
-  ['노을', '석양', '일몰'],
-  ['일출', '해돋이'],
-  ['등산', '산행', '트레킹'],
-  ['영수증', '카드전표'],
-  ['세금계산서', '계산서'],
-  ['여권사진', '여권'],
-  ['가족사진', '가족'],
-  ['스크린샷', '화면캡처', '캡처'],
-];
-
 const PHOTO_BOILERPLATE_TAG_RX = SHARED_PHOTO_BOILERPLATE_TAG_RX;
 const PHOTO_BOILERPLATE_LOC_RX =
   /^(?:내\s*스마트폰.*|스마트폰\s*다운로드|스마트폰\s*사진첩.*|pc\s*로컬\s*폴더|camera|dcim|recents|all\s*photos|camera\s*roll|downloads?|pictures|photos|desktop|documents|(?:카카오톡|카톡|카카오워크|텔레그램|네이트온)(?:\s*·\s*|\s+)받은(?:\s*·\s*|\s+)파일|받은(?:\s*·\s*|\s+)파일)$/i;
 
-function expandKoPhotoTokenVariants(token: string): string[] {
-  const variants = new Set<string>([token]);
-  for (const grp of KO_PHOTO_SYNONYM_GROUPS) {
-    if (grp.includes(token)) {
-      for (const w of grp) variants.add(w);
-    }
-  }
-  return Array.from(variants);
-}
+const WOODEN_MATERIAL_FALSE_TREE_RX =
+  /나무\s*(?:데크|선착장|다리|벤치|의자|테이블|기둥|난간|계단|바닥|상자|판자|울타리|구조물|조형물|그네)|대나무\s*(?:티피|조형물|구조물)/g;
 
 /**
- * 텍스트 쿼리 검색 (768차원 EmbeddingGemma 2 CSLS 허브니스 보정 비전 벡터 + 정밀 한국어 시맨틱 하이브리드 검색)
+ * 텍스트 쿼리 검색 (Layer 0 한국어 형태·필드범위 분석 + 코퍼스 동적 BM25-IDF + 768차원 EmbeddingGemma 2 CSLS 시맨틱 하이브리드 검색)
  */
 export async function executeTextSearch(
   query: string,
@@ -1150,14 +1142,31 @@ export async function executeTextSearch(
   // [레드팀 보완 1] 유저가 과거 연도·폴더·키워드를 검색하면 대기 중인 과거 파일을 큐 맨 앞으로 새치기(On-Demand Priority Jump)
   silentIndexingBrake.prioritizeArchiveFilesForQuery(qRaw, activePhotos);
 
+  // [Layer 0 단일 SSOT] 한국어 형태·구문·필드범위 분석기 호출 (수동 문장 정규식·중복 불용어 폐지)
+  const analyzed = analyzeKoreanSearchQuery(qRaw);
+  const { fieldScope, hasDisjunctiveMarker } = analyzed;
+  const activeTokens = analyzed.targetTokens;
+  const softTokens = analyzed.modifierTokens;
+  const compoundQuery = activeTokens.join('');
+
+  if (activeTokens.length === 0) {
+    return { results: [], embedMs: 0, searchMs: 0 };
+  }
+
   // 쓰레기/문서 전용 검색어인지 판별 (일반 풍경/인물 검색 시 흔들린 사진·스크린샷·주차장메모 혼입 원천 차단)
   const isTrashOrDocQuery =
+    fieldScope === 'filename' ||
     /흔들린|흐릿|초점|블러|스크린샷|화면\s*캡처|화면캡처|캡처|화면|로그인|앱|오류|게임|주차장|기둥|택배|상자|현수막|영수증|전표|문서|서류|설명서|매뉴얼|신분증|신분|여권|학생증|명함|계약|견적|세금계산서|계산서|종이|세금|계산|사업자등록증|등록증|운전면허증|면허증|운전|면허|보험|증권|청구서|명세서|고지서|증명서|증명|등본|초본|통장|탑승권|결제|주문|화이트보드|칠판|회의/.test(
       qLower
     );
   const isGroupQuery = /단체|단체사진|모임|여럿|일행|가족|친구들|동료들|아이들|어린이들/.test(qLower);
   const isSoloQuery = /독사진|단독|1명|혼자|셀카|프로필/.test(qLower);
-  const isSmileQuery = /웃는|웃고|미소|웃음|환하게|해맑|활짝|smile/.test(qLower);
+  const isSmileQuery =
+    fieldScope === 'any' && /웃는|웃고|미소|웃음|환하게\s*웃|해맑|활짝\s*웃|smile/.test(qLower);
+  const isTreeForestQuery =
+    fieldScope === 'any' &&
+    /(?:^|\s)(?:나무|나무들|수목|가로수|숲|숲길)(?:$|\s|사진|이미지|풍경)/.test(qLower) &&
+    !/바다|해변|바닷가|수영장|보트|요트|선착장|데크|나무다리|목조다리|야자수|벤치|의자|테이블/.test(qLower);
   const isDivingQuery =
     /잠수|수중|바닷속|바다속|씨워커|스쿠버|니모|흰동가리|산호초|헬멧\s*투어|수중\s*헬멧|underwater|diving/.test(
       qLower
@@ -1165,14 +1174,14 @@ export async function executeTextSearch(
   const isBeachQuery =
     /해변|바다|바닷가|백사장|모래사장|파도|beach|ocean/.test(qLower) && !isDivingQuery;
   const isFoodQuery =
-    /음식|요리|식사|식도락|먹방|안주|피자|스테이크|국밥|삼겹살|바비큐|샐러드|파스타|초밥|치킨|튀김|food|meal|dish/.test(
+    /음식|요리|식사|식도락|먹방|안주|피자|스테이크|국밥|삼겹살|바비큐|바베큐|샐러드|파스타|초밥|치킨|튀김|food|meal|dish/.test(
       qLower
     ) && !/영수증|전표|결제|주문내역/.test(qLower);
   const isHikingQuery = /등산|산행|트레킹|국기봉|노고단|호암산|삼성산|산정상|정상석|hike|hiking/.test(qLower);
-  const isSkiQuery = /스키장|스키|스노우보드|보드\s*타는|보딩|슬로프|설원|ski|snowboard/.test(qLower);
+  const isSkiQuery = /스키장|스키|스노우보드|스노보드|보드\s*타는|보딩|슬로프|설원|ski|snowboard/.test(qLower);
   const isCampingQuery = /캠핑장|캠핑|텐트|타프|불멍|야영|오토캠핑|camping/.test(qLower);
   const isSoccerQuery = /축구장|축구경기장|축구|월드컵경기장|그라운드|soccer|stadium/.test(qLower);
-  const isPoolQuery = /수영장|풀장|온수풀|선베드|패밀리풀|pool/.test(qLower);
+  const isPoolQuery = /수영장|풀장|온수풀|선베드|썬베드|패밀리풀|pool/.test(qLower);
   // '개' 단독 글자는 '개월·두 개·개인'과 겹치므로 낱말로 쓰였을 때만 강아지로 판단
   const isDogQuery =
     /강아지|반려견|멍멍이|비글|퍼그|불독|웰시코기|코기|보더콜리|dog|puppy/.test(qLower) ||
@@ -1180,82 +1189,25 @@ export async function executeTextSearch(
       !/(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|몇|\d)\s*개(?:$|\s)/.test(qLower));
   const isCatQuery = /고양이|반려묘|냥이|치즈고양이|cat|kitten/.test(qLower);
 
-  const SOFT_WORDS = new Set([    '사진', '사진들', '사진만', '이미지', '모습', '장면', '찾아줘', '찾아', '보여줘', '보여', '검색', '검색해줘',
-    '모아서', '모아줘', '골라줘', '해줘', '있나', '있어', '찍은', '찍힌', '찍어둔', '나온', '나오는', '적힌', '적혀',
-    '있는', '보이는', '에서', '으로', '에게', '하고', '이랑', '랑', '이나', '나', '또는', '혹은', '아니면', '및', '위', '안', '속', '때', '날', '만', '다',
-    '우리', '내', '제', '같이', '함께', '많은', '예쁜', '멋진', '맛있는', '시원한', '따뜻한',
-    '즐거운', '신나는', '행복한', '귀여운', '큰', '작은', '좋은', '맑은', '푸른', '넓은', '활짝', '환하게', '해맑게',
-    '뛰노는', '뛰어노는', '뛰는', '달리는', '노는', '앉아', '앉은', '서있는', '걸어가는', '걷는', '보는', '먹는', '마시는',
-    '끼고', '낀', '쓰고', '쓴', '착용하고', '착용한', '입고', '입은', '타고', '타는', '불고', '부는', '들고', '든',
-  ]);
-
-  const KEEP_NOUNS = new Set([    '바닷가', '창가', '길가', '물가', '휴가', '아이', '어린이', '고양이', '멍멍이', '길냥이', '호랑이', '부엉이', '원숭이', '거북이', '떡볶이',
-    '물놀이', '나들이', '목걸이', '귀걸이', '종로', '을지로', '다리', '나무다리', '구름다리', '선풍기', '비행기', '세탁기',
-    '웃는', '웃고', '미소', '웃음', '단체', '가족', '해변', '바다', '강아지', '오후', '노을',
-    '독사진', '증명사진', '여권사진', '선글라스', '세금계산서', '사업자등록증',
-  ]);
-
-  const cleaned = qLower.replace(/[?!.,"'“”‘’()#]/g, ' ');
-  const rawCandidateWords = cleaned
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 1);
-  const contentWordCount = rawCandidateWords.filter((t) => !SOFT_WORDS.has(t)).length;
-  const isSingleWordPhotoQuery = contentWordCount <= 1;
-
-  const stripParticle = (w: string): string => {
-    if (KEEP_NOUNS.has(w) || SOFT_WORDS.has(w)) return w;
-    let cur = stripKoSearchParticle(w, isSingleWordPhotoQuery);
-    if (cur.length >= 4 && cur.endsWith('사진') && !KEEP_NOUNS.has(cur)) {
-      const stem = cur.slice(0, -2);
-      if (stem.length >= 2) cur = stem;
-    }
-    return cur;
-  };
-
-  const rawSplitWords = rawCandidateWords
-    .map((t) => stripParticle(t))
-    .filter((t) => t.length >= 1);
-
-  const allWords: string[] = [];
-  for (const w of rawSplitWords) {
-    if (w === '웃고') {
-      allWords.push('웃는');
-    } else if (w === '여름휴가') {
-      allWords.push('여름', '휴가');
-    } else if (w === '생일케이크') {
-      allWords.push('생일', '케이크');
-    } else {
-      allWords.push(w);
-    }
-  }
-
-  const hardTokens = Array.from(new Set(allWords.filter((t) => !SOFT_WORDS.has(t))));
-  const softTokens = Array.from(
-    new Set(
-      allWords.filter(
-        (t) =>
-          SOFT_WORDS.has(t) &&
-          !['사진', '사진들', '사진만', '이미지', '모습', '장면', '있는', '찍은', '찾아줘', '보여줘', '모아서', '모아줘'].includes(t)
-      )
-    )
-  );
-  const activeTokens = hardTokens.length > 0 ? hardTokens : softTokens;
-  const compoundQuery = activeTokens.join('');
-
   const isAnimalOnlyPhotoQuery =
     isDogQuery || isCatQuery || isNonHumanAnimalSearchQuery(qLower);
-  const isTextBoundPhotoQuery = isTextOrIdentityBoundQuery(qRaw);
+  const isTextBoundPhotoQuery = fieldScope !== 'any' || isTextOrIdentityBoundQuery(qRaw);
   let queryVecs: Float32Array[] = [];
   let hubRefVecs: Float32Array[] = [];
   let nonAnimalAnchorVecs: Float32Array[] = [];
-  if (activePhotos.some((p) => p.vec && p.vec.length === DEFAULT_DIM)) {
-    const vecTimeoutMs = isTextBoundPhotoQuery || isTrashOrDocQuery ? 320 : 900;
-    [queryVecs, hubRefVecs, nonAnimalAnchorVecs] = await Promise.all([
-      encodeMultimodalSearchQueryVecs(qRaw, vecTimeoutMs),
-      ensureHubnessReferenceVecsLoaded(),
-      isAnimalOnlyPhotoQuery ? getContrastiveNonAnimalAnchorVecs(600) : Promise.resolve([]),
-    ]);
+  let nonSmileAnchorVecs: Float32Array[] = [];
+  let beachWaterAnchorVecs: Float32Array[] = [];
+  if (fieldScope === 'any' && activePhotos.some((p) => p.vec && p.vec.length === DEFAULT_DIM)) {
+    const encoderWarm = isTextQueryEncoderReady();
+    const vecTimeoutMs = isTextBoundPhotoQuery || isTrashOrDocQuery ? 380 : encoderWarm ? 950 : 2200;
+    [queryVecs, hubRefVecs, nonAnimalAnchorVecs, nonSmileAnchorVecs, beachWaterAnchorVecs] =
+      await Promise.all([
+        encodeMultimodalSearchQueryVecs(qRaw, vecTimeoutMs),
+        ensureHubnessReferenceVecsLoaded(),
+        isAnimalOnlyPhotoQuery ? getContrastiveNonAnimalAnchorVecs(700) : Promise.resolve([]),
+        isSmileQuery ? getContrastiveNonSmileAnchorVecs(700) : Promise.resolve([]),
+        isTreeForestQuery ? getContrastiveBeachWaterAnchorVecs(700) : Promise.resolve([]),
+      ]);
   }
   const embedMs = +(performance.now() - t0).toFixed(1);
   const s0 = performance.now();
@@ -1300,10 +1252,9 @@ export async function executeTextSearch(
         staticVecSims.push(bestS);
         if (bestS > topStaticSim) topStaticSim = bestS;
       } else {
+        const photoTagHint = `${p.tags.join(' ')} ${(p.keywordsKo || []).join(' ')}`.toLowerCase();
         // [실사진 동물 단독 검색 대조 검증(Contrastive Margin)]:
-        // 사람·휴양지·문서 유사도가 동물 유사도보다 높은 실사진은 '강아지'/'고양이' 비전 통과 후보에서 원천 배제!
         if (nonAnimalAnchorVecs.length > 0) {
-          const photoTagHint = `${p.tags.join(' ')} ${(p.keywordsKo || []).join(' ')}`.toLowerCase();
           const hasExplicitAnimalTag =
             /강아지|반려견|멍멍이|고양이|반려묘|냥이|호랑이|동물|조류/.test(photoTagHint);
           if (!hasExplicitAnimalTag) {
@@ -1313,6 +1264,33 @@ export async function executeTextSearch(
               if (ns > nonAnimSim) nonAnimSim = ns;
             }
             if (bestS < nonAnimSim + 0.012) {
+              continue;
+            }
+          }
+        }
+        // ['웃는 사진' 실사진 대조 검증]: 무표정·옆모습·뒷모습·사물 사진이 단순 인물 유사도로 섞이는 현상 차단
+        if (isSmileQuery && nonSmileAnchorVecs.length > 0) {
+          let nonSmileSim = -1;
+          for (const sv of nonSmileAnchorVecs) {
+            const ns = cosineSimilarity(sv, p.vec);
+            if (ns > nonSmileSim) nonSmileSim = ns;
+          }
+          if (bestS < 0.675 || bestS < nonSmileSim + 0.022) {
+            continue;
+          }
+        }
+        // ['나무 사진' 실사진 대조 검증]: 바다·해변·수영장·선착장 사진이 배경 야자수 유사도로 섞이는 현상 차단
+        if (isTreeForestQuery) {
+          if (/바다|해변|바닷가|수영장|보트|요트/.test(photoTagHint)) {
+            continue;
+          }
+          if (beachWaterAnchorVecs.length > 0) {
+            let beachSim = -1;
+            for (const bv of beachWaterAnchorVecs) {
+              const bs = cosineSimilarity(bv, p.vec);
+              if (bs > beachSim) beachSim = bs;
+            }
+            if (bestS < beachSim + 0.015) {
               continue;
             }
           }
@@ -1379,36 +1357,50 @@ export async function executeTextSearch(
     ? Math.max(0.65, topVisionSim - 0.036, medVisionSim + 0.035)
     : Math.max(0.662, topVisionSim - 0.032);
 
-  const scored: {
+  const tokenVariantMap = new Map<string, string[]>();
+  const dfByToken = new Map<string, number>();
+  for (const tk of activeTokens) {
+    tokenVariantMap.set(tk, expandUnifiedSearchTokenVariants(tk));
+    dfByToken.set(tk, 0);
+  }
+
+  interface PhotoLexicalEval {
     photo: PhotoItem;
-    score: number;
+    isTrashOrVaultPhoto: boolean;
+    isStaticCapPhoto: boolean;
+    cap: string;
+    fullText: string;
+    tokenMatchKind: Map<string, 'filename' | 'primary' | 'caption'>;
+    fileHits: number;
     tagHits: number;
     totalHits: number;
     compoundHit: boolean;
-    passesVecGate: boolean;
-  }[] = [];
-
-  const tokenVariantMap = new Map<string, string[]>();
-  for (const tk of activeTokens) {
-    tokenVariantMap.set(tk, expandKoPhotoTokenVariants(tk));
+    softBonus: number;
+    domainBonus: number;
   }
 
+  const evals: PhotoLexicalEval[] = [];
+
   for (const photo of activePhotos) {
-    // 1) 일반 풍경·인물 검색 시 흔들린 사진·스크린샷·일회성 메모·서류 사진이 벡터 유사도만으로 섞이지 않도록 구분하되,
-    //    유저가 입력한 검색어(단어 일부 포함)가 해당 사진의 파일명·태그·OCR 캡션과 직접 일치(totalHits > 0 || compoundHit)할 때는 절대 누락하지 않고 100% 찾아줍니다!
     const isTrashOrVaultPhoto =
       photo.trashCategory === 'blurry' ||
       photo.trashCategory === 'screenshot' ||
       photo.trashCategory === 'memo' ||
       Boolean(photo.isVaultDocument);
 
-    const rawCap = photo.captionKo || '';
+    const rawCap = (photo.captionKo || '')
+      .replace(/^파일\s*(일부가|하단이|상단이)/, '화면 $1')
+      .replace(/^파일이\s+/, '화면이 ');
     const cap = /\(\d+x\d+\s*·\s*선명도/.test(rawCap) ? '' : rawCap.toLowerCase();
-    const capEn = (photo.captionEn || '').toLowerCase();
+    const capEn = (photo.captionEn || '')
+      .replace(/^파일\s*(일부가|하단이|상단이)/, '화면 $1')
+      .replace(/^파일이\s+/, '화면이 ')
+      .toLowerCase();
     const isStaticCapPhoto = staticCaptionedPhotoIds.has(photo.id);
     const hasStaticVisualCaption = isStaticCapPhoto && Boolean(cap);
     const folderNoiseForSearch = extractPhotoFolderNoiseTokens(photo);
     const kws = (photo.keywordsKo ?? [])
+      .map((k) => (k === '손상파일' ? '화면손상' : k))
       .filter(
         (k) =>
           k &&
@@ -1420,9 +1412,11 @@ export async function executeTextSearch(
       )
       .map((k) => k.toLowerCase());
     const ontoPrimary = (photo.ontologyPrimaryTags ?? [])
+      .map((k) => (k === '손상파일' ? '화면손상' : k))
       .filter((k) => k && !PHOTO_BOILERPLATE_TAG_RX.test(k))
       .map((k) => k.toLowerCase());
-    const ontoCaption = (photo.ontologyCaptionTags ?? []).map((k) => k.toLowerCase());
+    const ontoCaption = (photo.ontologyCaptionTags ?? [])
+      .map((k) => (k === '손상파일' ? '화면손상' : k).toLowerCase());
     const cleanTags = photo.tags
       .filter(
         (t) =>
@@ -1431,263 +1425,371 @@ export async function executeTextSearch(
       )
       .map((t) => t.toLowerCase());
 
-    const tagAndKwText = `${cleanTags.join(' ')} ${kws.join(' ')} ${ontoPrimary.join(' ')} ${photo.vaultCategoryLabel || ''}`.toLowerCase();
-    const fullText = `${tagAndKwText} ${cap} ${capEn}`.toLowerCase();
+    const rawTagAndKwText = `${cleanTags.join(' ')} ${kws.join(' ')} ${ontoPrimary.join(' ')} ${photo.vaultCategoryLabel || ''}`.toLowerCase();
+    const tagAndKwText = isTreeForestQuery
+      ? rawTagAndKwText.replace(WOODEN_MATERIAL_FALSE_TREE_RX, '목재시설')
+      : rawTagAndKwText;
+    const effectiveCapForMatch = isTreeForestQuery
+      ? cap.replace(WOODEN_MATERIAL_FALSE_TREE_RX, '목재시설')
+      : cap;
+    const fullText = `${tagAndKwText} ${effectiveCapForMatch} ${capEn}`.toLowerCase();
 
-    // 2) 시맨틱 가드레일 (정적 AI 시각 캡션이 사전 생성된 코퍼스 사진에만 적용 — 캡션 미생성 실사진은 CSLS 보정 768차원 비전 벡터로 판정)
-    if (isGroupQuery && hasStaticVisualCaption) {
-      const hasSoloWord =
-        cap.includes('1명') ||
-        cap.includes('한 명') ||
-        cap.includes('한명') ||
-        cap.includes('혼자') ||
-        cap.includes('단독') ||
-        cap.includes('독사진') ||
-        cap.includes('셀카') ||
-        cap.includes('아기 1명') ||
-        cap.includes('아이 1명');
-      const hasGroupWord =
-        tagAndKwText.includes('단체') ||
-        tagAndKwText.includes('모임') ||
-        tagAndKwText.includes('가족') ||
-        cap.includes('단체') ||
-        cap.includes('대가족') ||
-        cap.includes('식구') ||
-        cap.includes('가족') ||
-        cap.includes('부모님') ||
-        cap.includes('친구들이') ||
-        cap.includes('동료들이') ||
-        cap.includes('어린이들이') ||
-        cap.includes('남매') ||
-        (/선글라스/.test(qLower) && /(?:남녀|두\s*사람|부부|커플|일행)/.test(cap));
-      if (hasSoloWord || !hasGroupWord) {
-        continue;
+    // 2) 시맨틱 가드레일 (정적 AI 시각 캡션이 사전 생성된 코퍼스 사진에만 적용 — 캡션 미생성 실사진은 대조 보정 비전 벡터로 판정)
+    if (fieldScope === 'any') {
+      if (isGroupQuery && hasStaticVisualCaption) {
+        const hasSoloWord =
+          cap.includes('1명') ||
+          cap.includes('한 명') ||
+          cap.includes('한명') ||
+          cap.includes('혼자') ||
+          cap.includes('단독') ||
+          cap.includes('독사진') ||
+          cap.includes('셀카') ||
+          cap.includes('아기 1명') ||
+          cap.includes('아이 1명');
+        const hasGroupWord =
+          tagAndKwText.includes('단체') ||
+          tagAndKwText.includes('모임') ||
+          tagAndKwText.includes('가족') ||
+          cap.includes('단체') ||
+          cap.includes('대가족') ||
+          cap.includes('식구') ||
+          cap.includes('가족') ||
+          cap.includes('부모님') ||
+          cap.includes('친구들이') ||
+          cap.includes('동료들이') ||
+          cap.includes('어린이들이') ||
+          cap.includes('남매') ||
+          (/선글라스|썬글라스/.test(qLower) && /(?:남녀|두\s*사람|부부|커플|일행)/.test(cap));
+        if (hasSoloWord || !hasGroupWord) {
+          continue;
+        }
       }
-    }
 
-    if (isSoloQuery && hasStaticVisualCaption) {
-      const hasSoloWord =
-        tagAndKwText.includes('독사진') ||
-        tagAndKwText.includes('단독') ||
-        tagAndKwText.includes('1명') ||
-        cap.includes('1명') ||
-        cap.includes('단독');
-      if (!hasSoloWord) continue;
-    }
-
-    if (isSmileQuery && hasStaticVisualCaption) {
-      const isNegativeSmile =
-        cap.includes('웃지 않') ||
-        cap.includes('무표정') ||
-        cap.includes('진지한') ||
-        cap.includes('실루엣') ||
-        cap.includes('뒷모습');
-      const hasSmileWord =
-        tagAndKwText.includes('웃는') ||
-        tagAndKwText.includes('미소') ||
-        tagAndKwText.includes('웃음') ||
-        cap.includes('웃는') ||
-        cap.includes('웃고') ||
-        cap.includes('미소') ||
-        cap.includes('환하게') ||
-        cap.includes('해맑게') ||
-        cap.includes('즐거운 표정') ||
-        cap.includes('밝은 표정');
-      if (isNegativeSmile || !hasSmileWord) {
-        continue;
+      if (isSoloQuery && hasStaticVisualCaption) {
+        const hasSoloWord =
+          tagAndKwText.includes('독사진') ||
+          tagAndKwText.includes('단독') ||
+          tagAndKwText.includes('1명') ||
+          cap.includes('1명') ||
+          cap.includes('단독');
+        if (!hasSoloWord) continue;
       }
-    }
 
-    if (isDivingQuery && hasStaticVisualCaption) {
-      const hasVisibleDivingInCaption =
-        /잠수|수중|바닷속|씨워커|스쿠버|흰동가리|말미잘|산호|수중 헬멧|잠수 헬멧/.test(cap);
-      if (!hasVisibleDivingInCaption) continue;
-    }
+      if (isSmileQuery && hasStaticVisualCaption) {
+        const isNegativeOrObscuredSmile =
+          /웃지\s*않|무표정|진지한|실루엣|뒷모습|서로를\s*바라보|서로를\s*다정하게\s*마주보|먼\s*곳을\s*바라보|씨워커|씨워킹|수중\s*헬멧|잠수\s*헬멧/.test(
+            cap
+          );
+        const hasExplicitSmile =
+          cap.includes('웃는') ||
+          cap.includes('웃고') ||
+          cap.includes('미소') ||
+          cap.includes('웃음') ||
+          tagAndKwText.includes('웃는') ||
+          tagAndKwText.includes('웃음');
+        if (isNegativeOrObscuredSmile || !hasExplicitSmile) {
+          continue;
+        }
+      }
 
-    if (isBeachQuery && hasStaticVisualCaption) {
-      const hasVisibleSeaInCaption =
-        /바다|해변|바닷가|바닷물|파도|백사장|모래사장|수평선|해수욕장/.test(cap) &&
-        !/정자 그늘|잔디밭|나무 그늘|야자수 나무에 기대어|요트 위 테이블|기둥에 기댄|요트 난간에 기댄|수중 헬멧|잠수 헬멧|씨워커/.test(
-          cap
-        );
-      if (!hasVisibleSeaInCaption) continue;
-    }
+      if (isTreeForestQuery && hasStaticVisualCaption) {
+        const hasBeachOrSeaScene =
+          /바다|해변|바닷가|해수욕장|모래사장|백사장|선착장|수영장|풀장|썬베드|선베드|보트|요트|래시가드|수영복|비키니|오션뷰|수변/.test(
+            `${cap} ${rawTagAndKwText}`
+          );
+        const hasLivingTree =
+          /나무|소나무|은행나무|단풍나무|가로수|수목|울창한\s*숲|푸른\s*숲|자연\s*숲|숲길/.test(
+            effectiveCapForMatch
+          );
+        if (hasBeachOrSeaScene || !hasLivingTree) {
+          continue;
+        }
+      }
 
-    if (isFoodQuery && hasStaticVisualCaption) {
-      const hasVisibleFoodInCaption =
-        /피자|스테이크|샐러드|감자 요리|바비큐 요리|국밥|고기국|튀김 안주|잔과 안주가 놓여|와인병과 디저트를 앞에|와인과 안주를 앞에|차려진 요리와 음식을 즐기는 식도락|차려진 고기 요리와|차려진 인도 커리와|차려진 해물 짬뽕|국물 요리와 반찬을/.test(
-          cap
-        ) &&
-        !/불쇼|불꽃을 돌리며|공연을 바라보고|식사를 기다리며|손님들로 붐비고|음식을 담고 있다|접시를 들고 이동하고|맥주 잔이 놓인 테이블에 앉아 미소를|맥주잔을 들며 다정하게|칵테일 잔을 두고|종이컵 음료를 든|라떼아트가 그려진|과일 칵테일 음료가|와인 병의 라벨|식당 간판|휴대전화를 든 채 대화/.test(
-          cap
-        );
-      if (!hasVisibleFoodInCaption) continue;
-    }
+      if (isDivingQuery && hasStaticVisualCaption) {
+        const hasVisibleDivingInCaption =
+          /잠수|수중|바닷속|씨워커|스쿠버|흰동가리|말미잘|산호|수중 헬멧|잠수 헬멧/.test(cap);
+        if (!hasVisibleDivingInCaption) continue;
+      }
 
-    if (isHikingQuery && hasStaticVisualCaption) {
-      const hasVisibleHikingInCaption =
-        /등산|산행|국기봉|노고단|호암산|삼성산|바위 산 정상|설산 등산로/.test(cap) &&
-        !/키오스크|패스트푸드|캠핑장|텐트|스키장|슬로프|안내판|표지판|해변|바다|요트|래시가드/.test(cap);
-      if (!hasVisibleHikingInCaption) continue;
-    }
+      if (isBeachQuery && hasStaticVisualCaption) {
+        const hasVisibleSeaInCaption =
+          /바다|해변|바닷가|바닷물|파도|백사장|모래사장|수평선|해수욕장/.test(cap) &&
+          !/정자 그늘|잔디밭|나무 그늘|야자수 나무에 기대어|요트 위 테이블|기둥에 기댄|요트 난간에 기댄|수중 헬멧|잠수 헬멧|씨워커/.test(
+            cap
+          );
+        if (!hasVisibleSeaInCaption) continue;
+      }
 
-    if (isSkiQuery && hasStaticVisualCaption) {
-      const hasVisibleSkiInCaption =
-        /스키장|스노우보드|슬로프|보딩|설원/.test(cap) &&
-        !/축구경기장|축구장|그라운드|캠핑장|서핑|호수공원|식당/.test(cap);
-      if (!hasVisibleSkiInCaption) continue;
-    }
+      if (isFoodQuery && hasStaticVisualCaption) {
+        const hasVisibleFoodInCaption =
+          /피자|스테이크|샐러드|감자 요리|바비큐 요리|국밥|고기국|튀김 안주|잔과 안주가 놓여|와인병과 디저트를 앞에|와인과 안주를 앞에|차려진 요리와 음식을 즐기는 식도락|차려진 고기 요리와|차려진 인도 커리와|차려진 해물 짬뽕|국물 요리와 반찬을/.test(
+            cap
+          ) &&
+          !/불쇼|불꽃을 돌리며|공연을 바라보고|식사를 기다리며|손님들로 붐비고|음식을 담고 있다|접시를 들고 이동하고|맥주 잔이 놓인 테이블에 앉아 미소를|맥주잔을 들며 다정하게|칵테일 잔을 두고|종이컵 음료를 든|라떼아트가 그려진|과일 칵테일 음료가|와인 병의 라벨|식당 간판|휴대전화를 든 채 대화/.test(
+            cap
+          );
+        if (!hasVisibleFoodInCaption) continue;
+      }
 
-    if (isCampingQuery && hasStaticVisualCaption) {
-      const hasVisibleCampingInCaption =
-        /캠핑장|캠핑|텐트|타프|오토캠핑|불멍/.test(cap) &&
-        !/레일파크|와인동굴|안내 표지판|안내판|해변 그늘막|대나무 티피/.test(cap);
-      if (!hasVisibleCampingInCaption) continue;
-    }
+      if (isHikingQuery && hasStaticVisualCaption) {
+        const hasVisibleHikingInCaption =
+          /등산|산행|국기봉|노고단|호암산|삼성산|바위 산 정상|설산 등산로/.test(cap) &&
+          !/키오스크|패스트푸드|캠핑장|텐트|스키장|슬로프|안내판|표지판|해변|바다|요트|래시가드/.test(cap);
+        if (!hasVisibleHikingInCaption) continue;
+      }
 
-    if (isSoccerQuery && hasStaticVisualCaption) {
-      const hasVisibleSoccerInCaption =
-        /축구경기장|축구장|축구|그라운드|월드컵경기장/.test(cap) &&
-        !/엠플레이그라운드|의류 매장|쇼핑몰/.test(cap);
-      if (!hasVisibleSoccerInCaption) continue;
-    }
+      if (isSkiQuery && hasStaticVisualCaption) {
+        const hasVisibleSkiInCaption =
+          /스키장|스노우보드|슬로프|보딩|설원/.test(cap) &&
+          !/축구경기장|축구장|그라운드|캠핑장|서핑|호수공원|식당/.test(cap);
+        if (!hasVisibleSkiInCaption) continue;
+      }
 
-    if (isPoolQuery && hasStaticVisualCaption) {
-      const hasVisiblePoolInCaption =
-        /수영장|선베드|패밀리풀|인피니티풀|풀장/.test(cap);
-      if (!hasVisiblePoolInCaption) continue;
-    }
+      if (isCampingQuery && hasStaticVisualCaption) {
+        const hasVisibleCampingInCaption =
+          /캠핑장|캠핑|텐트|타프|오토캠핑|불멍/.test(cap) &&
+          !/레일파크|와인동굴|안내 표지판|안내판|해변 그늘막|대나무 티피/.test(cap);
+        if (!hasVisibleCampingInCaption) continue;
+      }
 
-    if (isDogQuery && !isCatQuery && hasStaticVisualCaption) {
-      const hasDogWord =
-        tagAndKwText.includes('강아지') ||
-        tagAndKwText.includes('반려견') ||
-        tagAndKwText.includes('멍멍이') ||
-        cap.includes('강아지');
-      if (!hasDogWord) continue;
-    }
+      if (isSoccerQuery && hasStaticVisualCaption) {
+        const hasVisibleSoccerInCaption =
+          /축구경기장|축구장|축구|그라운드|월드컵경기장/.test(cap) &&
+          !/엠플레이그라운드|의류 매장|쇼핑몰/.test(cap);
+        if (!hasVisibleSoccerInCaption) continue;
+      }
 
-    if (isCatQuery && !isDogQuery && hasStaticVisualCaption) {
-      const hasCatWord =
-        tagAndKwText.includes('고양이') ||
-        tagAndKwText.includes('반려묘') ||
-        tagAndKwText.includes('냥이') ||
-        cap.includes('고양이');
-      if (!hasCatWord) continue;
+      if (isPoolQuery && hasStaticVisualCaption) {
+        const hasVisiblePoolInCaption =
+          /수영장|선베드|썬베드|패밀리풀|인피니티풀|풀장/.test(cap);
+        if (!hasVisiblePoolInCaption) continue;
+      }
+
+      if (isDogQuery && !isCatQuery && hasStaticVisualCaption) {
+        const hasDogWord =
+          tagAndKwText.includes('강아지') ||
+          tagAndKwText.includes('반려견') ||
+          tagAndKwText.includes('멍멍이') ||
+          cap.includes('강아지');
+        if (!hasDogWord) continue;
+      }
+
+      if (isCatQuery && !isDogQuery && hasStaticVisualCaption) {
+        const hasCatWord =
+          tagAndKwText.includes('고양이') ||
+          tagAndKwText.includes('반려묘') ||
+          tagAndKwText.includes('냥이') ||
+          cap.includes('고양이');
+        if (!hasCatWord) continue;
+      }
     }
 
     // 3) 온톨로지 태그 + 실파일명(CamelCase·부분문자열 포함) + 한국어 동의어·어간(Stem) 정밀 매칭
     const rawFileBase = photo.fullPath
       ? photo.fullPath.split(/[\\/]/).pop() || photo.name
       : photo.name;
-    const photoFileStemRaw = String(rawFileBase || '').replace(/\.[^.]+$/, '');
+    const photoFileStemRaw = stripCollisionKeySuffix(String(rawFileBase || '').replace(/\.[^.]+$/, ''));
     const fileNameStems = extractKoStems(photoFileStemRaw);
-    const primarySet = new Set([...kws, ...ontoPrimary]);
+    const primarySet = new Set(
+      isTreeForestQuery
+        ? [...kws, ...ontoPrimary].filter((w) => !WOODEN_MATERIAL_FALSE_TREE_RX.test(w))
+        : [...kws, ...ontoPrimary]
+    );
     const captionSet = new Set(ontoCaption);
     const tagStems = extractKoStems(tagAndKwText);
     const fullStems = extractKoStems(fullText);
 
-    let lexicalScore = 0;
+    const tokenMatchKind = new Map<string, 'filename' | 'primary' | 'caption'>();
+    let fileHits = 0;
     let tagHits = 0;
     let totalHits = 0;
     let compoundHit = false;
 
-    if (
-      activeTokens.length >= 2 &&
-      compoundQuery.length >= 2 &&
-      (primarySet.has(compoundQuery) ||
+    if (activeTokens.length >= 2 && compoundQuery.length >= 2) {
+      if (
+        fieldScope !== 'body' &&
         matchKoTokenInStems(compoundQuery, fileNameStems, photoFileStemRaw, {
           allowFilenameSubstring: true,
-        }) ||
-        matchKoTokenInStems(compoundQuery, tagStems, tagAndKwText))
-    ) {
-      lexicalScore += 0.55;
-      compoundHit = true;
-    } else if (
-      activeTokens.length >= 2 &&
-      compoundQuery.length >= 2 &&
-      (captionSet.has(compoundQuery) || matchKoTokenInStems(compoundQuery, fullStems, fullText))
-    ) {
-      lexicalScore += 0.35;
-      compoundHit = true;
+        })
+      ) {
+        compoundHit = true;
+      } else if (
+        fieldScope !== 'filename' &&
+        (primarySet.has(compoundQuery) ||
+          matchKoTokenInStems(compoundQuery, tagStems, tagAndKwText) ||
+          captionSet.has(compoundQuery) ||
+          matchKoTokenInStems(compoundQuery, fullStems, fullText))
+      ) {
+        compoundHit = true;
+      }
     }
 
     for (const tk of activeTokens) {
       const variants = tokenVariantMap.get(tk) || [tk];
-      const hitFileName = variants.some((v) =>
-        matchKoTokenInStems(v, fileNameStems, photoFileStemRaw, {
-          allowFilenameSubstring: true,
-        })
-      );
-      const hitPrimary =
-        hitFileName ||
-        variants.some(
-          (v) => primarySet.has(v) || matchKoTokenInStems(v, tagStems, tagAndKwText)
+      const hitFileName =
+        fieldScope !== 'body' &&
+        variants.some((v) =>
+          matchKoTokenInStems(v, fileNameStems, photoFileStemRaw, {
+            allowFilenameSubstring: true,
+          })
         );
-      if (hitPrimary) {
+      if (hitFileName) {
+        tokenMatchKind.set(tk, 'filename');
+        fileHits += 1;
         tagHits += 1;
         totalHits += 1;
-        lexicalScore += hitFileName ? 0.42 : 0.36;
+        dfByToken.set(tk, (dfByToken.get(tk) || 0) + 1);
+        continue;
+      }
+      if (fieldScope === 'filename') {
+        continue;
+      }
+      const hitPrimary = variants.some(
+        (v) => primarySet.has(v) || matchKoTokenInStems(v, tagStems, tagAndKwText)
+      );
+      if (hitPrimary) {
+        tokenMatchKind.set(tk, 'primary');
+        tagHits += 1;
+        totalHits += 1;
+        dfByToken.set(tk, (dfByToken.get(tk) || 0) + 1);
       } else {
         const hitFull = variants.some(
           (v) => captionSet.has(v) || matchKoTokenInStems(v, fullStems, fullText)
         );
         if (hitFull) {
+          tokenMatchKind.set(tk, 'caption');
           totalHits += 1;
-          lexicalScore += 0.22;
+          dfByToken.set(tk, (dfByToken.get(tk) || 0) + 1);
         }
       }
     }
 
-    for (const st of softTokens) {
-      if (st.length >= 2 && fullText.includes(st)) {
-        lexicalScore += 0.06;
+    let softBonus = 0;
+    if (fieldScope !== 'filename') {
+      for (const st of softTokens) {
+        if (st.length >= 2 && fullText.includes(st)) {
+          softBonus += 0.06;
+        }
       }
     }
 
-    if (isCampingQuery && /캠핑장|오토캠핑|거실형 텐트|대형 텐트|타프/.test(cap)) {
-      lexicalScore += 0.32;
-      tagHits += 1;
+    let domainBonus = 0;
+    if (fieldScope === 'any') {
+      if (isCampingQuery && /캠핑장|오토캠핑|거실형 텐트|대형 텐트|타프/.test(cap)) {
+        domainBonus += 0.32;
+        tagHits += 1;
+      }
+      if (isSmileQuery && /환하게\s*(?:웃|미소)|활짝\s*(?:웃|미소)|해맑게\s*(?:웃|미소)|밝게\s*미소|즐거운\s*미소/.test(cap)) {
+        domainBonus += 0.28;
+      }
     }
 
-    const realVecSim = vecSimById.get(photo.id);
-    const vecThresholdForPhoto = isStaticCapPhoto ? staticAdmitThreshold : visionAdmitThreshold;
+    evals.push({
+      photo,
+      isTrashOrVaultPhoto,
+      isStaticCapPhoto,
+      cap,
+      fullText,
+      tokenMatchKind,
+      fileHits,
+      tagHits,
+      totalHits,
+      compoundHit,
+      softBonus,
+      domainBonus,
+    });
+  }
+
+  // 4) 코퍼스 동적 BM25-IDF 가중치 산출 및 시맨틱 벡터 융합 채점
+  const corpusSize = Math.max(1, activePhotos.length);
+  const idfByToken = new Map<string, number>();
+  let maxPossibleBm25 = 0;
+  for (const tk of activeTokens) {
+    const df = dfByToken.get(tk) || 0;
+    const idf = df > 0 ? computeBm25TokenIdf(corpusSize, df) : Math.log(1 + corpusSize);
+    idfByToken.set(tk, idf);
+    maxPossibleBm25 += idf * 2.4;
+  }
+  const normDenom = Math.max(1.2, maxPossibleBm25);
+
+  const scored: {
+    photo: PhotoItem;
+    score: number;
+    bm25Raw: number;
+    fileHits: number;
+    tagHits: number;
+    totalHits: number;
+    compoundHit: boolean;
+    passesVecGate: boolean;
+  }[] = [];
+
+  let topBm25Raw = 0;
+  const hasStrongSmileLexicalInCorpus =
+    isSmileQuery && evals.some((e) => e.totalHits > 0);
+
+  for (const ev of evals) {
+    let bm25Raw = 0;
+    for (const [tk, kind] of ev.tokenMatchKind.entries()) {
+      const idf = idfByToken.get(tk) || 1.0;
+      const fieldWeight = kind === 'filename' ? 2.4 : kind === 'primary' ? 1.85 : 1.15;
+      bm25Raw += idf * fieldWeight;
+    }
+    if (ev.compoundHit) {
+      bm25Raw += (maxPossibleBm25 / Math.max(1, activeTokens.length)) * 1.35;
+    }
+    if (bm25Raw > topBm25Raw) topBm25Raw = bm25Raw;
+
+    const lexicalNormalized = Math.min(
+      0.95,
+      (bm25Raw / normDenom) * 0.88 + ev.softBonus + ev.domainBonus
+    );
+
+    const realVecSim = vecSimById.get(ev.photo.id);
+    const vecThresholdForPhoto = ev.isStaticCapPhoto ? staticAdmitThreshold : visionAdmitThreshold;
     const passesVecGate =
-      (!isTrashOrVaultPhoto || isTrashOrDocQuery) &&
+      fieldScope === 'any' &&
+      (!ev.isTrashOrVaultPhoto || isTrashOrDocQuery) &&
       !isTextBoundPhotoQuery &&
+      !(hasStrongSmileLexicalInCorpus && ev.isStaticCapPhoto && ev.totalHits === 0) &&
       realVecSim !== undefined &&
       realVecSim >= vecThresholdForPhoto;
     const vecSim = realVecSim ?? 0.64;
 
-    if (totalHits > 0 || compoundHit || passesVecGate) {
+    if (ev.totalHits > 0 || ev.compoundHit || passesVecGate) {
       const vecBonus = passesVecGate ? 0.08 : 0;
-      const totalScore = +(vecSim + vecBonus + Math.min(0.95, lexicalScore)).toFixed(4);
+      const totalScore = +(vecSim + vecBonus + Math.min(0.95, lexicalNormalized)).toFixed(4);
       scored.push({
-        photo,
+        photo: ev.photo,
         score: totalScore,
-        tagHits,
-        totalHits,
-        compoundHit,
+        bm25Raw,
+        fileHits: ev.fileHits,
+        tagHits: ev.tagHits,
+        totalHits: ev.totalHits,
+        compoundHit: ev.compoundHit,
         passesVecGate,
       });
     }
   }
 
   const reqCount = activeTokens.length;
-  const isDisjunctiveOrMultiItemQuery =
-    /(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b)/i.test(
-      qLower
-    );
+  const isSemanticSiblingMultiQuery =
+    reqCount >= 2 && (hasDisjunctiveMarker || areTokensSemanticSiblings(activeTokens));
   let finalMatches: typeof scored;
 
-  if (reqCount <= 1 || isDisjunctiveOrMultiItemQuery) {
-    // 단일 개념 질의 또는 선택·열거형 질의(예: '여권이나 운전면허증 신분증 찍어둔 사진 찾아줘', '기둥 번호랑 영수증'):
-    // 나열된 대상 중 1개라도 정확히 어휘 일치한 사진과 CSLS 보정 비전 벡터 통과 실사진을 모두 누락 없이 통합 랭킹!
+  if (fieldScope === 'filename') {
+    finalMatches = hasDisjunctiveMarker
+      ? scored.filter((x) => x.fileHits >= 1)
+      : scored.filter((x) => x.fileHits >= reqCount || x.compoundHit);
+  } else if (reqCount <= 1 || isSemanticSiblingMultiQuery) {
+    // 단일 개념 질의 또는 선택·동의/형제 열거형 질의(예: '여권이나 운전면허증 신분증 찍어둔 사진 찾아줘', '칠판 화이트보드 회의'):
+    // BM25-IDF 상위 점수 순으로 정렬하되 모든 형제/선택 매칭과 대조 검증 비전 벡터 통과 실사진을 누락 없이 통합 랭킹!
     finalMatches = scored;
   } else {
-    // 다중 조건 질의(예: '바닷가 아이', '선글라스 웃는 가족'):
-    // 1개 단어만 걸린 무관한 사진(예: 아이 없는 성인 보트 사진 47장)이 쏟아지지 않도록
-    // 전 조건 어휘 충족(fullConjunction) 또는 의미 벡터 게이트를 통과한 사진만 엄격히 채택!
+    // 다중 교차 조건 질의(예: '코타키나발루 보트', '바닷가 아이', '청라 보트'):
+    // 동시 출현 사진이 있으면 전 조건 충족 사진 + 고신뢰 벡터 검증 사진만 채택하고,
+    // 직교 도메인에서 동시 출현이 0건인 경우(예: '청라 보트') 억지 OR 폴백 없이 정직하게 0건을 반환합니다.
     const fullConjunction = scored.filter(
       (x) => x.totalHits >= reqCount || x.compoundHit
     );
@@ -1704,6 +1806,11 @@ export async function executeTextSearch(
         }
       }
       finalMatches = Array.from(mergedMap.values());
+    } else if (reqCount >= 3 && topBm25Raw > 0) {
+      // 3어절 이상 긴 자연어 묘사에서 (reqCount - 1)개 핵심 조건과 상위 72% 이상 BM25-IDF 점수를 충족한 항목 구제
+      finalMatches = scored.filter(
+        (x) => x.totalHits >= reqCount - 1 && x.bm25Raw >= topBm25Raw * 0.72
+      );
     } else {
       finalMatches = [];
     }
@@ -1711,6 +1818,7 @@ export async function executeTextSearch(
 
   finalMatches.sort((a, b) => {
     if (b.totalHits !== a.totalHits) return b.totalHits - a.totalHits;
+    if (Math.abs(b.bm25Raw - a.bm25Raw) >= 0.25) return b.bm25Raw - a.bm25Raw;
     if (b.tagHits !== a.tagHits) return b.tagHits - a.tagHits;
     if (b.passesVecGate !== a.passesVecGate) return b.passesVecGate ? 1 : -1;
     return b.score - a.score;
@@ -1720,7 +1828,7 @@ export async function executeTextSearch(
   const searchMs = +(performance.now() - s0).toFixed(1);
 
   return {
-    // matchPercentage: 실제 점수(벡터 유사도 최대 1.0 + 키워드 점수 최대 0.95) 기준 환산값 (순위로 지어낸 값 아님)
+    // matchPercentage: 실제 점수(벡터 유사도 최대 1.0 + 키워드 BM25 점수 최대 0.95) 기준 환산값
     results: top.map((item) => ({
       photo: item.photo,
       score: item.score,

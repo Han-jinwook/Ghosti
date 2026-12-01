@@ -3852,15 +3852,18 @@ export async function handleAuthedWorkAndDeviceAction({
       );
       const trimmed = filtered.slice(0, CLIPBOARD_MAX_ITEMS);
       const newestStamped = stampedBatch[stampedBatch.length - 1];
-      const saved = await writeStorageJson(
-        supabaseUrl,
-        serviceKey,
-        DEVICE_BUCKET,
-        `${emailHash}/clipboard_mailbox_v1.json`,
-        { updatedAt: new Date(baseStampMs + stampedBatch.length).toISOString(), items: trimmed }
-      );
-      // WebSocket 브로드캐스트는 HTTP 응답 지연을 유발하지 않도록 백그라운드 비차단 발사
-      void broadcastSupabaseRealtimeClipPush(supabaseUrl, serviceKey, email, newestStamped);
+      // Netlify Serverless(Lambda)는 return 즉시 미완료 Promise를 동결시키므로,
+      // Storage 저장과 Supabase Realtime WebSocket 브로드캐스트를 병렬 await하여 0.3초 즉시 도착을 보장합니다.
+      const [saved] = await Promise.all([
+        writeStorageJson(
+          supabaseUrl,
+          serviceKey,
+          DEVICE_BUCKET,
+          `${emailHash}/clipboard_mailbox_v1.json`,
+          { updatedAt: new Date(baseStampMs + stampedBatch.length).toISOString(), items: trimmed }
+        ),
+        broadcastSupabaseRealtimeClipPush(supabaseUrl, serviceKey, email, newestStamped),
+      ]);
       if (!saved) {
         return {
           status: 502,
