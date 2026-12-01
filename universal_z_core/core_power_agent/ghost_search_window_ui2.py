@@ -988,23 +988,28 @@ def build_ui2_search_window(
 
     def _load_ui2_window_state() -> dict[str, Any]:
         cur_boot = _get_os_boot_epoch()
-        out = {"same_boot": False, "mode": "compact", "width": None, "height": None, "pref_large_w": 1060, "pref_large_h": 680}
+        out = {"same_boot": False, "mode": "compact", "width": None, "height": None, "pref_large_w": 900, "pref_large_h": 580}
         try:
             if _UI2_WIN_STATE_FILE.exists():
                 raw = json.loads(_UI2_WIN_STATE_FILE.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
-                    pw = int(raw.get("pref_large_w") or 1060)
-                    ph = int(raw.get("pref_large_h") or 680)
-                    out["pref_large_w"] = max(560, min(pw, 1800))
-                    out["pref_large_h"] = max(320, min(ph, 1020))
+                    pw = int(raw.get("pref_large_w") or 900)
+                    ph = int(raw.get("pref_large_h") or 580)
+                    if pw == 1060 and ph == 680:
+                        pw, ph = 900, 580
+                    out["pref_large_w"] = max(540, min(pw, 1800))
+                    out["pref_large_h"] = max(300, min(ph, 1020))
                     saved_boot = int(raw.get("boot_epoch") or 0)
                     # 같은 부팅 세션(±45초 오차 허용)일 때만 마지막 크기·모드 복원, 재부팅 후 최초 호출은 작은 놈으로 시작
                     if cur_boot > 0 and saved_boot > 0 and abs(cur_boot - saved_boot) <= 45:
                         out["same_boot"] = True
                         out["mode"] = "large" if raw.get("mode") == "large" else "compact"
                         if raw.get("width") and raw.get("height"):
-                            out["width"] = max(500, min(int(raw["width"]), 1800))
-                            out["height"] = max(240, min(int(raw["height"]), 1020))
+                            sw_v, sh_v = int(raw["width"]), int(raw["height"])
+                            if sw_v == 1060 and sh_v == 680:
+                                sw_v, sh_v = 900, 580
+                            out["width"] = max(500, min(sw_v, 1800))
+                            out["height"] = max(240, min(sh_v, 1020))
         except Exception:
             pass
         return out
@@ -1018,9 +1023,9 @@ def build_ui2_search_window(
                     prev = json.loads(_UI2_WIN_STATE_FILE.read_text(encoding="utf-8")) or {}
                 except Exception:
                     prev = {}
-            pref_w = int(prev.get("pref_large_w") or 1060)
-            pref_h = int(prev.get("pref_large_h") or 680)
-            if mode_v == "large" and w_v and h_v and w_v >= 560 and h_v >= 300:
+            pref_w = int(prev.get("pref_large_w") or 900)
+            pref_h = int(prev.get("pref_large_h") or 580)
+            if mode_v == "large" and w_v and h_v and w_v >= 540 and h_v >= 280:
                 pref_w, pref_h = int(w_v), int(h_v)
             payload = {
                 "boot_epoch": _get_os_boot_epoch(),
@@ -1785,13 +1790,28 @@ def build_ui2_search_window(
             dx = int(event.x_root) - int(_rsz_state["sx"])
             dy = int(event.y_root) - int(_rsz_state["sy"])
             wa_l, wa_t, wa_r, wa_b = work_area
-            max_w = max(560, (wa_r - wa_l) - 24)
-            max_h = max(300, (wa_b - wa_t) - 24)
-            nw = int(_rsz_state["sw"]) + (dx if "e" in edge else 0)
-            nh = int(_rsz_state["sh"]) + (dy if "s" in edge else 0)
-            nw = max(520, min(nw, max_w))
-            nh = max(240, min(nh, max_h))
-            wx, wy = int(_rsz_state["wx"]), int(_rsz_state["wy"])
+            max_w = max(540, (wa_r - wa_l) - 24)
+            max_h = max(280, (wa_b - wa_t) - 24)
+            min_w, min_h = 520, 240
+            ox, oy = int(_rsz_state["wx"]), int(_rsz_state["wy"])
+            ow, oh = int(_rsz_state["sw"]), int(_rsz_state["sh"])
+            nx, ny, nw, nh = ox, oy, ow, oh
+
+            if "e" in edge:
+                nw = max(min_w, min(ow + dx, max_w))
+            if "w" in edge:
+                right_e = ox + ow
+                cand_w = max(min_w, min(ow - dx, max_w))
+                nx = right_e - cand_w
+                nw = cand_w
+            if "s" in edge:
+                nh = max(min_h, min(oh + dy, max_h))
+            if "n" in edge:
+                bottom_e = oy + oh
+                cand_h = max(min_h, min(oh - dy, max_h))
+                ny = bottom_e - cand_h
+                nh = cand_h
+
             st_state["mode"] = "large"
             st_state["manual_stage"] = "large"
             st_state["stage"] = "large"
@@ -1799,18 +1819,18 @@ def build_ui2_search_window(
             st_state["custom_h"] = nh
             st_state["pref_large_w"] = nw
             st_state["pref_large_h"] = nh
-            st_state["user_pos"] = (wx, wy)
+            st_state["user_pos"] = (nx, ny)
             hwnd_rsz = int(_rsz_state.get("hwnd") or 0)
             if sys.platform == "win32" and hwnd_rsz:
                 try:
-                    ctypes.windll.user32.SetWindowPos(hwnd_rsz, -1, wx, wy, nw, nh, 0x0010 | 0x0040)
+                    ctypes.windll.user32.SetWindowPos(hwnd_rsz, -1, nx, ny, nw, nh, 0x0010 | 0x0040)
                 except Exception:
-                    win.geometry(f"{nw}x{nh}+{wx}+{wy}")
+                    win.geometry(f"{nw}x{nh}+{nx}+{ny}")
             else:
-                win.geometry(f"{nw}x{nh}+{wx}+{wy}")
+                win.geometry(f"{nw}x{nh}+{nx}+{ny}")
             _apply_modern_rounded_chrome(win, nw, nh, radius=16)
             if isinstance(win_rect_ref, list) and win_rect_ref:
-                win_rect_ref[0] = (wx, wy, wx + nw, wy + nh)
+                win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
         except Exception:
             pass
         return "break"
@@ -1824,26 +1844,51 @@ def build_ui2_search_window(
         is_hovered[0] = True
         if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
             ui_dragging_ref[0] = False
-        nw = int(st_state.get("custom_w") or 1060)
-        nh = int(st_state.get("custom_h") or 680)
+        nw = int(st_state.get("custom_w") or 900)
+        nh = int(st_state.get("custom_h") or 580)
         _save_ui2_window_state("large", nw, nh)
         _render_search_results(force=True)
         return "break"
 
-    # 우측/하단 보이지 않는 리사이즈 테두리(6px) + 우하단 빗금 그립 핸들(14×14px)
-    rsz_right = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
-    rsz_right.place(relx=1.0, rely=0.0, relheight=1.0, anchor="ne")
+    # 8방향 탐색기형 자유 리사이즈 핸들 (4변: n/s/w/e + 4모서리 대각선: nw/ne/sw/se)
+    rsz_top = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
     rsz_bottom = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
-    rsz_bottom.place(relx=0.0, rely=1.0, relwidth=1.0, anchor="sw")
-    rsz_grip = tk.Canvas(win, width=14, height=14, bg="#0D1424", highlightthickness=0, cursor="size_nw_se")
-    rsz_grip.create_line(4, 12, 12, 4, fill="#475569", width=1.4)
-    rsz_grip.create_line(8, 12, 12, 8, fill="#64748B", width=1.4)
-    rsz_grip.place(relx=1.0, rely=1.0, anchor="se", x=-3, y=-3)
+    rsz_left = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
+    rsz_right = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
+    rsz_nw = tk.Frame(win, bg="#0D1424", width=12, height=12, cursor="size_nw_se")
+    rsz_ne = tk.Frame(win, bg="#0D1424", width=10, height=10, cursor="size_ne_sw")
+    rsz_sw = tk.Frame(win, bg="#0D1424", width=14, height=14, cursor="size_ne_sw")
+    rsz_grip = tk.Canvas(win, width=16, height=16, bg="#0D1424", highlightthickness=0, cursor="size_nw_se")
+    rsz_grip.create_line(5, 14, 14, 5, fill="#475569", width=1.5)
+    rsz_grip.create_line(9, 14, 14, 9, fill="#64748B", width=1.5)
 
-    for _rw_w, _edge_k in ((rsz_right, "e"), (rsz_bottom, "s"), (rsz_grip, "se")):
+    _all_rsz_handles = (
+        (rsz_top, "n", {"relx": 0.0, "rely": 0.0, "relwidth": 1.0, "anchor": "nw"}),
+        (rsz_bottom, "s", {"relx": 0.0, "rely": 1.0, "relwidth": 1.0, "anchor": "sw"}),
+        (rsz_left, "w", {"relx": 0.0, "rely": 0.0, "relheight": 1.0, "anchor": "nw"}),
+        (rsz_right, "e", {"relx": 1.0, "rely": 0.0, "relheight": 1.0, "anchor": "ne"}),
+        (rsz_nw, "nw", {"relx": 0.0, "rely": 0.0, "anchor": "nw"}),
+        (rsz_ne, "ne", {"relx": 1.0, "rely": 0.0, "anchor": "ne"}),
+        (rsz_sw, "sw", {"relx": 0.0, "rely": 1.0, "anchor": "sw"}),
+        (rsz_grip, "se", {"relx": 1.0, "rely": 1.0, "anchor": "se"}),
+    )
+
+    def _set_resize_handles_visible(show_flag: bool) -> None:
+        for _w_r, _ek, _pl in _all_rsz_handles:
+            try:
+                if show_flag:
+                    _w_r.place(**_pl)
+                    _w_r.lift()
+                else:
+                    _w_r.place_forget()
+            except Exception:
+                pass
+
+    for _rw_w, _edge_k, _pl_cfg in _all_rsz_handles:
         _rw_w.bind("<ButtonPress-1>", lambda e, ek=_edge_k: _on_edge_resize_start(e, ek))
         _rw_w.bind("<B1-Motion>", _on_edge_resize_motion)
         _rw_w.bind("<ButtonRelease-1>", _on_edge_resize_end)
+    _set_resize_handles_visible(True)
 
     # [상단 헤더·필터바 드래그 자유 이동 (멀티모니터 지원 · 바깥 클릭 오닫힘 0%)]:
     # 버튼·검색 입력칸을 제외한 헤더(로고·배지·빈 공간)·필터바 빈 공간을 좌클릭 드래그해 원하는 위치로 즉시 이동합니다.
@@ -1966,8 +2011,8 @@ def build_ui2_search_window(
         st_state["manual_stage"] = "large" if is_large else None
         st_state["stage"] = "large" if is_large else "small"
         if is_large:
-            pw = int(st_state.get("pref_large_w") or 1060)
-            ph = int(st_state.get("pref_large_h") or 680)
+            pw = int(st_state.get("pref_large_w") or 900)
+            ph = int(st_state.get("pref_large_h") or 580)
             st_state["custom_w"] = pw
             st_state["custom_h"] = ph
             _save_ui2_window_state("large", pw, ph)
@@ -2164,10 +2209,7 @@ def build_ui2_search_window(
                     _hf.pack_forget()
                 except Exception:
                     pass
-            try:
-                rsz_grip.place_forget()
-            except Exception:
-                pass
+            _set_resize_handles_visible(False)
             st_state["stage"] = "small"
             st_state["custom_w"] = None
             st_state["custom_h"] = 62
@@ -2176,12 +2218,8 @@ def build_ui2_search_window(
                 _resize_for_stage(activate=True)
             return
 
-        # 검색어 입력·필터 선택·크게 보기 시 숨겨둔 영역 및 리사이즈 그립 복원
-        try:
-            rsz_grip.place(relx=1.0, rely=1.0, anchor="se", x=-3, y=-3)
-            rsz_grip.lift()
-        except Exception:
-            pass
+        # 검색어 입력·필터 선택·크게 보기 시 숨겨둔 영역 및 8방향 리사이즈 핸들 복원
+        _set_resize_handles_visible(True)
         try:
             if not fbar.winfo_manager():
                 fbar.pack(fill="x", pady=(4, 4))
