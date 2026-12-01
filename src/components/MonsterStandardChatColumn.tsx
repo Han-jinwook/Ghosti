@@ -141,7 +141,7 @@ function renderFormattedSecretaryLine(text: string): React.ReactNode {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-teal-400/15 border border-teal-400/30 text-teal-200 font-semibold text-[12px]"
+          className="px-1.5 py-0.5 rounded bg-teal-400/15 border border-teal-400/30 text-teal-200 font-semibold text-[11px]"
         >
           {part.slice(1, -1)}
         </code>
@@ -2303,7 +2303,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       style={{
         background: 'linear-gradient(165deg, #0b1324 0%, #0f1b33 48%, #0a1426 100%)',
       }}
-      className="relative flex flex-col h-[545px] min-h-[500px] sm:h-[calc(100dvh-104px)] sm:min-h-[700px] rounded-2xl border border-teal-400/25 shadow-[0_18px_48px_-14px_rgba(15,23,42,0.55)] overflow-hidden text-slate-100"
+      className="relative flex flex-col h-[545px] min-h-[500px] sm:h-[calc(100dvh-92px)] sm:min-h-[700px] rounded-2xl border border-teal-400/25 shadow-[0_18px_48px_-14px_rgba(15,23,42,0.55)] overflow-hidden text-slate-100"
     >
       {/* 밤하늘 네온 오로라 & 반딧불 포인트 장식 */}
       <div
@@ -2631,7 +2631,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               </div>
 
               <div
-                className={`max-w-[95%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere] overflow-hidden ${
+                className={`max-w-[95%] rounded-2xl px-3.5 py-2.5 text-[12px] leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere] overflow-hidden ${
                   isUser
                     ? 'bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 rounded-tr-sm font-semibold shadow-md'
                     : 'bg-white/[0.08] backdrop-blur-md border border-teal-400/20 text-slate-100 rounded-tl-sm shadow-lg'
@@ -2762,7 +2762,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                             );
                             void handleSend(casualSug, 'text');
                           }}
-                          className="px-3 py-1.5 rounded-full bg-teal-400/15 hover:bg-teal-400/25 border border-teal-400/30 text-[12px] font-semibold text-teal-100 transition cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                          className="px-3 py-1.5 rounded-full bg-teal-400/15 hover:bg-teal-400/25 border border-teal-400/30 text-[11.5px] font-semibold text-teal-100 transition cursor-pointer text-left break-words [overflow-wrap:anywhere]"
                         >
                           {casualSug}
                         </button>
@@ -2970,7 +2970,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               }}
               placeholder={isMicListening ? '듣고 있습니다...' : currentRollingPlaceholder}
               style={{ height: 38, minHeight: 38, maxHeight: 38 }}
-              className="flex-1 min-w-0 h-[38px] min-h-[38px] max-h-[38px] px-3 py-0 m-0 box-border appearance-none rounded-xl bg-white/[0.08] border border-teal-400/30 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[13px] leading-[36px] text-white placeholder:text-slate-400 transition-colors"
+              className="flex-1 min-w-0 h-[38px] min-h-[38px] max-h-[38px] px-3 py-0 m-0 box-border appearance-none rounded-xl bg-white/[0.08] border border-teal-400/30 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-[36px] text-white placeholder:text-slate-400 transition-colors"
             />
           ) : (
             <textarea
@@ -2987,7 +2987,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 }
               }}
               placeholder={`예) ${currentRollingPlaceholder}`}
-              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/[0.08] border border-teal-400/30 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[13px] leading-snug text-white placeholder:text-slate-400 resize-none transition-colors shadow-[0_6px_20px_-8px_rgba(45,212,191,0.22)]"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white/[0.08] border border-teal-400/30 focus:border-teal-300 focus:ring-2 focus:ring-teal-400/35 focus:outline-none text-[12px] leading-snug text-white placeholder:text-slate-400 resize-none transition-colors shadow-[0_6px_20px_-8px_rgba(45,212,191,0.22)]"
             />
           )}
           {isMobileOrStore && (

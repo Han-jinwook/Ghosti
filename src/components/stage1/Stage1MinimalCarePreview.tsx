@@ -591,7 +591,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
       className={
         layout === 'mobile'
           ? 'w-full flex flex-col gap-3.5'
-          : 'w-full max-w-[1640px] mx-auto px-4 sm:px-6 md:px-8 py-6 flex flex-col gap-5 pb-20'
+          : 'w-full px-4 sm:px-[18px] pt-[18px] pb-16 flex flex-col gap-4'
       }
     >
       {pendingReturnShareRoom && (
@@ -618,11 +618,11 @@ export const Stage1MinimalCarePreview: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_410px] gap-4 items-start">
         {/* 좌측(중앙 본문): 4대 서브메뉴 워크스페이스 (우측 비서 채팅창 대화 주제와 실시간 연동) */}
         <GhostSecretaryFirstGuard
           context="secretary_left"
-          className="xl:col-span-7 2xl:col-span-8 flex flex-col gap-4 min-w-0"
+          className="flex flex-col gap-4 min-w-0"
         >
           <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
@@ -2061,7 +2061,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
         </GhostSecretaryFirstGuard>
 
         {/* 우측: 귀신비서 대화창 */}
-        <div className="order-first xl:order-none xl:col-span-5 2xl:col-span-4 xl:sticky xl:top-20">
+        <div className="order-first xl:order-none xl:sticky xl:top-[74px]">
           <MonsterStandardChatColumn
             sourceTab="trash"
             externalQueryTrigger={externalQueryTrigger}

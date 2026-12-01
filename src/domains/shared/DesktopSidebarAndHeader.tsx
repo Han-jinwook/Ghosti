@@ -829,23 +829,6 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto" aria-label="상단 도구 영역">
               <ZCoreManualUpdateHeaderButton />
 
-              {activeLoungeType === 'personal' && desktopTab === 'trash' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.dispatchEvent(
-                      new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '최근 [복원 기록] 보여줘' },
-                      })
-                    );
-                  }}
-                  title="최근 정리·수리 복원 기록 보기"
-                  className="px-2.5 py-1 rounded-md text-[12px] font-medium text-slate-600 hover:text-slate-900 hover:bg-black/5 whitespace-nowrap transition-colors cursor-pointer shrink-0"
-                >
-                  복원 기록
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={() => {
