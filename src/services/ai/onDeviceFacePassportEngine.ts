@@ -63,20 +63,20 @@ const MAX_SCAN_PHOTOS = 260;
 const MAX_CUTS_PER_TIMELINE_BUCKET = 5;
 /** 1~2장 등장 인물 보조 클러스터 상한 — 타 기기(PC↔모바일) 여권 벡터 매칭 시 소수 등장 사진도 빠짐없이 포착하도록 충분히 보존 */
 const MAX_SUB_THRESHOLD_FALLBACK_CLUSTERS = 64;
-/** OpenCV SFace 공식 5점 정렬(ArcFace 112x112) 기준 초기 고순도 시드 결합 임계치 (혈연 가족 간 혼입 차단) */
-const SIMILARITY_THRESHOLD = 0.45;
+/** OpenCV SFace 공식 5점 정렬(ArcFace 112x112) 기준 초기 시드 결합 임계치 (공식 기준 0.363 대비 안전 마진 확보) */
+const SIMILARITY_THRESHOLD = 0.40;
 /** 동일인 다각도·연도별 서브클러스터 1차 순수 벡터 재병합 임계치 */
-const MERGE_CENTROID_THRESHOLD = 0.46;
-const MERGE_TOP3_PAIR_THRESHOLD = 0.48;
+const MERGE_CENTROID_THRESHOLD = 0.40;
+const MERGE_TOP3_PAIR_THRESHOLD = 0.42;
 /**
  * [특허 제3호 — 시공간 연속성(동일 촬영일) + 동반 등장 가족(Companion) 맥락 족쇄]
  * 선글라스·챙모자·역광으로 눈이 가려진 서브 묶음에 한해서만(맨얼굴 혈연 가족끼리의 오병합 원천 차단!),
  * ① 두 묶음이 같은 사진에 동시 등장한 적이 없고(Cannot-Link 통과),
  * ② 같은 날 촬영되었거나 동일한 제3의 가족과 나란히 커플·단체 컷에 동반 등장한 맥락이 입증되고,
- * ③ 중심 유사도(>= 0.40) 및 상위 3쌍 평균 유사도(>= 0.44)까지 충족할 때만 동일 인물('선글라스·역광' 슬롯)로 결합합니다.
+ * ③ 중심 유사도(>= 0.36) 및 상위 3쌍 평균 유사도(>= 0.39)까지 충족할 때만 동일 인물('선글라스·역광' 슬롯)로 결합합니다.
  */
-const CONTEXT_LOCK_CENTROID_THRESHOLD = 0.40;
-const CONTEXT_LOCK_SUNGLASSES_TOP3_THRESHOLD = 0.44;
+const CONTEXT_LOCK_CENTROID_THRESHOLD = 0.36;
+const CONTEXT_LOCK_SUNGLASSES_TOP3_THRESHOLD = 0.39;
 /** 얼굴 인식키 사진 정체성 변별 및 4~10인 가족 단체사진(280px 썸네일 내 자녀·어르신 얼굴 19~25px) 동시 포착 최소 기준 — 18px 이하 원경 노이즈 차단 */
 const MIN_PASSPORT_FACE_PX = 19;
 const MIN_PASSPORT_EYE_SPAN_PX = 5.8;

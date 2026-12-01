@@ -729,7 +729,7 @@ export function familyCandidates(st = loadPassportRegState()): FaceMemberCluster
       if (hasOverlap) continue;
 
       const cSim = cosineSim128(cur.seedVecPreview, sub.seedVecPreview);
-      if (cSim >= 0.47) {
+      if (cSim >= 0.40) {
         absorbedIds.add(sub.clusterId);
         const combinedFiles = Array.from(new Set([...(cur.matchedPhotoFiles || []), ...(sub.matchedPhotoFiles || [])]));
         const seenCutPhotos = new Set((cur.yearlyBestCuts || []).map((yc) => yc.representativePhoto).filter(Boolean));
@@ -1216,8 +1216,48 @@ export async function syncCloudPassportsAndReconcileStore(options?: {
 }
 
 /**
+ * [동일 인물 다른 사진 누락 방지 + 타 가족 오혼입 0% 배타 흡수 SSOT]:
+ * OpenCV SFace 128D 공식 동일인 기준(0.363)을 반영해 0.38 이상이면서,
+ * ① Cannot-Link(같은 사진에 동시 등장한 적 없음)를 통과하고,
+ * ② 다른 등록 인물들과의 최고 유사도보다 최소 +0.04 이상 명확히 가까울 때만 해당 인물의 사진으로 흡수합니다.
+ */
+function matchesExclusiveRegisteredPerson(
+  targetClusterId: string,
+  targetVec: number[] | undefined,
+  targetPhotoFiles: string[] | undefined,
+  candidate: FaceMemberCluster,
+  allRegisteredClusters: FaceMemberCluster[],
+  minSim = 0.38,
+  minMargin = 0.04
+): boolean {
+  if (!Array.isArray(targetVec) || targetVec.length !== 128) return false;
+  if (!Array.isArray(candidate.seedVecPreview) || candidate.seedVecPreview.length !== 128) return false;
+  const sim = cosineSim128(targetVec, candidate.seedVecPreview);
+  if (sim < minSim) return false;
+
+  // 1) Cannot-Link: 같은 사진 파일에 동시 등장한 얼굴은 절대 같은 인물로 합치지 않음
+  if (targetPhotoFiles && targetPhotoFiles.length > 0 && candidate.matchedPhotoFiles?.length) {
+    const targetSet = new Set(targetPhotoFiles);
+    if (candidate.matchedPhotoFiles.some((f) => targetSet.has(f))) {
+      return false;
+    }
+  }
+
+  // 2) Nearest-Registered-Passport Margin: 다른 등록 인물보다 최소 +0.04 이상 명확히 가까울 때만 귀속
+  for (const other of allRegisteredClusters) {
+    if (!other || other.clusterId === targetClusterId) continue;
+    if (!Array.isArray(other.seedVecPreview) || other.seedVecPreview.length !== 128) continue;
+    const otherSim = cosineSim128(other.seedVecPreview, candidate.seedVecPreview);
+    if (otherSim > sim - minMargin) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * 백그라운드 전체 사진 스캔이 뒤늦게 완료되었을 때, 스캔 도중 유저가 수동 1장 업로드 등으로 먼저 등록한
- * 본인·가족 얼굴 인식키가 덮어써져 유실되지 않도록 보존하고, 새로 스캔된 동일 얼굴 클러스터(>= 0.48)의 사진들을 자동 흡수합니다.
+ * 본인·가족 얼굴 인식키가 덮어써져 유실되지 않도록 보존하고, 새로 스캔된 동일 얼굴 클러스터(>= 0.38 + 배타 마진)의 사진들을 자동 흡수합니다.
  */
 export function reconcileLiveRegisteredClustersWithScan(
   scannedClusters: FaceMemberCluster[],
@@ -1246,7 +1286,15 @@ export function reconcileLiveRegisteredClustersWithScan(
       if (sc.registeredName && sc.registeredName.trim() && sc.registeredName.trim() !== (regC.registeredName || '').trim()) {
         return false;
       }
-      return cosineSim128(regC.seedVecPreview, sc.seedVecPreview) >= 0.48;
+      return matchesExclusiveRegisteredPerson(
+        regC.clusterId,
+        regC.seedVecPreview,
+        regC.matchedPhotoFiles,
+        sc,
+        liveRegistered,
+        0.38,
+        0.04
+      );
     });
 
     const extraFiles = matchingUnregistered.flatMap((mc) => mc.matchedPhotoFiles || []);
@@ -1450,11 +1498,22 @@ export async function registerManualSelfPassportPhotoFile(
       return { ok: false, matchedHiddenPhotoCount: 0, message: limitErrFam };
     }
 
-    // 동일 인물 클러스터(>= 0.48, 타 등록 인물 제외)의 사진 파일들은 모두 연결하여 귀신검색창에서 즉시 검색되게 하고, 인식키 슬롯에는 유저가 선택한 독사진 1장만 추가!
+    // 동일 인물 클러스터(>= 0.38 + Cannot-Link + 타 등록 인물 배타 마진)의 사진 파일들은 모두 연결하여 귀신검색창에서 즉시 검색되게 하고, 인식키 슬롯에는 유저가 선택한 독사진 1장만 추가!
+    const allRegisteredForFamily = allClusters.filter(
+      (c) => Boolean(c.registeredName?.trim()) && c.clusterId !== existingFamilyByName?.clusterId
+    );
     const matchedSubClusters = allClusters.filter((c) => {
       if (existingFamilyByName && c.clusterId === existingFamilyByName.clusterId) return true;
       if (c.registeredName && c.registeredName.trim()) return false;
-      return cosineSim128(extracted.embedding128, c.seedVecPreview) >= 0.48;
+      return matchesExclusiveRegisteredPerson(
+        existingFamilyByName?.clusterId || '__new_family__',
+        extracted.embedding128,
+        existingFamilyByName?.matchedPhotoFiles,
+        c,
+        allRegisteredForFamily,
+        0.38,
+        0.04
+      );
     });
     const representativePhotoKey =
       matchedLocalByName?.name ||
@@ -1636,12 +1695,23 @@ export async function registerManualSelfPassportPhotoFile(
     return { ok: false, matchedHiddenPhotoCount: 0, message: limitErrSelf };
   }
 
-  // 3) 업로드한 내 얼굴 128D 벡터와 일치(>= 0.48)하는 미등록 동일 인물 사진 파일들을 모두 연결하되,
+  // 3) 업로드한 내 얼굴 128D 벡터와 일치(>= 0.38 + Cannot-Link + 타 등록 인물 배타 마진)하는 미등록 동일 인물 사진 파일들을 모두 연결하되,
   //    슬롯(absorbedCuts)에는 다른 클러스터의 컷들을 한꺼번에 쏟아붓지 않고 유저가 직접 고른 독사진 1장만 정확히 추가!
+  const allRegisteredForSelf = allClusters.filter(
+    (c) => Boolean(c.registeredName?.trim()) && c.clusterId !== existingSelf?.clusterId
+  );
   const matchedSubClusters = allClusters.filter((c) => {
     if (existingSelf && c.clusterId === existingSelf.clusterId) return true;
     if (c.registeredName && c.registeredName.trim()) return false;
-    return cosineSim128(extracted.embedding128, c.seedVecPreview) >= 0.48;
+    return matchesExclusiveRegisteredPerson(
+      existingSelf?.clusterId || '__new_self__',
+      extracted.embedding128,
+      existingSelf?.matchedPhotoFiles,
+      c,
+      allRegisteredForSelf,
+      0.38,
+      0.04
+    );
   });
 
   const representativePhotoKey =

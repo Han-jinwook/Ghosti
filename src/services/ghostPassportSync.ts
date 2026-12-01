@@ -152,8 +152,8 @@ function saveCachedCloudPassportRows(
 }
 
 /**
- * 다른 기기(PC ↔ 모바일)에서 동기화된 128차원 여권 벡터를 현재 기기의 얼굴 묶음(faceClusters)과 코사인 대조(>= 0.45)하여
- * 아직 이름이 비어 있는 동일 인물 클러스터에 실명(및 본인 별명)을 무질문 자동 매칭합니다 (기획서 §8-3-4 완결).
+ * 다른 기기(PC ↔ 모바일)에서 동기화된 128차원 여권 벡터를 현재 기기의 얼굴 묶음(faceClusters)과 코사인 대조(>= 0.38 + Cannot-Link + 타 인물 배타 마진)하여
+ * 아직 이름이 비어 있는 동일 인물 클러스터에 실명(및 본인 별명)을 자동 매칭하고, 같은 인물의 분할된 서브 클러스터 사진들도 모두 흡수합니다.
  */
 export function reconcileCloudPassportsWithFaceClusters(
   clusters: FaceMemberCluster[]
@@ -162,6 +162,21 @@ export function reconcileCloudPassportsWithFaceClusters(
   if (cloudRows.length === 0 || clusters.length === 0) {
     return { clusters, newlyMatchedNames: [] };
   }
+
+  const cosSim128Local = (a: number[], b: number[]): number => {
+    let dotVal = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let d = 0; d < 128; d++) {
+      const va = a[d] || 0;
+      const vb = b[d] || 0;
+      dotVal += va * vb;
+      normA += va * va;
+      normB += vb * vb;
+    }
+    const denom = Math.sqrt(normA) * Math.sqrt(normB);
+    return denom > 1e-6 ? dotVal / denom : dotVal;
+  };
 
   const assignedClusterIds = new Set<string>(
     clusters.filter((c) => Boolean(c.registeredName?.trim())).map((c) => c.clusterId)
@@ -173,6 +188,7 @@ export function reconcileCloudPassportsWithFaceClusters(
       .filter(Boolean)
   );
   const updates = new Map<string, { realName: string; isSelf: boolean; nickname: string | null }>();
+  const primaryClusterIdByRowName = new Map<string, string>();
   let matchedSelfClusterId: string | undefined;
   const newlyMatchedNames: string[] = [];
 
@@ -185,6 +201,7 @@ export function reconcileCloudPassportsWithFaceClusters(
         return cNames.includes(row.realName) || (Boolean(row.isSelf && row.nickname) && cNames.includes(row.nickname!));
       });
       if (already) {
+        primaryClusterIdByRowName.set(row.realName, already.clusterId);
         if (row.isSelf) matchedSelfClusterId = already.clusterId;
         if (row.isSelf && (already.registeredName || '').trim() !== row.realName) {
           updates.set(already.clusterId, {
@@ -199,23 +216,12 @@ export function reconcileCloudPassportsWithFaceClusters(
     }
     const targetVec = row.vector128d!;
     let bestCluster: FaceMemberCluster | null = null;
-    let bestSim = 0.45;
+    let bestSim = 0.38;
     for (const c of clusters) {
       if (c.excludedAsPasserby || assignedClusterIds.has(c.clusterId)) continue;
       if (!Array.isArray(c.seedVecPreview) || c.seedVecPreview.length !== 128) continue;
-      let dotVal = 0;
-      let normA = 0;
-      let normB = 0;
-      for (let d = 0; d < 128; d++) {
-        const va = targetVec[d] || 0;
-        const vb = c.seedVecPreview[d] || 0;
-        dotVal += va * vb;
-        normA += va * va;
-        normB += vb * vb;
-      }
-      const denom = Math.sqrt(normA) * Math.sqrt(normB);
-      const cosSim = denom > 1e-6 ? dotVal / denom : dotVal;
-      if (cosSim > bestSim) {
+      const cosSim = cosSim128Local(targetVec, c.seedVecPreview);
+      if (cosSim >= bestSim) {
         bestSim = cosSim;
         bestCluster = c;
       }
@@ -223,6 +229,7 @@ export function reconcileCloudPassportsWithFaceClusters(
     if (bestCluster) {
       assignedClusterIds.add(bestCluster.clusterId);
       existingNames.add(row.realName);
+      primaryClusterIdByRowName.set(row.realName, bestCluster.clusterId);
       updates.set(bestCluster.clusterId, {
         realName: row.realName,
         isSelf: row.isSelf,
@@ -233,30 +240,94 @@ export function reconcileCloudPassportsWithFaceClusters(
     }
   }
 
-  if (updates.size === 0) {
+  // [2단계 — 동일 인물의 분할된 미등록 서브 클러스터 사진 전수 흡수 (타 인물 오혼입 0% 마진 + Cannot-Link)]:
+  const extraFilesByPrimaryId = new Map<string, Set<string>>();
+  const absorbedSubClusterIds = new Set<string>();
+  const primaryClustersById = new Map<string, FaceMemberCluster>();
+  for (const c of clusters) {
+    primaryClustersById.set(c.clusterId, c);
+  }
+
+  for (const c of clusters) {
+    if (c.excludedAsPasserby || assignedClusterIds.has(c.clusterId)) continue;
+    if (!Array.isArray(c.seedVecPreview) || c.seedVecPreview.length !== 128) continue;
+
+    let bestRow: (typeof cloudRows)[number] | null = null;
+    let bestSim = 0;
+    let secondSim = 0;
+    for (const row of cloudRows) {
+      const pId = primaryClusterIdByRowName.get(row.realName);
+      if (!pId || pId === c.clusterId) continue;
+      const sim = cosSim128Local(row.vector128d!, c.seedVecPreview);
+      if (sim > bestSim) {
+        secondSim = bestSim;
+        bestSim = sim;
+        bestRow = row;
+      } else if (sim > secondSim) {
+        secondSim = sim;
+      }
+    }
+    if (!bestRow || bestSim < 0.38) continue;
+    if (cloudRows.length > 1 && bestSim - secondSim < 0.04) continue;
+
+    const targetPrimaryId = primaryClusterIdByRowName.get(bestRow.realName);
+    if (!targetPrimaryId) continue;
+    const targetPrimary = primaryClustersById.get(targetPrimaryId);
+    if (targetPrimary && targetPrimary.matchedPhotoFiles?.length && c.matchedPhotoFiles?.length) {
+      const pSet = new Set(targetPrimary.matchedPhotoFiles);
+      if (c.matchedPhotoFiles.some((f) => pSet.has(f))) continue;
+    }
+
+    if (!extraFilesByPrimaryId.has(targetPrimaryId)) {
+      extraFilesByPrimaryId.set(targetPrimaryId, new Set<string>());
+    }
+    const bucket = extraFilesByPrimaryId.get(targetPrimaryId)!;
+    for (const f of c.matchedPhotoFiles || []) {
+      bucket.add(f);
+    }
+    absorbedSubClusterIds.add(c.clusterId);
+  }
+
+  if (updates.size === 0 && absorbedSubClusterIds.size === 0) {
     return { clusters, matchedSelfClusterId, newlyMatchedNames: [] };
   }
 
-  const nextClusters = clusters.map((c) => {
-    const u = updates.get(c.clusterId);
-    if (!u) return c;
-    const nextRoomPersonas = {
-      ...(c.roomPersonas || {}),
-      우리집: u.realName,
-      personal: u.isSelf && u.nickname ? u.nickname : u.realName,
-    };
-    saveCustomFaceRegistration(c.clusterId, {
-      registeredName: u.realName,
-      relationshipTag: '',
-      roomPersonas: nextRoomPersonas,
-      excludedAsPasserby: false,
+  const nextClusters = clusters
+    .filter((c) => !absorbedSubClusterIds.has(c.clusterId))
+    .map((c) => {
+      const u = updates.get(c.clusterId);
+      const extraSet = extraFilesByPrimaryId.get(c.clusterId);
+      let nextItem = c;
+      if (u) {
+        const nextRoomPersonas = {
+          ...(c.roomPersonas || {}),
+          우리집: u.realName,
+          personal: u.isSelf && u.nickname ? u.nickname : u.realName,
+        };
+        saveCustomFaceRegistration(c.clusterId, {
+          registeredName: u.realName,
+          relationshipTag: '',
+          roomPersonas: nextRoomPersonas,
+          excludedAsPasserby: false,
+        });
+        nextItem = {
+          ...nextItem,
+          registeredName: u.realName,
+          roomPersonas: nextRoomPersonas,
+        };
+      }
+      if (extraSet && extraSet.size > 0) {
+        const mergedFiles = Array.from(
+          new Set([...(nextItem.matchedPhotoFiles || []), ...Array.from(extraSet)])
+        );
+        nextItem = {
+          ...nextItem,
+          matchedPhotoFiles: mergedFiles,
+          matchedPhotoCount: Math.max(1, mergedFiles.length),
+        };
+      }
+      return nextItem;
     });
-    return {
-      ...c,
-      registeredName: u.realName,
-      roomPersonas: nextRoomPersonas,
-    };
-  });
 
   return { clusters: nextClusters, matchedSelfClusterId, newlyMatchedNames };
 }
