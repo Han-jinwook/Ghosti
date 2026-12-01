@@ -953,11 +953,18 @@ export async function handleDaemonWorkTunnelRefreshAction({
   const hostEmail = String(body?.hostEmail || '').trim().toLowerCase();
   const accessKey = String(body?.accessKey || '').trim();
   const rawUrl = String(body?.tunnelUrl || '').trim().replace(/\/+$/, '');
+  const extraTombstones =
+    body?.deletedTombstones && typeof body.deletedTombstones === 'object'
+      ? body.deletedTombstones
+      : null;
+  const hasExtraTombstones = Boolean(extraTombstones && Object.keys(extraTombstones).length > 0);
+  const syncSignalKind = String(body?.syncSignalKind || '').trim().slice(0, 40);
   if (
     !roomId ||
     !hostEmail ||
     accessKey.length < 24 ||
-    !ALLOWED_WORK_TUNNEL_URL_RE.test(rawUrl)
+    (rawUrl && !ALLOWED_WORK_TUNNEL_URL_RE.test(rawUrl)) ||
+    (!rawUrl && !hasExtraTombstones && !syncSignalKind)
   ) {
     return { status: 400, body: { ok: false, reason: 'INVALID_DAEMON_TUNNEL_REFRESH_PARAMS' } };
   }
@@ -997,10 +1004,15 @@ export async function handleDaemonWorkTunnelRefreshAction({
     return { status: 403, body: { ok: false, reason: 'HOST_ACCESS_KEY_MISMATCH' } };
   }
 
-  const tunnelRotated = state.hostTunnelUrl !== rawUrl;
-  state.hostTunnelUrl = rawUrl;
+  const tunnelRotated = Boolean(rawUrl) && state.hostTunnelUrl !== rawUrl;
+  if (rawUrl) {
+    state.hostTunnelUrl = rawUrl;
+  }
   state.hostUpdatedAt = new Date().toISOString();
   state.pendingUploads = [];
+  if (hasExtraTombstones) {
+    state.deletedTombstones = mergeWorkTombstones(state.deletedTombstones, extraTombstones);
+  }
   if (body?.masterServerName) {
     state.masterServerName = String(body.masterServerName).trim().slice(0, 48);
   }
@@ -1023,6 +1035,20 @@ export async function handleDaemonWorkTunnelRefreshAction({
         updatedAt: state.hostUpdatedAt,
         masterServerName: state.masterServerName,
         backupServers: state.backupServers,
+      }
+    );
+  }
+  if (syncSignalKind || hasExtraTombstones) {
+    void broadcastSupabaseRealtimeWorkRoomEvent(
+      supabaseUrl,
+      serviceKey,
+      roomId,
+      'WORK_ROOM_SYNC_SIGNAL',
+      {
+        roomId,
+        reason: syncSignalKind || 'file_deleted',
+        relPath: hasExtraTombstones ? Object.keys(extraTombstones)[0] || '' : '',
+        at: state.hostUpdatedAt,
       }
     );
   }

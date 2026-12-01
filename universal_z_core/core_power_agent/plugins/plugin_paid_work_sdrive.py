@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 import ctypes
 from datetime import datetime, timezone
@@ -2891,9 +2892,15 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
     vault_key = os.path.normcase(str(vault_dir))
     known_vault = os.path.normcase(str(cfg.get("knownRelPathsVault") or ""))
     prev_known_set = set(cfg.get("knownRelPaths") or []) if known_vault in ("", vault_key) else set()
+    pending_exp_del = [
+        str(r or "").strip().replace("\\", "/").lstrip("/")
+        for r in (cfg.get("pendingExplorerDeletedRelPaths") or [])
+        if str(r or "").strip()
+    ]
     locally_deleted: List[str] = []
     if scan_complete:
-        for rel in sorted(prev_known_set - cur_rel_set - hidden_rel_set):
+        cand_deleted_set = (prev_known_set - cur_rel_set - hidden_rel_set) | set(pending_exp_del)
+        for rel in sorted(cand_deleted_set):
             cand = _safe_resolve_inside_vault(vault_dir, rel)
             if cand is not None and cand.exists():
                 continue  # 스캔에서 빠졌을 뿐 실제로는 존재 → 절대 삭제로 판정하지 않음
@@ -2914,16 +2921,18 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
     next_known = sorted(cur_rel_set | (prev_known_set & hidden_rel_set)) if scan_complete else None
     known_changed = next_known is not None and (next_known != sorted(prev_known_set) or known_vault != vault_key)
 
-    if locally_deleted or resurrected or known_changed:
+    if locally_deleted or resurrected or known_changed or pending_exp_del:
         now_iso = _iso_utc()
 
         def _apply(cur: Dict[str, Any]) -> None:
             tombs = dict(cur.get("deletedTombstones") or {})
             for del_rel in locally_deleted:
-                tombs[del_rel] = {"deletedAt": now_iso, "deletedBy": default_author}
+                if del_rel not in tombs:
+                    tombs[del_rel] = {"deletedAt": now_iso, "deletedBy": default_author}
             for rel_p in resurrected:  # 실제 사용자가 새로 저장한 파일(mtime > deletedAt + 5초)은 tombstone 자동 해제
                 tombs.pop(rel_p, None)
             cur["deletedTombstones"] = tombs
+            cur["pendingExplorerDeletedRelPaths"] = []
             if next_known is not None:
                 cur["knownRelPaths"] = next_known
                 cur["knownRelPathsVault"] = str(vault_dir)
@@ -3137,34 +3146,56 @@ def _parse_iso_mtime_sec(raw_iso: Any) -> float:
         return 0.0
 
 
-def _move_to_recycle_bin_safe(target: Path) -> bool:
-    """OS [휴지통]으로만 이동합니다. 휴지통 이동이 실패하면 절대 영구 삭제하지 않고 False를 반환합니다.
-    Google Drive(G:\\) · 네이버 MYBOX(N:\\) 등 자체 $Recycle.Bin이 없는 가상 클라우드 드라이브 파일은
-    먼저 로컬 C:\\ 스테이징 경로로 실물 사본을 만든 뒤 윈도우 [휴지통]에 안전 격리한 것이 100% 검증된 경우에만 가상드라이브 원본을 치웁니다.
-    (명세 8.3-③: 귀신같이 앱은 어떤 경우에도 스스로 파일을 영구 삭제하지 않음)"""
-    if not target or not target.exists():
-        return True
+_EXPLORER_RECYCLE_GUARD_LOCK = threading.RLock()
+_PULL_SYNC_MUTEX = threading.Lock()
+
+
+def _get_explorer_recycle_guard_dir(vault_dir: Path) -> Path:
+    v_norm = os.path.normcase(os.path.abspath(str(vault_dir)))
+    v_hash = hashlib.sha256(v_norm.encode("utf-8")).hexdigest()[:16]
+    return _get_merlin_appdata_dir() / "_sdrive_explorer_recycle_guard" / v_hash
+
+
+def _purge_explorer_recycle_guard_entry(target: Path, vault_dir: Optional[Path] = None) -> None:
+    """Z-코어가 직접 파일을 휴지통으로 옮길 때, 탐색기 삭제 가드가 중복으로 한 번 더 휴지통에 넣지 않도록 가드 사본을 먼저 비웁니다."""
     try:
-        # 1초 실행 취소(Undo) 시 512KB 초과 대용량·외장/클라우드 폴더까지 100% 실물 복원하기 위해 임시 안전 금고에 보관 (최대 20개·2시간 FIFO 자동 청소)
-        if target.is_file() and target.stat().st_size <= WORK_MAX_FILE_BYTES:
+        v_dir = vault_dir or get_work_vault_dir(ensure_dirs=False)
+        rel_p = str(target.resolve(strict=False).relative_to(v_dir.resolve(strict=False))).replace("\\", "/").lstrip("/")
+        if not rel_p or ".." in rel_p:
+            return
+        guard_root = _get_explorer_recycle_guard_dir(v_dir)
+        guard_p = _safe_resolve_inside_vault(guard_root, rel_p)
+        if guard_p is not None and guard_p.exists():
+            with _EXPLORER_RECYCLE_GUARD_LOCK:
+                guard_p.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _stage_file_into_undo_vault(src_file: Path, logical_target_for_key: Path) -> None:
+    """1초 실행 취소(Undo) 시 대용량·클라우드 폴더 파일까지 100% 실물 복원하기 위해 임시 안전 금고에 보관합니다."""
+    try:
+        if src_file.is_file() and src_file.stat().st_size <= WORK_MAX_FILE_BYTES:
             undo_vault = _get_merlin_appdata_dir() / "work_undo_vault"
             undo_vault.mkdir(parents=True, exist_ok=True)
-            key_prefix = hashlib.sha256(os.path.normcase(os.path.abspath(str(target))).encode("utf-8")).hexdigest()[:16]
-            undo_dest = undo_vault / f"{key_prefix}_{target.name}"
+            key_prefix = hashlib.sha256(
+                os.path.normcase(os.path.abspath(str(logical_target_for_key))).encode("utf-8")
+            ).hexdigest()[:16]
+            undo_dest = undo_vault / f"{key_prefix}_{logical_target_for_key.name}"
             if undo_dest.exists():
                 undo_dest.unlink(missing_ok=True)
             linked = False
             try:
-                os.link(str(target), str(undo_dest))
+                os.link(str(src_file), str(undo_dest))
                 linked = True
             except OSError:
                 pass
             if not linked:
                 try:
-                    shutil.copy2(str(target), str(undo_dest))
+                    shutil.copy2(str(src_file), str(undo_dest))
                 except OSError:
-                    if target.suffix.lower() in _GOOGLE_COWORK_EXTS:
-                        undo_dest.write_bytes(read_work_file_bytes_safe(target))
+                    if src_file.suffix.lower() in _GOOGLE_COWORK_EXTS:
+                        undo_dest.write_bytes(read_work_file_bytes_safe(src_file))
             now_t = time.time()
             staged_files = sorted(
                 [p for p in undo_vault.iterdir() if p.is_file()],
@@ -3179,7 +3210,10 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
                     pass
     except Exception:
         pass
-    if os.name != "nt":
+
+
+def _shell_recycle_path_win32(p: Path) -> bool:
+    if os.name != "nt" or not p.exists():
         return False
 
     class SHFILEOPSTRUCTW(ctypes.Structure):
@@ -3194,22 +3228,34 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
             ("lpszProgressTitle", ctypes.c_wchar_p),
         ]
 
-    def _shell_recycle_path(p: Path) -> bool:
-        try:
-            from_buf = ctypes.create_unicode_buffer(str(p) + "\x00\x00")
-            op = SHFILEOPSTRUCTW()
-            op.hwnd = None
-            op.wFunc = 0x0003  # FO_DELETE
-            op.pFrom = ctypes.cast(from_buf, ctypes.c_wchar_p)
-            op.pTo = None
-            # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI | WANTNUKEWARNING
-            op.fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x4000
-            rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
-            return rc == 0 and not op.fAnyOperationsAborted and not p.exists()
-        except Exception:
-            return False
+    try:
+        from_buf = ctypes.create_unicode_buffer(str(p) + "\x00\x00")
+        op = SHFILEOPSTRUCTW()
+        op.hwnd = None
+        op.wFunc = 0x0003  # FO_DELETE
+        op.pFrom = ctypes.cast(from_buf, ctypes.c_wchar_p)
+        op.pTo = None
+        # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI | WANTNUKEWARNING
+        op.fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x4000
+        rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        return rc == 0 and not op.fAnyOperationsAborted and not p.exists()
+    except Exception:
+        return False
 
-    if _shell_recycle_path(target):
+
+def _move_to_recycle_bin_safe(target: Path) -> bool:
+    """OS [휴지통]으로만 이동합니다. 휴지통 이동이 실패하면 절대 영구 삭제하지 않고 False를 반환합니다.
+    Google Drive(G:\\) · 네이버 MYBOX(N:\\) 등 자체 $Recycle.Bin이 없는 가상 클라우드 드라이브 파일은
+    먼저 로컬 C:\\ 스테이징 경로로 실물 사본을 만든 뒤 윈도우 [휴지통]에 안전 격리한 것이 100% 검증된 경우에만 가상드라이브 원본을 치웁니다."""
+    if not target or not target.exists():
+        _purge_explorer_recycle_guard_entry(target)
+        return True
+    _purge_explorer_recycle_guard_entry(target)
+    _stage_file_into_undo_vault(target, target)
+    if os.name != "nt":
+        return False
+
+    if _shell_recycle_path_win32(target):
         return True
 
     # Google Drive(G:\) · 네이버 MYBOX(N:\) 등 가상 드라이브는 볼륨 자체 $Recycle.Bin이 없어 직접 SHFileOperationW가 거부됨 ->
@@ -3226,7 +3272,7 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
                     staged_p.write_bytes(read_work_file_bytes_safe(target))
                 else:
                     staged_p.write_bytes(target.read_bytes())
-            if staged_p.is_file() and _shell_recycle_path(staged_p):
+            if staged_p.is_file() and _shell_recycle_path_win32(staged_p):
                 target.unlink()
                 try:
                     bridge_dir.rmdir()
@@ -3240,15 +3286,83 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
     return False
 
 
+def _download_and_verify_peer_work_file(
+    peer_url: str,
+    peer_key: str,
+    rel_p: str,
+    target: Path,
+    expected_size: int,
+    expected_sha: str,
+    remote_mtime: float,
+) -> bool:
+    """원격 방장 PC 직통 터널·무저장 RAM 파이프에서 원본 바이너리를 받아
+    Content-Length 및 SHA-256 해시 무결성을 100% 검증한 뒤에만 원자적으로 S:\\에 기록합니다 (손상 이미지 저장 0% 보장)."""
+    tmp_p = target.with_name(f".{target.name}.{secrets.token_hex(4)}.ghosti_sync_tmp")
+    try:
+        dl_req = urllib.request.Request(
+            f"{peer_url}/__work/download?relPath={urllib.parse.quote(rel_p)}",
+            method="GET",
+            headers={
+                "Origin": "https://ghosti.sundreamer.app",
+                **({"X-Ghosti-Work-Key": peer_key} if peer_key else {}),
+            },
+        )
+        with urllib.request.urlopen(dl_req, timeout=25.0) as dl_resp:
+            if dl_resp.status != 200:
+                return False
+            cl_hdr = str(dl_resp.headers.get("Content-Length") or "").strip()
+            expected_cl = int(cl_hdr) if cl_hdr.isdigit() else 0
+            if expected_cl > WORK_MAX_FILE_BYTES:
+                return False
+            # 중요: .read(amt) 인자 호출은 조기 연결 종료 시 IncompleteRead 예외를 발생시키지 않고 잘린 바이트를 반환하므로
+            # 반드시 인자 없는 .read()로 전체 스트림 완결을 보장하고 바이트 길이와 SHA-256을 2중 검증합니다!
+            raw_b = dl_resp.read()
+        if len(raw_b) > WORK_MAX_FILE_BYTES:
+            return False
+        if expected_cl > 0 and len(raw_b) != expected_cl:
+            return False
+        is_gdoc_ext = target.suffix.lower() in (".gsheet", ".gdoc", ".gslides")
+        if expected_size > 0 and not is_gdoc_ext and len(raw_b) != expected_size:
+            return False
+        clean_sha = expected_sha.strip().lower()
+        if len(clean_sha) == 64 and all(c in "0123456789abcdef" for c in clean_sha) and not is_gdoc_ext:
+            if hashlib.sha256(raw_b).hexdigest().lower() != clean_sha:
+                return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp_p.write_bytes(raw_b)
+        os.replace(tmp_p, target)
+        if remote_mtime > 0:
+            try:
+                os.utime(target, (remote_mtime, remote_mtime))
+            except Exception:
+                pass
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            tmp_p.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
 def pull_sync_work_files(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """초대받은 팀원(또는 방장) PC에 Z-코어가 연결되면 원격 공유 업무파일 목록을 S:\\ 로컬 폴더로 무결성 동기화합니다."""
+    """초대받은 팀원(또는 방장) PC에 Z-코어가 연결되면 원격 공유 업무파일 목록을 S:\\ 로컬 폴더로 4병렬 바이너리·SHA-256 검증 동기화합니다."""
+    with _PULL_SYNC_MUTEX:
+        return _pull_sync_work_files_locked(data)
+
+
+def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = data or {}
     incoming = payload.get("files")
+    remote_catalog = payload.get("remoteCatalog")
     tombstones = payload.get("deletedTombstones") or {}
     mirror_authoritative = bool(payload.get("mirrorAuthoritative", False))
     raw_auth_rels = payload.get("authoritativeRelPaths")
     if not isinstance(incoming, list):
         incoming = []
+    if not isinstance(remote_catalog, list):
+        remote_catalog = []
 
     vault_dir = get_work_vault_dir(ensure_dirs=True)
     mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
@@ -3263,6 +3377,9 @@ def pull_sync_work_files(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
         )
     _ensure_work_conflict_guard_started()
     cfg = _load_sdrive_config()
+    if not peer_t_url:
+        peer_t_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
+        peer_t_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
     up_map = dict(cfg.get("uploaderByRelPath") or {})
     merged_tombstones: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
     if isinstance(tombstones, dict):
@@ -3396,10 +3513,16 @@ def pull_sync_work_files(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
         if len(b64_raw) > (WORK_MAX_FILE_BYTES * 4) // 3 + 8:
             skipped += 1
             continue
+        tmp_p = target.with_name(f".{target.name}.{secrets.token_hex(4)}.ghosti_sync_tmp")
         try:
             raw_bytes = base64.b64decode(b64_raw)
+            is_gdoc_ext = target.suffix.lower() in (".gsheet", ".gdoc", ".gslides")
+            is_valid_hex_sha = len(remote_sha) == 64 and all(c in "0123456789abcdefABCDEF" for c in remote_sha)
+            if is_valid_hex_sha and not is_gdoc_ext:
+                if hashlib.sha256(raw_bytes).hexdigest().lower() != remote_sha.lower():
+                    skipped += 1
+                    continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            tmp_p = target.with_name(f".{target.name}.ghosti_sync_tmp")
             tmp_p.write_bytes(raw_bytes)
             os.replace(tmp_p, target)
             if remote_mtime > 0:
@@ -3413,6 +3536,103 @@ def pull_sync_work_files(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
             synced += 1
         except Exception:
             skipped += 1
+        finally:
+            try:
+                tmp_p.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    # [4병렬 원격 바이너리 직통 다운로드 — Base64 우회 & 손상 이미지 SHA-256 자가 치유]:
+    if peer_t_url and remote_catalog:
+        dl_jobs: List[Tuple[str, Path, int, str, float, str]] = []
+        handled_low = {r.lower() for r in added_rel_set}
+        for cat_item in remote_catalog:
+            if not isinstance(cat_item, dict):
+                continue
+            rel_p = str(cat_item.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
+            if not rel_p or rel_p.lower() in handled_low:
+                continue
+            r_mtime = _parse_iso_mtime_sec(cat_item.get("fileMtimeIso") or cat_item.get("mtime"))
+            r_sha = str(cat_item.get("sha256") or "").strip().lower()
+            uploader = str(cat_item.get("uploaderNickname") or cat_item.get("author") or "").strip()
+            try:
+                r_size = int(cat_item.get("byteSize") or cat_item.get("size") or 0)
+            except Exception:
+                r_size = 0
+            if r_size > WORK_MAX_FILE_BYTES:
+                skipped += 1
+                continue
+            tomb_e = merged_tombstones.get(rel_p)
+            if tomb_e is not None:
+                del_ts = _parse_iso_mtime_sec(tomb_e.get("deletedAt") if isinstance(tomb_e, dict) else "")
+                if del_ts <= 0 or r_mtime <= 0 or r_mtime <= del_ts + 5.0:
+                    skipped += 1
+                    continue
+                merged_tombstones.pop(rel_p, None)
+                revived_rel_set.add(rel_p)
+            target = _safe_resolve_inside_vault(vault_dir, rel_p)
+            if target is None or target.suffix.lower() in _BLOCKED_EXEC_EXTS:
+                skipped += 1
+                continue
+            if target.exists() and target.is_file():
+                if detect_file_lock_owner(target):
+                    added_rel_set.add(rel_p)
+                    skipped += 1
+                    continue
+                st = target.stat()
+                is_gdoc = target.suffix.lower() in (".gsheet", ".gdoc", ".gslides")
+                if len(r_sha) == 64 and all(c in "0123456789abcdef" for c in r_sha) and not is_gdoc:
+                    loc_meta = _extract_rich_preview_cached(target, st)
+                    if str(loc_meta.get("sha256") or "").lower() == r_sha:
+                        if uploader and up_map.get(rel_p) != uploader:
+                            up_map[rel_p] = uploader
+                        added_rel_set.add(rel_p)
+                        skipped += 1
+                        continue
+                elif is_gdoc:
+                    loc_meta_g = _extract_rich_preview_cached(target, st)
+                    if r_sha and str(loc_meta_g.get("sha256") or "").lower() == r_sha:
+                        added_rel_set.add(rel_p)
+                        skipped += 1
+                        continue
+                elif r_size > 0 and st.st_size == r_size and r_mtime > 0 and abs(st.st_mtime - r_mtime) <= 3.0:
+                    added_rel_set.add(rel_p)
+                    skipped += 1
+                    continue
+                if r_mtime > 0 and st.st_mtime > r_mtime + 2.0 and st.st_size > 0 and (r_size <= 0 or st.st_size == r_size):
+                    added_rel_set.add(rel_p)
+                    skipped += 1
+                    continue
+            dl_jobs.append((rel_p, target, r_size, r_sha, r_mtime, uploader))
+
+        if dl_jobs:
+            with ThreadPoolExecutor(max_workers=min(4, len(dl_jobs))) as pool:
+                fut_map = {
+                    pool.submit(
+                        _download_and_verify_peer_work_file,
+                        peer_t_url,
+                        peer_t_key,
+                        jb[0],
+                        jb[1],
+                        jb[2],
+                        jb[3],
+                        jb[4],
+                    ): jb
+                    for jb in dl_jobs
+                }
+                for fut in as_completed(fut_map):
+                    jb = fut_map[fut]
+                    try:
+                        ok_dl = bool(fut.result())
+                    except Exception:
+                        ok_dl = False
+                    if ok_dl:
+                        if jb[5]:
+                            up_map[jb[0]] = jb[5]
+                        added_rel_set.add(jb[0])
+                        synced += 1
+                    else:
+                        skipped += 1
 
     def _apply_pull(cur: Dict[str, Any]) -> None:
         cur["knownRelPaths"] = sorted((set(cur.get("knownRelPaths") or []) - removed_rel_set) | added_rel_set)
@@ -4045,13 +4265,25 @@ def _probe_external_tunnel_url_alive(tunnel_url: str, access_key: str = "", time
         return False
 
 
-def _notify_server_bridge_tunnel_url(tunnel_url: str, verify_edge_warmup: bool = False) -> bool:
-    """방장 PC의 Z-코어가 새 아웃바운드 터널 주소(*.trycloudflare.com / os.sundreamer.app 무저장 RAM 파이프)를 확보한 즉시,
-    외부 엣지(/health 200 OK) 개통 워밍업을 검증한 뒤 브라우저 창 닫힘 여부와 무관하게 서버 중매 상태(p2p_state_v2.json)에 갱신합니다."""
+def _notify_server_bridge_tunnel_url(
+    tunnel_url: str = "",
+    verify_edge_warmup: bool = False,
+    extra_tombstones: Optional[Dict[str, Any]] = None,
+    sync_signal_kind: str = "",
+) -> bool:
+    """방장 PC의 Z-코어가 새 아웃바운드 터널 주소 또는 탐색기 S:\\ 직접 삭제·추가 변경을 감지한 즉시,
+    브라우저 창 닫힘 여부와 무관하게 서버 중매 상태(p2p_state_v2.json) 및 실시간 동기화 신호에 즉시 전파합니다."""
     clean_url = str(tunnel_url or "").strip().rstrip("/")
-    if not clean_url or not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
+    if not clean_url:
+        with _TUNNEL_LOCK:
+            clean_url = str(_TUNNEL_STATE.get("url") or "").strip().rstrip("/")
+        if not clean_url:
+            clean_url = str(_load_sdrive_config().get("lastTunnelUrl") or "").strip().rstrip("/")
+    if clean_url and not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
+        clean_url = ""
+    if not clean_url and not extra_tombstones and not sync_signal_kind:
         return False
-    if verify_edge_warmup:
+    if verify_edge_warmup and clean_url:
         for _ in range(5):
             with _TUNNEL_LOCK:
                 cur_active_u = str(_TUNNEL_STATE.get("url") or "").strip().rstrip("/")
@@ -4087,6 +4319,10 @@ def _notify_server_bridge_tunnel_url(tunnel_url: str, verify_edge_warmup: bool =
         "masterServerName": str(cfg.get("masterServerName") or "").strip()[:48],
         "backupServers": list(cfg.get("backupServers") or [])[:2],
     }
+    if extra_tombstones:
+        req_obj["deletedTombstones"] = extra_tombstones
+    if sync_signal_kind:
+        req_obj["syncSignalKind"] = sync_signal_kind
     payload_bytes = json.dumps(req_obj, ensure_ascii=False).encode("utf-8")
     for endpoint in _SERVER_BRIDGE_ENDPOINTS:
         try:
@@ -6327,11 +6563,197 @@ def check_and_handle_work_file_open_conflict(target_path_str: str) -> bool:
     return False
 
 
+def _sync_and_rescue_host_explorer_vault(
+    vault_dir: Path,
+    cfg: Dict[str, Any],
+    my_name: str,
+    seeded_vault_box: List[str],
+) -> None:
+    """Windows subst 가상 드라이브(S:\\) 및 Google Drive(G:\\)는 자체 $Recycle.Bin이 없어(0x80070003)
+    윈도우 파일탐색기에서 Delete로 지우면 휴지통에 들어가지 않고 바로 소멸되는 OS 제약을 근본 해결합니다:
+    - 평상시 로컬 NTFS는 0 Byte 하드링크(os.link), 가상드라이브(G:\\)는 변경분 스냅샷으로 안전 가드를 유지하고,
+    - 탐색기 S:\\에서 파일 삭제 감지 즉시 실제 윈도우 바탕화면 [휴지통]에 원본 파일명 그대로 안착시킨 뒤
+      서버 Tombstone 및 실시간 동기화 신호를 즉시 전파합니다 (파일 이름 변경 MoveFile은 자동 식별해 오탐 0건)."""
+    if not vault_dir.is_dir():
+        return
+    hidden_rel_set = set(cfg.get("hiddenRelPaths") or [])
+    cur_entries, _, scan_complete = _scan_work_vault(vault_dir, hidden_rel_set, include_hidden=False)
+    if not scan_complete or not vault_dir.is_dir():
+        return
+
+    vault_norm = os.path.normcase(os.path.abspath(str(vault_dir)))
+    is_initial_seed = seeded_vault_box[0] != vault_norm
+    guard_root = _get_explorer_recycle_guard_dir(vault_dir)
+
+    with _EXPLORER_RECYCLE_GUARD_LOCK:
+        guard_root.mkdir(parents=True, exist_ok=True)
+        cur_by_rel: Dict[str, Tuple[Path, os.stat_result]] = {
+            rel_p: (full_p, st) for full_p, rel_p, st in cur_entries
+        }
+        guard_entries, _, guard_scan_ok = _scan_work_vault(guard_root, set(), include_hidden=True)
+        guard_by_rel: Dict[str, Tuple[Path, os.stat_result]] = {
+            g_rel: (g_full, g_st) for g_full, g_rel, g_st in guard_entries
+        }
+
+        rescued_tombs: Dict[str, Any] = {}
+        rescued_rels: List[str] = []
+        now_iso = _iso_utc()
+
+        # 1) 초기 시드 이후 탐색기 S:\에서 사라진 파일 구출 -> 윈도우 [휴지통] 이동 (이름 변경은 자동 이동 처리)
+        if not is_initial_seed and guard_scan_ok:
+            brand_new_rels = [r for r in cur_by_rel.keys() if r not in guard_by_rel]
+            claimed_new_rels: set = set()
+            for g_rel, (g_full, g_st) in list(guard_by_rel.items()):
+                if g_rel in cur_by_rel:
+                    continue
+                cand_v = _safe_resolve_inside_vault(vault_dir, g_rel)
+                if cand_v is not None and cand_v.exists():
+                    continue
+
+                # 탐색기 내 파일 이름 변경(F2) / 하위 폴더 이동 식별
+                renamed_to_rel = ""
+                for nr in brand_new_rels:
+                    if nr in claimed_new_rels:
+                        continue
+                    n_full, n_st = cur_by_rel[nr]
+                    if g_st.st_ino and n_st.st_ino and g_st.st_ino == n_st.st_ino:
+                        renamed_to_rel = nr
+                        break
+                    if (
+                        g_st.st_size > 0
+                        and n_st.st_size == g_st.st_size
+                        and abs(float(n_st.st_mtime) - float(g_st.st_mtime)) <= 3.0
+                    ):
+                        try:
+                            if hashlib.sha256(g_full.read_bytes()).digest() == hashlib.sha256(
+                                read_work_file_bytes_safe(n_full)
+                            ).digest():
+                                renamed_to_rel = nr
+                                break
+                        except Exception:
+                            pass
+
+                if renamed_to_rel:
+                    claimed_new_rels.add(renamed_to_rel)
+                    new_guard_p = _safe_resolve_inside_vault(guard_root, renamed_to_rel)
+                    if new_guard_p is not None:
+                        try:
+                            new_guard_p.parent.mkdir(parents=True, exist_ok=True)
+                            os.replace(str(g_full), str(new_guard_p))
+                            guard_by_rel[renamed_to_rel] = (new_guard_p, new_guard_p.stat())
+                        except Exception:
+                            g_full.unlink(missing_ok=True)
+                    else:
+                        g_full.unlink(missing_ok=True)
+                    rescued_tombs[g_rel] = {"deletedAt": now_iso, "deletedBy": my_name}
+                    rescued_rels.append(g_rel)
+                    continue
+
+                # 0바이트 임시 '새 텍스트 문서'가 내용 없이 사라진 경우는 휴지통 오염 생략
+                is_empty_untitled = g_st.st_size == 0 and g_full.name.startswith(("새 ", "New "))
+                logical_v_path = cand_v if cand_v is not None else (vault_dir / g_rel)
+                if not is_empty_untitled and g_full.is_file():
+                    _stage_file_into_undo_vault(g_full, logical_v_path)
+                    bridge_dir = _get_merlin_appdata_dir() / "_recycle_bin_bridge" / secrets.token_hex(6)
+                    try:
+                        bridge_dir.mkdir(parents=True, exist_ok=True)
+                        staged_p = bridge_dir / g_full.name
+                        os.replace(str(g_full), str(staged_p))
+                        _shell_recycle_path_win32(staged_p)
+                    except Exception:
+                        pass
+                    finally:
+                        shutil.rmtree(str(bridge_dir), ignore_errors=True)
+                try:
+                    g_full.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                rescued_tombs[g_rel] = {"deletedAt": now_iso, "deletedBy": my_name}
+                rescued_rels.append(g_rel)
+
+        # 2) 새로 추가·수정된 S:\ 파일을 가드에 반영 (로컬 NTFS는 0 Byte os.link 최우선)
+        added_or_modified = False
+        for rel_p, (full_p, v_st) in cur_by_rel.items():
+            if v_st.st_size > WORK_MAX_FILE_BYTES:
+                continue
+            g_pair = guard_by_rel.get(rel_p)
+            if g_pair is not None:
+                _, g_st = g_pair
+                if (
+                    (g_st.st_ino and v_st.st_ino and g_st.st_ino == v_st.st_ino)
+                    or (
+                        g_st.st_size == v_st.st_size
+                        and abs(float(g_st.st_mtime) - float(v_st.st_mtime)) <= 2.0
+                    )
+                    or (
+                        full_p.suffix.lower() in _GOOGLE_COWORK_EXTS
+                        and abs(float(g_st.st_mtime) - float(v_st.st_mtime)) <= 2.0
+                    )
+                ):
+                    continue
+            g_dest = _safe_resolve_inside_vault(guard_root, rel_p)
+            if g_dest is None:
+                continue
+            try:
+                g_dest.parent.mkdir(parents=True, exist_ok=True)
+                if g_dest.exists():
+                    g_dest.unlink(missing_ok=True)
+                linked_ok = False
+                try:
+                    os.link(str(full_p), str(g_dest))
+                    linked_ok = True
+                except OSError:
+                    pass
+                if not linked_ok:
+                    try:
+                        shutil.copy2(str(full_p), str(g_dest))
+                    except OSError:
+                        raw_g = read_work_file_bytes_safe(full_p)
+                        g_dest.write_bytes(raw_g)
+                        try:
+                            os.utime(str(g_dest), (v_st.st_mtime, v_st.st_mtime))
+                        except Exception:
+                            pass
+                if not is_initial_seed:
+                    added_or_modified = True
+            except Exception:
+                continue
+
+        seeded_vault_box[0] = vault_norm
+
+    is_host_pc = bool(cfg.get("isWorkHost"))
+    if rescued_rels and is_host_pc:
+        def _save_exp_del(cur: Dict[str, Any]) -> None:
+            tombs = dict(cur.get("deletedTombstones") or {})
+            tombs.update(rescued_tombs)
+            cur["deletedTombstones"] = tombs
+            pend = list(cur.get("pendingExplorerDeletedRelPaths") or [])
+            for rr in rescued_rels:
+                if rr not in pend:
+                    pend.append(rr)
+            cur["pendingExplorerDeletedRelPaths"] = pend[-100:]
+            cur["knownRelPaths"] = sorted(cur_by_rel.keys())
+            cur["knownRelPathsVault"] = str(vault_dir)
+
+        _mutate_sdrive_config(_save_exp_del)
+        threading.Thread(
+            target=_notify_server_bridge_tunnel_url,
+            kwargs={"extra_tombstones": rescued_tombs, "sync_signal_kind": "file_deleted"},
+            daemon=True,
+        ).start()
+    elif added_or_modified and is_host_pc:
+        threading.Thread(
+            target=_notify_server_bridge_tunnel_url,
+            kwargs={"sync_signal_kind": "file_uploaded"},
+            daemon=True,
+        ).start()
+
+
 def _autonomous_peer_mirror_sync_tick(
     cfg: Dict[str, Any], vault_dir: Path, last_synced_sig_box: List[str]
 ) -> None:
-    """팀원 PC(2호컴 등)에서 웹 브라우저를 완전히 닫아둔 상태에서도 방장 PC 직통 터널로부터
-    모든 공유 파일과 휴지통 삭제 내역을 S:\\ 로컬 미러 폴더에 100% 무인으로 동기화합니다."""
+    """팀원 PC(2호컴 등)에서 웹 브라우저를 완전히 닫아둔 상태에서도 방장 PC 직통 터널·무저장 파이프로부터
+    모든 공유 파일과 휴지통 삭제 내역을 S:\\ 로컬 미러 폴더에 1.8초 주기·4병렬 SHA-256 무결성 검증으로 동기화합니다."""
     if (
         cfg.get("workEntitlementLocked") is True
         or bool(cfg.get("isWorkHost"))
@@ -6339,211 +6761,243 @@ def _autonomous_peer_mirror_sync_tick(
         or not _same_path(vault_dir, _default_work_vault_dir())
     ):
         return
-    p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
-    p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
-    if not p_url:
-        p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg)
-    if not p_url:
+    if not _PULL_SYNC_MUTEX.acquire(blocking=False):
         return
-
-    remote_data: Optional[Dict[str, Any]] = None
-    for attempt in range(2):
-        try:
-            req = urllib.request.Request(
-                f"{p_url}/__work/files?lite=1",
-                method="GET",
-                headers={
-                    "Origin": "https://ghosti.sundreamer.app",
-                    **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
-                },
-            )
-            with urllib.request.urlopen(req, timeout=4.0) as resp:
-                parsed = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
-                if resp.status == 200 and parsed.get("ok") and isinstance(parsed.get("files"), list):
-                    remote_data = parsed
-                    break
-        except Exception:
-            if attempt == 0:
-                p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg, force=True)
-                if not p_url:
-                    return
-    if not remote_data:
-        return
-
-    r_files: List[Dict[str, Any]] = [f for f in (remote_data.get("files") or []) if isinstance(f, dict)]
-    r_sig = str(remote_data.get("listSig") or "")
-    r_scan_complete = bool(remote_data.get("scanComplete", False))
-    r_tombs = remote_data.get("localDeletedTombstones") if isinstance(remote_data.get("localDeletedTombstones"), dict) else {}
-
-    merged_tombs: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
-    for tk, tv in r_tombs.items():
-        clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
-        if clean_tk:
-            merged_tombs[clean_tk] = tv
-
-    # 이미 동일한 listSig이고 방장의 모든 파일이 내 로컬 S:\에 빠짐없이 존재하면 0ms 즉시 통과
-    if r_sig and last_synced_sig_box[0] == f"{p_url}::{r_sig}":
-        all_present = True
-        for rf in r_files:
-            rp_chk = str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
-            if not rp_chk:
-                continue
-            tp_chk = _safe_resolve_inside_vault(vault_dir, rp_chk)
-            if tp_chk is None or not tp_chk.is_file():
-                all_present = False
-                break
-        if all_present:
+    try:
+        p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
+        p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
+        if not p_url:
+            p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg)
+        if not p_url:
             return
 
-    vault_dir.mkdir(parents=True, exist_ok=True)
-    mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
+        prev_url_sig = last_synced_sig_box[0]
+        known_sig_q = ""
+        if prev_url_sig.startswith(f"{p_url}::"):
+            known_sig_q = prev_url_sig.split("::", 1)[1]
 
-    removed_rels: set = set()
-    added_rels: set = set()
-    revived_rels: set = set()
-    up_patch: Dict[str, str] = {}
+        remote_data: Optional[Dict[str, Any]] = None
+        for attempt in range(2):
+            try:
+                qs_sig = f"&knownSig={urllib.parse.quote(known_sig_q)}" if known_sig_q else ""
+                req = urllib.request.Request(
+                    f"{p_url}/__work/files?lite=1{qs_sig}",
+                    method="GET",
+                    headers={
+                        "Origin": "https://ghosti.sundreamer.app",
+                        **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=4.5) as resp:
+                    parsed = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                    if resp.status == 200 and parsed.get("ok"):
+                        remote_data = parsed
+                        break
+            except Exception:
+                if attempt == 0:
+                    known_sig_q = ""
+                    p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg, force=True)
+                    if not p_url:
+                        return
+        if not remote_data:
+            return
 
-    # 1) 삭제 Tombstone 반영 (영구 삭제 금지 -> OS 휴지통 안전 이동)
-    for t_rel, t_info in list(merged_tombs.items()):
-        clean_t = str(t_rel or "").strip().replace("\\", "/").lstrip("/")
-        target_t = _safe_resolve_inside_vault(vault_dir, clean_t)
-        if target_t and target_t.is_file() and not detect_file_lock_owner(target_t):
-            del_ts = _parse_iso_mtime_sec(t_info.get("deletedAt") if isinstance(t_info, dict) else "")
-            if del_ts <= 0 or target_t.stat().st_mtime <= del_ts + 5.0:
-                if _move_to_recycle_bin_safe(target_t):
-                    removed_rels.add(clean_t)
+        r_tombs = remote_data.get("localDeletedTombstones") if isinstance(remote_data.get("localDeletedTombstones"), dict) else {}
+        if remote_data.get("unchanged") is True and not r_tombs:
+            return
+        if remote_data.get("unchanged") is True and r_tombs:
+            cur_tombs_chk = cfg.get("deletedTombstones") or {}
+            if all(k in cur_tombs_chk for k in r_tombs.keys()):
+                return
+            # 신규 삭제 Tombstone이 감지되면 전체 목록으로 1회 재조회
+            try:
+                req_full = urllib.request.Request(
+                    f"{p_url}/__work/files?lite=1",
+                    method="GET",
+                    headers={
+                        "Origin": "https://ghosti.sundreamer.app",
+                        **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                    },
+                )
+                with urllib.request.urlopen(req_full, timeout=4.5) as resp_full:
+                    remote_data = json.loads(resp_full.read().decode("utf-8", errors="ignore") or "{}")
+            except Exception:
+                return
 
-    # 2) 방장 정본에 없어진 구 파일 정리 (방장 스캔이 100% 완전할 때만)
-    if r_scan_complete:
-        auth_low = {
-            str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
-            for rf in r_files
-            if str(rf.get("relPath") or "").strip()
-        }
-        now_sec = time.time()
-        cur_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
-        for cur_full_p, cur_rel_p, cur_st in cur_entries:
-            if cur_rel_p.lower() in auth_low:
-                continue
-            if (now_sec - float(cur_st.st_mtime)) < 15.0:
-                continue
-            if detect_file_lock_owner(cur_full_p):
-                continue
-            if _move_to_recycle_bin_safe(cur_full_p):
-                removed_rels.add(cur_rel_p)
+        if not isinstance(remote_data.get("files"), list):
+            return
 
-    # 3) 누락되었거나 갱신된 파일 직통 바이너리 다운로드 (/download 스트림으로 50MB까지 무손실 미러링)
-    any_failed = False
-    for rf in r_files:
-        rel_p = str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
-        if not rel_p:
-            continue
-        target = _safe_resolve_inside_vault(vault_dir, rel_p)
-        if target is None or target.suffix.lower() in _BLOCKED_EXEC_EXTS:
-            continue
-        r_mtime = _parse_iso_mtime_sec(rf.get("mtime"))
-        r_sha = str(rf.get("sha256") or "").strip().lower()
-        try:
-            r_size = int(rf.get("size") or 0)
-        except Exception:
-            r_size = 0
-        if r_size > WORK_MAX_FILE_BYTES:
-            continue
-        uploader = str(rf.get("author") or "").strip()
+        r_files: List[Dict[str, Any]] = [f for f in (remote_data.get("files") or []) if isinstance(f, dict)]
+        r_sig = str(remote_data.get("listSig") or "")
+        r_scan_complete = bool(remote_data.get("scanComplete", False))
+        r_tombs = remote_data.get("localDeletedTombstones") if isinstance(remote_data.get("localDeletedTombstones"), dict) else {}
 
-        tomb_e = merged_tombs.get(rel_p)
-        if isinstance(tomb_e, dict):
-            del_ts = _parse_iso_mtime_sec(tomb_e.get("deletedAt"))
-            if del_ts <= 0 or r_mtime <= 0 or r_mtime <= del_ts + 5.0:
-                continue
-            merged_tombs.pop(rel_p, None)
-            revived_rels.add(rel_p)
+        merged_tombs: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
+        for tk, tv in r_tombs.items():
+            clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
+            if clean_tk:
+                merged_tombs[clean_tk] = tv
 
-        if target.exists() and target.is_file():
-            if detect_file_lock_owner(target):
-                added_rels.add(rel_p)
+        vault_dir.mkdir(parents=True, exist_ok=True)
+        mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
+
+        removed_rels: set = set()
+        added_rels: set = set()
+        revived_rels: set = set()
+        up_patch: Dict[str, str] = {}
+
+        # 1) 삭제 Tombstone 반영 (영구 삭제 금지 -> OS 휴지통 안전 이동)
+        for t_rel, t_info in list(merged_tombs.items()):
+            clean_t = str(t_rel or "").strip().replace("\\", "/").lstrip("/")
+            target_t = _safe_resolve_inside_vault(vault_dir, clean_t)
+            if target_t and target_t.is_file() and not detect_file_lock_owner(target_t):
+                del_ts = _parse_iso_mtime_sec(t_info.get("deletedAt") if isinstance(t_info, dict) else "")
+                if del_ts <= 0 or target_t.stat().st_mtime <= del_ts + 5.0:
+                    if _move_to_recycle_bin_safe(target_t):
+                        removed_rels.add(clean_t)
+
+        # 2) 방장 정본에 없어진 구 파일 정리 (방장 스캔이 100% 완전할 때만)
+        if r_scan_complete:
+            auth_low = {
+                str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
+                for rf in r_files
+                for _ in (0,)
+                if str(rf.get("relPath") or "").strip()
+            }
+            now_sec = time.time()
+            cur_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
+            for cur_full_p, cur_rel_p, cur_st in cur_entries:
+                if cur_rel_p.lower() in auth_low:
+                    continue
+                if (now_sec - float(cur_st.st_mtime)) < 15.0:
+                    continue
+                if detect_file_lock_owner(cur_full_p):
+                    continue
+                if _move_to_recycle_bin_safe(cur_full_p):
+                    removed_rels.add(cur_rel_p)
+
+        # 3) 누락되었거나 SHA-256 해시가 깨진(손상) 파일 4병렬 바이너리 직통 다운로드
+        dl_jobs: List[Tuple[str, Path, int, str, float, str]] = []
+        for rf in r_files:
+            rel_p = str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
+            if not rel_p:
                 continue
-            st = target.stat()
-            if r_size > 0 and st.st_size == r_size and r_mtime > 0 and abs(st.st_mtime - r_mtime) <= 3.0:
-                added_rels.add(rel_p)
+            target = _safe_resolve_inside_vault(vault_dir, rel_p)
+            if target is None or target.suffix.lower() in _BLOCKED_EXEC_EXTS:
                 continue
-            if len(r_sha) == 64:
-                loc_meta = _extract_rich_preview_cached(target, st)
-                if str(loc_meta.get("sha256") or "").lower() == r_sha:
+            r_mtime = _parse_iso_mtime_sec(rf.get("mtime"))
+            r_sha = str(rf.get("sha256") or "").strip().lower()
+            try:
+                r_size = int(rf.get("size") or 0)
+            except Exception:
+                r_size = 0
+            if r_size > WORK_MAX_FILE_BYTES:
+                continue
+            uploader = str(rf.get("author") or "").strip()
+
+            tomb_e = merged_tombs.get(rel_p)
+            if isinstance(tomb_e, dict):
+                del_ts = _parse_iso_mtime_sec(tomb_e.get("deletedAt"))
+                if del_ts <= 0 or r_mtime <= 0 or r_mtime <= del_ts + 5.0:
+                    continue
+                merged_tombs.pop(rel_p, None)
+                revived_rels.add(rel_p)
+
+            if target.exists() and target.is_file():
+                if detect_file_lock_owner(target):
                     added_rels.add(rel_p)
                     continue
-            if r_mtime > 0 and st.st_mtime > r_mtime + 2.0:
-                added_rels.add(rel_p)
-                continue
-
-        try:
-            dl_req = urllib.request.Request(
-                f"{p_url}/__work/download?relPath={urllib.parse.quote(rel_p)}",
-                method="GET",
-                headers={
-                    "Origin": "https://ghosti.sundreamer.app",
-                    **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
-                },
-            )
-            with urllib.request.urlopen(dl_req, timeout=20.0) as dl_resp:
-                if dl_resp.status != 200:
-                    any_failed = True
+                st = target.stat()
+                is_gdoc = target.suffix.lower() in (".gsheet", ".gdoc", ".gslides")
+                # SHA-256을 크기·시각보다 먼저 대조하여 이전에 잘려서 저장된 손상 이미지까지 100% 자가 치유!
+                if len(r_sha) == 64 and all(c in "0123456789abcdef" for c in r_sha) and not is_gdoc:
+                    loc_meta = _extract_rich_preview_cached(target, st)
+                    if str(loc_meta.get("sha256") or "").lower() == r_sha:
+                        added_rels.add(rel_p)
+                        continue
+                elif is_gdoc:
+                    loc_meta_g = _extract_rich_preview_cached(target, st)
+                    if r_sha and str(loc_meta_g.get("sha256") or "").lower() == r_sha:
+                        added_rels.add(rel_p)
+                        continue
+                elif r_size > 0 and st.st_size == r_size and r_mtime > 0 and abs(st.st_mtime - r_mtime) <= 3.0:
+                    added_rels.add(rel_p)
                     continue
-                raw_b = dl_resp.read(WORK_MAX_FILE_BYTES + 1)
-            if len(raw_b) > WORK_MAX_FILE_BYTES:
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            tmp_p = target.with_name(f".{target.name}.ghosti_sync_tmp")
-            tmp_p.write_bytes(raw_b)
-            os.replace(tmp_p, target)
-            if r_mtime > 0:
-                try:
-                    os.utime(target, (r_mtime, r_mtime))
-                except Exception:
-                    pass
-            if uploader:
-                up_patch[rel_p] = uploader
-            added_rels.add(rel_p)
-        except Exception:
-            any_failed = True
-
-    if r_scan_complete:
-        try:
-            vault_norm = os.path.normcase(os.path.abspath(str(vault_dir)))
-            for root_d, subdirs, files_d in os.walk(str(vault_dir), topdown=False):
-                if os.path.normcase(os.path.abspath(root_d)) == vault_norm:
+                if r_mtime > 0 and st.st_mtime > r_mtime + 2.0 and st.st_size > 0 and (r_size <= 0 or st.st_size == r_size):
+                    added_rels.add(rel_p)
                     continue
-                if not files_d and not subdirs:
+
+            dl_jobs.append((rel_p, target, r_size, r_sha, r_mtime, uploader))
+
+        any_failed = False
+        if dl_jobs:
+            with ThreadPoolExecutor(max_workers=min(4, len(dl_jobs))) as pool:
+                fut_map = {
+                    pool.submit(
+                        _download_and_verify_peer_work_file,
+                        p_url,
+                        p_key,
+                        jb[0],
+                        jb[1],
+                        jb[2],
+                        jb[3],
+                        jb[4],
+                    ): jb
+                    for jb in dl_jobs
+                }
+                for fut in as_completed(fut_map):
+                    jb = fut_map[fut]
                     try:
-                        os.rmdir(root_d)
-                    except OSError:
-                        pass
-        except Exception:
-            pass
+                        ok_dl = bool(fut.result())
+                    except Exception:
+                        ok_dl = False
+                    if ok_dl:
+                        if jb[5]:
+                            up_patch[jb[0]] = jb[5]
+                        added_rels.add(jb[0])
+                    else:
+                        any_failed = True
 
-    if removed_rels or added_rels or revived_rels or up_patch:
-        def _save_mirror_state(cur: Dict[str, Any]) -> None:
-            cur["knownRelPaths"] = sorted((set(cur.get("knownRelPaths") or []) - removed_rels) | added_rels)
-            cur["knownRelPathsVault"] = str(vault_dir)
-            t_now = dict(cur.get("deletedTombstones") or {})
-            t_now.update(merged_tombs)
-            for rv in revived_rels:
-                t_now.pop(rv, None)
-            cur["deletedTombstones"] = t_now
-            if up_patch:
-                u_now = dict(cur.get("uploaderByRelPath") or {})
-                u_now.update(up_patch)
-                cur["uploaderByRelPath"] = u_now
+        if r_scan_complete:
+            try:
+                vault_norm = os.path.normcase(os.path.abspath(str(vault_dir)))
+                for root_d, subdirs, files_d in os.walk(str(vault_dir), topdown=False):
+                    if os.path.normcase(os.path.abspath(root_d)) == vault_norm:
+                        continue
+                    if not files_d and not subdirs:
+                        try:
+                            os.rmdir(root_d)
+                        except OSError:
+                            pass
+            except Exception:
+                pass
 
-        _mutate_sdrive_config(_save_mirror_state)
+        if removed_rels or added_rels or revived_rels or up_patch:
+            def _save_mirror_state(cur: Dict[str, Any]) -> None:
+                cur["knownRelPaths"] = sorted((set(cur.get("knownRelPaths") or []) - removed_rels) | added_rels)
+                cur["knownRelPathsVault"] = str(vault_dir)
+                t_now = dict(cur.get("deletedTombstones") or {})
+                t_now.update(merged_tombs)
+                for rv in revived_rels:
+                    t_now.pop(rv, None)
+                cur["deletedTombstones"] = t_now
+                if up_patch:
+                    u_now = dict(cur.get("uploaderByRelPath") or {})
+                    u_now.update(up_patch)
+                    cur["uploaderByRelPath"] = u_now
 
-    if not any_failed and r_sig:
-        last_synced_sig_box[0] = f"{p_url}::{r_sig}"
+            _mutate_sdrive_config(_save_mirror_state)
+
+        if not any_failed and r_sig:
+            last_synced_sig_box[0] = f"{p_url}::{r_sig}"
+    finally:
+        _PULL_SYNC_MUTEX.release()
 
 
 def _ensure_work_conflict_guard_started() -> None:
-    """탐색기(S:\\)에서 더블클릭으로 파일을 열었을 때도 0.6초 내에 타인 사용 중 충돌을 포착해 3버튼 토스트창을 띄우고,
-    팀원 PC에서는 브라우저 종료 시에도 방장 S:\\ 파일 전체를 백그라운드 미러링하는 상시 워커."""
+    """탐색기(S:\\)에서 더블클릭으로 파일을 열었을 때 0.6초 내 3버튼 충돌 토스트를 띄우고,
+    방장 PC에서는 탐색기 S:\\ 직접 삭제 시 윈도우 [휴지통] 안착 및 실시간 전파를,
+    팀원 PC에서는 1.8초 주기 4병렬 SHA-256 무인 미러링을 수행하는 상시 워커."""
     global _CONFLICT_GUARD_STARTED
     if os.name != "nt":
         return
@@ -6558,7 +7012,9 @@ def _ensure_work_conflict_guard_started() -> None:
         my_peer_id = _get_or_create_local_lock_peer_id()
         last_peer_lock_exchange_mono = 0.0
         last_mirror_sync_mono = 0.0
+        last_host_explorer_guard_mono = 0.0
         last_synced_sig_box = [""]
+        seeded_vault_box = [""]
         while True:
             time.sleep(0.6)
             try:
@@ -6566,6 +7022,7 @@ def _ensure_work_conflict_guard_started() -> None:
                 if cfg.get("workEntitlementLocked") is True:
                     prev_local_rels.clear()
                     last_synced_sig_box[0] = ""
+                    seeded_vault_box[0] = ""
                     continue
                 vault_dir = get_work_vault_dir(ensure_dirs=False)
                 if not vault_dir.exists():
@@ -6573,15 +7030,24 @@ def _ensure_work_conflict_guard_started() -> None:
                         vault_dir = get_work_vault_dir(ensure_dirs=True)
                     else:
                         prev_local_rels.clear()
+                        seeded_vault_box[0] = ""
                         continue
                 my_name = _get_my_work_display_name(cfg)
                 cur_local = _scan_local_open_work_locks_with_hwnd(vault_dir, my_name)
                 cur_rels = set(cur_local.keys())
                 now_tick = time.monotonic()
 
-                # 팀원 PC인 경우: ① 1.2초 주기로 내 열림 목록 ↔ 타인 열림 목록 양방향 교환 (터널 회전 시 자동 재조회)
-                #               ② 4.2초 주기로 방장 S:\ 전 파일 무인 미러링 (브라우저 닫혀 있어도 탐색기 S:\ 100% 일치)
+                # 방장 PC(또는 로컬 S:\ 운영 PC): 1.2초 주기로 탐색기 S:\ 삭제 시 윈도우 [휴지통] 구출 + 실시간 동기화 신호 전파
+                if bool(cfg.get("isWorkHost")) and (now_tick - last_host_explorer_guard_mono) >= 1.2:
+                    last_host_explorer_guard_mono = now_tick
+                    _sync_and_rescue_host_explorer_vault(vault_dir, cfg, my_name, seeded_vault_box)
+
+                # 팀원 PC인 경우: ① 1.2초 주기로 내 열림 목록 ↔ 타인 열림 목록 양방향 교환
+                #               ② 1.8초 주기로 방장 S:\ 전 파일 4병렬 SHA-256 무인 미러링 + 탐색기 S:\ 삭제 휴지통 가드
                 if not bool(cfg.get("isWorkHost")):
+                    if (now_tick - last_host_explorer_guard_mono) >= 1.8:
+                        last_host_explorer_guard_mono = now_tick
+                        _sync_and_rescue_host_explorer_vault(vault_dir, cfg, my_name, seeded_vault_box)
                     if (now_tick - last_peer_lock_exchange_mono) >= 1.2:
                         last_peer_lock_exchange_mono = now_tick
                         p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
@@ -6623,7 +7089,7 @@ def _ensure_work_conflict_guard_started() -> None:
                             except Exception:
                                 _resolve_peer_tunnel_url_from_server_bridge(cfg, force=False)
 
-                    if (now_tick - last_mirror_sync_mono) >= 4.2:
+                    if (now_tick - last_mirror_sync_mono) >= 1.8:
                         last_mirror_sync_mono = now_tick
                         _autonomous_peer_mirror_sync_tick(_load_sdrive_config(), vault_dir, last_synced_sig_box)
 

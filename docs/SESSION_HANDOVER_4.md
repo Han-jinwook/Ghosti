@@ -1,13 +1,17 @@
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 1PC 1업무방 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-01 13:40 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:10 (KST · 운영 중)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.15.49`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.156 (156)`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.15.69`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.158 (158)`**
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
-0. **구 무료 SSH 터널(`4 KB/sec` 업로드 스로틀링) 전면 폐기 ➔ `os.sundreamer.app` 무저장(RAM) WebSocket 스트림 파이프 정공법 구축 (`429f9ffd-2c1d-8076-9d88-f36551d327f2`, `Z-Core v2.15.49`, 멀린님 승인)**
+0. **PC 웹 관리·설정 전용 심플화 · 탐색기 `S:\` 삭제 시 윈도우 `[휴지통]` 자동 구출 가드 · `2호컴` 4병렬 `SHA-256` 무결성 미러링 & 손상 사진 자가 치유 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.15.69`, 멀린님 승인)**
+   - **PC 웹 vs 모바일 역할 분리 확정 (멀린님 승인)**: PC 엔진 연결 PC 웹에서는 중복 웹 파일목록·웹 검색창·웹 삭제·웹 파일추가를 제거하고 `탐색기 S:\ 열기 · 귀신검색창 열기 · 팀원 초대/권한/승인 · 폴더(G:) · 백업 PC · 야간 초절전` 설정 전용으로 심플화. 탐색기·`Ctrl+0`가 없는 모바일(앱·모바일웹) 및 미설치 외부 PC에서만 마이박스형 검색·목록·업로드·미리보기·삭제 제공.
+   - **탐색기 `S:\` 직접 삭제 시 윈도우 `[휴지통]` 미안착 근본 해결**: Windows `subst S:` 및 Google Drive(`G:\`)는 볼륨 자체 `$Recycle.Bin`이 없어(`SHQueryRecycleBinW == 0x80070003`) 탐색기 `Delete`가 휴지통을 우회함 ➔ `0 Byte` NTFS 하드링크 / 가상드라이브 변경분 스냅샷 가드(`_sync_and_rescue_host_explorer_vault`)가 `1.2초` 내 탐색기 삭제를 포착해 실제 윈도우 `[휴지통]`에 원본 파일명 그대로 안착시키고 서버 Tombstone + 실시간 동기화 신호를 즉시 전파(이름 변경 `MoveFile` 자동 판별).
+   - **2호컴 `S:\` 5분 지연 & 깨진 이미지 근본 해결**: `dl_resp.read(amt)` 조기 EOF 무예외 절단 버그를 인자 없는 `.read()` + `Content-Length` + `SHA-256` 2중 검증으로 교체하고, `ThreadPoolExecutor(max_workers=4)` 4병렬 바이너리 직통 다운로드 + `1.8초` 주기 `&knownSig=...` 경량 폴링 + 기존 손상 이미지 `SHA-256` 자동 자가 치유 및 `WorkLoungeDocListAndSidePeek.tsx` `onError` 터널 폴백 반영.
+1. **구 무료 SSH 터널(`4 KB/sec` 업로드 스로틀링) 전면 폐기 ➔ `os.sundreamer.app` 무저장(RAM) WebSocket 스트림 파이프 정공법 구축 (`429f9ffd-2c1d-8076-9d88-f36551d327f2`, `Z-Core v2.15.49`, 멀린님 승인)**
    - **실측 포렌식 원인**: 사무실 공유 공인 IP(`1~6호컴` 공유)에서 무계정 `trycloudflare.com`이 `HTTP 429`로 차단되어 구 무료 SSH 터널로 넘어갈 때, `GET /health`는 `200 OK`로 통과해 워밍업을 속이면서 `POST` 본문은 첫 `8KB` 이후 `2.0초당 8KB(4 KB/sec)`로 강제 스로틀링되어 `5. 업무 공유(S:)` LTE 모바일 업로드 및 `4. 내 기기 통합` 사진 백업이 타임아웃 실패함을 바이트 단위로 실측 확인.
    - **해결 정공법**: 구 무료 SSH 터널을 전 레이어에서 영구 폐기하고, **1순위 `cloudflared.exe(*.trycloudflare.com)` ➔ 공유 IP `HTTP 429` 차단 시 2순위 `os.sundreamer.app` 무저장(RAM, 서버 디스크·DB 파일 저장 `0 Byte`) RFC 6455 바이너리 WebSocket 멀티플렉스 파이프(`wss://os.sundreamer.app/api/p2p-pipe-ws` ↔ `https://os.sundreamer.app/api/p2p-pipe/p_<28hex>`, 자기검증 256-bit `secret` 파생 고정 주소)**로 `0.3초` 자동 연결되도록 구현(`plugin_paid_work_sdrive.py` · `merlin_z_core_daemon.py` · `workAndDeviceBridgeOps.mjs` · `workRoomSyncService.ts` 첫 시도 직행 전송).
 1. **비방장 `WORK_SNAPSHOT` 오염 차단 · 팀원 PC 브라우저 종료 시 무인 `S:\` 전수 미러링 · Google Drive 가상드라이브 윈도우 휴지통 이동 · `Ctrl+0`/탐색기 3버튼 충돌 토스트 연결 & 첫 진입 로딩 가속 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.14.83`, 앱 `v1.0.155`)**

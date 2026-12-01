@@ -4812,14 +4812,16 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 </>
               )}
 
-              <button
-                type="button"
-                disabled={uploadingFiles}
-                onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-2 rounded-lg bg-white hover:bg-teal-50 border border-teal-600 text-teal-800 text-[12.5px] font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50 transition-colors"
-              >
-                <span>{uploadingFiles ? '⏳ 업로드 중...' : '+ 업무 파일 추가'}</span>
-              </button>
+              {(!isZCoreConnected || isMobileOrStore) && (
+                <button
+                  type="button"
+                  disabled={uploadingFiles}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3.5 py-2 rounded-lg bg-white hover:bg-teal-50 border border-teal-600 text-teal-800 text-[12.5px] font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50 transition-colors"
+                >
+                  <span>{uploadingFiles ? '⏳ 업로드 중...' : '+ 업무 파일 추가'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -5052,7 +5054,43 @@ export const WorkLoungeB2BHub: React.FC = () => {
           />
         )}
 
-        {/* Zone 3: 듀얼 모드 세그먼트 스위처 + 라이트 검색창 + 폴더 필터 */}
+        {/* Zone 3: PC 엔진 연결 PC 웹은 관리·설정 전용 심플 안내 / 모바일(앱·웹) 및 외부 임시 PC는 마이박스형 검색·파일 목록 */}
+        {!isMobileOrStore && isZCoreConnected ? (
+          <div
+            data-testid="work-pc-simple-management-card"
+            className="mt-1 p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex flex-col gap-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[13.5px] font-bold text-slate-900">
+                  PC에서는 탐색기(S:\)와 귀신검색창(Ctrl+0)에서 바로 작업하세요
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-semibold">
+                  공유 문서 {docs.length}건 동기화 중
+                </span>
+              </div>
+              <p className="text-[12px] text-slate-600 leading-relaxed break-keep">
+                파일 열기·편집·삭제는 윈도우 탐색기 <strong className="font-mono text-slate-800">S:\</strong>에서, 본문 1초 검색은 어디서나 <strong className="font-mono text-slate-800">Ctrl+0</strong> 귀신검색창에서 바로 처리됩니다. 이 PC 웹 화면은 팀원 초대·권한·폴더·백업 설정 전용입니다.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleOpenSDriveExplorer()}
+                className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-semibold cursor-pointer transition-colors"
+              >
+                탐색기 S:\ 바로 열기
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleOpenGhostSearchWindow()}
+                className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer transition-colors"
+              >
+                귀신검색창 열기
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="flex flex-col gap-2.5 pt-0.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div
@@ -5230,8 +5268,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
             )}
           </div>
         </div>
+        )}
       </div>
 
+      {(!isMobileOrStore && isZCoreConnected) ? null : (
       <WorkLoungeDocListAndSidePeek
         isSidePeekOpen={isSidePeekOpen}
         setIsSidePeekOpen={setIsSidePeekOpen}
@@ -5271,6 +5311,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         activatePricingPlan={activatePricingPlan}
         setShowProModal={setShowProModal}
       />
+      )}
         </>
         )
       )}

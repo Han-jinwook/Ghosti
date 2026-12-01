@@ -85,7 +85,7 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 13:34 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:07 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -94,7 +94,15 @@
   - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-806a` (`귀신검색창 검색어 외의 파일들도 뜨는 오류 2` — `"웃는 사진"`·`"주차장 기둥 번호..."`·`"안경 vs 썬글라스"` 구분·허위 연사 배지) 근본 해결**
+1. **노션 카드 `429f9ffd-80bd` 재테스트 (`'공'·'문'·'해'·'꽃' 및 '1글자+사진' 입력 시 초반 무관 사진 대량 점멸 후 본 결과로 바뀌는 오류`) 근본 해결**
+   - **원인**: ① `searchSlice.ts`의 `0.001초` 1차 즉시 프리뷰(`instantPhotoResults` · `instantVaultMap`)와 `Stage1MinimalSearchPreview.tsx` `scoreSampleItems`가 어간 경계 매칭 대신 단순 부분 문자열 `.includes(v)`를 사용해, `'공 사진'` 입력 즉시 `#공원` 36장이 먼저 뜨고 `'문'` 입력 즉시 `문제3`·`틀린문`·`#창밖·풍경`·`#문서·설명서`가 먼저 뜬 뒤 ONNX 텍스트 인코더 콜드 로딩(약 1.5~2.2초) 완료 후 `executeTextSearch` 정밀 결과로 뒤늦게 교체됨, ② `extractKoStems`에서 `KO_PARTICLE_RX` 용언 어미(`다/한/할/된`) 절단이 1음절 어간(`산다→산`, `차다→차`)까지 허용됨.
+   - **해결**: ① `searchSlice.ts`(`instantPhotoResults`·`instantVaultMap`) 및 `Stage1MinimalSearchPreview.tsx`에서도 본 검색과 100% 동일한 `extractKoStems` + `matchKoTokenInStems` 경계 매칭으로 일원화해 1글자 부분 문자열 오탐 점멸을 `0건`으로 원천 차단, ② 검색창 포커스(`onFocus`) 시점 `ensureTextQueryEncoderLoaded()` 선로딩 + `isSearchPending` 전환 가드로 체감 지연을 제거, ③ `aiSharedRuntime.ts` 1음절 어간 분리를 순수 격조사(`KO_MONOSYLLABLE_SAFE_PARTICLE_RX`)로 제한하고 `'문'→출입문/현관문/대문`·`'해'→태양/햇빛` 동의어 및 시각 프롬프트·1음절 비전 임계치 보강.
+
+2. **노션 카드 `429f9ffd-809c` (`귀신검색창의 연사, 전후 촬영 사진 관련` — 단독·캡처 파일 허위 연사 배지 및 전후 촬영 날짜 역순·점프 정렬 오류) 근본 해결**
+   - **원인**: ① `searchSlice.ts` `setSelectedPhoto`의 `selectedBurstGroup ?? get().selectedBurstGroup` Nullish 병합 버그로 인해 `null` 전달 시(화살표 이동·하단 스트립 클릭·단독 사진 열람) 이전 사진의 연사 그룹이 그대로 잔류해 PC에 1장뿐인 사진에도 `[연사 2장]`이 표시되고, `groupBurstSearchResults`가 화면 캡처(`캡처*.JPG`·`Screenshot_*`) 및 타 폴더 압축 해제 사본(`Downloads` ↔ 하위폴더)까지 연사로 병합, ② `PhotoDetailModal.tsx` `sameDayPhotos`(`전후 촬영 사진`)가 `[당일, 같은달, 전체 최신순 폴백]`을 단순 이어 붙여 `10-14 ➔ 10-11 ➔ 10-07 ➔ 12-01 ➔ 11-30`처럼 날짜 순서가 뒤죽박죽 섞임.
+   - **해결**: ① `searchSlice.ts` `setSelectedPhoto`에서 `selectedPhoto`가 실제 포함된 유효 연사 묶음이 아니면 즉시 `null` 초기화 + `aiPhotoFaceEngine.ts`(`isEligibleCameraBurstPhoto`·`areValidCameraBurstPair`·`groupBurstSearchResults`) 및 `PhotoDetailModal.tsx`(`resolvedBurstPhotos`)에서 오직 **같은 폴더 내 60초 이내 연속 촬영된 서로 다른 실사 사진(2장 이상)**만 연사 배지를 부여하도록 엄격 격리(화면 캡처·문서·타 폴더 복사본·단독 파일 원천 제외), ② `PhotoDetailModal.tsx` `전후 촬영 사진`을 **선택 사진의 촬영 일시 중심점 기준 당일 우선 + 직전·직후 최근접 사진 균형 선발 후 `이전 ➔ 기준일(당일) ➔ 이후` 시간 오름차순 100% 정렬**(`getPhotoCaptureSortMs`)로 개편하고 기준 안내 문구(`촬영 일시 기준 이전 ➔ 이후 시간순`) 명시.
+
+2. **노션 카드 `429f9ffd-806a` (`귀신검색창 검색어 외의 파일들도 뜨는 오류 2` — `"웃는 사진"`·`"주차장 기둥 번호..."`·`"안경 vs 썬글라스"` 구분·허위 연사 배지) 근본 해결**
    - **원인**: ① 2025 합성 샘플(`PET_20250610_1091.jpg`)과 2024 실코퍼스(`1721441387545.jpg` 노을 바다 실루엣) 간 `clusterId: 201` 네임스페이스 충돌 + `PhotoDetailModal.tsx` `resolvedBurstPhotos`의 무조건적 `clusterId` 묶음 폴백으로 무관한 강아지·바다 사진이 `연사 2장`으로 병합, ② `"웃는 사진"`에서 입 다문 은은한/무표정성 미소 캡션·반려견 사진·바다 실루엣이 허용됨, ③ `koreanPhotoOntology.json` `place.parking_pillar` 및 `CONCEPT_SIBLING_BUCKETS`가 `'주차장'`과 `'기둥'`을 동의어로 뭉개고 정적 코퍼스의 구 `ontologyCaptionTags`에 `'주차장'`이 역상속된 데다 다중 절 질의에서 `isStaticCap` 벡터 우회가 열려 리조트 석조 기둥(`20240721_123014.jpg`) 혼입, ④ `clothing.eyewear` 단일 노드가 `'안경'`(투명 알)·`'선글라스'`(색 알)·`'물안경'`을 하나로 묶어 구분 불가.
    - **해결**: ① `PhotoDetailModal.tsx` 허위 `clusterId` 연사 폴백 제거(실제 `selectedBurstGroup`·`duplicateGroups`만 연사 표시) + `aiPhotoFaceEngine.ts` 합성 샘플 `clusterId` 네임스페이스 분리(`100000+`) 및 동일 촬영일 조건 추가, ② `"웃는 사진"`에서 비동물 질의 시 반려견 제외·입 다문 은은한/무표정성 미소 캡션 배제·해변/풍경 대조 비전 마진 상향(`getContrastiveNonSmileAnchorVecs`), ③ 온톨로지 `place.parking_pillar`에서 단독 `'기둥'` 분리 + `sanitizeStaticCorpusOntologyTags` 오염 태그 정화 + 다중 절/정식 적중 존재 시 정적 코퍼스 무적중 벡터 우회 차단으로 실제 주차장 기둥·영수증만 100% 반환, ④ 온톨로지 `clothing.sunglasses`·`clothing.eyeglasses`·`clothing.goggles` 3분할 + `'안경'` 부분문자열 착시 차단(`물안경/보안경/망원경`) + `getContrastiveEyewearAnchorVecs` 대조 검증으로 투명 알 `'안경'`과 색이 들어간 `'선글라스/썬글라스'` 정밀 분리 완료.
 
@@ -197,14 +205,18 @@
 
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 1PC 1업무방 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-01 13:40 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 14:10 (KST · 운영 중)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.15.49`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.156 (156)`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.15.69`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~6호컴 자동 업데이트 배포 완료) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.158 (158)`**
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
-0. **구 무료 SSH 터널(`4 KB/sec` 업로드 스로틀링) 전면 폐기 ➔ `os.sundreamer.app` 무저장(RAM) WebSocket 스트림 파이프 정공법 구축 (`429f9ffd-2c1d-8076-9d88-f36551d327f2`, `Z-Core v2.15.49`, 멀린님 승인)**
+0. **PC 웹 관리·설정 전용 심플화 · 탐색기 `S:\` 삭제 시 윈도우 `[휴지통]` 자동 구출 가드 · `2호컴` 4병렬 `SHA-256` 무결성 미러링 & 손상 사진 자가 치유 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.15.69`, 멀린님 승인)**
+   - **PC 웹 vs 모바일 역할 분리 확정 (멀린님 승인)**: PC 엔진 연결 PC 웹에서는 중복 웹 파일목록·웹 검색창·웹 삭제·웹 파일추가를 제거하고 `탐색기 S:\ 열기 · 귀신검색창 열기 · 팀원 초대/권한/승인 · 폴더(G:) · 백업 PC · 야간 초절전` 설정 전용으로 심플화. 탐색기·`Ctrl+0`가 없는 모바일(앱·모바일웹) 및 미설치 외부 PC에서만 마이박스형 검색·목록·업로드·미리보기·삭제 제공.
+   - **탐색기 `S:\` 직접 삭제 시 윈도우 `[휴지통]` 미안착 근본 해결**: Windows `subst S:` 및 Google Drive(`G:\`)는 볼륨 자체 `$Recycle.Bin`이 없어(`SHQueryRecycleBinW == 0x80070003`) 탐색기 `Delete`가 휴지통을 우회함 ➔ `0 Byte` NTFS 하드링크 / 가상드라이브 변경분 스냅샷 가드(`_sync_and_rescue_host_explorer_vault`)가 `1.2초` 내 탐색기 삭제를 포착해 실제 윈도우 `[휴지통]`에 원본 파일명 그대로 안착시키고 서버 Tombstone + 실시간 동기화 신호를 즉시 전파(이름 변경 `MoveFile` 자동 판별).
+   - **2호컴 `S:\` 5분 지연 & 깨진 이미지 근본 해결**: `dl_resp.read(amt)` 조기 EOF 무예외 절단 버그를 인자 없는 `.read()` + `Content-Length` + `SHA-256` 2중 검증으로 교체하고, `ThreadPoolExecutor(max_workers=4)` 4병렬 바이너리 직통 다운로드 + `1.8초` 주기 `&knownSig=...` 경량 폴링 + 기존 손상 이미지 `SHA-256` 자동 자가 치유 및 `WorkLoungeDocListAndSidePeek.tsx` `onError` 터널 폴백 반영.
+1. **구 무료 SSH 터널(`4 KB/sec` 업로드 스로틀링) 전면 폐기 ➔ `os.sundreamer.app` 무저장(RAM) WebSocket 스트림 파이프 정공법 구축 (`429f9ffd-2c1d-8076-9d88-f36551d327f2`, `Z-Core v2.15.49`, 멀린님 승인)**
    - **실측 포렌식 원인**: 사무실 공유 공인 IP(`1~6호컴` 공유)에서 무계정 `trycloudflare.com`이 `HTTP 429`로 차단되어 구 무료 SSH 터널로 넘어갈 때, `GET /health`는 `200 OK`로 통과해 워밍업을 속이면서 `POST` 본문은 첫 `8KB` 이후 `2.0초당 8KB(4 KB/sec)`로 강제 스로틀링되어 `5. 업무 공유(S:)` LTE 모바일 업로드 및 `4. 내 기기 통합` 사진 백업이 타임아웃 실패함을 바이트 단위로 실측 확인.
    - **해결 정공법**: 구 무료 SSH 터널을 전 레이어에서 영구 폐기하고, **1순위 `cloudflared.exe(*.trycloudflare.com)` ➔ 공유 IP `HTTP 429` 차단 시 2순위 `os.sundreamer.app` 무저장(RAM, 서버 디스크·DB 파일 저장 `0 Byte`) RFC 6455 바이너리 WebSocket 멀티플렉스 파이프(`wss://os.sundreamer.app/api/p2p-pipe-ws` ↔ `https://os.sundreamer.app/api/p2p-pipe/p_<28hex>`, 자기검증 256-bit `secret` 파생 고정 주소)**로 `0.3초` 자동 연결되도록 구현(`plugin_paid_work_sdrive.py` · `merlin_z_core_daemon.py` · `workAndDeviceBridgeOps.mjs` · `workRoomSyncService.ts` 첫 시도 직행 전송).
 1. **비방장 `WORK_SNAPSHOT` 오염 차단 · 팀원 PC 브라우저 종료 시 무인 `S:\` 전수 미러링 · Google Drive 가상드라이브 윈도우 휴지통 이동 · `Ctrl+0`/탐색기 3버튼 충돌 토스트 연결 & 첫 진입 로딩 가속 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.14.83`, 앱 `v1.0.155`)**

@@ -2456,83 +2456,38 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
       base64Data: d.inlineSyncBase64,
     }));
 
-  // 인라인 Base64가 없는 파일(.gsheet 가상 스텁 포함)은 방 번호(roomId)로 결속된 방장 PC 직통 터널(/__work/file-sync-payload)에서 직접 가져와 동기화 (서버 저장 0 Byte)
-  let tunnel = opts?.roomId
+  // 방 번호(roomId)로 결속된 방장 PC 직통 터널/무저장 파이프 주소를 확보해 Z-코어 네이티브 4병렬 바이너리 엔진으로 위임 (Base64 부풀림·순차 병목 0%)
+  const tunnel = opts?.roomId
     ? (await resolveHostTunnelForRoom(opts.roomId, { preferServerFirst: true })).session
     : activeHostTunnelSession;
-  let refreshedTunnelOnce = false;
-  const needFetchDocs = remoteDocs.filter(
-    (d) =>
-      !d.inlineSyncBase64 &&
-      !lookupWorkTombstone(tombstones, d.relPath) &&
-      d.byteSize >= 0 &&
-      d.byteSize <= 15 * 1024 * 1024
-  );
-  let failedFetchCount = 0;
-  if (tunnel?.tunnelUrl && needFetchDocs.length > 0) {
-    const fetchOne = async (ep: HostTunnelSession, relPath: string) => {
-      const pRes = await fetchWithTimeout(
-        withWorkRoomQuery(
-          `${ep.tunnelUrl}/__work/file-sync-payload?relPath=${encodeURIComponent(relPath)}`,
-          ep.roomId
-        ),
-        {
-          method: 'GET',
-          headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
-        },
-        12000
-      );
-      if (!pRes.ok) return null;
-      const pj = (await pRes.json()) as {
-        ok?: boolean;
-        base64Data?: string;
-        size?: number;
-        mtime?: string;
-      };
-      return pj?.ok && pj.base64Data ? pj : null;
-    };
-    for (const d of needFetchDocs.slice(0, 50)) {
-      try {
-        let pj = await fetchOne(tunnel, d.relPath);
-        if (!pj && !refreshedTunnelOnce && opts?.roomId) {
-          refreshedTunnelOnce = true;
-          const fresh = await resolveHostTunnelForRoom(opts.roomId, { forceRefresh: true });
-          if (fresh.session) {
-            tunnel = fresh.session;
-            pj = await fetchOne(tunnel, d.relPath);
-          }
-        }
-        if (pj?.base64Data) {
-          inlineItems.push({
-            relPath: d.relPath,
-            sha256: d.sha256,
-            byteSize: Number(pj.size ?? d.byteSize ?? 0),
-            fileMtimeIso: pj.mtime || d.fileMtimeIso,
-            uploaderNickname: d.author,
-            base64Data: pj.base64Data,
-          });
-        } else {
-          failedFetchCount += 1;
-        }
-      } catch {
-        failedFetchCount += 1;
-      }
-    }
-  } else if (needFetchDocs.length > 0) {
-    failedFetchCount = needFetchDocs.length;
-  }
+  const remoteCatalog = remoteDocs
+    .filter(
+      (d) =>
+        !d.inlineSyncBase64 &&
+        !lookupWorkTombstone(tombstones, d.relPath) &&
+        d.byteSize >= 0 &&
+        d.byteSize <= 50 * 1024 * 1024
+    )
+    .map((d) => ({
+      relPath: d.relPath,
+      sha256: d.sha256,
+      byteSize: d.byteSize,
+      fileMtimeIso: d.fileMtimeIso,
+      uploaderNickname: d.author,
+    }));
 
   let syncedTotal = 0;
   let removedTotal = 0;
   let pullHttpOk = true;
 
-  const allRemoteFetched = failedFetchCount === 0;
-  const safeMirrorAuthoritative = Boolean(opts?.mirrorAuthoritative) && allRemoteFetched;
+  const canMirrorAuthoritative =
+    Boolean(opts?.mirrorAuthoritative) && (remoteCatalog.length === 0 || Boolean(tunnel?.tunnelUrl));
 
   if (
     inlineItems.length > 0 ||
+    remoteCatalog.length > 0 ||
     Object.keys(tombstones).length > 0 ||
-    safeMirrorAuthoritative
+    canMirrorAuthoritative
   ) {
     try {
       const res = await fetchWithTimeout(
@@ -2542,8 +2497,9 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             files: inlineItems,
+            remoteCatalog,
             deletedTombstones: tombstones,
-            mirrorAuthoritative: safeMirrorAuthoritative,
+            mirrorAuthoritative: canMirrorAuthoritative,
             authoritativeRelPaths: remoteDocs
               .filter((d) => !lookupWorkTombstone(tombstones, d.relPath))
               .map((d) => d.relPath),
@@ -2555,7 +2511,7 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
               : {}),
           }),
         },
-        15000
+        35000
       );
       if (res.ok) {
         const json = (await res.json()) as {
@@ -2573,7 +2529,11 @@ export async function pullSyncRemoteWorkFilesToLocalSDrive(
     }
   }
 
-  return { ok: pullHttpOk && allRemoteFetched, syncedCount: syncedTotal, removedCount: removedTotal };
+  return {
+    ok: pullHttpOk && (remoteCatalog.length === 0 || Boolean(tunnel?.tunnelUrl)),
+    syncedCount: syncedTotal,
+    removedCount: removedTotal,
+  };
 }
 
 export interface WorkFileDownloadProgressInfo {

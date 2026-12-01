@@ -319,15 +319,16 @@ export const WorkLoungeDocListAndSidePeek: React.FC<WorkLoungeDocListAndSidePeek
           {(() => {
             if (!selectedDoc.isImage) return null;
             const activeEp = getActiveHostTunnelSession();
+            const tunnelImgSrc = activeEp?.tunnelUrl
+              ? `${activeEp.tunnelUrl}/__work/download?relPath=${encodeURIComponent(selectedDoc.relPath)}&inline=1${
+                  activeEp.accessKey ? `&workKey=${encodeURIComponent(activeEp.accessKey)}` : ''
+                }`
+              : '';
             const resolvedPreviewImgSrc =
               selectedDoc.imageBase64 ||
               (isZCoreConnected
                 ? getZCoreUrl(`/__work/download?relPath=${encodeURIComponent(selectedDoc.relPath)}&inline=1`)
-                : activeEp?.tunnelUrl
-                ? `${activeEp.tunnelUrl}/__work/download?relPath=${encodeURIComponent(selectedDoc.relPath)}&inline=1${
-                    activeEp.accessKey ? `&workKey=${encodeURIComponent(activeEp.accessKey)}` : ''
-                  }`
-                : '');
+                : tunnelImgSrc);
             if (!resolvedPreviewImgSrc) return null;
             return (
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-2">
@@ -343,6 +344,13 @@ export const WorkLoungeDocListAndSidePeek: React.FC<WorkLoungeDocListAndSidePeek
                   <img
                     src={resolvedPreviewImgSrc}
                     alt={selectedDoc.fileName}
+                    onError={(e) => {
+                      const imgEl = e.currentTarget;
+                      if (tunnelImgSrc && imgEl.dataset.fallbackApplied !== '1') {
+                        imgEl.dataset.fallbackApplied = '1';
+                        imgEl.src = tunnelImgSrc;
+                      }
+                    }}
                     className="max-h-64 object-contain rounded"
                   />
                 </div>
