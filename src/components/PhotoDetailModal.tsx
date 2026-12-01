@@ -17,6 +17,49 @@ import type { PhotoItem } from '../types/saysee';
 
 type ContextTab = 'same-day' | 'similar-visual' | 'drill-down';
 
+export function resolvePhotoPreviewCandidates(
+  photo: PhotoItem | null | undefined,
+  overrideOriginalUrl?: string
+): string[] {
+  if (!photo) return [];
+  const out: string[] = [];
+  const pushUnique = (u: string | undefined | null) => {
+    const clean = String(u || '').trim();
+    if (clean && !out.includes(clean)) {
+      out.push(clean);
+    }
+  };
+
+  pushUnique(overrideOriginalUrl);
+  pushUnique(photo.fullUrl);
+
+  const rawFull = String(photo.fullUrl || '').trim();
+  const rawThumb = String(photo.thumbUrl || '').trim();
+  const isBundledOrDataOrRemote =
+    rawFull.startsWith('/sample_photos_301/') ||
+    rawFull.startsWith('/poc/') ||
+    rawFull.startsWith('/shared_family_host_thumbs/') ||
+    rawFull.startsWith('data:') ||
+    rawFull.startsWith('blob:') ||
+    rawFull.startsWith('https://');
+
+  if (!isBundledOrDataOrRemote && (photo.fullPath || photo.name)) {
+    const fileKey = photo.name || photo.id;
+    const locParam = photo.quarantined ? '&loc=quarantine' : '';
+    const fpParam = photo.fullPath ? `&fp=${encodeURIComponent(photo.fullPath)}` : '';
+    const canonicalZCoreFull = getZCoreUrl(
+      `/__photos/file?p=${encodeURIComponent(fileKey)}${locParam}${fpParam}`
+    );
+    pushUnique(canonicalZCoreFull);
+    pushUnique(`${canonicalZCoreFull}&_retry=1`);
+    // HEIC·CMYK·특수 코덱 및 클라우드 미고정 사진은 Z-코어 JPEG 변환(&thumb=1) 경로로 100% 브라우저 디코딩 보장
+    pushUnique(`${canonicalZCoreFull}&thumb=1`);
+  }
+
+  pushUnique(rawThumb);
+  return out;
+}
+
 function dedupeByVisualScene(items: PhotoItem[], currentId?: string): PhotoItem[] {
   const out: PhotoItem[] = [];
   const seenKeys = new Set<string>();
@@ -210,6 +253,34 @@ export const PhotoDetailModal: React.FC = () => {
   const [resolvedOriginalUrlByPhotoId, setResolvedOriginalUrlByPhotoId] = useState<Record<string, string>>({});
   const [resolvedLocalPathByPhotoId, setResolvedLocalPathByPhotoId] = useState<Record<string, string>>({});
   const [loadingSingleOriginal, setLoadingSingleOriginal] = useState(false);
+  const [zCoreRev, setZCoreRev] = useState(0);
+
+  const selectedOverrideUrl = selectedPhoto ? resolvedOriginalUrlByPhotoId[selectedPhoto.id] : undefined;
+  const activePreviewKey = selectedPhoto ? `${selectedPhoto.id}__${selectedOverrideUrl || ''}__${zCoreRev}` : '';
+  const [previewState, setPreviewState] = useState<{
+    key: string;
+    stageIdx: number;
+    highResLoaded: boolean;
+    thumbFailed: boolean;
+  }>({ key: '', stageIdx: 0, highResLoaded: false, thumbFailed: false });
+
+  const previewStageIdx = previewState.key === activePreviewKey ? previewState.stageIdx : 0;
+  const highResLoaded = previewState.key === activePreviewKey ? previewState.highResLoaded : false;
+  const thumbBackdropFailed = previewState.key === activePreviewKey ? previewState.thumbFailed : false;
+
+  const previewCandidates = useMemo(
+    () => resolvePhotoPreviewCandidates(selectedPhoto, selectedOverrideUrl),
+    [selectedPhoto, selectedOverrideUrl]
+  );
+
+  useEffect(() => {
+    if (!selectedPhoto || typeof window === 'undefined') return;
+    const onZCoreReconnected = () => {
+      setZCoreRev((r) => r + 1);
+    };
+    window.addEventListener('zCoreConnected', onZCoreReconnected);
+    return () => window.removeEventListener('zCoreConnected', onZCoreReconnected);
+  }, [selectedPhoto]);
   const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
   const isSharedLounge =
     activeLoungeType === 'family' ||
@@ -1027,9 +1098,21 @@ export const PhotoDetailModal: React.FC = () => {
                     }`}
                   >
                     <img
-                      src={bp.thumbUrl}
+                      src={bp.thumbUrl || bp.fullUrl}
                       alt={bp.name}
-                      crossOrigin={bp.thumbUrl?.startsWith('http://127.0.0.1') ? 'anonymous' : undefined}
+                      crossOrigin={
+                        (bp.thumbUrl || bp.fullUrl)?.startsWith('http://127.0.0.1')
+                          ? 'anonymous'
+                          : undefined
+                      }
+                      onError={(e) => {
+                        const imgEl = e.currentTarget;
+                        if (!imgEl.dataset.retried && bp.fullUrl && imgEl.src !== bp.fullUrl) {
+                          imgEl.dataset.retried = '1';
+                          imgEl.removeAttribute('crossorigin');
+                          imgEl.src = bp.fullUrl;
+                        }
+                      }}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-semibold text-white">
@@ -1053,18 +1136,85 @@ export const PhotoDetailModal: React.FC = () => {
             data-keep-dark="true"
             className="md:col-span-7 relative rounded-xl overflow-hidden bg-zinc-950 border border-slate-200 min-h-[220px] max-h-[380px] flex items-center justify-center"
           >
-            <img
-              src={resolvedOriginalUrlByPhotoId[selectedPhoto.id] || selectedPhoto.fullUrl}
-              alt={selectedPhoto.name}
-              crossOrigin={
-                (resolvedOriginalUrlByPhotoId[selectedPhoto.id] || selectedPhoto.fullUrl)?.startsWith(
-                  'http://127.0.0.1'
-                )
-                  ? 'anonymous'
-                  : undefined
-              }
-              className="max-h-[380px] w-auto object-contain"
-            />
+            {selectedPhoto.thumbUrl && !highResLoaded && !thumbBackdropFailed && (
+              <img
+                src={selectedPhoto.thumbUrl}
+                alt=""
+                aria-hidden="true"
+                crossOrigin={
+                  selectedPhoto.thumbUrl.startsWith('http://127.0.0.1') ? 'anonymous' : undefined
+                }
+                onError={() =>
+                  setPreviewState((prev) => ({
+                    key: activePreviewKey,
+                    stageIdx: prev.key === activePreviewKey ? prev.stageIdx : 0,
+                    highResLoaded: prev.key === activePreviewKey ? prev.highResLoaded : false,
+                    thumbFailed: true,
+                  }))
+                }
+                className="max-h-[380px] w-auto object-contain select-none"
+              />
+            )}
+            {previewCandidates[previewStageIdx] ? (
+              <img
+                key={`${activePreviewKey}_${previewStageIdx}`}
+                src={
+                  zCoreRev > 0 && previewCandidates[previewStageIdx].startsWith('http://127.0.0.1')
+                    ? `${previewCandidates[previewStageIdx]}${
+                        previewCandidates[previewStageIdx].includes('?') ? '&' : '?'
+                      }_zr=${zCoreRev}`
+                    : previewCandidates[previewStageIdx]
+                }
+                alt={selectedPhoto.name}
+                crossOrigin={
+                  previewCandidates[previewStageIdx].includes('thumb=1') &&
+                  previewCandidates[previewStageIdx].startsWith('http://127.0.0.1')
+                    ? 'anonymous'
+                    : undefined
+                }
+                onLoad={() =>
+                  setPreviewState((prev) => ({
+                    key: activePreviewKey,
+                    stageIdx: prev.key === activePreviewKey ? prev.stageIdx : 0,
+                    highResLoaded: true,
+                    thumbFailed: prev.key === activePreviewKey ? prev.thumbFailed : false,
+                  }))
+                }
+                onError={() => {
+                  if (previewStageIdx + 1 < previewCandidates.length) {
+                    const nextIdx = previewStageIdx + 1;
+                    const advance = () =>
+                      setPreviewState((prev) => ({
+                        key: activePreviewKey,
+                        stageIdx: nextIdx,
+                        highResLoaded: false,
+                        thumbFailed: prev.key === activePreviewKey ? prev.thumbFailed : false,
+                      }));
+                    const delayMs = previewCandidates[nextIdx]?.includes('_retry=1') ? 150 : 0;
+                    if (delayMs > 0) {
+                      window.setTimeout(advance, delayMs);
+                    } else {
+                      advance();
+                    }
+                  }
+                }}
+                className={`max-h-[380px] w-auto object-contain transition-opacity duration-150 ${
+                  highResLoaded
+                    ? 'opacity-100'
+                    : selectedPhoto.thumbUrl && !thumbBackdropFailed
+                    ? 'opacity-0 absolute inset-0 m-auto pointer-events-none'
+                    : 'opacity-0'
+                }`}
+              />
+            ) : null}
+            {!highResLoaded && (!selectedPhoto.thumbUrl || thumbBackdropFailed) && (
+              <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-8 text-zinc-400 select-none">
+                <span className="material-symbols-outlined text-[28px] opacity-70">image</span>
+                <span className="text-[12px] font-medium truncate max-w-[260px]">
+                  {selectedPhoto.name}
+                </span>
+              </div>
+            )}
             {photoNavList.length >= 2 && (
               <>
                 <button
@@ -1265,9 +1415,21 @@ export const PhotoDetailModal: React.FC = () => {
                     className="group cursor-pointer rounded-lg overflow-hidden bg-zinc-900 aspect-square relative border border-slate-200 hover:border-slate-400"
                   >
                     <img
-                      src={item.thumbUrl}
+                      src={item.thumbUrl || item.fullUrl}
                       alt={item.name}
-                      crossOrigin={item.thumbUrl?.startsWith('http://127.0.0.1') ? 'anonymous' : undefined}
+                      crossOrigin={
+                        (item.thumbUrl || item.fullUrl)?.startsWith('http://127.0.0.1')
+                          ? 'anonymous'
+                          : undefined
+                      }
+                      onError={(e) => {
+                        const imgEl = e.currentTarget;
+                        if (!imgEl.dataset.retried && item.fullUrl && imgEl.src !== item.fullUrl) {
+                          imgEl.dataset.retried = '1';
+                          imgEl.removeAttribute('crossorigin');
+                          imgEl.src = item.fullUrl;
+                        }
+                      }}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     />
                     <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-medium">

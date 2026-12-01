@@ -9,6 +9,7 @@ import {
 } from '../services/proFeatureGate';
 import { markGhostDojoStep } from './ghostDojo/ghostSearchDojoShared';
 import { recognizeDataUrlWithPaddleOcr } from '../services/ai/aiPaddleOcrEngine';
+import { resolvePhotoPreviewCandidates } from './PhotoDetailModal';
 import type { PhotoItem } from '../types/saysee';
 
 export const GhostBabyMascotBadge: React.FC<{ subtitle?: string }> = ({ subtitle }) => (
@@ -82,6 +83,20 @@ export const GhostPhotoOcrTeleportModal: React.FC<{
   const [copiedNotice, setCopiedNotice] = useState<string>('');
   const [cursorBuffer, setCursorBuffer] = useState<string>('');
   const [reloadSeq, setReloadSeq] = useState(0);
+  const [ocrPreviewIdx, setOcrPreviewIdx] = useState(0);
+  const [ocrHighResLoaded, setOcrHighResLoaded] = useState(false);
+  const [ocrThumbFailed, setOcrThumbFailed] = useState(false);
+
+  const ocrPreviewCandidates = React.useMemo(
+    () => resolvePhotoPreviewCandidates(photo),
+    [photo]
+  );
+
+  useEffect(() => {
+    setOcrPreviewIdx(0);
+    setOcrHighResLoaded(false);
+    setOcrThumbFailed(false);
+  }, [photo?.id]);
 
   const isDemoSamplePhoto = Boolean(
     photo &&
@@ -525,11 +540,38 @@ export const GhostPhotoOcrTeleportModal: React.FC<{
                 data-keep-dark="true"
                 className="relative rounded-lg overflow-hidden bg-slate-950 border border-slate-200 min-h-[220px] max-h-[340px] flex items-center justify-center"
               >
-                <img
-                  src={photo.fullUrl || photo.thumbUrl}
-                  alt={photo.name}
-                  className="max-h-[330px] w-auto object-contain"
-                />
+                {photo.thumbUrl && !ocrHighResLoaded && !ocrThumbFailed && (
+                  <img
+                    src={photo.thumbUrl}
+                    alt=""
+                    aria-hidden="true"
+                    crossOrigin={
+                      photo.thumbUrl.startsWith('http://127.0.0.1') ? 'anonymous' : undefined
+                    }
+                    onError={() => setOcrThumbFailed(true)}
+                    className="max-h-[330px] w-auto object-contain select-none"
+                  />
+                )}
+                {ocrPreviewCandidates[ocrPreviewIdx] ? (
+                  <img
+                    key={`${photo.id}_${ocrPreviewIdx}`}
+                    src={ocrPreviewCandidates[ocrPreviewIdx]}
+                    alt={photo.name}
+                    onLoad={() => setOcrHighResLoaded(true)}
+                    onError={() => {
+                      if (ocrPreviewIdx + 1 < ocrPreviewCandidates.length) {
+                        setOcrPreviewIdx((idx) => idx + 1);
+                      }
+                    }}
+                    className={`max-h-[330px] w-auto object-contain ${
+                      ocrHighResLoaded
+                        ? 'opacity-100'
+                        : photo.thumbUrl && !ocrThumbFailed
+                        ? 'opacity-0 absolute inset-0 m-auto pointer-events-none'
+                        : 'opacity-0'
+                    }`}
+                  />
+                ) : null}
               </div>
 
               <div className="flex flex-col gap-2">

@@ -87,6 +87,11 @@ const OnboardingModal = lazyWithChunkRecovery(() =>
 const PhotoDetailModal = lazyWithChunkRecovery(() =>
   import('./components/PhotoDetailModal').then((m) => ({ default: m.PhotoDetailModal }))
 );
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    void import('./components/PhotoDetailModal').catch(() => {});
+  }, 900);
+}
 const PricingModal = lazyWithChunkRecovery(() =>
   import('./components/PricingModal').then((m) => ({ default: m.PricingModal }))
 );

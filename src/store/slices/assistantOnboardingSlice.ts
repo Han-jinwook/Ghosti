@@ -1303,7 +1303,7 @@ export const createAssistantOnboardingSlice: StateCreator<
                 const currentPhotos = get().photos;
                 const [vecMap, auditRes] = await Promise.all([
                   hydrateCachedPhotoVectorsLightweight(currentPhotos),
-                  auditRealPcPhotosAndCluster(currentPhotos),
+                  applyCachedPcOpticalAuditInstant(currentPhotos),
                 ]);
                 const updatedById = new Map<string, PhotoItem>(
                   auditRes.updatedPhotos.map((p) => [p.id, p])

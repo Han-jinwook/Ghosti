@@ -340,13 +340,13 @@ html.theme-warm-light [class*="to-teal-9"]:not([data-keep-dark="true"]):not([dat
 }
 
 /* 4. 내부 입력창 및 보조 서피스 (#F4F2ED 따뜻한 아이보리 인셋) */
-html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950:not([data-keep-dark="true"] *),
-html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/95:not([data-keep-dark="true"] *),
-html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/90:not([data-keep-dark="true"] *),
-html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/85:not([data-keep-dark="true"] *),
-html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/80:not([data-keep-dark="true"] *),
-html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/70:not([data-keep-dark="true"] *),
-html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/60:not([data-keep-dark="true"] *),
+html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/95:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/90:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/85:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/80:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/70:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
+html.theme-warm-light :not(.aspect-video):not(.aspect-square):not(.aspect-\[4\/5\]):not(.aspect-\[4\/3\]):not([data-keep-dark="true"]) > .bg-zinc-950\/60:not([data-keep-dark="true"]):not([data-keep-dark="true"] *),
 html.theme-warm-light .bg-slate-950:not([data-keep-dark="true"]):not([data-keep-dark="true"] *):not(.hub-purchase-widget *),
 html.theme-warm-light .bg-slate-950\/95:not([data-keep-dark="true"]):not([data-keep-dark="true"] *):not(.hub-purchase-widget *),
 html.theme-warm-light .bg-slate-950\/90:not([data-keep-dark="true"]):not([data-keep-dark="true"] *):not(.hub-purchase-widget *),
