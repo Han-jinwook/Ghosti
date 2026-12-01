@@ -1344,10 +1344,32 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
    *   2) 유저가 채팅(타자, inputMode === 'text')으로 입력했을 때 ➔ 똑같이 채팅(무음 텍스트)으로만 응답!
    *      (단, 따라 해야 하는 설정 가이드인 경우 MonsterInteractiveCards에서 [🔊 음성으로 안내받기] 사전 승낙 버튼 노출)
    */
+  const activeChoiceSticksRef = useRef<Array<{ label: string; query: string }>>([]);
+
   const handleSend = async (overrideQuery?: string, inputMode: 'text' | 'voice' = 'text') => {
-    const raw = (overrideQuery ?? inputText).trim();
+    let raw = (overrideQuery ?? inputText).trim();
     if (!raw || getSharedMonsterChatState().busy) return;
     if (!overrideQuery) setInputText('');
+
+    // 유저가 숫자만 입력("1", "2", "3", "1번" 등)해도 현재 떠 있는 선택 스틱 자동 선택·실행
+    const numPickMatch = raw.match(/^([1-9])\s*번?$/);
+    if (numPickMatch && activeChoiceSticksRef.current.length > 0) {
+      const picked = activeChoiceSticksRef.current[Number(numPickMatch[1]) - 1];
+      if (picked) {
+        raw = picked.query;
+      }
+    }
+
+    // 새 답변/선택이 올라오면 이전 선택 스틱들은 즉시 사라지게 정리
+    setWelcomeChipsDismissed(true);
+    activeChoiceSticksRef.current = [];
+    setSharedMonsterMessages((prev) =>
+      prev.map((m) =>
+        m.followUpSuggestions && m.followUpSuggestions.length > 0
+          ? { ...m, followUpSuggestions: [] }
+          : m
+      )
+    );
 
     // 새 질문을 보낼 때 아직 순차 등장 중이던 이전 귀신비서 말풍선은 즉시 완료 처리하여 다음 답변이 가려지지 않게 보장
     for (const m of getSharedMonsterChatState().messages) {
@@ -2756,7 +2778,13 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                   </div>
                 )}
 
-                {!isUser && msg.followUpSuggestions && msg.followUpSuggestions.length > 0 && (() => {
+              </div>
+
+              {/* 고스티 말풍선과 분리된 유저 답변 선택 스틱 (항상 마지막 고스티 말풍선 아래에만 통일 스타일 + 1, 2, 3 번호 표시) */}
+              {!isUser && msgIdx === messages.length - 1 && !busy && (() => {
+                const sticks: Array<{ label: string; query: string }> = [];
+
+                if (msg.followUpSuggestions && msg.followUpSuggestions.length > 0) {
                   let precedingUserText = '';
                   for (let k = msgIdx - 1; k >= 0; k--) {
                     if (messages[k]?.role === 'user') {
@@ -2778,140 +2806,87 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                       recentUserQuery: precedingUserText,
                       assistantReplyText: msg.text,
                     }) || [];
-                  if (visibleSuggestions.length === 0) return null;
-                  return (
-                    <div className="mt-2.5 pt-2.5 border-t border-white/15 flex flex-wrap gap-1.5">
-                      {visibleSuggestions.map((casualSug, sIdx) => (
-                        <button
-                          key={sIdx}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setSharedMonsterMessages((prev) =>
-                              prev.map((m) => (m.id === msg.id ? { ...m, followUpSuggestions: [] } : m))
-                            );
-                            void handleSend(casualSug, 'text');
-                          }}
-                          className="px-3 py-1.5 rounded-full bg-teal-400/15 hover:bg-teal-400/25 border border-teal-400/30 text-[11.5px] font-semibold text-teal-100 transition cursor-pointer text-left break-words [overflow-wrap:anywhere]"
-                        >
-                          {casualSug}
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })()}
-
-                {/* 첫 환영 말풍선 안 1회성 대답 칩 */}
-                {!isUser &&
+                  for (const s of visibleSuggestions) {
+                    sticks.push({ label: s, query: s });
+                  }
+                } else if (
                   showWelcomeQuickCareActions &&
                   !welcomeChipsDismissed &&
                   !isMobileOrStore &&
                   !awaitingNickname &&
                   messages.length === 1 &&
                   !/별명\(닉네임\)/.test(msg.text) &&
-                  msg.id === 'monster_welcome_init' && (
-                    <div className="mt-2.5 pt-2.5 border-t border-white/15 flex flex-wrap gap-1.5">
-                      {!isZCoreLive ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setWelcomeChipsDismissed(true);
-                              void handleSend('응, 엔진 연결하고 1초 건강검진 해줘', 'text');
-                            }}
-                            className="px-3 py-1.5 rounded-full bg-gradient-to-r from-teal-400 to-cyan-400 hover:from-teal-300 hover:to-cyan-300 text-slate-950 text-[12px] font-bold transition cursor-pointer text-left break-words shadow-[0_0_12px_rgba(45,212,191,0.3)]"
-                          >
-                            내 컴퓨터 연결하고 상태 분석하기
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setWelcomeChipsDismissed(true);
-                              void handleSend('일단 눈으로 구경부터 할래', 'text');
-                            }}
-                            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[12px] font-semibold text-slate-100 transition cursor-pointer text-left break-words"
-                          >
-                            일단 둘러보기
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setWelcomeChipsDismissed(true);
-                              void handleSend('부팅할 때 켜지는 시작프로그램 목록도 보여줘', 'text');
-                            }}
-                            className="px-3 py-1.5 rounded-full bg-gradient-to-r from-teal-400 to-cyan-400 hover:from-teal-300 hover:to-cyan-300 text-slate-950 text-[12px] font-bold transition cursor-pointer text-left break-words shadow-[0_0_12px_rgba(45,212,191,0.3)]"
-                          >
-                            시작프로그램 목록 보기
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setWelcomeChipsDismissed(true);
-                              void handleSend('응, 앞으로 알아서 재우고 깨워줘', 'text');
-                            }}
-                            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[12px] font-semibold text-slate-100 transition cursor-pointer text-left break-words"
-                          >
-                            안 쓰는 은행 보안프로그램 자동 절전 설정
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-              </div>
+                  msg.id === 'monster_welcome_init'
+                ) {
+                  if (!isZCoreLive) {
+                    sticks.push(
+                      {
+                        label: '내 컴퓨터 연결하고 상태 분석하기',
+                        query: '응, 엔진 연결하고 1초 건강검진 해줘',
+                      },
+                      {
+                        label: '일단 둘러보기',
+                        query: '일단 눈으로 구경부터 할래',
+                      }
+                    );
+                  } else {
+                    sticks.push(
+                      {
+                        label: '시작프로그램 목록 보기',
+                        query: '부팅할 때 켜지는 시작프로그램 목록도 보여줘',
+                      },
+                      {
+                        label: '안 쓰는 은행 보안프로그램 자동 절전 설정',
+                        query: '응, 앞으로 알아서 재우고 깨워줘',
+                      }
+                    );
+                  }
+                } else if (
+                  messages.length === 1 &&
+                  msgIdx === 0 &&
+                  !awaitingNickname &&
+                  (!showWelcomeQuickCareActions || welcomeChipsDismissed || isMobileOrStore)
+                ) {
+                  if (!isMobileOrStore) {
+                    sticks.push(
+                      {
+                        label: 'PC 속도 진단',
+                        query: '요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘',
+                      },
+                      {
+                        label: '보안앱 절전',
+                        query: '안 쓰는 은행·관공서 보안프로그램 절전시켜 줘',
+                      }
+                    );
+                  }
+                  sticks.push(
+                    { label: '사진 정리', query: '중복·연사 사진 정리해줘' },
+                    { label: '얼굴 인식키', query: '나와 가족 얼굴 인식키 보여줘' }
+                  );
+                }
 
-              {/* 첫 진입 시 빈 여백을 채워주는 빠른 실행 네온 칩 */}
-              {!isUser &&
-                messages.length === 1 &&
-                msgIdx === 0 &&
-                !awaitingNickname &&
-                (!msg.followUpSuggestions || msg.followUpSuggestions.length === 0) &&
-                (!showWelcomeQuickCareActions || welcomeChipsDismissed || isMobileOrStore) && (
-                  <div className="flex flex-wrap gap-1.5 pt-2 pl-1">
-                    {!isMobileOrStore && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleSend('요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘', 'text')}
-                          className="px-3 py-1.5 rounded-full text-[11.5px] font-semibold bg-teal-400/15 hover:bg-teal-400/25 text-teal-200 border border-teal-400/30 transition cursor-pointer"
-                        >
-                          ⚡ PC 속도 진단
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleSend('은행·관공서 보안절전', 'text')}
-                          className="px-3 py-1.5 rounded-full text-[11.5px] font-semibold bg-sky-400/15 hover:bg-sky-400/25 text-sky-200 border border-sky-400/30 transition cursor-pointer"
-                        >
-                          🏦 보안앱 절전
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleSend('중복·연사 사진 정리해줘', 'text')}
-                      className="px-3 py-1.5 rounded-full text-[11.5px] font-semibold bg-indigo-400/15 hover:bg-indigo-400/25 text-indigo-200 border border-indigo-400/30 transition cursor-pointer"
-                    >
-                      🧹 사진 정리
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleSend('나와 가족 얼굴 인식키 보여줘', 'text')}
-                      className="px-3 py-1.5 rounded-full text-[11.5px] font-semibold bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/30 transition cursor-pointer"
-                    >
-                      🪪 얼굴 인식키
-                    </button>
+                activeChoiceSticksRef.current = sticks;
+                if (sticks.length === 0) return null;
+
+                return (
+                  <div className="w-full flex flex-wrap justify-end gap-1.5 mt-2.5 pl-4">
+                    {sticks.map((stick, sIdx) => (
+                      <button
+                        key={`${msg.id}-stick-${sIdx}`}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSend(stick.query, 'text')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.11] hover:bg-teal-400/20 border border-teal-400/35 text-[11.5px] font-semibold text-white transition cursor-pointer text-left break-words [overflow-wrap:anywhere]"
+                      >
+                        <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-teal-400/25 text-teal-100 text-[10px] font-extrabold shrink-0">
+                          {sIdx + 1}
+                        </span>
+                        <span>{stick.label}</span>
+                      </button>
+                    ))}
                   </div>
-                )}
+                );
+              })()}
             </div>
           );
           });
