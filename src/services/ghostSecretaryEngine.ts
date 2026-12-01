@@ -1278,7 +1278,7 @@ export function resolveGhostSecretaryTurn(
   // - iOS(아이폰/아이패드): 애플 보안 정책 및 [설정 > 내 이름(Apple 계정) > 구독] 맞춤 안내 즉시 반환 (별명 변경·외부 요금 FAQ 오매칭 원천 차단)
   // - Android: MonsterChatRouter의 3단 원터치 구출(Play 정기결제 해지·앱 삭제·권한 해제)로 즉시 위임
   const isCleanerOrSubscriptionManageText =
-    /(cleanx|클린\s*x|클린엑스|악성\s*(?:청소\s*앱|클리너)|유료\s*(?:청소\s*앱|클리너)|이상한\s*(?:청소\s*앱|클리너)|청소\s*앱|클리너|(?:구독|정기\s*구독|정기\s*결제|자동\s*결제|주간\s*결제)\s*(?:해지|취소|확인|관리|알려|어디|어떻게|방법)|해지\s*(?:알려|어디|어떻게|방법))/i.test(
+    /(cleanx|클린\s*x|클린엑스|(?:악성|유료|이상한|수상한)\s*(?:청소\s*앱|클리너|광고\s*앱|앱|어플)|광고\s*(?:앱|어플)\s*(?:삭제|지워|제거|점검|스캔|확인)|청소\s*앱|클리너|(?:구독|정기\s*구독|정기\s*결제|자동\s*결제|주간\s*결제)\s*(?:해지|취소|확인|관리|알려|어디|어떻게|방법)|해지\s*(?:알려|어디|어떻게|방법))/i.test(
       text
     );
   if (isIosMobileBrowserOrApp() && isCleanerOrSubscriptionManageText) {

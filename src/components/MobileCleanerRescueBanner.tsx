@@ -100,8 +100,8 @@ export const MobileCleanerRescueBanner: React.FC = () => {
             }`}
           >
             {hasDetected
-              ? `주의 필요한 클리너 앱 ${detectedList.length}건 감지`
-              : `클리너 앱 점검 (${scannedCount}종 기준)`}
+              ? `주의 필요한 악성 클리너·광고앱 ${detectedList.length}건 감지`
+              : `악성 클리너 · 광고앱 점검 (${scannedCount}종 기준)`}
           </span>
           <span className="text-[11.5px] text-slate-500">
             {isNativeAndroid ? '기기 스캔 완료' : '구독 · 권한 점검'}

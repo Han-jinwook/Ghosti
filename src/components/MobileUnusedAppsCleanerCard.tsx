@@ -13,8 +13,13 @@ import {
   checkMobileUsageStatsPermission,
   isCapacitorAndroidRuntime,
   openMobileUsageStatsSettings,
+  scanMobileBloatCleaners,
   scanMobileUnusedApps,
+  triggerMobileCleanerUninstall,
+  triggerOpenGoogleAccountPermissions,
+  triggerOpenPlaySubscriptions,
   uninstallMobileAppAndWait,
+  type DetectedBloatCleanerItem,
   type UnusedAppBucket,
   type UnusedMobileAppItem,
 } from '../services/ghostiMobileCareBridge';
@@ -45,7 +50,24 @@ export const MobileUnusedAppsCleanerCard: React.FC = () => {
     null
   );
   const [completionBanner, setCompletionBanner] = useState<string | null>(null);
+  const [cleanerScanning, setCleanerScanning] = useState(false);
+  const [cleanerScannedCount, setCleanerScannedCount] = useState(178);
+  const [detectedCleaners, setDetectedCleaners] = useState<DetectedBloatCleanerItem[]>([]);
+  const [cleanerScanDone, setCleanerScanDone] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
+
+  const runCleanerScan = useCallback(async () => {
+    if (!isAndroidNative) return;
+    setCleanerScanning(true);
+    try {
+      const res = await scanMobileBloatCleaners();
+      setDetectedCleaners(res.detected || []);
+      setCleanerScannedCount(res.scannedCount || 178);
+      setCleanerScanDone(true);
+    } finally {
+      setCleanerScanning(false);
+    }
+  }, [isAndroidNative]);
 
   const runScan = useCallback(async () => {
     if (!isAndroidNative) return;
@@ -75,6 +97,11 @@ export const MobileUnusedAppsCleanerCard: React.FC = () => {
       setScanning(false);
     }
   }, [isAndroidNative]);
+
+  useEffect(() => {
+    if (!isAndroidNative) return;
+    void runCleanerScan();
+  }, [isAndroidNative, runCleanerScan]);
 
   // 채팅창("안 쓰는 앱 정리해줘" / "바탕화면 아이콘 정리해줘")에서 오픈 이벤트 수신
   useEffect(() => {
@@ -211,8 +238,13 @@ export const MobileUnusedAppsCleanerCard: React.FC = () => {
         onClick={() => {
           const next = !expanded;
           setExpanded(next);
-          if (next && permissionGranted === null) {
-            void runScan();
+          if (next) {
+            if (permissionGranted === null) {
+              void runScan();
+            }
+            if (!cleanerScanDone) {
+              void runCleanerScan();
+            }
           }
         }}
         className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors cursor-pointer"
@@ -224,16 +256,23 @@ export const MobileUnusedAppsCleanerCard: React.FC = () => {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[13.5px] font-bold text-slate-900">
-                안 쓰는 앱 솎아내기
+                안 쓰는 앱 솎아내기 · 악성 클리너 점검
               </span>
-              {permissionGranted && totalUnusedCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
-                  미사용 {totalUnusedCount}개
+              {detectedCleaners.length > 0 ? (
+                <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[11px] font-semibold">
+                  주의 클리너 {detectedCleaners.length}건
                 </span>
+              ) : (
+                permissionGranted &&
+                totalUnusedCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+                    미사용 {totalUnusedCount}개
+                  </span>
+                )
               )}
             </div>
             <p className="text-[11.5px] text-slate-500 truncate">
-              1년·3개월 이상 안 쓴 앱을 모아 바탕화면 아이콘과 용량을 한 번에 정리
+              악성 클리너·광고앱 점검 및 1년·3개월 미사용 앱 아이콘 정리
             </p>
           </div>
         </div>
@@ -243,7 +282,102 @@ export const MobileUnusedAppsCleanerCard: React.FC = () => {
       </button>
 
       {expanded && (
-        <div className="px-3.5 pb-3.5 pt-1 border-t border-slate-100 space-y-3">
+        <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-100 space-y-3">
+          {/* 1) 별도 권한 없이 즉시 작동하는 유료결제 유도 악성 클리너·광고앱 점검 안내 (Android 전용) */}
+          <div
+            className={`p-3 rounded-xl border space-y-2 ${
+              detectedCleaners.length > 0
+                ? 'bg-rose-50/70 border-rose-200'
+                : 'bg-slate-50/80 border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span
+                className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                  detectedCleaners.length > 0
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-teal-50 border border-teal-200 text-teal-800'
+                }`}
+              >
+                {detectedCleaners.length > 0
+                  ? `주의 필요한 악성 클리너·광고앱 ${detectedCleaners.length}건 감지`
+                  : `악성 클리너 · 광고앱 점검 (${cleanerScannedCount}종 기준)`}
+              </span>
+              <button
+                type="button"
+                onClick={() => void runCleanerScan()}
+                className="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-medium cursor-pointer"
+              >
+                {cleanerScanning ? '점검 중...' : '다시 점검'}
+              </button>
+            </div>
+
+            {detectedCleaners.length > 0 ? (
+              <div className="space-y-2">
+                {detectedCleaners.map((item) => (
+                  <div
+                    key={item.packageName}
+                    className="p-2.5 rounded-lg bg-white border border-rose-200 space-y-2"
+                  >
+                    <div className="text-[12.5px] font-bold text-rose-800">
+                      {item.appName} ({item.packageName})
+                    </div>
+                    <p className="text-[11.5px] text-slate-700 leading-snug break-keep">
+                      {item.riskSummaryKo} — 앱 삭제 후에도 자동결제·계정 권한이 남지 않도록 아래 3단계를 순서대로 확인해 주세요.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void triggerMobileCleanerUninstall(item.packageName)}
+                        className="py-1.5 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11.5px] font-semibold cursor-pointer"
+                      >
+                        1. 앱 삭제
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void triggerOpenPlaySubscriptions(item.packageName)}
+                        className="py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11.5px] font-semibold cursor-pointer"
+                      >
+                        2. 정기결제 해지 확인
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void triggerOpenGoogleAccountPermissions()}
+                        className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[11.5px] font-medium cursor-pointer"
+                      >
+                        3. 구글 계정 권한 확인
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <p className="text-[12px] text-slate-700 leading-relaxed break-keep">
+                  {cleanerScanning
+                    ? '내 폰에 유료결제·광고를 유도하는 악성 클리너 앱이 설치되어 있는지 확인하고 있습니다...'
+                    : '유료결제나 광고 팝업을 유도하는 악성 클리너 앱이 감지되지 않았습니다. 이미 지운 앱의 자동결제나 계정 연결 권한도 아래에서 바로 확인하실 수 있어요.'}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void triggerOpenPlaySubscriptions('')}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11.5px] font-semibold cursor-pointer"
+                  >
+                    Play 정기구독 확인
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void triggerOpenGoogleAccountPermissions()}
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-medium cursor-pointer"
+                  >
+                    구글 계정 권한 확인
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+
           {completionBanner && (
             <div className="px-3 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[12px] font-semibold flex items-center justify-between gap-2">
               <span className="break-keep leading-relaxed">{completionBanner}</span>
