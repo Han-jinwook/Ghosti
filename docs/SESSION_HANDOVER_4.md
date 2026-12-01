@@ -7,9 +7,9 @@
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
-0. **『3단 하이브리드 P2P』 2단 `WebRTC DataChannel` 1:1 직통 + 허브 `1KB` 악수 실구현 및 2.5MB E2E 완결 (`Z-Core v2.16.9`, 멀린님 승인)**
-   - **PC Z-Core (`plugin_webrtc_p2p_bridge.py`, `POST /__webrtc/offer`)**: `aiortc` 기반 영속 이벤트 루프 + 무료 공용 STUN(`stun.cloudflare.com` · `stun.l.google.com`) + `256-bit` 다중 키 인증(`Work`/`Device`/`Photo`) + 21바이트 바이너리 멀티플렉싱(`48KB` 청크 + SCTP 4MB 역압 제어)으로 `127.0.0.1:5199` 직결.
-   - **프론트엔드 (`src/services/webrtcP2pTransport.ts`, `workRoomSyncService.ts`)**: `fetchViaWebRtcOrHttpFallback`이 기존 터널·무저장 RAM 파이프로 `~1KB` SDP 악수만 1회 교환한 뒤 모든 대용량 업로드/다운로드를 **유저 기기 간 `WebRTC DataChannel` 1:1 직통(`Render` 대역폭 `0 Byte`)**으로 전송하고, 엄격한 UDP 차단 방화벽(1~2% 예외) 시 `3.5초` 내 자동으로 3단 HTTPS(`cloudflared` / `os.sundreamer.app` RAM 파이프)로 무중단 폴백.
+0. **전사 표준 명칭 『멀린 3단 직통망』 확정 · 2단 `WebRTC DataChannel` 1:1 기기 직통(허브 `1KB` 중매 악수) 실구현 및 2.5MB E2E 완결 (`Z-Core v2.16.9`, 멀린님 승인)**
+   - **『멀린 3단 직통망』 1·2·3단 명확 정의**: ① **1단(내부망)**: 동일 공유기·사내망 LAN 직통(`허브 0 Byte`), ② **2단(외부망 98~99% 주력)**: 아웃바운드 통로(`cloudflared` 또는 공유 IP `429` 시 `os.sundreamer.app` 무저장 RAM 파이프)로는 **`~1KB` 위치 악수(`POST /__webrtc/offer`)만 1회 중매**하고 실제 대용량 파일 본문은 **`WebRTC DataChannel`로 기기 간 1:1 직통 전송(`Render` 대역폭 `0 Byte`)**, ③ **3단(특수 방화벽 UDP 차단 1~2% 예외 안전망)**: `3.5초` 내 2단 직통이 막혔을 때만 2단에서 열려 있던 바로 그 통로(`cloudflared` / `os.sundreamer.app` 무저장 RAM 파이프)로 파일 본문까지 무저장(디스크·DB `0 Byte`) 통과 배달.
+   - **PC Z-Core (`plugin_webrtc_p2p_bridge.py`, `POST /__webrtc/offer`) & 프론트엔드 (`src/services/webrtcP2pTransport.ts`)**: `aiortc` 영속 루프 + 공용 무료 STUN + `256-bit` 다중 키 인증 + 21바이트 바이너리 멀티플렉싱(`48KB` 청크 + SCTP 4MB 역압 제어) 및 `av`/`pylibsrtp` 미서명 DLL 배제로 Smart App Control 완전 통과.
 1. **탐색기 `S:\` 동시열기 3버튼 토스트 무소음 미노출 근본 해결 (`429f9ffd-2c1d-802a-8d08-daeebeca5d2f`, `Z-Core v2.15.79`)**
    - **원인 2종 포렌식 적발**: ① `Merlin_Z_Core_Setup.exe` 패키지에 `_tkinter`가 미포함되어 토스트 생성이 100% 무소음 실패하던 문제, ② `plugin_paid_work_sdrive.py` 모듈 상단에 `from ctypes import wintypes`가 누락되어 한글(`.hwp`)·엑셀·메모장 열린 창 감지(`_collect_open_editor_windows_win32`)가 `NameError`로 매 틱 빈 배열을 반환하던 문제를 동시 적발.
    - **해결**: `tkinter`를 영구 폐기하고 무의존 순수 Win32 `CreateWindowExW` 3버튼 토스트(`[창 닫기]` · `[읽기 전용으로 열기]` · `[다른 이름으로 새로 만들기]` · `[✕]`)로 전면 교체, `from ctypes import wintypes` 복구, 전 편집기 창 제목 감지 확장 및 `/__work/peer-locks` `4.5초` 재시도 보강 완료.

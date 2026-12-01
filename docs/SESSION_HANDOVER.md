@@ -81,7 +81,7 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 14:54 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 15:56 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
@@ -90,7 +90,19 @@
   - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-806a` 2차 재테스트 (`'안경'·'안경 쓴 사진' 검색 시 맨얼굴 오탐 노출 및 다수 안경 사진 중 1장만 뜨는 오류`) 5중 근본 해결**
+1. **노션 카드 `429f9ffd-806a` 3차 재테스트 (`'안경' 검색 시 안경 없는 `20240721_122820.jpg` 오탐 노출 및 미착용/벗은 안경·썬글라스 캡션 정화 · 병렬 커밋 인덱스 복원`) 근본 해결**
+   - **원인**: ① 해나라님 첨부 스크린샷 실물 대조 결과, 정적 사전 코퍼스(`public/poc/results/corpus_550_semantic_index.json` · `poc/results/corpus_550_semantic_index.json`)의 `20240721_122820.jpg`(래시가드 단독 여성 맨얼굴 사진)에 환각 캡션(`"안경과 래시가드를 착용한..."`) 및 키워드(`["안경"]` → `#안경`)가 사전 기입되어 있었고, `20240719_182717.jpg`(`"선글라스를 벗은 남성"`)·`20240720_131338.jpg`(`"선글라스가 놓인 테이블"`)도 착용 여부가 구분되지 않았으며 `20260926_131225.jpg`(영문 캡션에만 `young man with glasses`)는 한글 캡션에 `'안경'`이 누락됨, ② `searchSlice.ts` 1차 즉시 프리뷰(`instantPhotoResults`)가 `Boolean(p.fullPath)`만으로 정적 캡션 가드를 건너뛰고 브라우저/부모창(`__GHOSTI_STATIC_CORPUS_CACHE__`)·`IndexedDB`·`localStorage` 캐시 잔존 가능성 존재, ③ 병렬 에이전트 커밋(`fbe22dec`·`73ea3574`) 시 공유 `.git/index` 드리프트로 직전 `[2귀신]` 커밋 일부가 되돌려짐.
+   - **해결**: ① 양쪽 `corpus_550_semantic_index.json`에서 `20240721_122820.jpg` 환각 `'안경'` 캡션·태그 완전 제거 및 `20260926_131225.jpg` 실착용 한글 캡션·키워드 보강, ② `aiSharedRuntime.ts`(`sanitizeRuntimePhotoEyewearFields`·`sanitizeStaticCorpusBundleInPlace`·`NON_WORN_EYEWEAR_CAPTION_RX`·캐시 버스팅 `?v=20261201b`·미착용 테이블 위 안경 대조 앵커 보강)·`aiPhotoFaceEngine.ts`·`searchSlice.ts` 런타임 4중 정화로 브라우저/IndexedDB/스냅샷 구캐시가 남아 있어도 맨얼굴·벗은 선글라스·테이블 위 선글라스 오탐 `0건` 보장, ③ `[2귀신]` 전체 변경분을 최신 `origin/main` 위에 온전히 재통합 후 공유 `.git/index`까지 즉시 동기화.
+
+2. **노션 카드 `427f9ffd-813a` 재테스트 (`1줄 진행 바 '71% · 959/1,343건' 숫자 정지 및 미소멸 오류`) 5중 근본 해결**
+   - **원인**: ① `deferStaticCorpus: true` 시 `ensureLegacyPocPhotosHydratedForSearch`가 `202407*` 파일명만 필터링해 `172144*.jpg` 등 526건의 정적 코퍼스 벡터가 미복원된 채 `unindexedCandidates`(`384건`, `1,343 - 384 = 959`)로 유입됨, ② 구 `embeddingAiWorker.ts` 모델 ID 불일치 상태에서 1번째 사진 추론 대기로 `959/1,343`에 고정됨, ③ 읽기 실패(`!res.ok`/`!decoded`) 시 `continue`가 진행 카운터 갱신을 건너뛰고 미시도 상태로 무한 재유입됨, ④ Pass 2 OCR 루프가 `alreadyDone + ocrIdx + 1`로 진행 카운터를 역행시키고 데스크톱 워커 추론에도 장당 최대 2.2초 대기 + `hidden`/`priorityModalGalleryOpen` 무한 블로킹이 걸려 있었음.
+   - **해결**: ① `startSilentRealMediaVisionIndexing` 시작 즉시 `ensureLegacyPocPhotosHydratedForSearch`로 전 코퍼스(942건) 사전 벡터·캡션 50ms 복원, ② 비가역 단조 증가 카운터(`emitMonotonicProgress`: Pass 1 +0.5/1.0, Pass 2 +0.5, 스킵 시에도 반드시 +1 진행 + `attemptedSessionPhotoKeys`/`attemptedSessionVideoKeys` 기록), ③ 단계별 타임아웃(`fetch 6s`·`비전 12s`·`영상 14s`·`OCR 8.5s`) 및 잔여 배치 자동 연쇄(`shouldChainRemainingBatch`) + 완료 즉시 `active: false`(`0px` 완전 숨김) 보장, ④ 포그라운드 새 파일 감지 주기 `3.5초` 단축 및 데스크톱 워커 경량 양보(`220ms`) 전환.
+
+2. **노션 카드 `425f9ffd-81fb` (`라벨링 Ctrl+Z 되돌리기 · 체험 만료 기능별 성적표 검증` — 성적표 미노출 원천 수정 및 노출 위치·테스트 동선 안내) 완료**
+   - **원인**: ① `GhostLabelerActionButton.tsx`(`vault_photo`·`gallery_photo`) 및 `GhostPhotoOcrTeleportModal.tsx`(`zCoreBridge.isConnected` 분기)에서 `recordProFeatureUsage` 호출이 누락되어 PC 실사용 시 사용 횟수가 `0`으로 유지됨, ② `proFeatureGate.ts` `evaluateProFeatureGate`가 로그인 계정의 `deviceEntitlement.trialExpired`를 확인하지 않아 동일 PC의 로컬 기기 원장 잔여일로 우회됨, ③ `[🏷️ 귀신라벨링]` 만료 클릭 시 토스트만 뜨고 성적표 모달이 열리지 않으며 `[OCR]` 만료 화면도 항목별 표 형태가 아니었음.
+   - **해결**: ① 전 라벨러 변종·Z-코어 연결 OCR 및 이번 세션 OS `Ctrl+0` 실행 증분(`syncProFeatureUsageWithZCore`)까지 `recordProFeatureUsage` 누락 없이 기록(미사용 기능은 정확히 `0`회 유지·숨김), ② `ent?.trialExpired` 계정 시 즉시 `'expired'` 판정 및 `ExpiredTrialScorecardBox` / `ExpiredTrialScorecardModal`을 통해 `[OCR]` 클릭 시·`[🏷️ 귀신라벨링]` 클릭 시·`요금제 안내`(`PricingModal.tsx`) 상단 3곳 모두에서 `📊 무료체험 종료 · 나의 절약 성적표`(1회 이상 사용한 기능의 횟수·절약 시간만 표시, 안 써 본 기능 숨김) 즉시 노출, ③ 노션 카드에 정확한 확인 위치·순서 안내 반영.
+
+2. **노션 카드 `429f9ffd-806a` 2차 재테스트 (`'안경'·'안경 쓴 사진' 검색 시 맨얼굴 오탐 노출 및 다수 안경 사진 중 1장만 뜨는 오류`) 5중 근본 해결**
    - **원인**: ① `embeddingAiWorker.ts`의 `MODEL_ID`가 `'onnx-community/gemma-4-E2B-it-ONNX'`(생성형 LLM, `sentence_embedding` 미출력)로 오기재되어 워커 경유 텍스트·비전 임베딩이 빈 배열/예외를 반환, ② `getContrastiveEyewearAnchorVecs`가 `'안경이나 선글라스를 쓰지 않은... without glasses'`를 `encodeMultimodalSearchQueryVecs`로 인코딩해 부정어 역오염 및 `'안경'` 확장어 자기주입 발생 + 단문 `'안경'` 길이 편향으로 맨얼굴 초상화가 대조 게이트를 통과, ③ `executeTextSearch`에서 대조 `continue` 필터링 이후 생존자만으로 `medVisionSim`을 계산해 다수 안경 사진 중 2·3번째 중거리/2인 사진을 스스로 절단하고 콜드 스타트 시 대조 앵커 타임아웃(`700ms`)이 조기 만료됨, ④ 무캡션 로컬 사진의 간판·화면 `OCR:` 텍스트 내 `'안경'` 단어가 시각 착용물 검색에 어휘 오탐 유발.
    - **해결**: ① `embeddingAiWorker.ts` `MODEL_ID`를 `'onnx-community/embeddinggemma-2-ONNX'` SSOT로 바로잡고 `image_token_id`·비어있지 않은 `sentence_embedding` 검증 보강, ② `aiSharedRuntime.ts`에 `encodeDirectAnchorPrompts` 및 실측 보정된 9종 무부정어·대칭 길이 프로브(`getContrastiveEyewearProbePack`: `eyeglasses`·`sunglasses`·`bareFace`·`otherNonEyewear`) 탑재, ③ `aiPhotoFaceEngine.ts`에서 전체 무캡션 코퍼스 기준 분포(`allCorpusVisionEvals`·`corpusMedVisionSim`) 분리 계산 + `verifiedEyewearAdmitThreshold` 및 콜드 타임아웃(`vecTimeoutMs`) 일원화로 클로즈업·반신·2인·중거리 안경 사진 전량 검출 및 맨얼굴·선글라스 오탐 `0건` 달성, ④ `aiPhotoFaceEngine.ts`·`searchSlice.ts`에서 시각 안경/선글라스 일반 검색 시 로컬 `OCR:` 문자열 어휘 오탐 차단.
 
@@ -216,9 +228,9 @@
 - **세션 창 제목**: `4귀신`
 
 ## 1. 금일(2026-12-01) 주요 확정 정책 및 해결 내역
-0. **『3단 하이브리드 P2P』 2단 `WebRTC DataChannel` 1:1 직통 + 허브 `1KB` 악수 실구현 및 2.5MB E2E 완결 (`Z-Core v2.16.9`, 멀린님 승인)**
-   - **PC Z-Core (`plugin_webrtc_p2p_bridge.py`, `POST /__webrtc/offer`)**: `aiortc` 기반 영속 이벤트 루프 + 무료 공용 STUN(`stun.cloudflare.com` · `stun.l.google.com`) + `256-bit` 다중 키 인증(`Work`/`Device`/`Photo`) + 21바이트 바이너리 멀티플렉싱(`48KB` 청크 + SCTP 4MB 역압 제어)으로 `127.0.0.1:5199` 직결.
-   - **프론트엔드 (`src/services/webrtcP2pTransport.ts`, `workRoomSyncService.ts`)**: `fetchViaWebRtcOrHttpFallback`이 기존 터널·무저장 RAM 파이프로 `~1KB` SDP 악수만 1회 교환한 뒤 모든 대용량 업로드/다운로드를 **유저 기기 간 `WebRTC DataChannel` 1:1 직통(`Render` 대역폭 `0 Byte`)**으로 전송하고, 엄격한 UDP 차단 방화벽(1~2% 예외) 시 `3.5초` 내 자동으로 3단 HTTPS(`cloudflared` / `os.sundreamer.app` RAM 파이프)로 무중단 폴백.
+0. **전사 표준 명칭 『멀린 3단 직통망』 확정 · 2단 `WebRTC DataChannel` 1:1 기기 직통(허브 `1KB` 중매 악수) 실구현 및 2.5MB E2E 완결 (`Z-Core v2.16.9`, 멀린님 승인)**
+   - **『멀린 3단 직통망』 1·2·3단 명확 정의**: ① **1단(내부망)**: 동일 공유기·사내망 LAN 직통(`허브 0 Byte`), ② **2단(외부망 98~99% 주력)**: 아웃바운드 통로(`cloudflared` 또는 공유 IP `429` 시 `os.sundreamer.app` 무저장 RAM 파이프)로는 **`~1KB` 위치 악수(`POST /__webrtc/offer`)만 1회 중매**하고 실제 대용량 파일 본문은 **`WebRTC DataChannel`로 기기 간 1:1 직통 전송(`Render` 대역폭 `0 Byte`)**, ③ **3단(특수 방화벽 UDP 차단 1~2% 예외 안전망)**: `3.5초` 내 2단 직통이 막혔을 때만 2단에서 열려 있던 바로 그 통로(`cloudflared` / `os.sundreamer.app` 무저장 RAM 파이프)로 파일 본문까지 무저장(디스크·DB `0 Byte`) 통과 배달.
+   - **PC Z-Core (`plugin_webrtc_p2p_bridge.py`, `POST /__webrtc/offer`) & 프론트엔드 (`src/services/webrtcP2pTransport.ts`)**: `aiortc` 영속 루프 + 공용 무료 STUN + `256-bit` 다중 키 인증 + 21바이트 바이너리 멀티플렉싱(`48KB` 청크 + SCTP 4MB 역압 제어) 및 `av`/`pylibsrtp` 미서명 DLL 배제로 Smart App Control 완전 통과.
 1. **탐색기 `S:\` 동시열기 3버튼 토스트 무소음 미노출 근본 해결 (`429f9ffd-2c1d-802a-8d08-daeebeca5d2f`, `Z-Core v2.15.79`)**
    - **원인 2종 포렌식 적발**: ① `Merlin_Z_Core_Setup.exe` 패키지에 `_tkinter`가 미포함되어 토스트 생성이 100% 무소음 실패하던 문제, ② `plugin_paid_work_sdrive.py` 모듈 상단에 `from ctypes import wintypes`가 누락되어 한글(`.hwp`)·엑셀·메모장 열린 창 감지(`_collect_open_editor_windows_win32`)가 `NameError`로 매 틱 빈 배열을 반환하던 문제를 동시 적발.
    - **해결**: `tkinter`를 영구 폐기하고 무의존 순수 Win32 `CreateWindowExW` 3버튼 토스트(`[창 닫기]` · `[읽기 전용으로 열기]` · `[다른 이름으로 새로 만들기]` · `[✕]`)로 전면 교체, `from ctypes import wintypes` 복구, 전 편집기 창 제목 감지 확장 및 `/__work/peer-locks` `4.5초` 재시도 보강 완료.

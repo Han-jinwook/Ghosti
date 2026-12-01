@@ -1,9 +1,12 @@
 /**
- * [3단 하이브리드 P2P — 2단 주력 표준: WebRTC DataChannel 1:1 직통 HTTP 멀티플렉싱 전송기]
- * - 시그널링(악수): 기존 아웃바운드 터널/무저장 RAM 파이프(POST /__webrtc/offer)로 ~1KB SDP만 1회 교환.
- * - 실제 대용량 바이트(사진·문서 업로드/다운로드): Render 서버를 거치지 않고 브라우저/모바일 ↔ PC Z-Core 간
- *   WebRTC DataChannel(SCTP/DTLS/UDP, 48KB 청크)로 1:1 직통 송수신 (클라우드 대역폭 0 Byte).
- * - 기업 대칭형 NAT·UDP 차단(1~2% 예외) 시 3.5초 내 자동으로 3단 HTTP(cloudflared / os.sundreamer.app RAM 파이프) 폴백.
+ * [멀린 3단 직통망 — 2단 주력 표준: WebRTC DataChannel 1:1 기기 직통 HTTP 멀티플렉싱 전송기]
+ * - 1단: 동일 공유기·사내망 LAN 직통 (허브 경유 0 Byte)
+ * - 2단(외부망 98~99% 주력): 아웃바운드 터널/os.sundreamer.app 무저장 RAM 파이프(POST /__webrtc/offer)로는
+ *   ~1KB 위치표(SDP 악수·중매)만 1회 교환하고, 실제 대용량 바이트(사진·문서 업로드/다운로드)는
+ *   Render 서버를 거치지 않고 브라우저/모바일 ↔ PC Z-Core 간 WebRTC DataChannel(SCTP/DTLS/UDP, 48KB 청크)로
+ *   1:1 직통 송수신 (Render 파일 대역폭 0 Byte).
+ * - 3단(특수 방화벽 UDP 차단 1~2% 예외 안전망): 3.5초 내 2단 개통 실패 시 이미 열려 있는 바로 그 통로
+ *   (cloudflared / os.sundreamer.app 무저장 RAM 파이프)로 파일 본문까지 무저장 스트림 통과 폴백.
  */
 
 const WEBRTC_ICE_SERVERS: RTCIceServer[] = [

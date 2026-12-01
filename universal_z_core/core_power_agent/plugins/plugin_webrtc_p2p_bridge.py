@@ -2,11 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 [4귀신 공용 P2P 엔진] plugin_webrtc_p2p_bridge.py
-- 대규모 상용화 대비 『3단 하이브리드 P2P 전송 아키텍처』의 2단(외부망 주력 표준):
-  WebRTC DataChannel 1:1 직통 HTTP 멀티플렉싱 브릿지 (Render Outbound 대역폭 소모 0 Byte 방어).
-- 시그널링(악수): 기존 아웃바운드 터널/무저장 RAM 파이프(POST /__webrtc/offer)로 ~1KB SDP만 1회 교환.
-- 데이터 전송: 21바이트 바이너리 멀티플렉싱 프레임([1B type][16B reqId][4B metaLen][meta][chunk])으로
-  최대 50MB 대용량 파일·사진을 Base64 부풀림(0%) 없이 유저 기기 ↔ PC Z-Core(127.0.0.1:5199) 간 1:1 직통 송수신.
+- 전사 공식 표준 『멀린 3단 직통망』의 2단(외부망 98~99% 주력 표준):
+  WebRTC DataChannel 1:1 기기 직통 HTTP 멀티플렉싱 브릿지 (Render Outbound 파일 대역폭 소모 0 Byte 방어).
+- 1·2·3단 역할 구분:
+  1) 1단: 동일 공유기·사내망 LAN 사설 IP 직통 (허브 경유 0 Byte).
+  2) 2단(주력): 아웃바운드 터널/os.sundreamer.app 무저장 RAM 파이프(POST /__webrtc/offer)로는 ~1KB SDP 위치 악수만 1회 중매,
+     실제 대용량 본문(최대 50MB)은 21바이트 바이너리 프레임으로 유저 기기 ↔ PC Z-Core(127.0.0.1:5199) 간 1:1 직통 송수신.
+  3) 3단(특수 방화벽 UDP 차단 1~2% 예외): 2단 개통 불가 시 동일 터널/무저장 RAM 파이프로 본문까지 무저장 스트림 통과.
 """
 
 from __future__ import annotations
