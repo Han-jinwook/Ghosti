@@ -107,6 +107,8 @@ import {
   passportUnavailableReason,
   peekQueuedUserPassportWait,
   rankFaceClusters,
+  resolveStageProjectionSubTab,
+  focusProjectedSecretaryCard,
   routeSecretarySubTabByUtterance,
   summarizePassportPending,
   triggerGlobalPassportFileInputClick,
@@ -1309,6 +1311,23 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
 
   const shared = getSharedMonsterChatState();
   const { messages, literacyLevel, ttsEnabled, busy } = shared;
+
+  const lastAutoProjectedCardMsgIdRef = useRef<string>('');
+  useEffect(() => {
+    if (isMobileOrStore || sourceTab !== 'trash') return;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (!m || m.role === 'user') continue;
+      const targetTab = resolveStageProjectionSubTab(m.cardKind);
+      if (targetTab) {
+        if (lastAutoProjectedCardMsgIdRef.current !== m.id) {
+          lastAutoProjectedCardMsgIdRef.current = m.id;
+          focusProjectedSecretaryCard(m.id, targetTab);
+        }
+        break;
+      }
+    }
+  }, [messages, isMobileOrStore, sourceTab]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -2651,23 +2670,44 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                   />
                 )}
 
-                {!isUser && (
-                  <ChatBubbleCardErrorBoundary resetKey={msg.id}>
-                    <MonsterInteractiveCardView
-                      message={msg}
-                      literacyLevel={literacyLevel}
-                      onChangeLiteracyLevel={setSharedMonsterLiteracyLevel}
-                      onUpdateMessage={(updated) =>
-                        setSharedMonsterMessages((prev) =>
-                          prev.map((m) => (m.id === updated.id ? updated : m))
-                        )
-                      }
-                      onHealthRecordAdded={onHealthRecordAdded}
-                      onJumpToSearch={onJumpToSearch}
-                      onToast={onToast}
-                    />
-                  </ChatBubbleCardErrorBoundary>
-                )}
+                {!isUser && (() => {
+                  const projectedTab =
+                    !isMobileOrStore && sourceTab === 'trash'
+                      ? resolveStageProjectionSubTab(msg.cardKind)
+                      : null;
+                  if (projectedTab) {
+                    const tabLabel =
+                      projectedTab === 'restore' ? '복원 · 되돌리기' : 'PC 손보기';
+                    return (
+                      <div className="mt-2 pt-2 border-t border-white/15 flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => focusProjectedSecretaryCard(msg.id, projectedTab)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-teal-400/20 hover:bg-teal-400/30 border border-teal-300/40 text-teal-100 text-[11.5px] font-semibold transition cursor-pointer"
+                        >
+                          <span>← 왼쪽 [{tabLabel}] 화면에서 결과 보기</span>
+                        </button>
+                      </div>
+                    );
+                  }
+                  return (
+                    <ChatBubbleCardErrorBoundary resetKey={msg.id}>
+                      <MonsterInteractiveCardView
+                        message={msg}
+                        literacyLevel={literacyLevel}
+                        onChangeLiteracyLevel={setSharedMonsterLiteracyLevel}
+                        onUpdateMessage={(updated) =>
+                          setSharedMonsterMessages((prev) =>
+                            prev.map((m) => (m.id === updated.id ? updated : m))
+                          )
+                        }
+                        onHealthRecordAdded={onHealthRecordAdded}
+                        onJumpToSearch={onJumpToSearch}
+                        onToast={onToast}
+                      />
+                    </ChatBubbleCardErrorBoundary>
+                  );
+                })()}
 
                 {!isUser && msg.passportViralFamilyName && (
                   <div className="mt-2.5 pt-2 border-t border-white/15 flex flex-wrap gap-1.5">
