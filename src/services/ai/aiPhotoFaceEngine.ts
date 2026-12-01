@@ -627,9 +627,13 @@ export async function loadInitialPhotoDataset(
   // 1) 실전 사용자 PC에 과거 PoC 코퍼스 파일(20240719~22_*.jpg)이 없으면 정적 코퍼스를 아예 요청하지 않습니다.
   // 2) 사내 테스트 PC처럼 PoC 파일이 섞여 있더라도 첫 화면 오픈 시에는 로컬 파일 목록(/__photos/list)을 0.1초 내 즉시 먼저 렌더링하고,
   //    대용량 정적 캡션·벡터(corpus_550_semantic_index.json)는 백그라운드에서 비동기로 보강하여 '빈 화면 / 0장' 지연을 원천 차단합니다.
-  const hasLegacyPoc2024Files = [...fileList, ...quarantinedList].some((f) =>
-    /^(?:202407(?:19|20|21|22)|2026(?:09|10)\d{2})_/i.test(f.originalName || f.path)
-  );
+  const hasLegacyPoc2024Files = [...fileList, ...quarantinedList].some((f) => {
+    const rawN = f.originalName || f.path || '';
+    return (
+      /^(?:202407(?:19|20|21|22)|2026(?:09|10)\d{2})_/i.test(rawN) ||
+      /^172144\d+\.jpe?g$/i.test(rawN)
+    );
+  });
   const shouldDeferStaticCorpus =
     hasLegacyPoc2024Files &&
     Boolean(options?.deferStaticCorpus) &&
@@ -1223,16 +1227,27 @@ function sanitizeStaticCorpusOntologyTags(
   });
 }
 
-async function ensureLegacyPocPhotosHydratedForSearch(photos: PhotoItem[]): Promise<void> {
+async function ensureLegacyPocPhotosHydratedForSearch(photos: PhotoItem[]): Promise<PhotoItem[]> {
+  const hasAnyLegacyCorpusFile = photos.some((p) => {
+    const baseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
+    return (
+      /^(?:202407(?:19|20|21|22)|2026(?:09|10)\d{2})_/i.test(baseName) ||
+      /^172144\d+\.jpe?g$/i.test(baseName) ||
+      /^(?:IMG_2025|TRV_2025|PET_2025|MEMO_2025|BLUR_2025|Screenshot_2025)/i.test(baseName)
+    );
+  });
+  if (!hasAnyLegacyCorpusFile) return [];
   const unhydrated = photos.filter(
-    (p) => !p.captionKo && /^(?:202407(?:19|20|21|22)|2026(?:09|10)\d{2})_/i.test(p.name)
+    (p) => !p.captionKo || !p.vec || p.vec.length !== DEFAULT_DIM
   );
-  if (unhydrated.length === 0) return;
+  if (unhydrated.length === 0) return [];
+  const hydratedItems: PhotoItem[] = [];
   try {
     const { semJson } = await getStaticCorpusCached();
     const semMap = (semJson?.photos || semJson?.items || {}) as Record<string, any>;
     for (const p of unhydrated) {
-      const meta = semMap[p.id] || semMap[p.name];
+      const baseName = p.fullPath ? p.fullPath.split(/[\\/]/).pop() || p.name : p.name;
+      const meta = semMap[baseName] || semMap[p.id] || semMap[p.name];
       if (!meta || typeof meta !== 'object') continue;
       const cleanCap = meta.captionKo
         ? String(meta.captionKo)
@@ -1270,10 +1285,12 @@ async function ensureLegacyPocPhotosHydratedForSearch(photos: PhotoItem[]): Prom
           : `#${meta.primaryTag}`;
         p.tags = Array.from(new Set([pTag, ...(p.tags || []).filter((t) => t !== '#내기기사진')]));
       }
+      hydratedItems.push(p);
     }
   } catch {
     /* ignore */
   }
+  return hydratedItems;
 }
 
 
@@ -3236,6 +3253,35 @@ export async function hydrateCachedPhotoVectorsLightweight(
 
 let queuedFollowupIndexingParams: Parameters<typeof startSilentRealMediaVisionIndexing>[0] | null =
   null;
+const attemptedSessionPhotoKeys = new Set<string>();
+const attemptedSessionVideoKeys = new Set<string>();
+
+function raceWithTimeoutOrNull<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
+  return new Promise<T | null>((resolve) => {
+    let settled = false;
+    const tid = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, timeoutMs);
+    promise
+      .then((val) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(tid);
+          resolve(val);
+        }
+      })
+      .catch(() => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(tid);
+          resolve(null);
+        }
+      });
+  });
+}
 
 export async function startSilentRealMediaVisionIndexing(params: {
   photos: PhotoItem[];
@@ -3276,13 +3322,26 @@ export async function startSilentRealMediaVisionIndexing(params: {
 
   ensureGlobalUserInputQuietGuardBound();
   aiRuntimeFlags.silentMediaIndexingRunning = true;
+  let shouldChainRemainingBatch = false;
   try {
     await hydrateRealMediaVectorCacheOnce();
 
+    // 사내 PoC 코퍼스(202407*, 172144*, IMG_2025* 등 942건)가 지연 로드(deferStaticCorpus)된 경우
+    // 재추론 없이 정적 사전 벡터·캡션을 50ms 내 먼저 복원하여 불필요한 진행 바 고착을 원천 차단합니다.
+    const staticHydratedPhotos = await ensureLegacyPocPhotosHydratedForSearch(params.photos);
+    for (const sp of staticHydratedPhotos) {
+      params.onPhotoVisionHydrated?.(sp.id, {
+        vec: sp.vec,
+        tags: sp.tags,
+        keywordsKo: sp.keywordsKo,
+        ontologyPrimaryTags: sp.ontologyPrimaryTags,
+        ontologyCaptionTags: sp.ontologyCaptionTags,
+        ...(sp.captionKo ? { captionKo: sp.captionKo } : {}),
+        ...(sp.captionEn ? { captionEn: sp.captionEn } : {}),
+      });
+    }
+
     // [iOS WKWebView Jetsam(OOM) 강제 새로고침 원천 차단]:
-    // iOS WKWebView는 웹콘텐츠 메모리 상한(~350MB)이 엄격하여 백그라운드 ONNX/WASM 비전·OCR 워커를
-    // 유휴 상태에서 자동 기동하면 OS가 프로세스를 종료하고 앱을 멋대로 새로고침합니다.
-    // iOS에서는 캐시 복원만 즉시 수행하고 무거운 백그라운드 WASM 워커 자동 기동은 차단합니다.
     if (isIosEnv) {
       return;
     }
@@ -3291,8 +3350,11 @@ export async function startSilentRealMediaVisionIndexing(params: {
       return;
     }
 
+    const quietWindowMs = isMobileEnv ? 1200 : 220;
+    const isDesktopWorkerLight = !isMobileEnv;
+
     // 1) 이미 IndexedDB에 비전 벡터·시맨틱/OCR 메타가 캐싱된 사진은 전체 사진에 대해 모델 로딩 없이 0.5ms 배치로 즉시 복원하고,
-    //    진짜 미색인 신규 사진에 대해서만 데스크톱 120장 / 모바일 80장 상한을 적용합니다 (Chrome 1.9GB RAM·CPU 폭주 방어).
+    //    진짜 미색인 실기기 사진(로컬 PC·모바일)에 대해서만 배치 상한을 적용합니다.
     const unindexedCandidates: PhotoItem[] = [];
     for (const item of params.photos) {
       if (item.quarantined) continue;
@@ -3346,23 +3408,32 @@ export async function startSilentRealMediaVisionIndexing(params: {
           ontologyPrimaryTags: item.ontologyPrimaryTags,
           ...(item.captionKo ? { captionKo: item.captionKo } : {}),
         });
-      } else if (!item.cloudOnly) {
-        // 클라우드 전용 사진(G: 구글 드라이브 등)은 파일명·폴더명으로만 검색하고 AI 내용 분석(원본·썸네일 대량 다운로드)은 생략
+      } else if (
+        !item.cloudOnly &&
+        !attemptedSessionPhotoKeys.has(pKey) &&
+        (Boolean(item.fullPath) ||
+          String(item.id || '').startsWith('local_') ||
+          String(item.id || '').startsWith('mobile_'))
+      ) {
         unindexedCandidates.push(item);
       }
     }
+
+    const photoBatchCap = isMobileEnv ? 80 : 120;
     const unindexedPhotos = silentIndexingBrake
       .sortPhotosRecent90DaysFirst(unindexedCandidates)
-      .slice(0, isMobileEnv ? 80 : 120);
+      .slice(0, photoBatchCap);
 
-    const localVids = params.videos
-      .filter(
-        (v) =>
-          !v.isAllBlack &&
-          (String(v.id || '').startsWith('local_vid_') || String(v.id || '').startsWith('mobile_vid_')) &&
-          !isLocalVideoAlreadyVisionIndexed(v, 2)
-      )
-      .slice(0, isMobileEnv ? 3 : params.videos.length);
+    const allUnindexedLocalVids = params.videos.filter((v) => {
+      if (v.isAllBlack) return false;
+      const vidId = String(v.id || '');
+      if (!vidId.startsWith('local_vid_') && !vidId.startsWith('mobile_vid_')) return false;
+      const vKey = `${v.videoFileName || vidId}|${v.sizeMB || 0}`;
+      if (attemptedSessionVideoKeys.has(vKey)) return false;
+      return !isLocalVideoAlreadyVisionIndexed(v, 2);
+    });
+    const vidBatchCap = isMobileEnv ? 3 : 6;
+    const localVids = allUnindexedLocalVids.slice(0, vidBatchCap);
 
     if (unindexedPhotos.length === 0 && localVids.length === 0) {
       silentIndexingBrake.reportRealIndexingProgress({
@@ -3380,39 +3451,46 @@ export async function startSilentRealMediaVisionIndexing(params: {
         (String(v.id || '').startsWith('local_vid_') || String(v.id || '').startsWith('mobile_vid_'))
     ).length;
     const totalTrackCount = Math.max(1, totalEligiblePhotos + totalAllLocalVids);
-    const alreadyDonePhotos = Math.max(0, totalEligiblePhotos - unindexedPhotos.length);
-    const alreadyDoneVids = Math.max(0, totalAllLocalVids - localVids.length);
-    let completedWorkItems = alreadyDonePhotos + alreadyDoneVids;
-    let progressBarActivated = false;
+    const trulyDoneAtStart = Math.max(
+      0,
+      totalTrackCount - unindexedCandidates.length - allUnindexedLocalVids.length
+    );
+    let cumulativeUnits = trulyDoneAtStart;
+    let highestReportedDone = Math.min(totalTrackCount - 1, Math.floor(cumulativeUnits));
+    let progressBarActivated = true;
 
-    if (unindexedPhotos.length > 0) {
-      progressBarActivated = true;
-      silentIndexingBrake.reportRealIndexingProgress({
-        active: true,
-        processedCount: Math.min(totalTrackCount - 1, completedWorkItems),
-        totalCount: totalTrackCount,
-      });
-    }
+    const emitMonotonicProgress = () => {
+      const nextDone = Math.max(
+        highestReportedDone,
+        Math.min(totalTrackCount - 1, Math.floor(cumulativeUnits))
+      );
+      highestReportedDone = nextDone;
+      if (progressBarActivated) {
+        silentIndexingBrake.reportRealIndexingProgress({
+          active: true,
+          processedCount: nextDone,
+          totalCount: totalTrackCount,
+        });
+      }
+    };
+
+    emitMonotonicProgress();
 
     let visionEncoderReady = false;
     let conceptVecMap: Map<string, Float32Array> | null = null;
     const ensureVisionAndConceptsReady = async (): Promise<Map<string, Float32Array> | null> => {
       if (!visionEncoderReady) {
-        await waitForUserTypingAndModalQuiet();
-        const ok = await acquireSharedVisionEncoder();
+        await waitForUserTypingAndModalQuiet(quietWindowMs, isDesktopWorkerLight);
+        const ok = await raceWithTimeoutOrNull(acquireSharedVisionEncoder(), 22000);
         if (!ok) return null;
         visionEncoderReady = true;
       }
       if (!conceptVecMap) {
-        conceptVecMap = await ensureGemma2ConceptProbeVecs(isMobileEnv);
-      }
-      if (!progressBarActivated) {
-        progressBarActivated = true;
-        silentIndexingBrake.reportRealIndexingProgress({
-          active: true,
-          processedCount: Math.min(totalTrackCount - 1, completedWorkItems),
-          totalCount: totalTrackCount,
-        });
+        const loadedMap = await raceWithTimeoutOrNull(
+          ensureGemma2ConceptProbeVecs(isMobileEnv),
+          12000
+        );
+        conceptVecMap = loadedMap || new Map<string, Float32Array>();
       }
       return conceptVecMap;
     };
@@ -3431,43 +3509,56 @@ export async function startSilentRealMediaVisionIndexing(params: {
       if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
         return;
       }
-      await waitForUserTypingAndModalQuiet();
+      await waitForUserTypingAndModalQuiet(quietWindowMs, isDesktopWorkerLight);
       await silentIndexingBrake.waitForIndexingSlot(i);
       const item = unindexedPhotos[i];
       const pKey = getPhotoMediaCacheKey(item.name, item.size);
       let vec = hydratedPhotoVecMap.get(pKey) || null;
       let decodedThumb = item.thumbUrl || item.fullUrl;
+      let queuedForPass2Ocr = false;
 
       if (!vec || vec.length !== DEFAULT_DIM) {
         const readyMap = await ensureVisionAndConceptsReady();
         if (!readyMap) break;
         const t0 = performance.now();
         try {
-          const res = await fetch(item.thumbUrl || item.fullUrl);
-          if (!res.ok) continue;
-          const blob = await res.blob();
-          const decoded = await decodeImageBlobToRawAndThumb(blob);
-          if (!decoded) continue;
-          if (decoded.thumbDataUrl) decodedThumb = decoded.thumbDataUrl;
-          if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
-            return;
-          }
-          await waitForUserTypingAndModalQuiet();
-          vec = await embedRawImageWithSharedVision(decoded.rawImg);
-          const inferElapsed = performance.now() - t0;
-          if (vec) {
-            hydratedPhotoVecMap.set(pKey, vec);
-            silentIndexingBrake.recordInferenceLatencyMs(inferElapsed);
-          }
-          if (isMobileEnv) {
-            await new Promise((r) =>
-              setTimeout(r, Math.max(260, Math.min(1200, Math.round(inferElapsed * 0.85))))
-            );
-          } else if (inferElapsed > 300 && silentIndexingBrake.getSnapshot().speedMode !== 'turbo') {
-            await new Promise((r) => setTimeout(r, Math.min(2200, Math.round(inferElapsed * 1.15))));
+          const res = await fetch(item.thumbUrl || item.fullUrl, {
+            signal: AbortSignal.timeout(6000),
+          });
+          if (res.ok) {
+            const blob = await res.blob();
+            const decoded = await decodeImageBlobToRawAndThumb(blob);
+            if (decoded) {
+              if (decoded.thumbDataUrl) decodedThumb = decoded.thumbDataUrl;
+              if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
+                return;
+              }
+              vec = await raceWithTimeoutOrNull(
+                embedRawImageWithSharedVision(decoded.rawImg),
+                12000
+              );
+              const inferElapsed = performance.now() - t0;
+              if (vec) {
+                hydratedPhotoVecMap.set(pKey, vec);
+                silentIndexingBrake.recordInferenceLatencyMs(inferElapsed);
+              } else {
+                attemptedSessionPhotoKeys.add(pKey);
+              }
+              if (isMobileEnv) {
+                await new Promise((r) =>
+                  setTimeout(r, Math.max(220, Math.min(900, Math.round(inferElapsed * 0.75))))
+                );
+              } else if (silentIndexingBrake.getSnapshot().speedMode !== 'turbo') {
+                await new Promise((r) => setTimeout(r, 55));
+              }
+            } else {
+              attemptedSessionPhotoKeys.add(pKey);
+            }
+          } else {
+            attemptedSessionPhotoKeys.add(pKey);
           }
         } catch {
-          /* skip unreadable file */
+          attemptedSessionPhotoKeys.add(pKey);
         }
       }
 
@@ -3475,8 +3566,6 @@ export async function startSilentRealMediaVisionIndexing(params: {
         item.vec = vec;
         const activeConceptMap = await ensureVisionAndConceptsReady();
         if (!activeConceptMap) break;
-        // [Gemma 2 중앙값 마진 보정 의미 분류]: 모든 프롬프트에 유사도가 높은 UI/문서 허브 이미지가
-        // 엉뚱한 풍경·음식·가족 태그를 강제로 받지 않도록, 이미지별 중앙값 대비 분리도(>= 0.052) 및 최소 임계치(>= 0.655) 통과 항목만 부착!
         const rankedConcepts: Array<{ probe: Gemma2ConceptProbe; sim: number }> = [];
         for (const probe of GEMMA2_VISUAL_CONCEPT_PROBES) {
           const pVec = activeConceptMap.get(probe.id);
@@ -3533,8 +3622,6 @@ export async function startSilentRealMediaVisionIndexing(params: {
             : `OCR: ${prevMeta.ocrSnippet}`;
         }
 
-        // [정리 후보 장수 불변 원칙]: 1. 귀신비서 사진 정리 후보(trashCategory)는 Stage 1 광학·파일명 결정론 엔진이 100% 고정 확정하며,
-        // 백그라운드 120장 분할 Stage 3 검색 색인기가 뒤늦게 trashCategory를 건드려 새로고침·탭 클릭 중 후보 장수가 변하는 현상을 원천 차단합니다.
         params.onPhotoVisionHydrated?.(item.id, {
           vec,
           tags: item.tags,
@@ -3545,6 +3632,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
 
         if (shouldRunOcr && decodedThumb && !alreadyOcrDone) {
           pendingOcrQueue.push({ item, pKey, vec, thumb: decodedThumb });
+          queuedForPass2Ocr = true;
         } else {
           const finalMeta: CachedPhotoSemanticMeta = {
             tags: item.tags,
@@ -3557,14 +3645,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
           await persistMediaCacheEntry(pKey, vec, undefined, finalMeta);
         }
       }
-      completedWorkItems = Math.min(totalTrackCount, alreadyDonePhotos + alreadyDoneVids + i + 1);
-      if (progressBarActivated) {
-        silentIndexingBrake.reportRealIndexingProgress({
-          active: true,
-          processedCount: completedWorkItems,
-          totalCount: totalTrackCount,
-        });
-      }
+
+      cumulativeUnits += queuedForPass2Ocr ? 0.5 : 1;
+      emitMonotonicProgress();
     }
 
     // 2) 동영상 키프레임 비전 임베딩
@@ -3572,31 +3655,28 @@ export async function startSilentRealMediaVisionIndexing(params: {
       if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
         return;
       }
-      await waitForUserTypingAndModalQuiet();
+      await waitForUserTypingAndModalQuiet(quietWindowMs, isDesktopWorkerLight);
       const readyMap = await ensureVisionAndConceptsReady();
       if (!readyMap) break;
       await silentIndexingBrake.waitForIndexingSlot(i);
-      await embedSingleLocalVideoIfNeeded(
-        localVids[i],
-        2,
-        params.onVideoThumbHydrated,
-        params.onVideoOcrHydrated
+      const vidItem = localVids[i];
+      const vKey = `${vidItem.videoFileName || String(vidItem.id || '')}|${vidItem.sizeMB || 0}`;
+      attemptedSessionVideoKeys.add(vKey);
+      await raceWithTimeoutOrNull(
+        embedSingleLocalVideoIfNeeded(
+          vidItem,
+          2,
+          params.onVideoThumbHydrated,
+          params.onVideoOcrHydrated
+        ),
+        14000
       );
-      completedWorkItems = Math.min(
-        totalTrackCount,
-        alreadyDonePhotos + alreadyDoneVids + unindexedPhotos.length + i + 1
-      );
-      if (progressBarActivated) {
-        silentIndexingBrake.reportRealIndexingProgress({
-          active: true,
-          processedCount: completedWorkItems,
-          totalCount: totalTrackCount,
-        });
-      }
-      await new Promise((r) => setTimeout(r, isMobileEnv ? 380 : 120));
+      cumulativeUnits += 1;
+      emitMonotonicProgress();
+      await new Promise((r) => setTimeout(r, isMobileEnv ? 320 : 60));
     }
 
-    // 3) Pass 2 (미추출 서류·영수증·스크린샷 PP-OCRv5 1회 추출 후 IndexedDB 영구 캐싱 + 타이핑 시 즉시 양보):
+    // 3) Pass 2 (미추출 서류·영수증·스크린샷 PP-OCRv5 1회 추출 후 IndexedDB 영구 캐싱):
     const mobileVidsForOcr = isMobileEnv
       ? params.videos
           .filter(
@@ -3617,11 +3697,14 @@ export async function startSilentRealMediaVisionIndexing(params: {
       for (let ocrIdx = 0; ocrIdx < pendingOcrQueue.length; ocrIdx++) {
         const ocrJob = pendingOcrQueue[ocrIdx];
         if (isMobileEnv && !(await waitForMobileUserIdleIfNeeded(true))) break;
-        await waitForUserTypingAndModalQuiet();
+        await waitForUserTypingAndModalQuiet(quietWindowMs, isDesktopWorkerLight);
         let savedSnippet: string | undefined;
         try {
-          const ocrRes = await recognizeDataUrlWithPaddleOcr(ocrJob.thumb);
-          if (ocrRes.text && ocrRes.text.trim().length >= 2) {
+          const ocrRes = await raceWithTimeoutOrNull(
+            recognizeDataUrlWithPaddleOcr(ocrJob.thumb),
+            8500
+          );
+          if (ocrRes && ocrRes.text && ocrRes.text.trim().length >= 2) {
             const ocrSnippet = ocrRes.text.trim().slice(0, 240);
             savedSnippet = ocrSnippet;
             const mergedKws = new Set<string>(ocrJob.item.keywordsKo || []);
@@ -3652,17 +3735,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
         };
         hydratedPhotoMetaMap.set(ocrJob.pKey, ocrDoneMeta);
         await persistMediaCacheEntry(ocrJob.pKey, ocrJob.vec, undefined, ocrDoneMeta);
-        if (progressBarActivated) {
-          silentIndexingBrake.reportRealIndexingProgress({
-            active: true,
-            processedCount: Math.min(
-              totalTrackCount - 1,
-              alreadyDonePhotos + alreadyDoneVids + ocrIdx + 1
-            ),
-            totalCount: totalTrackCount,
-          });
-        }
-        await new Promise((r) => setTimeout(r, isMobileEnv ? 90 : 150));
+        cumulativeUnits += 0.5;
+        emitMonotonicProgress();
+        await new Promise((r) => setTimeout(r, isMobileEnv ? 90 : 50));
       }
 
       for (const mVid of mobileVidsForOcr) {
@@ -3671,8 +3746,8 @@ export async function startSilentRealMediaVisionIndexing(params: {
           while (aiRuntimeFlags.activeVideoPlaybackCount > 0) {
             await new Promise((r) => setTimeout(r, 400));
           }
-          const ocrOut = await extractVideoScreenTextOnDemand(mVid);
-          if (ocrOut.ocrLines && ocrOut.ocrLines.length > 0) {
+          const ocrOut = await raceWithTimeoutOrNull(extractVideoScreenTextOnDemand(mVid), 15000);
+          if (ocrOut && ocrOut.ocrLines && ocrOut.ocrLines.length > 0) {
             mVid.hasScreenOcrText = true;
             mVid.ocrLineCount = ocrOut.ocrLines.length;
             mVid.ocrLines = ocrOut.ocrLines;
@@ -3695,9 +3770,18 @@ export async function startSilentRealMediaVisionIndexing(params: {
       // 데스크톱·모바일 공통: Pass 2 OCR 완료 즉시 PaddleOCR 워커를 terminate하여 WASM 힙 RAM을 OS에 즉시 반환
       await releasePaddleOcrRuntime();
     }
+
+    if (
+      visionEncoderReady &&
+      (unindexedCandidates.length > unindexedPhotos.length ||
+        allUnindexedLocalVids.length > localVids.length)
+    ) {
+      shouldChainRemainingBatch = true;
+    }
   } finally {
     aiRuntimeFlags.silentMediaIndexingRunning = false;
-    const nextQueued = queuedFollowupIndexingParams;
+    const nextQueued =
+      queuedFollowupIndexingParams || (shouldChainRemainingBatch ? params : null);
     queuedFollowupIndexingParams = null;
     if (!nextQueued) {
       const snapDone = silentIndexingBrake.getSnapshot();

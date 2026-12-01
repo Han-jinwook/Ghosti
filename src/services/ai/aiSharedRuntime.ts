@@ -63,17 +63,26 @@ export function markUserSearchInputActivity(): void {
   aiRuntimeFlags.lastUserInputAt = performance.now();
 }
 
-export async function waitForUserTypingAndModalQuiet(quietWindowMs = 1600): Promise<void> {
+export async function waitForUserTypingAndModalQuiet(
+  quietWindowMs = 1600,
+  desktopWorkerLightweight = false
+): Promise<void> {
   ensureGlobalUserInputQuietGuardBound();
   while (
-    (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+    (!desktopWorkerLightweight &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden') ||
     aiRuntimeFlags.priorityVideoSearchDepth > 0 ||
     aiRuntimeFlags.activeVideoPlaybackCount > 0 ||
-    aiRuntimeFlags.priorityModalGalleryOpen ||
+    (!desktopWorkerLightweight && aiRuntimeFlags.priorityModalGalleryOpen) ||
     aiRuntimeFlags.sharedRoomSyncActive ||
     performance.now() - aiRuntimeFlags.lastUserInputAt < quietWindowMs
   ) {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    if (
+      !desktopWorkerLightweight &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden'
+    ) {
       await new Promise<void>((resolve) => {
         const onVis = () => {
           if (document.visibilityState !== 'hidden') {
@@ -86,8 +95,8 @@ export async function waitForUserTypingAndModalQuiet(quietWindowMs = 1600): Prom
       continue;
     }
     const remainingInputQuiet = Math.max(
-      120,
-      Math.min(450, quietWindowMs - (performance.now() - aiRuntimeFlags.lastUserInputAt))
+      80,
+      Math.min(350, quietWindowMs - (performance.now() - aiRuntimeFlags.lastUserInputAt))
     );
     await new Promise((r) => setTimeout(r, remainingInputQuiet));
   }
