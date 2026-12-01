@@ -3296,67 +3296,65 @@ export async function executeRealDeviceSyncNow(opts: {
         '내 기기 간 직통 목록 동기화 중'
       );
       const slice = outgoing.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
-      try {
-        const exchangeUrl =
-          ident.deviceKind === 'pc_master'
-            ? getZCoreUrl('/__sync/catalog-exchange')
-            : `${p2pBaseUrl.replace(/\/+$/, '')}/__sync/catalog-exchange`;
-        const resp = await fetchWithTimeout(
-          exchangeUrl,
-          {
-            method: 'POST',
-            headers: p2pHeaders,
-            body: JSON.stringify({
-              accountEmail: normOwnerEmail,
-              items: slice.map((x) => x.payload),
-              returnItems: isFinalBatch,
-              callerDeviceId: ident.deviceId,
-              knownRemoteIds: isFinalBatch ? knownRemoteIds : undefined,
-            }),
-          },
-          15_000
-        );
-        const data = (await resp.json().catch(() => ({}))) as {
-          ok?: boolean;
-          items?: GhostiShadowCatalogItem[];
-          totalCatalogCount?: number;
-          hasCallerDeviceItems?: boolean;
-          backupDir?: string;
-          backedUpShas?: string[];
-          error?: string;
-        };
-        if (!resp.ok || !data.ok) {
-          return {
-            ok: false,
-            items: [],
-            message:
-              ident.deviceKind === 'pc_master'
-                ? resp.status === 404
-                  ? 'PC 엔진이 백그라운드에서 최신 기능으로 준비 중입니다. 잠시 후 다시 시도해 주세요.'
-                  : `내 PC Z-코어 응답 오류(${resp.status || data.error || 'unknown'}). 잠시 후 다시 시도해 주세요.`
-                : '연결된 내 PC와의 직통 연결이 끊어졌습니다. PC에서 귀신같이가 켜져 있는지 확인해 주세요.',
-          };
+      let batchResp: Response | null = null;
+      let batchData: {
+        ok?: boolean;
+        items?: GhostiShadowCatalogItem[];
+        totalCatalogCount?: number;
+        hasCallerDeviceItems?: boolean;
+        backupDir?: string;
+        backedUpShas?: string[];
+        error?: string;
+      } = {};
+      const maxAttempts = ident.deviceKind === 'pc_master' ? 1 : 3;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (attempt > 0) {
+          await new Promise((r) => window.setTimeout(r, attempt * 1500));
+          // 재시도 시 최신 PC 터널 주소가 갱신됐을 수 있으므로 서버에서 1회 재조회
+          const refreshedTun = await callGhostiServerBridge<{
+            tunnelUrl?: string;
+            deviceTunnelKey?: string;
+          }>('device_get_sync_tunnel', {}).catch(() => null);
+          const freshUrl = String(refreshedTun?.tunnelUrl || '').trim().replace(/\/+$/, '');
+          const freshKey = String(refreshedTun?.deviceTunnelKey || '').trim();
+          if (freshUrl && freshKey) {
+            p2pBaseUrl = freshUrl;
+            p2pHeaders = {
+              'Content-Type': 'application/json',
+              'X-Ghosti-Device-Key': freshKey,
+            };
+          }
         }
-        if (data.backupDir) backupDirPath = String(data.backupDir);
-        if (Array.isArray(data.backedUpShas)) {
-          for (const s of data.backedUpShas) pcBackedUpShaSet.add(String(s));
+        try {
+          const exchangeUrl =
+            ident.deviceKind === 'pc_master'
+              ? getZCoreUrl('/__sync/catalog-exchange')
+              : `${p2pBaseUrl.replace(/\/+$/, '')}/__sync/catalog-exchange`;
+          const resp = await fetchWithTimeout(
+            exchangeUrl,
+            {
+              method: 'POST',
+              headers: p2pHeaders,
+              body: JSON.stringify({
+                accountEmail: normOwnerEmail,
+                items: slice.map((x) => x.payload),
+                returnItems: isFinalBatch,
+                callerDeviceId: ident.deviceId,
+                knownRemoteIds: isFinalBatch ? knownRemoteIds : undefined,
+              }),
+            },
+            15_000
+          );
+          const parsed = (await resp.json().catch(() => ({}))) as typeof batchData;
+          batchResp = resp;
+          batchData = parsed;
+          if (resp.ok && parsed.ok) break;
+        } catch {
+          batchResp = null;
+          batchData = {};
         }
-        for (const x of slice) {
-          if (x?.sig) syncedCatalogSigs.add(x.sig);
-        }
-        if (slice.length > 0) {
-          persistSyncedCatalogSigSet(opts.email);
-        }
-        if (typeof data.totalCatalogCount === 'number') {
-          latestTotalCount = data.totalCatalogCount;
-        }
-        if (typeof data.hasCallerDeviceItems === 'boolean') {
-          latestHasCallerItems = data.hasCallerDeviceItems;
-        }
-        if (isFinalBatch && Array.isArray(data.items)) {
-          latestCatalog = data.items;
-        }
-      } catch {
+      }
+      if (!batchResp) {
         return {
           ok: false,
           items: [],
@@ -3365,6 +3363,38 @@ export async function executeRealDeviceSyncNow(opts: {
               ? '내 PC Z-코어 연결을 확인해 주세요.'
               : '연결된 내 PC에 닿지 않습니다. PC에서 귀신같이를 실행해 주세요.',
         };
+      }
+      if (!batchResp.ok || !batchData.ok) {
+        return {
+          ok: false,
+          items: [],
+          message:
+            ident.deviceKind === 'pc_master'
+              ? batchResp.status === 404
+                ? 'PC 엔진이 백그라운드에서 최신 기능으로 준비 중입니다. 잠시 후 다시 시도해 주세요.'
+                : `내 PC Z-코어 응답 오류(${batchResp.status || batchData.error || 'unknown'}). 잠시 후 다시 시도해 주세요.`
+              : '연결된 내 PC와의 직통 연결이 끊어졌습니다. PC에서 귀신같이가 켜져 있는지 확인해 주세요.',
+        };
+      }
+      const data = batchData;
+      if (data.backupDir) backupDirPath = String(data.backupDir);
+      if (Array.isArray(data.backedUpShas)) {
+        for (const s of data.backedUpShas) pcBackedUpShaSet.add(String(s));
+      }
+      for (const x of slice) {
+        if (x?.sig) syncedCatalogSigs.add(x.sig);
+      }
+      if (slice.length > 0) {
+        persistSyncedCatalogSigSet(opts.email);
+      }
+      if (typeof data.totalCatalogCount === 'number') {
+        latestTotalCount = data.totalCatalogCount;
+      }
+      if (typeof data.hasCallerDeviceItems === 'boolean') {
+        latestHasCallerItems = data.hasCallerDeviceItems;
+      }
+      if (isFinalBatch && Array.isArray(data.items)) {
+        latestCatalog = data.items;
       }
       emitMonotonic(
         sendStart + ((b + 1) / totalBatches) * sendSpan,

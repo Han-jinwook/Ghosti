@@ -1494,9 +1494,19 @@ def ensure_device_sync_outbound_tunnel(data: Dict[str, Any] | None = None) -> Di
         st = _work_plugin.get_outbound_work_tunnel_status()
         tunnel_url = str(st.get("tunnelUrl") or "").strip()
         if not tunnel_url:
-            ensured = _work_plugin.ensure_outbound_work_tunnel({"force": False, "allowDeviceSync": True, "waitSeconds": 9.0})
+            ensured = _work_plugin.ensure_outbound_work_tunnel({"force": False, "allowDeviceSync": True, "waitSeconds": 9.0, "verifyAlive": True})
             tunnel_url = str(ensured.get("tunnelUrl") or "").strip()
             st = ensured
+        # 터널 URL 최초 발급 직후 외부 엣지(DNS/TLS)가 실제 200 OK를 통과시킬 때까지 최대 4초 워밍업 확인
+        if tunnel_url:
+            for _ in range(4):
+                try:
+                    req_h = urllib.request.Request(f"{tunnel_url}/health", method="GET")
+                    with urllib.request.urlopen(req_h, timeout=2.5) as resp_h:
+                        if 200 <= resp_h.status < 300:
+                            break
+                except Exception:
+                    time.sleep(0.8)
         provider = str(st.get("provider") or "dual_tunnel")
     except Exception:
         tunnel_url = ""

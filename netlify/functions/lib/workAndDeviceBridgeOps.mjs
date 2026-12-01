@@ -58,10 +58,11 @@ function getStorageJsonCacheTtlMs(objectPath) {
   if (
     p.endsWith('clipboard_mailbox_v1.json') ||
     p.endsWith('phone_push_inbox_v1.json') ||
-    p.endsWith('direct_photo_drops_v1.json')
+    p.endsWith('direct_photo_drops_v1.json') ||
+    p.endsWith('p2p_sync_tunnel_v1.json')
   ) {
-    // 실시간 클립보드·푸시·직송 사진 우체통은 PC(push)와 모바일(pull)이 서로 다른 서버리스 컨테이너에 라우팅될 때
-    // 1건 이전 목록을 반환하는 스테일 캐시(Stale Cache) 현상을 0%로 차단하기 위해 항상 최신 Storage 원본을 읽습니다.
+    // 실시간 클립보드·푸시·직송 사진·P2P 터널 주소는 PC(등록)와 모바일(조회)이 서로 다른 서버리스 컨테이너에
+    // 라우팅될 때 옛날 주소를 반환하는 스테일 캐시(Stale Cache) 현상을 0%로 차단하기 위해 항상 최신 Storage 원본을 읽습니다.
     return 0;
   }
   return 10_000;
