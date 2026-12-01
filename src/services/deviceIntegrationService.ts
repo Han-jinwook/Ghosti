@@ -3766,6 +3766,9 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
           };
         };
         if (msg?.type === 'DEVICE_STATE_UPDATED' && msg.payload) {
+          const hasMut =
+            Array.isArray(msg.payload.devices) || msg.payload.entitlement !== undefined;
+          if (!hasMut) return;
           saveCachedDeviceIntegrationSnapshot(
             {
               ...(msg.payload.devices ? { devices: msg.payload.devices } : {}),
@@ -3878,32 +3881,38 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
         const revokedDevId =
           typeof payload.revokedDeviceId === 'string' ? payload.revokedDeviceId.trim() : '';
         const prevSnap = loadCachedDeviceIntegrationSnapshot(normEmail);
-        const mergedDevices = incomingDevices ?? prevSnap?.devices ?? [];
-        const mergedEnt = incomingEnt !== undefined ? incomingEnt : prevSnap?.entitlement ?? null;
-        const isSelfNowRevoked = Boolean(revokedDevId && revokedDevId === ident.deviceId);
-        const isSelfActiveInBroadcast = Boolean(
-          !isSelfNowRevoked && mergedDevices.some((d) => d.device_id === ident.deviceId)
-        );
-        if (isSelfNowRevoked) {
-          thisDeviceRevokedLocally = true;
-        } else if (isSelfActiveInBroadcast) {
-          thisDeviceRevokedLocally = false;
-        }
-        saveCachedDeviceIntegrationSnapshot(
-          {
-            devices: mergedDevices,
+        // [연동 끊김 버그 근본 차단]: photoCleanupLedger · p2pSyncTunnelReady 등 devices/entitlement가 없는
+        // 제어 신호 패킷을 수신했을 때 빈 배열([])로 connectedDevices를 덮어써 연동이 끊기는 현상을 원천 방지합니다.
+        const hasDeviceOrEntMutation =
+          incomingDevices !== undefined || incomingEnt !== undefined || Boolean(revokedDevId);
+        if (hasDeviceOrEntMutation) {
+          const mergedDevices = incomingDevices ?? prevSnap?.devices ?? [];
+          const mergedEnt = incomingEnt !== undefined ? incomingEnt : prevSnap?.entitlement ?? null;
+          const isSelfNowRevoked = Boolean(revokedDevId && revokedDevId === ident.deviceId);
+          const isSelfActiveInBroadcast = Boolean(
+            !isSelfNowRevoked && mergedDevices.some((d) => d.device_id === ident.deviceId)
+          );
+          if (isSelfNowRevoked) {
+            thisDeviceRevokedLocally = true;
+          } else if (isSelfActiveInBroadcast) {
+            thisDeviceRevokedLocally = false;
+          }
+          saveCachedDeviceIntegrationSnapshot(
+            {
+              ...(incomingDevices !== undefined ? { devices: mergedDevices } : {}),
+              ...(incomingEnt !== undefined ? { entitlement: mergedEnt } : {}),
+            },
+            normEmail
+          );
+          opts.onDevicesUpdated({
+            devices: incomingDevices !== undefined ? mergedDevices : prevSnap?.devices ?? [],
+            pairingCode: prevSnap?.pairingCode ?? null,
             entitlement: mergedEnt,
-          },
-          normEmail
-        );
-        opts.onDevicesUpdated({
-          devices: mergedDevices,
-          pairingCode: prevSnap?.pairingCode ?? null,
-          entitlement: mergedEnt,
-          revokedSelf: isSelfNowRevoked ? true : isSelfActiveInBroadcast ? false : undefined,
-        });
-        if (isSelfNowRevoked && opts.onSelfRevoked) {
-          opts.onSelfRevoked(mergedDevices);
+            revokedSelf: isSelfNowRevoked ? true : isSelfActiveInBroadcast ? false : undefined,
+          });
+          if (isSelfNowRevoked && opts.onSelfRevoked) {
+            opts.onSelfRevoked(mergedDevices);
+          }
         }
         const mirrorReadyCount = Number(payload.mirrorBackupReadyCount || 0);
         if (

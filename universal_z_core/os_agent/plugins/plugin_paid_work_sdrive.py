@@ -3978,12 +3978,15 @@ def _ensure_tunnel_watchdog_started() -> None:
 
 
 def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """방장 PC에서 상시 아웃바운드 HTTPS 직통 터널을 기동합니다.
+    """방장 PC 또는 4. 내 기기 통합(allowDeviceSync=True) PC에서 상시 아웃바운드 HTTPS 직통 터널을 기동합니다.
     - 1순위: Cloudflare QuickTunnel (cloudflared.exe -> *.trycloudflare.com)
     - 2순위(자동 무중단 폴백): 사내 공유 공인 IP 다중 기동 등으로 trycloudflare HTTP 429 레이트리밋 발생 시,
       추가 설치·계정 0건인 Windows 내장 OpenSSH 역방향 TLS 터널(nokey@localhost.run -> *.lhr.life)로 1초 내 즉시 자동 전환합니다."""
+    payload = data or {}
+    allow_device_sync = bool(payload.get("allowDeviceSync"))
+    wait_seconds = max(0.0, min(15.0, float(payload.get("waitSeconds") or 0.0)))
     cfg = _load_sdrive_config()
-    if cfg.get("workEntitlementLocked") is True or not bool(cfg.get("isWorkHost")):
+    if not allow_device_sync and (cfg.get("workEntitlementLocked") is True or not bool(cfg.get("isWorkHost"))):
         stop_outbound_work_tunnel()
         return {
             "ok": False,
@@ -4135,6 +4138,15 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
                     _TUNNEL_STATE["status"] = "stopped"
 
     threading.Thread(target=_spawn_worker, name="ghosti-work-outbound-tunnel", daemon=True).start()
+    if wait_seconds > 0.0:
+        deadline = time.monotonic() + wait_seconds
+        while time.monotonic() < deadline:
+            st_now = get_outbound_work_tunnel_status()
+            if st_now.get("tunnelUrl"):
+                return st_now
+            if st_now.get("status") == "error":
+                break
+            time.sleep(0.35)
     return get_outbound_work_tunnel_status()
 
 

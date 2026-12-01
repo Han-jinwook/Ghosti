@@ -1494,7 +1494,7 @@ def ensure_device_sync_outbound_tunnel(data: Dict[str, Any] | None = None) -> Di
         st = _work_plugin.get_outbound_work_tunnel_status()
         tunnel_url = str(st.get("tunnelUrl") or "").strip()
         if not tunnel_url:
-            ensured = _work_plugin.ensure_outbound_work_tunnel({"force": False})
+            ensured = _work_plugin.ensure_outbound_work_tunnel({"force": False, "allowDeviceSync": True, "waitSeconds": 9.0})
             tunnel_url = str(ensured.get("tunnelUrl") or "").strip()
             st = ensured
         provider = str(st.get("provider") or "dual_tunnel")
