@@ -1507,13 +1507,25 @@ export const createSearchSlice: StateCreator<
               '목재시설'
             );
         }
-        if (isInstantSmileOnly && cleanCap) {
-          if (
-            /웃지\s*않|무표정|진지한|실루엣|뒷모습|서로를\s*바라보|서로를\s*다정하게\s*마주보|먼\s*곳을\s*바라보|씨워커|씨워킹|수중\s*헬멧|잠수\s*헬멧/.test(
-              cleanCap
-            )
-          ) {
-            continue;
+        if (isInstantSmileOnly) {
+          const isInstantAnimalOnly =
+            !/강아지|반려견|멍멍이|고양이|반려묘|동물|비글|보더콜리/i.test(query) &&
+            (/^pet_2025/i.test(p.name) ||
+              (/#반려동물|강아지|반려견|고양이|반려묘|비글|퍼그|불독|웰시코기|보더콜리/.test(bodyCorpus) &&
+                !/사람|여성|남성|아이|아기|어린이|가족|부부|친구|청년|소년|소녀/.test(cleanCap)));
+          if (isInstantAnimalOnly) continue;
+          if (cleanCap) {
+            const isInstantFaintOrNonSmile =
+              /웃지\s*않|무표정|진지한|실루엣|뒷모습|옆모습|은은한\s*미소|은은하게\s*미소|부드럽게\s*미소|부드러운\s*미소|온화하게\s*미소|단정한\s*자세로\s*미소|여유로운\s*미소|미소를\s*띠며|미소를\s*띠고|먼\s*곳을\s*바라보|서로를\s*바라보|서로를\s*다정하게\s*마주보|씨워커|씨워킹|수중\s*헬멧|잠수\s*헬멧|미소를\s*지으며\s*(?:서\s*있|앞을\s*향해\s*걷고|카메라를\s*바라보)/.test(
+                cleanCap
+              );
+            const hasInstantClearSmile =
+              /환하게\s*(?:웃|미소)|활짝\s*(?:웃|미소)|해맑게\s*(?:웃|미소)|밝게\s*(?:웃|미소)|밝은\s*미소|즐거운\s*미소|치아를\s*드러내|함박웃음|크게\s*웃|웃음을\s*터뜨|웃고\s*있는|웃는\s*(?:단독|단체|어린이|아이|부부|가족|사람|여성|남성|모습|얼굴|셀카)|얼굴을\s*맞대고\s*(?:웃|미소)|붙어\s*앉아\s*미소|다정하게\s*미소\s*지으며\s*셀카|카메라를\s*향해\s*다정한\s*미소|손가락\s*하트.*미소|포근히\s*감싸\s*안으며\s*미소/.test(
+                cleanCap
+              );
+            if (isInstantFaintOrNonSmile || !hasInstantClearSmile) {
+              continue;
+            }
           }
         }
 
@@ -1523,11 +1535,17 @@ export const createSearchSlice: StateCreator<
             : instantFieldScope === 'body'
             ? bodyCorpus
             : `${cleanFileStem} ${bodyCorpus}`;
+        const matchesInstantTokenVariant = (v: string): boolean => {
+          if (v === '안경') {
+            return /(?<!물|보|쌍|망원|현미|내시)안경/.test(targetCorpus);
+          }
+          return targetCorpus.includes(v);
+        };
         const matchesInstantPhoto =
           rawTokens.length === 0
             ? Boolean(instantTemporal)
             : matchesAnalyzedClauseGroups(analyzedInstant, (tk) =>
-                (instantTokenVariantMap.get(tk) || [tk]).some((v) => targetCorpus.includes(v))
+                (instantTokenVariantMap.get(tk) || [tk]).some(matchesInstantTokenVariant)
               );
         if (matchesInstantPhoto) {
           instantPhotoResults.push({

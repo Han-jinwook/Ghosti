@@ -72,12 +72,13 @@ function dedupeByVisualScene(items: PhotoItem[], currentId?: string): PhotoItem[
   const seenKeys = new Set<string>();
   for (const p of items) {
     if (currentId && p.id === currentId) continue;
+    const dayPrefix = (p.date || '').split(' ')[0];
     const key =
       p.clusterId !== undefined
-        ? `cluster_${p.clusterId}`
+        ? `cluster_${dayPrefix}_${p.clusterId}`
         : p.duplicateGroupId
         ? `dup_${p.duplicateGroupId}`
-        : p.dhash && p.dhash !== '0'
+        : p.dhash && !/^0+$/.test(p.dhash)
         ? `dhash_${p.dhash}`
         : `id_${p.id}`;
     if (seenKeys.has(key)) continue;
@@ -580,12 +581,6 @@ export const PhotoDetailModal: React.FC = () => {
           .filter((p): p is PhotoItem => Boolean(p && !p.quarantined));
       }
     }
-    if (selectedPhoto.clusterId !== undefined) {
-      const sameCluster = photos.filter(
-        (p) => !p.quarantined && p.clusterId === selectedPhoto.clusterId
-      );
-      if (sameCluster.length >= 2) return sameCluster;
-    }
     return [selectedPhoto];
   }, [selectedPhoto, selectedBurstGroup, duplicateGroups, photos]);
 
@@ -599,10 +594,13 @@ export const PhotoDetailModal: React.FC = () => {
         p.trashCategory !== 'screenshot' &&
         p.trashCategory !== 'memo'
     );
-    const dedupedActive = dedupeByVisualScene(active, selectedPhoto.id).filter(
-      (p) => p.clusterId === undefined || p.clusterId !== selectedPhoto.clusterId
-    );
     const dayPrefix = selectedPhoto.date.split(' ')[0];
+    const dedupedActive = dedupeByVisualScene(active, selectedPhoto.id).filter(
+      (p) =>
+        p.clusterId === undefined ||
+        p.clusterId !== selectedPhoto.clusterId ||
+        p.date.split(' ')[0] !== dayPrefix
+    );
     const monthPrefix = dayPrefix.slice(0, 7);
     const exactDay = dedupedActive.filter((p) => p.date.startsWith(dayPrefix));
     if (exactDay.length >= 6) return exactDay.slice(0, 12);

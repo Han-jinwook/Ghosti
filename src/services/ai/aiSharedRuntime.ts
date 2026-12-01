@@ -182,6 +182,7 @@ const KO_SUBSTRING_FALSE_FRIEND_RX: Record<string, RegExp> = {
   배: /택배|배달|배경|배터리|배구|배추|담배|선배|후배/,
   말: /말레이시아|말씀|주말|연말|결말|양말|단말/,
   개: /개인|개월|개발|개봉|개선|개설|개시|개수|개념|개요|개최|공개|번개|안개|조개|베개|날개|덮개|지우개/,
+  안경: /물안경|수경|보안경|망원경|현미경|내시경|쌍안경/,
 };
 
 const MEDIA_AND_DOC_SEARCH_CATEGORY_NOUNS = new Set([  '풍경', '풍경사진', '자연', '경치', '전망', '바다', '해변', '바닷가', '산', '등산', '하늘', '구름', '노을', '일몰', '일출', '야경',
@@ -970,6 +971,8 @@ export function matchesTemporalDateFilter(
 
 const KO_UNIFIED_SYNONYM_AND_LOANWORD_GROUPS: readonly (readonly string[])[] = [
   ['선글라스', '썬글라스', 'sunglasses'],
+  ['안경', '뿔테안경', '도수안경', 'eyeglasses', 'glasses'],
+  ['물안경', '수경', 'goggles'],
   ['선베드', '썬베드'],
   ['선크림', '썬크림'],
   ['카페', '까페', 'cafe'],
@@ -1077,7 +1080,7 @@ const CONCEPT_SIBLING_BUCKETS: readonly (readonly string[])[] = [
   ['여권', '여권사진', '운전면허증', '면허증', '신분증', '주민등록증'],
   ['칠판', '화이트보드', '판서'],
   ['맛집', '음식', '식당', '레스토랑', '식사', '식도락', '요리'],
-  ['주차장', '지하주차장', '기둥', '주차기둥'],
+  ['주차장', '지하주차장', '주차기둥', '주차구역'],
   ['연말정산', '원천징수'],
 ];
 
@@ -2508,8 +2511,9 @@ const VISUAL_QUERY_CONCEPT_EXPANSIONS: Array<[RegExp, string]> = [  [/석양|노
   [/걸음마|폴더매트|놀이매트|거실매트/, '거실 놀이매트 위에서 두 팔 벌려 아장아장 걸음마를 떼는 아기 toddler taking baby steps standing on living room play mat'],
   [/애착인형|낮잠|자는\s*아기|잠든\s*아기/, '침대 이불 위에서 인형을 안고 평화롭게 낮잠 자는 아기 baby sleeping peacefully on bed hugging plush stuffed animal doll'],
   [/아기|어린이|아이|유아|꼬마|자녀/, '귀여운 아기 어린이 아이 모습 cute young child kid baby playing'],
-  [/선글라스|썬글라스/, '선글라스를 착용한 사람 얼굴 person wearing dark sunglasses outdoors'],
-  [/웃는|웃고|미소|웃음|활짝|해맑/, '활짝 웃는 밝은 미소 행복한 표정 인물 person smiling happily bright grin'],
+  [/선글라스|썬글라스/, '검은색 어두운 색 알 선글라스 썬글라스를 착용한 사람 얼굴 person wearing dark tinted sunglasses shades outdoors'],
+  [/(?<!물|보|쌍|망원|현미|내시)안경|뿔테/, '투명한 알 도수 안경 뿔테 안경을 착용한 사람 얼굴 person wearing clear prescription eyeglasses spectacles'],
+  [/웃는|웃고|미소|웃음|활짝|해맑/, '활짝 웃는 밝은 미소 치아를 드러내고 환하게 웃는 행복한 표정 인물 person smiling happily bright grin laughing'],
   [/(?:^|\s)공(?:\s|사진|영상|동영상|을|이|으로|$)|축구공|농구공|야구공|배구공|골프공|테니스공|탁구공|볼링공|비치볼/, '둥근 공 축구공 농구공 야구공 비치볼 공놀이 round ball soccer ball basketball beach ball playing with ball'],
   [/꽃|벚꽃|장미|튤립|화단|꽃밭/, '활짝 핀 아름다운 꽃 벚꽃 꽃잎 정원 blooming colorful flowers cherry blossoms petals garden'],
   [/공원|산책|숲|나무|잔디|나무다리/, '푸른 공원 초록 나무 잔디밭 산책로 자연 풍경 green park trees lawn walking trail nature'],
@@ -2698,7 +2702,7 @@ let pendingContrastiveNonSmilePromise: Promise<Float32Array[]> | null = null;
 
 /**
  * ['웃는 사진' 실사진 대조 검증(Contrastive Margin) 앵커 벡터]:
- * 정적 캡션이 없는 일반 실사진에서 단순 인물·무표정·뒷모습·사물 사진이 '웃는 사진' 비전 임계치를 통과하는 오탐을 차단합니다.
+ * 정적 캡션이 없는 일반 실사진에서 단순 인물·무표정·뒷모습·바다 실루엣·반려견·사물 사진이 '웃는 사진' 비전 임계치를 통과하는 오탐을 차단합니다.
  */
 export async function getContrastiveNonSmileAnchorVecs(
   maxWaitMs = 900
@@ -2711,9 +2715,13 @@ export async function getContrastiveNonSmileAnchorVecs(
   }
   pendingContrastiveNonSmilePromise = (async () => {
     try {
-      const [neutralFaceVecs, nonFaceVecs] = await Promise.all([
+      const [neutralFaceVecs, seaLandscapeVecs, nonFaceVecs] = await Promise.all([
         encodeMultimodalSearchQueryVecs(
-          '무표정 진지한 표정 입을 다문 얼굴 옆모습 뒷모습 neutral serious expression unsmiling face back view',
+          '무표정 진지한 표정 입을 다문 얼굴 옆모습 뒷모습 neutral serious expression closed mouth unsmiling face back view',
+          maxWaitMs
+        ),
+        encodeMultimodalSearchQueryVecs(
+          '바다 해변 석양 노을 실루엣 점프 풍경 강아지 반려견 ocean beach sunset silhouette jumping landscape dog pet',
           maxWaitMs
         ),
         encodeMultimodalSearchQueryVecs(
@@ -2721,7 +2729,11 @@ export async function getContrastiveNonSmileAnchorVecs(
           maxWaitMs
         ),
       ]);
-      const combined = [...neutralFaceVecs.slice(0, 2), ...nonFaceVecs.slice(0, 1)];
+      const combined = [
+        ...neutralFaceVecs.slice(0, 2),
+        ...seaLandscapeVecs.slice(0, 2),
+        ...nonFaceVecs.slice(0, 1),
+      ];
       if (combined.length > 0) {
         cachedContrastiveNonSmileVecs = combined;
       }
@@ -2733,6 +2745,57 @@ export async function getContrastiveNonSmileAnchorVecs(
     }
   })();
   return pendingContrastiveNonSmilePromise;
+}
+
+let cachedContrastiveSunglassesOppositeVecs: Float32Array[] | null = null;
+let cachedContrastiveEyeglassesOppositeVecs: Float32Array[] | null = null;
+
+/**
+ * ['안경(투명 알)' vs '선글라스(색이 있는 어두운 알)' 실사진 대조 검증 앵커 벡터]:
+ * 정적 캡션이 없는 일반 실사진에서도 투명한 도수 안경과 어두운 색 알 선글라스·물안경을 정밀 구분합니다.
+ */
+export async function getContrastiveEyewearAnchorVecs(
+  targetMode: 'sunglasses' | 'eyeglasses',
+  maxWaitMs = 800
+): Promise<Float32Array[]> {
+  if (targetMode === 'sunglasses' && cachedContrastiveSunglassesOppositeVecs?.length) {
+    return cachedContrastiveSunglassesOppositeVecs;
+  }
+  if (targetMode === 'eyeglasses' && cachedContrastiveEyeglassesOppositeVecs?.length) {
+    return cachedContrastiveEyeglassesOppositeVecs;
+  }
+  try {
+    if (targetMode === 'sunglasses') {
+      const [clearGlassVecs, bareFaceVecs] = await Promise.all([
+        encodeMultimodalSearchQueryVecs(
+          '투명한 도수 안경 뿔테 안경 물안경 수경 person wearing clear transparent prescription eyeglasses or swimming goggles',
+          maxWaitMs
+        ),
+        encodeMultimodalSearchQueryVecs(
+          '안경이나 선글라스를 쓰지 않은 맨얼굴 인물 person bare face without glasses or sunglasses',
+          maxWaitMs
+        ),
+      ]);
+      const combined = [...clearGlassVecs.slice(0, 2), ...bareFaceVecs.slice(0, 1)];
+      if (combined.length > 0) cachedContrastiveSunglassesOppositeVecs = combined;
+      return combined;
+    }
+    const [darkShadeVecs, bareFaceVecs] = await Promise.all([
+      encodeMultimodalSearchQueryVecs(
+        '검은색 어두운 색 알 선글라스 썬글라스 물안경 수경 person wearing dark tinted sunglasses shades or swimming goggles',
+        maxWaitMs
+      ),
+      encodeMultimodalSearchQueryVecs(
+        '안경이나 선글라스를 쓰지 않은 맨얼굴 인물 person bare face without glasses',
+        maxWaitMs
+      ),
+    ]);
+    const combined = [...darkShadeVecs.slice(0, 2), ...bareFaceVecs.slice(0, 1)];
+    if (combined.length > 0) cachedContrastiveEyeglassesOppositeVecs = combined;
+    return combined;
+  } catch {
+    return [];
+  }
 }
 
 let cachedContrastiveBeachWaterVecs: Float32Array[] | null = null;

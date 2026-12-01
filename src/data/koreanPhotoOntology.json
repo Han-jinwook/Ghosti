@@ -419,26 +419,63 @@
       ]
     },
     {
-      "id": "clothing.eyewear",
+      "id": "clothing.sunglasses",
       "category": "clothing",
       "triggers": [
         "선글라스",
         "썬글라스",
-        "안경",
-        "물안경",
-        "수경",
-        "고글",
         "sunglasses"
       ],
       "equivalents": [
         "선글라스",
         "썬글라스",
-        "안경",
         "sunglasses"
       ],
       "parents": [
         "악세서리",
         "패션"
+      ]
+    },
+    {
+      "id": "clothing.eyeglasses",
+      "category": "clothing",
+      "triggers": [
+        "안경",
+        "뿔테안경",
+        "도수안경",
+        "eyeglasses",
+        "glasses"
+      ],
+      "equivalents": [
+        "안경",
+        "뿔테안경",
+        "도수안경",
+        "eyeglasses",
+        "glasses"
+      ],
+      "parents": [
+        "악세서리",
+        "패션"
+      ]
+    },
+    {
+      "id": "clothing.goggles",
+      "category": "clothing",
+      "triggers": [
+        "물안경",
+        "수경",
+        "고글",
+        "goggles"
+      ],
+      "equivalents": [
+        "물안경",
+        "수경",
+        "고글",
+        "goggles"
+      ],
+      "parents": [
+        "악세서리",
+        "물놀이"
       ]
     },
     {
@@ -1369,22 +1406,18 @@
         "지하주차장",
         "주차기둥",
         "주차구역",
-        "k13",
-        "parking",
-        "pillar"
+        "parking"
       ],
       "equivalents": [
         "주차장",
         "지하주차장",
         "주차기둥",
-        "기둥",
-        "k13",
-        "parking",
-        "pillar"
+        "주차구역",
+        "parking"
       ],
       "parents": [
-        "주차장",
-        "기둥"
+        "장소",
+        "교통"
       ]
     },
     {

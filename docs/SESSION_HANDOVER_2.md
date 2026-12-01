@@ -1,15 +1,19 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 13:01 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 13:34 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
-  - **데스크톱 Z-코어**: **`v2.15.9`** (클러스터 최신 동기화)
+  - **데스크톱 Z-코어**: **`v2.15.39`** (클러스터 최신 동기화)
   - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료
-  - **모바일 양대 스토어**: **`v1.0.132 (132)`** 기준 동기화 유지
+  - **모바일 양대 스토어**: **`v1.0.156`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **노션 카드 `429f9ffd-ed4c` 2차 재테스트 (`연사·연관 스트립 내 S: 드라이브 이미지 403 깨짐 및 미존재 유령 사진 잔존`) 근본 해결**
+1. **노션 카드 `429f9ffd-806a` (`귀신검색창 검색어 외의 파일들도 뜨는 오류 2` — `"웃는 사진"`·`"주차장 기둥 번호..."`·`"안경 vs 썬글라스"` 구분·허위 연사 배지) 근본 해결**
+   - **원인**: ① 2025 합성 샘플(`PET_20250610_1091.jpg`)과 2024 실코퍼스(`1721441387545.jpg` 노을 바다 실루엣) 간 `clusterId: 201` 네임스페이스 충돌 + `PhotoDetailModal.tsx` `resolvedBurstPhotos`의 무조건적 `clusterId` 묶음 폴백으로 무관한 강아지·바다 사진이 `연사 2장`으로 병합, ② `"웃는 사진"`에서 입 다문 은은한/무표정성 미소 캡션·반려견 사진·바다 실루엣이 허용됨, ③ `koreanPhotoOntology.json` `place.parking_pillar` 및 `CONCEPT_SIBLING_BUCKETS`가 `'주차장'`과 `'기둥'`을 동의어로 뭉개고 정적 코퍼스의 구 `ontologyCaptionTags`에 `'주차장'`이 역상속된 데다 다중 절 질의에서 `isStaticCap` 벡터 우회가 열려 리조트 석조 기둥(`20240721_123014.jpg`) 혼입, ④ `clothing.eyewear` 단일 노드가 `'안경'`(투명 알)·`'선글라스'`(색 알)·`'물안경'`을 하나로 묶어 구분 불가.
+   - **해결**: ① `PhotoDetailModal.tsx` 허위 `clusterId` 연사 폴백 제거(실제 `selectedBurstGroup`·`duplicateGroups`만 연사 표시) + `aiPhotoFaceEngine.ts` 합성 샘플 `clusterId` 네임스페이스 분리(`100000+`) 및 동일 촬영일 조건 추가, ② `"웃는 사진"`에서 비동물 질의 시 반려견 제외·입 다문 은은한/무표정성 미소 캡션 배제·해변/풍경 대조 비전 마진 상향(`getContrastiveNonSmileAnchorVecs`), ③ 온톨로지 `place.parking_pillar`에서 단독 `'기둥'` 분리 + `sanitizeStaticCorpusOntologyTags` 오염 태그 정화 + 다중 절/정식 적중 존재 시 정적 코퍼스 무적중 벡터 우회 차단으로 실제 주차장 기둥·영수증만 100% 반환, ④ 온톨로지 `clothing.sunglasses`·`clothing.eyeglasses`·`clothing.goggles` 3분할 + `'안경'` 부분문자열 착시 차단(`물안경/보안경/망원경`) + `getContrastiveEyewearAnchorVecs` 대조 검증으로 투명 알 `'안경'`과 색이 들어간 `'선글라스/썬글라스'` 정밀 분리 완료.
+
+2. **노션 카드 `429f9ffd-ed4c` 2차 재테스트 (`연사·연관 스트립 내 S: 드라이브 이미지 403 깨짐 및 미존재 유령 사진 잔존`) 근본 해결**
    - **원인**: ① `S:\` 가상드라이브(`AppData\Local\Merlin\업무공유폴더_S` 마운트)의 사진(`캡처.JPG`, `캡처2.JPG`, `캡처3.JPG`)이 `/__photos/file` 호출 시 `resolve()` 경로의 `\appdata\local\` 가드에 걸려 403 반환, ② 디스크에서 삭제·이동된 과거 캐시 항목이나 미고정 클라우드 0바이트 플레이스홀더가 모든 URL 재시도 실패 후에도 연사 비교(`#1`)·하단 연관 스트립·검색 목록에 검은 깨진 박스로 잔존.
    - **해결**: ① `zCoreBridge.ts`에 `extractWorkSDriveRelPath`·`resolveWorkSDriveDownloadUrl`·`handleLocalPhotoImgError` SSOT를 구축해 `S:\` 사진을 `/__work/download?relPath=...&inline=1` 직통 서빙으로 연결(`aiPhotoFaceEngine.ts`, `PhotoDetailModal.tsx`, `Stage1MinimalSearchPreview.tsx`), ② `searchSlice.ts`에 `pruneUnreachableLocalPhoto`(Z-코어 정상 연결 상태에서만 동작, 자가 업데이트 유예 구간 제외)를 신설해 실물이 존재하지 않는 유령 사진을 `photos`·`duplicateGroups`·`searchResults`·세션 스냅샷에서 즉시 자동 정화.
 

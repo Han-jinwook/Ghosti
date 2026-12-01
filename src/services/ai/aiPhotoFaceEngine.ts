@@ -57,6 +57,7 @@ import {
   loadModelWithWebGpuToWasmFallback,
   getContrastiveAdultOnlyAnchorVecs,
   getContrastiveBeachWaterAnchorVecs,
+  getContrastiveEyewearAnchorVecs,
   getContrastiveNonAnimalAnchorVecs,
   getContrastiveNonSmileAnchorVecs,
   getOptimalEmbeddingDtype,
@@ -310,7 +311,7 @@ export function groupBurstSearchResults(
     tsSec: parseFilenameTimestampSec(r.photo.name, r.photo.mtimeMs),
     dateKey: (r.photo.date || '').split(' ')[0].trim(),
     normName: (r.photo.name || '').trim().toLowerCase(),
-    validDhash: r.photo.dhash && r.photo.dhash !== '0' ? r.photo.dhash : '',
+    validDhash: r.photo.dhash && !/^0+$/.test(r.photo.dhash) ? r.photo.dhash : '',
   }));
 
   // 1) 동일 duplicateGroupId 전역 병합
@@ -381,7 +382,9 @@ export function groupBurstSearchResults(
         ? hammingDistanceHex64(prev.validDhash, curr.validDhash)
         : 64;
     const sameSceneCluster =
-      (pA.clusterId !== undefined && pA.clusterId === pB.clusterId) ||
+      (pA.clusterId !== undefined &&
+        pA.clusterId === pB.clusterId &&
+        prev.dateKey === curr.dateKey) ||
       (Boolean(pA.tags[0]) && pA.tags[0] === pB.tags[0]);
     const dirA = pA.fullPath ? pA.fullPath.replace(/[\\/][^\\/]+$/, '').toLowerCase() : '';
     const dirB = pB.fullPath ? pB.fullPath.replace(/[\\/][^\\/]+$/, '').toLowerCase() : '';
@@ -1036,15 +1039,28 @@ export async function loadInitialPhotoDataset(
         Array.isArray(semMeta?.vec) && semMeta.vec.length > 0
           ? new Float32Array(semMeta.vec)
           : cachedRealPhotoVec,
-      clusterId: semMeta?.clusterId,
+      clusterId:
+        semMeta?.clusterId !== undefined
+          ? isSyntheticSampleFile(f.path)
+            ? 100000 + Number(semMeta.clusterId)
+            : semMeta.clusterId
+          : undefined,
       locationKo: semMeta?.locationKo || (folderTokens.length > 0 ? folderTokens.join(' · ') : f.deviceSource),
       captionKo: sanitizedSemCap,
       captionEn: semMeta?.captionEn,
       keywordsKo: Array.from(
         new Set([...(semMeta?.keywordsKo ?? []), ...folderTokens, ...fileMeaningfulTokens])
       ),
-      ontologyPrimaryTags: semMeta?.ontologyPrimaryTags,
-      ontologyCaptionTags: semMeta?.ontologyCaptionTags,
+      ontologyPrimaryTags: sanitizeStaticCorpusOntologyTags(
+        semMeta?.ontologyPrimaryTags,
+        sanitizedSemCap,
+        semMeta?.primaryTag
+      ),
+      ontologyCaptionTags: sanitizeStaticCorpusOntologyTags(
+        semMeta?.ontologyCaptionTags,
+        sanitizedSemCap,
+        semMeta?.primaryTag
+      ),
       isVaultDocument: Boolean(vaultLabel),
       vaultCategoryLabel: vaultLabel,
       trashCategory: trash?.category,
@@ -1089,6 +1105,56 @@ export async function loadInitialPhotoDataset(
   };
 }
 
+function sanitizeStaticCorpusOntologyTags(
+  tags: string[] | undefined,
+  capRaw?: string,
+  primaryTagRaw?: string
+): string[] | undefined {
+  if (!Array.isArray(tags) || tags.length === 0) return tags;
+  const cap = String(capRaw || '').toLowerCase();
+  const pTag = String(primaryTagRaw || '').toLowerCase();
+  if (!cap) return tags;
+  const hasSunglasses = /선글라스|썬글라스|\bsunglasses\b/.test(cap);
+  const hasClearEyeglasses =
+    /(?<!물|보|쌍|망원|현미|내시)안경|뿔테|\b(?:eyeglasses|spectacles)\b/.test(cap);
+  const hasGoggles = /물안경|수경|고글|\bgoggles\b/.test(cap);
+  const hasParking = /주차/.test(cap) || pTag.includes('주차');
+  const hasPillar = cap.includes('기둥') || pTag.includes('주차장·기둥');
+  return tags.filter((raw) => {
+    const t = String(raw || '').toLowerCase().trim();
+    if (!t) return false;
+    if (
+      (hasSunglasses || hasGoggles) &&
+      !hasClearEyeglasses &&
+      (t === '안경' || t === 'eyeglasses' || t === 'glasses')
+    ) {
+      return false;
+    }
+    if (
+      (hasClearEyeglasses || hasGoggles) &&
+      !hasSunglasses &&
+      (t === '선글라스' || t === '썬글라스' || t === 'sunglasses')
+    ) {
+      return false;
+    }
+    if (
+      !hasParking &&
+      (t === '주차장' ||
+        t === '지하주차장' ||
+        t === '주차기둥' ||
+        t === '주차구역' ||
+        t === 'k13' ||
+        t === 'parking')
+    ) {
+      return false;
+    }
+    if (!hasPillar && (t === '주차기둥' || t === '기둥' || t === 'pillar' || t === 'k13')) {
+      return false;
+    }
+    return true;
+  });
+}
+
 async function ensureLegacyPocPhotosHydratedForSearch(photos: PhotoItem[]): Promise<void> {
   const unhydrated = photos.filter(
     (p) => !p.captionKo && /^(?:202407(?:19|20|21|22)|2026(?:09|10)\d{2})_/i.test(p.name)
@@ -1117,10 +1183,18 @@ async function ensureLegacyPocPhotosHydratedForSearch(photos: PhotoItem[]): Prom
         p.keywordsKo = Array.from(new Set([...meta.keywordsKo, ...(p.keywordsKo || [])]));
       }
       if (Array.isArray(meta.ontologyPrimaryTags)) {
-        p.ontologyPrimaryTags = meta.ontologyPrimaryTags;
+        p.ontologyPrimaryTags = sanitizeStaticCorpusOntologyTags(
+          meta.ontologyPrimaryTags,
+          cleanCap,
+          meta.primaryTag
+        );
       }
       if (Array.isArray(meta.ontologyCaptionTags)) {
-        p.ontologyCaptionTags = meta.ontologyCaptionTags;
+        p.ontologyCaptionTags = sanitizeStaticCorpusOntologyTags(
+          meta.ontologyCaptionTags,
+          cleanCap,
+          meta.primaryTag
+        );
       }
       if (meta.primaryTag) {
         const pTag = String(meta.primaryTag).startsWith('#')
@@ -1362,6 +1436,13 @@ export async function executeTextSearch(
 
   const isAnimalOnlyPhotoQuery =
     isDogQuery || isCatQuery || isNonHumanAnimalSearchQuery(qLower);
+  const mentionsSunglassesInQuery = /선글라스|썬글라스|\bsunglasses\b/.test(qLower);
+  const mentionsEyeglassesInQuery =
+    /(?<!물|보|쌍|망원|현미|내시)안경|뿔테|\b(?:eyeglasses|spectacles|glasses)\b/.test(qLower);
+  const isSunglassesOnlyQuery =
+    fieldScope === 'any' && mentionsSunglassesInQuery && !mentionsEyeglassesInQuery;
+  const isEyeglassesOnlyQuery =
+    fieldScope === 'any' && mentionsEyeglassesInQuery && !mentionsSunglassesInQuery;
   const isTextBoundPhotoQuery = fieldScope !== 'any' || isTextOrIdentityBoundQuery(qRaw);
   let queryVecs: Float32Array[] = [];
   let hubRefVecs: Float32Array[] = [];
@@ -1369,6 +1450,7 @@ export async function executeTextSearch(
   let nonSmileAnchorVecs: Float32Array[] = [];
   let beachWaterAnchorVecs: Float32Array[] = [];
   let adultOnlyAnchorVecs: Float32Array[] = [];
+  let eyewearOppositeAnchorVecs: Float32Array[] = [];
   let conceptTokenVecMap = new Map<string, Float32Array>();
   const hasMultiConceptClause = analyzed.clauseSlots.some((cl) => cl.length >= 2);
   if (fieldScope === 'any' && activePhotos.some((p) => p.vec && p.vec.length === DEFAULT_DIM)) {
@@ -1381,6 +1463,7 @@ export async function executeTextSearch(
       nonSmileAnchorVecs,
       beachWaterAnchorVecs,
       adultOnlyAnchorVecs,
+      eyewearOppositeAnchorVecs,
       conceptTokenVecMap,
     ] = await Promise.all([
       encodeMultimodalSearchQueryVecs(qRaw, vecTimeoutMs),
@@ -1389,6 +1472,11 @@ export async function executeTextSearch(
       isSmileQuery ? getContrastiveNonSmileAnchorVecs(700) : Promise.resolve([]),
       isTreeForestQuery ? getContrastiveBeachWaterAnchorVecs(700) : Promise.resolve([]),
       isChildSubjectQuery ? getContrastiveAdultOnlyAnchorVecs(700) : Promise.resolve([]),
+      isSunglassesOnlyQuery
+        ? getContrastiveEyewearAnchorVecs('sunglasses', 700)
+        : isEyeglassesOnlyQuery
+        ? getContrastiveEyewearAnchorVecs('eyeglasses', 700)
+        : Promise.resolve([]),
       hasMultiConceptClause && !isTextBoundPhotoQuery
         ? encodeConceptTokenVecs(activeTokens, 750)
         : Promise.resolve(new Map<string, Float32Array>()),
@@ -1447,15 +1535,47 @@ export async function executeTextSearch(
             }
           }
         }
-        // ['웃는 사진' 실사진 대조 검증]: 무표정·옆모습·뒷모습·사물 사진이 단순 인물 유사도로 섞이는 현상 차단
-        if (isSmileQuery && nonSmileAnchorVecs.length > 0) {
-          let nonSmileSim = -1;
-          for (const sv of nonSmileAnchorVecs) {
-            const ns = cosineSimilarity(sv, p.vec);
-            if (ns > nonSmileSim) nonSmileSim = ns;
-          }
-          if (bestS < 0.675 || bestS < nonSmileSim + 0.022) {
+        // ['웃는 사진' 실사진 대조 검증]: 무표정·옆모습·뒷모습·바다 실루엣·반려견·사물 사진이 단순 인물 유사도로 섞이는 현상 차단
+        if (isSmileQuery) {
+          if (
+            !isAnimalOnlyPhotoQuery &&
+            /반려동물|강아지|반려견|멍멍이|고양이|반려묘/.test(photoTagHint) &&
+            !/인물|얼굴|셀카|가족|부부|아이/.test(photoTagHint)
+          ) {
             continue;
+          }
+          if (
+            /#해변·물놀이|#풍경|#자동차·주차|#식당·음식/.test(photoTagHint) &&
+            !/인물|얼굴|셀카|가족|부부|아이|웃/.test(photoTagHint)
+          ) {
+            continue;
+          }
+          if (nonSmileAnchorVecs.length > 0) {
+            let nonSmileSim = -1;
+            for (const sv of nonSmileAnchorVecs) {
+              const ns = cosineSimilarity(sv, p.vec);
+              if (ns > nonSmileSim) nonSmileSim = ns;
+            }
+            if (bestS < 0.705 || bestS < nonSmileSim + 0.036) {
+              continue;
+            }
+          }
+        }
+        // ['선글라스(색 알)' vs '안경(투명 알)' 실사진 대조 검증]
+        if (eyewearOppositeAnchorVecs.length > 0) {
+          const hasExplicitMatchedEyewearTag = isSunglassesOnlyQuery
+            ? /선글라스|썬글라스|sunglasses/.test(photoTagHint)
+            : /(?<!물|보|쌍|망원|현미|내시)안경|뿔테/.test(photoTagHint) &&
+              !/선글라스|썬글라스|물안경/.test(photoTagHint);
+          if (!hasExplicitMatchedEyewearTag) {
+            let oppSim = -1;
+            for (const ov of eyewearOppositeAnchorVecs) {
+              const os = cosineSimilarity(ov, p.vec);
+              if (os > oppSim) oppSim = os;
+            }
+            if (bestS < oppSim + 0.015) {
+              continue;
+            }
           }
         }
         // ['나무 사진' 실사진 대조 검증]: 바다·해변·수영장·선착장 사진이 배경 야자수 유사도로 섞이는 현상 차단
@@ -1606,12 +1726,16 @@ export async function executeTextSearch(
           k !== '사진'
       )
       .map((k) => k.toLowerCase());
-    const ontoPrimary = (photo.ontologyPrimaryTags ?? [])
+    const primaryTagHint = photo.tags[0] || '';
+    const ontoPrimary = (
+      sanitizeStaticCorpusOntologyTags(photo.ontologyPrimaryTags, cap, primaryTagHint) ?? []
+    )
       .map((k) => (k === '손상파일' ? '화면손상' : k))
       .filter((k) => k && !PHOTO_BOILERPLATE_TAG_RX.test(k))
       .map((k) => k.toLowerCase());
-    const ontoCaption = (photo.ontologyCaptionTags ?? [])
-      .map((k) => (k === '손상파일' ? '화면손상' : k).toLowerCase());
+    const ontoCaption = (
+      sanitizeStaticCorpusOntologyTags(photo.ontologyCaptionTags, cap, primaryTagHint) ?? []
+    ).map((k) => (k === '손상파일' ? '화면손상' : k).toLowerCase());
     const cleanTags = photo.tags
       .filter(
         (t) =>
@@ -1677,19 +1801,40 @@ export async function executeTextSearch(
         if (!hasSoloWord) continue;
       }
 
-      if (isSmileQuery && hasStaticVisualCaption) {
-        const isNegativeOrObscuredSmile =
-          /웃지\s*않|무표정|진지한|실루엣|뒷모습|서로를\s*바라보|서로를\s*다정하게\s*마주보|먼\s*곳을\s*바라보|씨워커|씨워킹|수중\s*헬멧|잠수\s*헬멧/.test(
-            cap
-          );
-        const hasExplicitSmile =
-          cap.includes('웃는') ||
-          cap.includes('웃고') ||
-          cap.includes('미소') ||
-          cap.includes('웃음') ||
-          tagAndKwText.includes('웃는') ||
-          tagAndKwText.includes('웃음');
-        if (isNegativeOrObscuredSmile || !hasExplicitSmile) {
+      if (isSmileQuery) {
+        if (
+          !isAnimalOnlyPhotoQuery &&
+          (/^pet_2025/i.test(photo.name) ||
+            (/#반려동물|강아지|반려견|고양이|반려묘|비글|퍼그|불독|웰시코기|보더콜리/.test(fullText) &&
+              !/사람|여성|남성|아이|아기|어린이|가족|부부|친구|청년|소년|소녀/.test(cap)))
+        ) {
+          continue;
+        }
+        if (hasStaticVisualCaption) {
+          const isNegativeOrFaintSmile =
+            /웃지\s*않|무표정|진지한|실루엣|뒷모습|옆모습|은은한\s*미소|은은하게\s*미소|부드럽게\s*미소|부드러운\s*미소|온화하게\s*미소|단정한\s*자세로\s*미소|여유로운\s*미소|미소를\s*띠며|미소를\s*띠고|먼\s*곳을\s*바라보|서로를\s*바라보|서로를\s*다정하게\s*마주보|씨워커|씨워킹|수중\s*헬멧|잠수\s*헬멧|미소를\s*지으며\s*(?:서\s*있|앞을\s*향해\s*걷고|카메라를\s*바라보)/.test(
+              cap
+            );
+          const hasClearVisibleSmile =
+            /환하게\s*(?:웃|미소)|활짝\s*(?:웃|미소)|해맑게\s*(?:웃|미소)|밝게\s*(?:웃|미소)|밝은\s*미소|즐거운\s*미소|치아를\s*드러내|함박웃음|크게\s*웃|웃음을\s*터뜨|웃고\s*있는|웃는\s*(?:단독|단체|어린이|아이|부부|가족|사람|여성|남성|모습|얼굴|셀카)|얼굴을\s*맞대고\s*(?:웃|미소)|붙어\s*앉아\s*미소|다정하게\s*미소\s*지으며\s*셀카|카메라를\s*향해\s*다정한\s*미소|손가락\s*하트.*미소|포근히\s*감싸\s*안으며\s*미소/.test(
+              cap
+            );
+          if (isNegativeOrFaintSmile || !hasClearVisibleSmile) {
+            continue;
+          }
+        }
+      }
+
+      if (isSunglassesOnlyQuery && hasStaticVisualCaption) {
+        if (!/선글라스|썬글라스|\bsunglasses\b/.test(cap)) {
+          continue;
+        }
+      }
+
+      if (isEyeglassesOnlyQuery && hasStaticVisualCaption) {
+        const hasClearGlassesInCap =
+          /(?<!물|보|쌍|망원|현미|내시)안경|뿔테|\b(?:eyeglasses|spectacles)\b/.test(cap);
+        if (!hasClearGlassesInCap || /선글라스|썬글라스|\bsunglasses\b/.test(cap)) {
           continue;
         }
       }
@@ -1975,6 +2120,13 @@ export async function executeTextSearch(
   }
 
   // 5) DNF 절 단위 논리 매칭(matchesAnalyzedClauseGroups) + 무캡션 실사진 개념별 비전 교차 검증
+  const hasAnyCorpusClauseHit = scored.some((s) => {
+    const ev = evals.find((e) => e.photo.id === s.photo.id);
+    return Boolean(
+      ev && (s.compoundHit || matchesAnalyzedClauseGroups(analyzed, (tk) => ev.tokenMatchKind.has(tk)))
+    );
+  });
+
   const satisfiesClauseLogic = (item: (typeof scored)[number]): boolean => {
     const evMatch = evals.find((e) => e.photo.id === item.photo.id);
     const hasLexicalToken = (tk: string): boolean => Boolean(evMatch?.tokenMatchKind.has(tk));
@@ -1993,13 +2145,18 @@ export async function executeTextSearch(
       return true;
     }
 
-    // 무캡션 실사진(!isStaticCapPhoto) 또는 단일/유사개념 질의에서 비전 벡터 게이트를 통과한 경우:
+    // 무캡션 실사진(!isStaticCapPhoto) 또는 어휘 미등재 질의에서 비전 벡터 게이트를 통과한 경우:
     // 다중 교차 개념 절(예: '바닷가' + '아이', '선글라스' + '웃는' + '가족')에서는 배경 1개만 유사한 사진이 섞이지 않도록
     // 절 안의 모든 개념 슬롯이 어휘 적중 또는 개별 개념 벡터 임계치(>= 0.595)를 동시에 만족해야 통과!
     if (!item.passesVecGate) return false;
     const isStaticCap = staticCaptionedPhotoIds.has(item.photo.id);
     if (isStaticCap) {
-      // 정적 AI 시각 캡션이 이미 있는 사진은 최소 (절 슬롯 수 - 1)개 어휘 적중 시에만 벡터 보조 허용 (단, 핵심 인물 주체 '아이' 등은 위 가드레일로 이미 검증됨)
+      // 정적 AI 시각 캡션·온톨로지 태그가 완비된 코퍼스 사진은:
+      // 1) 다중 선택절(OR/이랑/이나) 질의이거나 코퍼스 내 정식 절 적중 사진이 이미 존재할 때 0적중·부분적중 오답 유입을 100% 차단하고,
+      // 2) 미등재 신조어(코퍼스 절 적중 0건)일 때만 (절 슬롯 수 - 1)개 어휘 적중 조건으로 벡터 보조를 허용합니다.
+      if (analyzed.clauseSlots.length >= 2 || hasAnyCorpusClauseHit) {
+        return false;
+      }
       return analyzed.clauseSlots.some((clause) => {
         if (clause.length <= 1) return true;
         const matchedSlots = clause.filter((slot) => slot.some((tk) => hasLexicalToken(tk))).length;
