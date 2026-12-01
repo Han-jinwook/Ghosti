@@ -1783,15 +1783,17 @@ export const Stage1MinimalSearchPreview: React.FC<{
                       }) && tags.some((t) => /인물|가족|인식키|여권|얼굴/.test(String(t || '')));
                     });
                     if (!isPersonQuery) return null;
-                    const familyRoomName = store.activeFamilyRoom || '우리집';
+                    const rawFamilyRoom = String(store.activeFamilyRoom || '').trim();
+                    const customRoomPrefix =
+                      rawFamilyRoom && rawFamilyRoom !== '우리집' ? `'${rawFamilyRoom}' ` : '';
                     const existingFamilyPhotos = [
                       ...(store.sharedRoomAddedPhotos || []),
                       ...(store.sharedRoomHostPhotos || []),
                     ].filter((p) => p && !p.sharedDeletedAt);
                     const hasExistingFamilyRoom = existingFamilyPhotos.length > 0;
                     const btnLabel = hasExistingFamilyRoom
-                      ? `👨‍👩‍👧‍👦 '${familyRoomName}' 가족방에 담기`
-                      : '👨‍👩‍👧‍👦 이 사진들로 가족방 만들기';
+                      ? `👨‍👩‍👧‍👦 ${customRoomPrefix}사진방에 담기`
+                      : '👨‍👩‍👧‍👦 이 사진들로 사진방 만들기';
                     return (
                       <button
                         type="button"
@@ -1835,7 +1837,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
                             lastQuarantineToast:
                               skippedDup > 0
                                 ? `새 사진 ${toAddIds.length}장 추가 · 이미 있는 ${skippedDup}장 자동 제외`
-                                : `새 사진 ${toAddIds.length}장을 '${familyRoomName}' 가족방에 담았습니다.`,
+                                : `새 사진 ${toAddIds.length}장을 ${customRoomPrefix}사진방에 담았습니다.`,
                           });
                         }}
                         className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[12px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
