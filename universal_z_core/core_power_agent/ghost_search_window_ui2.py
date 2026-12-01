@@ -999,12 +999,17 @@ def build_ui2_search_window(
         pass
 
     def _apply_modern_rounded_chrome(target_w: tk.Toplevel, w_px: int, h_px: int, radius: int = 16) -> None:
-        """Win11 DWM 라운드+그림자 및 Win10/11 공용 CreateRoundRectRgn 둥근 모서리를 적용합니다."""
+        """Win11 DWM 라운드+그림자 및 Win10/11 공용 CreateRoundRectRgn 둥근 모서리를 최상위 HWND에 적용합니다."""
         if sys.platform != "win32":
             return
         try:
             target_w.update_idletasks()
-            hwnd_r = int(target_w.winfo_id())
+            u32_r = ctypes.windll.user32
+            wid_r = int(target_w.winfo_id() or 0)
+            if wid_r <= 0:
+                return
+            # Tkinter Toplevel의 실제 최상위 HWND (GetParent 우선)에만 적용해야 내부 Entry 포커스/클릭이 정상 작동함
+            hwnd_r = int(u32_r.GetParent(wid_r) or wid_r)
             if hwnd_r <= 0:
                 return
             try:
@@ -1019,7 +1024,6 @@ def build_ui2_search_window(
                 pass
             try:
                 gdi32 = ctypes.windll.gdi32
-                u32_r = ctypes.windll.user32
                 rw_i = max(60, int(w_px))
                 rh_i = max(40, int(h_px))
                 rgn = gdi32.CreateRoundRectRgn(0, 0, rw_i + 1, rh_i + 1, radius * 2, radius * 2)
@@ -1033,25 +1037,35 @@ def build_ui2_search_window(
     outer = tk.Frame(win, bg="#0D1424", highlightbackground="#1E3A4C", highlightthickness=1, padx=10, pady=8)
     outer.pack(fill="both", expand=True)
 
-    # 1단 헤더: 일체형 모던 1줄 검색바 ([애기귀신] + [넓은 검색 입력창] + [⤢] [✕])
+    # 1단 헤더: 일체형 모던 1줄 검색바 ([애기귀신] [귀검창/귀신검색창] + [넓은 검색 입력창] + [↗↙] [✕])
     hdr = tk.Frame(outer, bg="#0D1424", padx=2, pady=2)
     hdr.pack(fill="x", pady=(0, 2))
 
     if ghost_symbol_photo is not None:
         ic_lbl = tk.Label(hdr, image=ghost_symbol_photo, bg="#0D1424", bd=0, cursor="fleur")
         ic_lbl.image = ghost_symbol_photo
-        ic_lbl.pack(side="left", padx=(2, 8))
+        ic_lbl.pack(side="left", padx=(2, 5))
     else:
         ic_lbl = tk.Label(hdr, text="●", fg="#2DD4BF", bg="#0D1424", font=("Malgun Gothic", 10, "bold"), cursor="fleur")
-        ic_lbl.pack(side="left", padx=(2, 8))
+        ic_lbl.pack(side="left", padx=(2, 5))
 
-    title_badge = ic_lbl
+    title_badge = tk.Label(
+        hdr,
+        text="귀신검색창" if st_state["stage"] in ("medium", "large") else "귀검창",
+        fg="#E2E8F0",
+        bg="#0D1424",
+        padx=2,
+        pady=2,
+        font=("Malgun Gothic", 9, "bold"),
+        cursor="fleur",
+    )
+    title_badge.pack(side="left", padx=(0, 8))
 
-    # 우측 최소 제어 버튼 ([✕], [⤢]) — 음소거·필터 등 보조 기능은 우클릭 메뉴로 정리
+    # 우측 최소 제어 버튼 ([✕], [↗↙ 벡터 화살표])
     close_btn = tk.Label(
         hdr,
         text="✕",
-        fg="#64748B",
+        fg="#94A3B8",
         bg="#152036",
         padx=8,
         pady=4,
@@ -1060,19 +1074,48 @@ def build_ui2_search_window(
     )
     close_btn.pack(side="right", padx=(4, 0))
     close_btn.bind("<Enter>", lambda _e: close_btn.config(fg="#F8FAFC", bg="#334155"))
-    close_btn.bind("<Leave>", lambda _e: close_btn.config(fg="#64748B", bg="#152036"))
+    close_btn.bind("<Leave>", lambda _e: close_btn.config(fg="#94A3B8", bg="#152036"))
 
-    toggle_mode_btn = tk.Label(
+    # 체험방과 동일한 선명한 대각선 양방향 화살표 벡터 버튼 (Windows 폰트 글리프 깨짐 0%)
+    toggle_mode_btn = tk.Canvas(
         hdr,
-        text="⤡" if st_state["mode"] == "large" else "⤢",
-        fg="#0B1120" if st_state["mode"] == "large" else "#94A3B8",
-        bg="#2DD4BF" if st_state["mode"] == "large" else "#152036",
-        padx=8,
-        pady=4,
-        font=("Malgun Gothic", 9, "bold"),
+        width=28,
+        height=26,
+        bg="#152036",
+        highlightthickness=0,
         cursor="hand2",
     )
     toggle_mode_btn.pack(side="right", padx=(6, 0))
+
+    def _draw_toggle_arrow(is_large_flag: bool, hovered: bool = False) -> None:
+        try:
+            bg_c = "#2DD4BF" if is_large_flag else ("#233554" if hovered else "#152036")
+            fg_c = "#0B1120" if is_large_flag else ("#F8FAFC" if hovered else "#CBD5E1")
+            toggle_mode_btn.config(bg=bg_c)
+            toggle_mode_btn.delete("all")
+            if not is_large_flag:
+                # 확대 아이콘 (↗↙ 바깥쪽 양방향 대각선 화살표 — 체험방 동일)
+                toggle_mode_btn.create_line(9, 17, 19, 7, fill=fg_c, width=1.8)
+                # 우상단 화살촉 (↗)
+                toggle_mode_btn.create_line(14, 7, 19, 7, fill=fg_c, width=1.8)
+                toggle_mode_btn.create_line(19, 7, 19, 12, fill=fg_c, width=1.8)
+                # 좌하단 화살촉 (↙)
+                toggle_mode_btn.create_line(9, 12, 9, 17, fill=fg_c, width=1.8)
+                toggle_mode_btn.create_line(9, 17, 14, 17, fill=fg_c, width=1.8)
+            else:
+                # 축소 아이콘 (안쪽으로 모이는 양방향 대각선 화살표)
+                toggle_mode_btn.create_line(7, 19, 12, 14, fill=fg_c, width=1.8)
+                toggle_mode_btn.create_line(8, 14, 12, 14, fill=fg_c, width=1.8)
+                toggle_mode_btn.create_line(12, 14, 12, 18, fill=fg_c, width=1.8)
+                toggle_mode_btn.create_line(21, 5, 16, 10, fill=fg_c, width=1.8)
+                toggle_mode_btn.create_line(16, 6, 16, 10, fill=fg_c, width=1.8)
+                toggle_mode_btn.create_line(16, 10, 20, 10, fill=fg_c, width=1.8)
+        except Exception:
+            pass
+
+    _draw_toggle_arrow(st_state["mode"] == "large", False)
+    toggle_mode_btn.bind("<Enter>", lambda _e: _draw_toggle_arrow(st_state["mode"] == "large", True))
+    toggle_mode_btn.bind("<Leave>", lambda _e: _draw_toggle_arrow(st_state["mode"] == "large", False))
     toggle_mode_btn.bind("<Button-1>", lambda _e: _toggle_window_mode())
 
     # 둥근 느낌의 슬림 검색 입력 박스
@@ -1085,6 +1128,7 @@ def build_ui2_search_window(
         fg="#F8FAFC",
         bg="#152036",
         insertbackground="#2DD4BF",
+        insertwidth=2,
         relief="flat",
         font=("Malgun Gothic", 10),
     )
@@ -1092,7 +1136,31 @@ def build_ui2_search_window(
     if init_query:
         s_entry.insert(0, init_query)
 
-    # IME 조합을 전혀 방해하지 않는 오버레이 플레이스홀더
+    def _activate_entry_focus(_e=None) -> None:
+        try:
+            _close_context_menu()
+        except Exception:
+            pass
+        try:
+            if sys.platform == "win32":
+                u32_f = ctypes.windll.user32
+                wid_f = int(win.winfo_id() or 0)
+                hwnd_f = int(u32_f.GetParent(wid_f) or wid_f) if wid_f else 0
+                if hwnd_f:
+                    ex_f = u32_f.GetWindowLongW(hwnd_f, -20)
+                    if ex_f & 0x08000000:  # WS_EX_NOACTIVATE 해제
+                        u32_f.SetWindowLongW(hwnd_f, -20, ex_f & ~0x08000000)
+                    u32_f.SetForegroundWindow(hwnd_f)
+            win.focus_force()
+            s_entry.focus_force()
+            s_entry.icursor(tk.END)
+        except Exception:
+            try:
+                s_entry.focus_set()
+            except Exception:
+                pass
+
+    # IME 조합을 전혀 방해하지 않으며 커서(x=0)를 가리지 않는 오버레이 플레이스홀더
     search_placeholder = tk.Label(
         search_box,
         text="파일명 · 문서 내용 · 사진 설명으로 1초 검색...",
@@ -1101,7 +1169,17 @@ def build_ui2_search_window(
         font=("Malgun Gothic", 9),
         cursor="xterm",
     )
-    search_placeholder.bind("<Button-1>", lambda _e: s_entry.focus_set())
+
+    def _on_placeholder_click(_e=None) -> None:
+        try:
+            search_placeholder.place_forget()
+        except Exception:
+            pass
+        _activate_entry_focus()
+
+    search_placeholder.bind("<Button-1>", _on_placeholder_click)
+    search_box.bind("<Button-1>", _activate_entry_focus, add="+")
+    s_entry.bind("<Button-1>", _activate_entry_focus, add="+")
 
     def _sync_search_placeholder(cur_txt: str | None = None) -> None:
         try:
@@ -1109,7 +1187,7 @@ def build_ui2_search_window(
             if str(txt_v or "").strip():
                 search_placeholder.place_forget()
             else:
-                search_placeholder.place(in_=s_entry, relx=0.0, rely=0.5, anchor="w", x=2)
+                search_placeholder.place(in_=s_entry, relx=0.0, rely=0.5, anchor="w", x=6)
         except Exception:
             pass
 
@@ -1274,7 +1352,7 @@ def build_ui2_search_window(
             _close_context_menu()
         return "break"
 
-    for _rw in (outer, hdr, ic_lbl, search_box):
+    for _rw in (outer, hdr, ic_lbl, title_badge, search_box):
         _rw.bind("<Button-3>", lambda e: _show_context_menu(e, None))
         _rw.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
 
@@ -1858,7 +1936,8 @@ def build_ui2_search_window(
         is_idle_bar = _is_idle_bar_now()
         if is_idle_bar:
             _sync_search_placeholder("")
-            toggle_mode_btn.config(text="⤢", fg="#94A3B8", bg="#152036")
+            title_badge.config(text="귀검창")
+            _draw_toggle_arrow(False, False)
             if not force and _last_ui_render_sig[0] == ("IDLE_BAR",):
                 return
             _last_ui_render_sig[0] = ("IDLE_BAR",)
@@ -1870,7 +1949,8 @@ def build_ui2_search_window(
             st_state["stage"] = "small"
             st_state["custom_h"] = 62
             st_state["items"] = []
-            _resize_for_stage(activate=False)
+            if st_state.get("initial_mapped"):
+                _resize_for_stage(activate=True)
             return
 
         # 검색어 입력·필터 선택·크게 보기 시 숨겨둔 영역 복원
@@ -2353,11 +2433,8 @@ def build_ui2_search_window(
         st_now = st_state["stage"]
         cur_h = st_state.get("custom_h")
         is_lg_mode = st_state["mode"] == "large"
-        toggle_mode_btn.config(
-            text="⤡" if is_lg_mode else "⤢",
-            fg="#0B1120" if is_lg_mode else "#94A3B8",
-            bg="#2DD4BF" if is_lg_mode else "#152036",
-        )
+        title_badge.config(text="귀신검색창" if st_now in ("medium", "large") else "귀검창")
+        _draw_toggle_arrow(is_lg_mode, False)
         _sync_search_placeholder(q)
         _last_ui_render_sig[0] = (
             "LIST",
@@ -3169,6 +3246,10 @@ def build_ui2_search_window(
     _render_search_results()
     _resize_for_stage(activate=True)
     st_state["initial_mapped"] = True
+    try:
+        win.after(15, _activate_entry_focus)
+    except Exception:
+        pass
     # 소환 직전 사용자가 설정해 둔 키보드 한/영 상태를 검색 입력창에 즉시 동기화 (영타 강제 초기화 차단)
     _want_ime_kor = get_target_ime_korean() if callable(get_target_ime_korean) else None
     if _want_ime_kor is not None:
