@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ghosti-pwa-v20261127-v30';
+const CACHE_NAME = 'ghosti-pwa-v20261201-v31';
 const IMMUTABLE_HASHED_ASSET_RX = /^\/assets\/.+-[A-Za-z0-9_-]{6,}\.(?:js|css|wasm|png|jpg|jpeg|webp|svg|woff2?)$/i;
 
 self.addEventListener('install', () => {
@@ -8,7 +8,6 @@ self.addEventListener('install', () => {
 self.addEventListener('activate', (event) => {
   // [시크릿 창·신규 방문자 10초 2중 로딩 근본 해결]:
   // 최초 SW 활성화 시 client.navigate(client.url)로 멀쩡히 로드된 페이지를 강제 리로드하던 동작을 제거합니다.
-  // HTML navigate 요청은 아래 fetch 핸들러에서 cache:'no-store'로 항상 최신 배포본을 받으므로 강제 리로드가 불필요합니다.
   event.waitUntil(
     caches
       .keys()
@@ -28,15 +27,15 @@ self.addEventListener('fetch', (event) => {
   ) {
     return;
   }
-  // Always bypass browser HTTP cache for HTML navigation requests so deploys reflect 100% immediately
+  // [ERR_FAILED 근본 해결 — 2026-12-01]:
+  // HTML navigate 요청은 이미 Netlify Cache-Control: no-cache,no-store,must-revalidate 헤더로 최신 배포본이 보장되므로
+  // SW가 event.respondWith(fetch(..., { cache: 'no-store' }).catch(() => caches.match(...)))로 가로채
+  // undefined를 반환하며 크롬 ERR_FAILED 화면으로 뻗는 사고를 원천 차단하기 위해 브라우저 순정 네트워크로 통과시킵니다.
   if (
     event.request.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname.endsWith('.html')
   ) {
-    event.respondWith(
-      fetch(event.request, { cache: 'no-store' }).catch(() => caches.match(event.request))
-    );
     return;
   }
   // Content-hashed immutable Vite bundles (/assets/*-<hash>.js|css) -> Cache-First for <2ms --app startup
@@ -50,23 +49,24 @@ self.addEventListener('fetch', (event) => {
             if (!hitType.includes('text/html')) return hit;
             void cache.delete(event.request);
           }
-          return fetch(event.request).then((res) => {
-            if (!res) return res;
-            const ct = (res.headers.get('content-type') || '').toLowerCase();
-            if (ct.includes('text/html')) {
-              return new Response('', { status: 404, statusText: 'Stale Chunk' });
-            }
-            if (res.ok) {
-              cache.put(event.request, res.clone());
-            }
-            return res;
-          });
+          return fetch(event.request)
+            .then((res) => {
+              if (!res) return Response.error();
+              const ct = (res.headers.get('content-type') || '').toLowerCase();
+              if (ct.includes('text/html')) {
+                return new Response('', { status: 404, statusText: 'Stale Chunk' });
+              }
+              if (res.ok) {
+                cache.put(event.request, res.clone());
+              }
+              return res;
+            })
+            .catch(() => Response.error());
         })
       )
     );
     return;
   }
-  event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
-  );
+  // 그 외 일반 리소스 요청도 불필요하게 SW가 가로채 undefined(ERR_FAILED)를 반환하지 않도록 브라우저 순정 통과
+  return;
 });

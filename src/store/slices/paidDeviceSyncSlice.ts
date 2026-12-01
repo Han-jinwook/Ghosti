@@ -1240,7 +1240,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
             ? `일치화가 완료되었습니다(총 ${totalSyncedCount}건 · 다른 기기 사진 ${remotePhotoCountNow}장 · 문서 ${remoteDocCountNow}건).`
             : getThisDeviceIdentity().deviceKind === 'mobile'
             ? `모바일 원본 백업 전송 완료(신규 업로드 ${syncRes.mirroredUploadCount}장 · 총 ${totalSyncedCount}건). 연결된 PC의 [사진/Ghosti_Phone_Backup] 폴더에 자동 저장됩니다.`
-            : `원본 백업이 완료되었습니다(총 ${totalSyncedCount}건 · 업로드 ${syncRes.mirroredUploadCount}장 · PC 저장 ${syncRes.mirroredPullCount}장 · 위치: 사진/Ghosti_Phone_Backup).`,
+            : `직통 백업 통로 준비 완료(총 ${totalSyncedCount}건 · 위치: 사진/Ghosti_Phone_Backup). 켜져 있는 스마트폰에서 새 원본 사진을 이 PC 백업 폴더로 자동 전송합니다.`,
       };
     });
 

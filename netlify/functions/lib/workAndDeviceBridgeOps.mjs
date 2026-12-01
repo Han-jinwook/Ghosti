@@ -3982,6 +3982,8 @@ export async function handleAuthedWorkAndDeviceAction({
     const deviceTunnelKey = String(body.deviceTunnelKey || '').trim();
     const hostDeviceId = String(body.deviceId || '').trim().slice(0, 80);
     const hostDeviceName = String(body.deviceName || actorNick || '내 PC').trim().slice(0, 48);
+    const requestedStrategy = body.requestedStrategy === 'mirror' ? 'mirror' : body.requestedStrategy === 'shadow' ? 'shadow' : undefined;
+    const triggerRemoteBackupAtMs = Number(body.triggerRemoteBackupAtMs || 0) || undefined;
     if (!tunnelUrl || !/^https:\/\/[a-z0-9.-]+\.(trycloudflare\.com|lhr\.life|lhr\.domains)$/i.test(tunnelUrl)) {
       return { status: 400, body: { ok: false, reason: 'INVALID_TUNNEL_URL' } };
     }
@@ -3989,19 +3991,38 @@ export async function handleAuthedWorkAndDeviceAction({
       return { status: 400, body: { ok: false, reason: 'INVALID_TUNNEL_KEY' } };
     }
     const updatedAt = new Date().toISOString();
-    const saved = await writeStorageJson(
-      supabaseUrl,
-      serviceKey,
-      DEVICE_BUCKET,
-      `${emailHash}/p2p_sync_tunnel_v1.json`,
-      {
-        tunnelUrl,
-        deviceTunnelKey,
-        hostDeviceId,
-        hostDeviceName,
-        updatedAt,
-      }
-    );
+    const [saved] = await Promise.all([
+      writeStorageJson(
+        supabaseUrl,
+        serviceKey,
+        DEVICE_BUCKET,
+        `${emailHash}/p2p_sync_tunnel_v1.json`,
+        {
+          tunnelUrl,
+          deviceTunnelKey,
+          hostDeviceId,
+          hostDeviceName,
+          ...(requestedStrategy ? { requestedStrategy } : {}),
+          ...(triggerRemoteBackupAtMs ? { triggerRemoteBackupAtMs } : {}),
+          updatedAt,
+        }
+      ),
+      triggerRemoteBackupAtMs
+        ? broadcastSupabaseRealtimePairEvent(
+            supabaseUrl,
+            serviceKey,
+            email,
+            'DEVICE_STATE_UPDATED',
+            {
+              p2pSyncTunnelReady: true,
+              requestedStrategy: requestedStrategy || 'mirror',
+              triggerRemoteBackupAtMs,
+              senderDeviceId: hostDeviceId || 'pc_master',
+              updatedAt: Date.now(),
+            }
+          )
+        : Promise.resolve(),
+    ]);
     return {
       status: saved ? 200 : 502,
       body: { ok: Boolean(saved), tunnelUrl, updatedAt, entitlement: gate.entitlement },
@@ -4026,6 +4047,8 @@ export async function handleAuthedWorkAndDeviceAction({
         deviceTunnelKey: String(rec?.deviceTunnelKey || ''),
         hostDeviceId: String(rec?.hostDeviceId || ''),
         hostDeviceName: String(rec?.hostDeviceName || '내 PC'),
+        requestedStrategy: rec?.requestedStrategy || undefined,
+        triggerRemoteBackupAtMs: Number(rec?.triggerRemoteBackupAtMs || 0) || undefined,
         updatedAt: rec?.updatedAt || null,
         entitlement: gate.entitlement,
       },

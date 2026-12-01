@@ -1769,6 +1769,8 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
   revokedDeviceId?: string;
   mirrorBackupReadyCount?: number;
   p2pSyncTunnelReady?: boolean;
+  requestedStrategy?: PrivateSyncStrategy;
+  triggerRemoteBackupAtMs?: number;
   photoCleanupLedger?: PhotoCleanupLedgerV1;
 }): void {
   const ident = getThisDeviceIdentity();
@@ -1778,6 +1780,11 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
     ...(payload.revokedDeviceId ? { revokedDeviceId: payload.revokedDeviceId } : {}),
     ...(typeof payload.mirrorBackupReadyCount === 'number'
       ? { mirrorBackupReadyCount: payload.mirrorBackupReadyCount }
+      : {}),
+    ...(payload.p2pSyncTunnelReady ? { p2pSyncTunnelReady: true } : {}),
+    ...(payload.requestedStrategy ? { requestedStrategy: payload.requestedStrategy } : {}),
+    ...(typeof payload.triggerRemoteBackupAtMs === 'number'
+      ? { triggerRemoteBackupAtMs: payload.triggerRemoteBackupAtMs }
       : {}),
     ...(payload.photoCleanupLedger ? { photoCleanupLedger: payload.photoCleanupLedger } : {}),
     senderDeviceId: ident.deviceId,
@@ -2753,7 +2760,13 @@ async function runWithConcurrency<T>(
  * [Zero-Cloud 내 기기 통합] PC 마스터(Z-코어 실행 중)가 계정 전용 백업 폴더(Pictures\Ghosti_Phone_Backup\<계정폴더>)를
  * 즉시 실물 확보하고 아웃바운드 HTTPS 직통 터널을 중매 등록합니다. (클라우드 mirror_blobs 저장·다운로드 0 Byte)
  */
-export async function ensureAndRegisterLocalPcSyncTunnel(ownerEmailArg?: string): Promise<{
+export async function ensureAndRegisterLocalPcSyncTunnel(
+  ownerEmailArg?: string,
+  opts?: {
+    requestedStrategy?: PrivateSyncStrategy;
+    triggerRemoteBackupNow?: boolean;
+  }
+): Promise<{
   ok: boolean;
   tunnelUrl: string;
   deviceTunnelKey: string;
@@ -2802,6 +2815,8 @@ export async function ensureAndRegisterLocalPcSyncTunnel(ownerEmailArg?: string)
         deviceTunnelKey,
         deviceId: ident.deviceId,
         deviceName: ident.displayName,
+        ...(opts?.requestedStrategy ? { requestedStrategy: opts.requestedStrategy } : {}),
+        ...(opts?.triggerRemoteBackupNow ? { triggerRemoteBackupAtMs: Date.now() } : {}),
       }).catch(() => null);
     }
     return {
@@ -2990,7 +3005,11 @@ export async function executeRealDeviceSyncNow(opts: {
       };
     }
     emitMonotonic(18, '계정 전용 백업 폴더 및 직통 터널 준비 중');
-    const tun = await ensureAndRegisterLocalPcSyncTunnel(normOwnerEmail);
+    const triggerRemoteBackupAtMs = Date.now();
+    const tun = await ensureAndRegisterLocalPcSyncTunnel(normOwnerEmail, {
+      requestedStrategy: opts.strategy,
+      triggerRemoteBackupNow: true,
+    });
     backupDirPath = tun.backupDirPath;
     for (const s of tun.backedUpShas) pcBackedUpShaSet.add(s);
     p2pBaseUrl = getZCoreUrl('');
@@ -2998,15 +3017,26 @@ export async function executeRealDeviceSyncNow(opts: {
     if (tun.tunnelUrl) {
       broadcastDeviceIntegrationStateUpdate({
         p2pSyncTunnelReady: true,
+        requestedStrategy: opts.strategy,
+        triggerRemoteBackupAtMs,
       });
     }
   } else {
     const tunInfo = await callGhostiServerBridge<{
       tunnelUrl?: string;
       deviceTunnelKey?: string;
+      requestedStrategy?: PrivateSyncStrategy;
+      triggerRemoteBackupAtMs?: number;
       reason?: string;
       message?: string;
     }>('device_get_sync_tunnel', {});
+    if (
+      tunInfo.ok &&
+      tunInfo.requestedStrategy === 'mirror' &&
+      opts.strategy !== 'mirror'
+    ) {
+      opts = { ...opts, strategy: 'mirror' };
+    }
     if (!tunInfo.ok) {
       return {
         ok: false,
@@ -3883,6 +3913,13 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
           zCoreBridge.isConnected
         ) {
           void pullPendingMirrorOriginalsToPcBackupFolder();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('ghosti_mobile_mirror_backup_completed', {
+                detail: { count: mirrorReadyCount },
+              })
+            );
+          }
         }
         if (
           payload.p2pSyncTunnelReady &&
@@ -3890,7 +3927,20 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
           ident.deviceKind === 'mobile' &&
           typeof window !== 'undefined'
         ) {
-          window.dispatchEvent(new CustomEvent('ghosti_pc_p2p_tunnel_ready'));
+          const reqTs = Number(payload.triggerRemoteBackupAtMs || Date.now());
+          try {
+            localStorage.setItem('ghosti_last_handled_pc_backup_req_ts_v1', String(reqTs));
+          } catch {
+            /* ignore */
+          }
+          window.dispatchEvent(
+            new CustomEvent('ghosti_pc_p2p_tunnel_ready', {
+              detail: {
+                requestedStrategy: payload.requestedStrategy,
+                triggerRemoteBackupAtMs: reqTs,
+              },
+            })
+          );
         }
         if (
           payload.photoCleanupLedger &&
@@ -4672,11 +4722,52 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       };
     } else {
       // 모바일: 포그라운드 체류 중에는 OS 클립보드를 건드리지 않고 7일 보관함 UI 목록만 조용히 동기화
-      // Realtime 정상 연결 시 15초 주기(6틱)로 완화해 Egress 95%+ 절감 (Realtime 0.05초·포커스 즉시 동기화는 유지)
+      // + PC에서 [지금 일치시키기] 요청 시 WebSocket 브로드캐스트가 지연되더라도 5초 이내 100% 감지하도록 보조 폴링
+      let checkingRemoteTunnelReq = false;
+      const checkPendingPcRemoteBackupRequest = async () => {
+        if (disposed || thisDeviceRevokedLocally || checkingRemoteTunnelReq) return;
+        if (!hasAuthenticatedHubAccountSession() || !isCurrentAccountSyncUnlocked(normEmail)) return;
+        checkingRemoteTunnelReq = true;
+        try {
+          const tunInfo = await callGhostiServerBridge<{
+            tunnelUrl?: string;
+            deviceTunnelKey?: string;
+            requestedStrategy?: PrivateSyncStrategy;
+            triggerRemoteBackupAtMs?: number;
+          }>('device_get_sync_tunnel', {});
+          const reqTs = Number(tunInfo?.triggerRemoteBackupAtMs || 0);
+          if (tunInfo?.ok && tunInfo.tunnelUrl && reqTs > 0 && Date.now() - reqTs <= 90_000) {
+            const lastHandled = Number(
+              localStorage.getItem('ghosti_last_handled_pc_backup_req_ts_v1') || 0
+            );
+            if (reqTs > lastHandled) {
+              localStorage.setItem('ghosti_last_handled_pc_backup_req_ts_v1', String(reqTs));
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(
+                  new CustomEvent('ghosti_pc_p2p_tunnel_ready', {
+                    detail: {
+                      requestedStrategy: tunInfo.requestedStrategy,
+                      triggerRemoteBackupAtMs: reqTs,
+                    },
+                  })
+                );
+              }
+            }
+          }
+        } catch {
+          /* ignore */
+        } finally {
+          checkingRemoteTunnelReq = false;
+        }
+      };
+
       const mobileTimerId = window.setInterval(() => {
         if (disposed || thisDeviceRevokedLocally) return;
         if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
         mailboxTickCounter += 1;
+        if (mailboxTickCounter % 2 === 0) {
+          void checkPendingPcRemoteBackupRequest();
+        }
         const rtHealthy = isRealtimeChannelActuallyHealthy();
         if (!rtHealthy) {
           void setupRealtimeChannel(true);

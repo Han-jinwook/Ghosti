@@ -86,13 +86,18 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
     }
   }, [merlinAuth?.email, merlinAuth?.userId]);
 
-  // [PC에서 '지금 일치시키기' 클릭 시 켜져 있는 스마트폰이 자동으로 새 원본 사진을 PC 백업 폴더로 직통 전송]
+  // [PC에서 '지금 일치시키기' 클릭 시 켜져 있는 스마트폰이 자동으로 새 원본 사진을 PC 백업 폴더로 직통 전송 — 전역 GhostCastAndLiveSystem과 이중 안전망]
   useEffect(() => {
     if (typeof window === 'undefined' || !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
-    const onPcTunnelReady = () => {
+    const onPcTunnelReady = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ requestedStrategy?: 'shadow' | 'mirror' }>).detail;
       const st = useSaySeeStore.getState();
-      if (!st.syncState.syncing && st.merlinAuth?.email) {
-        void st.triggerSyncNow();
+      if (!st.merlinAuth?.email) return;
+      if (detail?.requestedStrategy === 'mirror' && st.syncState.privateSyncStrategy !== 'mirror') {
+        st.setPrivateSyncStrategy('mirror');
+      }
+      if (!useSaySeeStore.getState().syncState.syncing) {
+        void useSaySeeStore.getState().triggerSyncNow();
       }
     };
     window.addEventListener('ghosti_pc_p2p_tunnel_ready', onPcTunnelReady);

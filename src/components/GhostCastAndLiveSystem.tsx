@@ -393,6 +393,37 @@ export const GhostCastAndLiveGlobalOverlay: React.FC = () => {
   };
 
   // [전역 5번 내 기기 통합 실시간 엔진]: 기기 바인딩 하트비트 · E2EE 클립보드(PC Ctrl+C ↔ 폰) · 무선 리모컨 · 0.2초 공간이동 수신
+  // + [PC에서 '지금 일치시키기' 클릭 시 모바일이 어느 화면에 있든(내 기기 통합 아코디언 접힘 포함) 즉시 원본 백업 자동 실행]
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onPcTunnelReady = (ev: Event) => {
+      if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
+      const detail = (ev as CustomEvent<{ requestedStrategy?: 'shadow' | 'mirror' }>).detail;
+      const st = useSaySeeStore.getState();
+      if (!st.merlinAuth?.email || st.merlinAuth.userId === 'guest') return;
+      if (detail?.requestedStrategy === 'mirror' && st.syncState.privateSyncStrategy !== 'mirror') {
+        st.setPrivateSyncStrategy('mirror');
+      }
+      if (!useSaySeeStore.getState().syncState.syncing) {
+        void useSaySeeStore.getState().triggerSyncNow();
+      }
+    };
+    const onMobileMirrorCompleted = (ev: Event) => {
+      const count = Number((ev as CustomEvent<{ count?: number }>).detail?.count || 0);
+      if (count > 0) {
+        useSaySeeStore.setState({
+          lastQuarantineToast: `📱 스마트폰 원본 사진 ${count}장이 내 PC [사진/Ghosti_Phone_Backup] 계정 전용 폴더에 자동 저장되었습니다!`,
+        });
+      }
+    };
+    window.addEventListener('ghosti_pc_p2p_tunnel_ready', onPcTunnelReady);
+    window.addEventListener('ghosti_mobile_mirror_backup_completed', onMobileMirrorCompleted);
+    return () => {
+      window.removeEventListener('ghosti_pc_p2p_tunnel_ready', onPcTunnelReady);
+      window.removeEventListener('ghosti_mobile_mirror_backup_completed', onMobileMirrorCompleted);
+    };
+  }, []);
+
   useEffect(() => {
     if (!merlinAuth?.email || !merlinAuth?.userId || merlinAuth.userId === 'guest') {
       return undefined;
