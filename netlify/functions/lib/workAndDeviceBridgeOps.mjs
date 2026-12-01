@@ -180,6 +180,20 @@ async function createSignedDownloadUrl(supabaseUrl, serviceKey, bucket, objectPa
   };
 }
 
+async function deleteStorageObject(supabaseUrl, serviceKey, bucket, objectPath) {
+  const cacheKey = `${bucket}/${objectPath}`;
+  storageJsonMemCache.delete(cacheKey);
+  try {
+    const res = await fetch(`${supabaseUrl}/storage/v1/object/${bucket}/${objectPath}`, {
+      method: 'DELETE',
+      headers: srvHeaders(serviceKey),
+    });
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
 function resolveWorkPlanSeatLimit(workPlanId, workPaidActive, workTrialActive) {
   if (workPaidActive) {
     const id = String(workPlanId || '').trim();
@@ -428,6 +442,7 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
         backupServers: [],
         requireHostApproval: false,
         memberProfiles: {},
+        pendingUploads: [],
         deletedTombstones: {},
       }
     ),
@@ -447,6 +462,16 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
     p2pState?.memberProfiles && typeof p2pState.memberProfiles === 'object'
       ? p2pState.memberProfiles
       : {};
+  const nowMs = Date.now();
+  const rawPendingUploads = Array.isArray(p2pState?.pendingUploads)
+    ? p2pState.pendingUploads
+        .filter((it) => {
+          if (!it || typeof it !== 'object' || !it.id || !it.relPath) return false;
+          const ts = Date.parse(String(it.createdAt || '')) || 0;
+          return !ts || nowMs - ts < 12 * 3600 * 1000;
+        })
+        .slice(0, 30)
+    : [];
   return {
     state: {
       hostTunnelUrl: String(p2pState?.hostTunnelUrl || '').trim(),
@@ -457,6 +482,7 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
       backupServers: Array.isArray(p2pState?.backupServers) ? p2pState.backupServers.slice(0, 2) : [],
       requireHostApproval: Boolean(p2pState?.requireHostApproval),
       memberProfiles: rawProfiles,
+      pendingUploads: rawPendingUploads,
       deletedTombstones: mergedTombstones,
     },
     tombstones: mergedTombstones,
@@ -469,6 +495,11 @@ async function writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, nextState)
     nextState?.memberProfiles && typeof nextState.memberProfiles === 'object'
       ? nextState.memberProfiles
       : {};
+  const cleanPendingUploads = Array.isArray(nextState?.pendingUploads)
+    ? nextState.pendingUploads
+        .filter((it) => it && typeof it === 'object' && it.id && it.relPath)
+        .slice(0, 30)
+    : [];
   const payload = {
     updatedAt: new Date().toISOString(),
     hostTunnelUrl: String(nextState?.hostTunnelUrl || '').trim(),
@@ -479,6 +510,7 @@ async function writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, nextState)
     backupServers: Array.isArray(nextState?.backupServers) ? nextState.backupServers.slice(0, 2) : [],
     requireHostApproval: Boolean(nextState?.requireHostApproval),
     memberProfiles: cleanProfiles,
+    pendingUploads: cleanPendingUploads,
     deletedTombstones: cleanTombs,
   };
   const [okState, okTomb] = await Promise.all([
@@ -775,6 +807,34 @@ async function broadcastSupabaseRealtimeClipPush(supabaseUrl, serviceKey, email,
   );
 }
 
+async function broadcastSupabaseRealtimeWorkRoomEvent(supabaseUrl, serviceKey, roomId, eventName, payload) {
+  if (!supabaseUrl || !serviceKey || !roomId || !eventName || !payload) return;
+  const topic = `ghosti:room:${String(roomId).trim()}`;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const tid = ctrl ? setTimeout(() => ctrl.abort(), 650) : null;
+  try {
+    await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
+      method: 'POST',
+      headers: srvHeaders(serviceKey, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        messages: [
+          {
+            topic,
+            event: eventName,
+            payload,
+            private: false,
+          },
+        ],
+      }),
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    });
+  } catch {
+    /* WebSocket broadcast is an optimization */
+  } finally {
+    if (tid) clearTimeout(tid);
+  }
+}
+
 async function assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash) {
   const nowMs = Date.now();
   const cached = deviceSyncUnlockCache.get(emailHash);
@@ -886,15 +946,17 @@ export async function handleDaemonWorkTunnelRefreshAction({
   serviceKey,
   body,
 }) {
+  const reqAction = String(body?.action || 'work_refresh_tunnel_by_key').trim();
   const roomId = String(body?.roomId || '').trim();
   const hostEmail = String(body?.hostEmail || '').trim().toLowerCase();
   const accessKey = String(body?.accessKey || '').trim();
   const rawUrl = String(body?.tunnelUrl || '').trim().replace(/\/+$/, '');
+  const hasValidTunnelUrl = Boolean(rawUrl && ALLOWED_WORK_TUNNEL_URL_RE.test(rawUrl));
   if (
     !roomId ||
     !hostEmail ||
     accessKey.length < 24 ||
-    !ALLOWED_WORK_TUNNEL_URL_RE.test(rawUrl)
+    (reqAction === 'work_refresh_tunnel_by_key' && !hasValidTunnelUrl)
   ) {
     return { status: 400, body: { ok: false, reason: 'INVALID_DAEMON_TUNNEL_REFRESH_PARAMS' } };
   }
@@ -934,18 +996,99 @@ export async function handleDaemonWorkTunnelRefreshAction({
     return { status: 403, body: { ok: false, reason: 'HOST_ACCESS_KEY_MISMATCH' } };
   }
 
-  state.hostTunnelUrl = rawUrl;
-  state.hostUpdatedAt = new Date().toISOString();
+  const safeRoomId = roomId.replace(/[^a-zA-Z0-9_-]/g, '');
+  let stateMutated = false;
+  let tunnelRotated = false;
+  if (hasValidTunnelUrl) {
+    if (state.hostTunnelUrl !== rawUrl) {
+      tunnelRotated = true;
+    }
+    state.hostTunnelUrl = rawUrl;
+    state.hostUpdatedAt = new Date().toISOString();
+    stateMutated = true;
+  }
   if (body?.masterServerName) {
     state.masterServerName = String(body.masterServerName).trim().slice(0, 48);
+    stateMutated = true;
   }
   if (Array.isArray(body?.backupServers)) {
     state.backupServers = body.backupServers.slice(0, 2);
+    stateMutated = true;
   }
-  const okWrite = await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
-  if (!okWrite) {
-    return { status: 502, body: { ok: false, reason: 'WORK_TUNNEL_STATE_SAVE_FAILED' } };
+
+  const ackIds = Array.isArray(body?.ackPendingIds)
+    ? body.ackPendingIds.map((x) => String(x || '').trim()).filter(Boolean)
+    : [];
+  if (ackIds.length > 0 && safeRoomId) {
+    const ackSet = new Set(ackIds);
+    await Promise.all(
+      ackIds.map((id) =>
+        deleteStorageObject(
+          supabaseUrl,
+          serviceKey,
+          WORK_BUCKET,
+          `${safeRoomId}/pending_uploads/${id.replace(/[^a-zA-Z0-9_-]/g, '')}.json`
+        )
+      )
+    );
+    state.pendingUploads = (state.pendingUploads || []).filter((it) => !ackSet.has(String(it.id)));
+    stateMutated = true;
   }
+
+  if (stateMutated) {
+    const okWrite = await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    if (!okWrite) {
+      return { status: 502, body: { ok: false, reason: 'WORK_TUNNEL_STATE_SAVE_FAILED' } };
+    }
+  }
+
+  if (tunnelRotated && state.hostTunnelUrl) {
+    void broadcastSupabaseRealtimeWorkRoomEvent(
+      supabaseUrl,
+      serviceKey,
+      roomId,
+      'WORK_TUNNEL_ENDPOINT',
+      {
+        tunnelUrl: state.hostTunnelUrl,
+        accessKey: state.hostAccessKey,
+        updatedAt: state.hostUpdatedAt,
+        masterServerName: state.masterServerName,
+        backupServers: state.backupServers,
+      }
+    );
+  }
+
+  const shouldDrain =
+    reqAction === 'work_drain_pending_uploads_by_key' || Boolean(body?.drainPending);
+  let pendingItems = [];
+  if (shouldDrain && safeRoomId && Array.isArray(state.pendingUploads) && state.pendingUploads.length > 0) {
+    const batch = state.pendingUploads.slice(0, 4);
+    const loaded = await Promise.all(
+      batch.map(async (meta) => {
+        const cleanId = String(meta.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanId) return null;
+        const itemObj = await readStorageJson(
+          supabaseUrl,
+          serviceKey,
+          WORK_BUCKET,
+          `${safeRoomId}/pending_uploads/${cleanId}.json`,
+          null
+        );
+        if (!itemObj || !itemObj.base64Data) return null;
+        return {
+          id: cleanId,
+          fileName: String(itemObj.fileName || meta.fileName || 'upload_file'),
+          relPath: String(itemObj.relPath || meta.relPath || ''),
+          folderId: String(itemObj.folderId || meta.folderId || ''),
+          author: String(itemObj.author || meta.author || ''),
+          base64Data: String(itemObj.base64Data),
+          createdAt: String(itemObj.createdAt || meta.createdAt || ''),
+        };
+      })
+    );
+    pendingItems = loaded.filter(Boolean);
+  }
+
   return {
     status: 200,
     body: {
@@ -953,6 +1096,8 @@ export async function handleDaemonWorkTunnelRefreshAction({
       roomId,
       tunnelUrl: state.hostTunnelUrl,
       updatedAt: state.hostUpdatedAt,
+      pendingUploadsCount: Array.isArray(state.pendingUploads) ? state.pendingUploads.length : 0,
+      ...(shouldDrain ? { pendingItems } : {}),
     },
   };
 }
@@ -1895,8 +2040,208 @@ export async function handleAuthedWorkAndDeviceAction({
               backupServers: state.backupServers,
             },
         files: [], // Zero-Cloud: 서버에는 파일·본문을 0 Byte 보관하며 방장 PC 터널에서 직접 조회
+        pendingUploads: isPendingApproval ? [] : state.pendingUploads || [],
         deletedTombstones: isPendingApproval ? {} : tombstones,
         entitlement: ownerGate.entitlement,
+      },
+    };
+  }
+
+  if (action === 'work_stage_pending_upload') {
+    const roomId = String(body.roomId || '').trim();
+    const safeRoomId = roomId.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!roomId || !safeRoomId) {
+      return { status: 400, body: { ok: false, reason: 'MISSING_ROOM_ID' } };
+    }
+    const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email);
+    if (!ctx) {
+      return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
+    }
+    if (!ctx.isMaster && ctx.role === 'viewer') {
+      return { status: 403, body: { ok: false, reason: 'WORK_VIEWER_READ_ONLY' } };
+    }
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    if (!ownerGate.ok) {
+      return ownerGate.response;
+    }
+    const fileName = String(body.fileName || 'upload_file').replace(/[\\/]+/g, '_').trim().slice(0, 180) || 'upload_file';
+    const relPath = String(body.relPath || fileName).replace(/^\/+/, '').trim().slice(0, 260) || fileName;
+    const folderId = String(body.folderId || '').trim().slice(0, 80);
+    const base64Data = String(body.base64Data || '').trim();
+    const byteSize = Math.max(0, Number(body.byteSize || 0) || Math.round((base64Data.length * 3) / 4));
+    if (!base64Data) {
+      return { status: 400, body: { ok: false, reason: 'EMPTY_UPLOAD_PAYLOAD' } };
+    }
+    const itemId = `up_${Date.now()}_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+    const nowIso = new Date().toISOString();
+    const authorName = String(body.author || actorNick || email.split('@')[0]).trim().slice(0, 40);
+    const savedBlob = await writeStorageJson(
+      supabaseUrl,
+      serviceKey,
+      WORK_BUCKET,
+      `${safeRoomId}/pending_uploads/${itemId}.json`,
+      {
+        id: itemId,
+        roomId,
+        fileName,
+        relPath,
+        folderId,
+        author: authorName,
+        byteSize,
+        base64Data,
+        createdAt: nowIso,
+      }
+    );
+    if (!savedBlob) {
+      return { status: 502, body: { ok: false, reason: 'WORK_STAGE_UPLOAD_WRITE_FAILED' } };
+    }
+    const { state } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const nextPending = [
+      {
+        id: itemId,
+        fileName,
+        relPath,
+        folderId,
+        author: authorName,
+        byteSize,
+        createdAt: nowIso,
+      },
+      ...(state.pendingUploads || []).filter((it) => it && it.relPath !== relPath),
+    ].slice(0, 30);
+    state.pendingUploads = nextPending;
+    if (state.deletedTombstones && state.deletedTombstones[relPath]) {
+      delete state.deletedTombstones[relPath];
+    }
+    await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    void broadcastSupabaseRealtimeWorkRoomEvent(
+      supabaseUrl,
+      serviceKey,
+      roomId,
+      'WORK_PENDING_UPLOAD_STAGED',
+      {
+        roomId,
+        itemId,
+        fileName,
+        relPath,
+        folderId,
+        author: authorName,
+        byteSize,
+        createdAt: nowIso,
+      }
+    );
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        relayed: true,
+        roomId,
+        itemId,
+        fileName,
+        relPath,
+        createdAt: nowIso,
+      },
+    };
+  }
+
+  if (action === 'work_drain_pending_uploads') {
+    const roomId = String(body.roomId || '').trim();
+    const safeRoomId = roomId.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!roomId || !safeRoomId) {
+      return { status: 400, body: { ok: false, reason: 'MISSING_ROOM_ID' } };
+    }
+    const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email);
+    if (!ctx) {
+      return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
+    }
+    const { state } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const isPromotedMaster =
+      Boolean(state.promotedMasterEmail) && state.promotedMasterEmail === email;
+    if (!ctx.isMaster && !isPromotedMaster) {
+      return { status: 403, body: { ok: false, reason: 'ONLY_HOST_CAN_DRAIN_PENDING_UPLOADS' } };
+    }
+    const pendingList = Array.isArray(state.pendingUploads) ? state.pendingUploads.slice(0, 5) : [];
+    if (pendingList.length === 0) {
+      return { status: 200, body: { ok: true, items: [], remainingCount: 0 } };
+    }
+    const loaded = await Promise.all(
+      pendingList.map(async (meta) => {
+        const cleanId = String(meta.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanId) return null;
+        const itemObj = await readStorageJson(
+          supabaseUrl,
+          serviceKey,
+          WORK_BUCKET,
+          `${safeRoomId}/pending_uploads/${cleanId}.json`,
+          null
+        );
+        if (!itemObj || !itemObj.base64Data) return { id: cleanId, expired: true };
+        return {
+          id: cleanId,
+          fileName: String(itemObj.fileName || meta.fileName || 'upload_file'),
+          relPath: String(itemObj.relPath || meta.relPath || ''),
+          folderId: String(itemObj.folderId || meta.folderId || ''),
+          author: String(itemObj.author || meta.author || ''),
+          byteSize: Number(itemObj.byteSize || meta.byteSize || 0),
+          base64Data: String(itemObj.base64Data),
+          createdAt: String(itemObj.createdAt || meta.createdAt || ''),
+        };
+      })
+    );
+    const expiredIds = loaded.filter((x) => x && x.expired).map((x) => x.id);
+    if (expiredIds.length > 0) {
+      const expSet = new Set(expiredIds);
+      state.pendingUploads = (state.pendingUploads || []).filter((it) => !expSet.has(String(it.id)));
+      await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    }
+    const validItems = loaded.filter((x) => x && !x.expired && x.base64Data);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        items: validItems,
+        remainingCount: (state.pendingUploads || []).length,
+      },
+    };
+  }
+
+  if (action === 'work_ack_pending_uploads') {
+    const roomId = String(body.roomId || '').trim();
+    const safeRoomId = roomId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const ackIds = Array.isArray(body.itemIds)
+      ? body.itemIds.map((x) => String(x || '').trim()).filter(Boolean)
+      : [];
+    if (!roomId || !safeRoomId || ackIds.length === 0) {
+      return { status: 400, body: { ok: false, reason: 'MISSING_ROOM_OR_ITEM_IDS' } };
+    }
+    const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email);
+    if (!ctx) {
+      return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
+    }
+    const { state } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const isPromotedMaster =
+      Boolean(state.promotedMasterEmail) && state.promotedMasterEmail === email;
+    if (!ctx.isMaster && !isPromotedMaster) {
+      return { status: 403, body: { ok: false, reason: 'ONLY_HOST_CAN_ACK_PENDING_UPLOADS' } };
+    }
+    const ackSet = new Set(ackIds);
+    await Promise.all(
+      ackIds.map((id) =>
+        deleteStorageObject(
+          supabaseUrl,
+          serviceKey,
+          WORK_BUCKET,
+          `${safeRoomId}/pending_uploads/${id.replace(/[^a-zA-Z0-9_-]/g, '')}.json`
+        )
+      )
+    );
+    state.pendingUploads = (state.pendingUploads || []).filter((it) => !ackSet.has(String(it.id)));
+    await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        ackedCount: ackIds.length,
+        remainingCount: state.pendingUploads.length,
       },
     };
   }

@@ -28,6 +28,7 @@ import {
   consumePendingInvitedVaultPurge,
   deleteWorkFileShared,
   downloadWorkFileOriginal,
+  drainPendingWorkUploadsToLocalSDrive,
   ensureLocalHostOutboundTunnelAndRegister,
   ensureMyWorkRoomAndInvite,
   fetchLocalWorkFilesNative,
@@ -1928,6 +1929,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
     let cancelled = false;
     const ensureTunnel = async () => {
+      void drainPendingWorkUploadsToLocalSDrive(activeWorkRoomId).then((drained) => {
+        if (!cancelled && drained.drainedCount > 0) {
+          void syncRealWorkFiles(true);
+        }
+      });
       const tRes = await ensureLocalHostOutboundTunnelAndRegister(activeWorkRoomId, {
         masterServerName: masterWorkPcName,
         backupServers,
@@ -2511,6 +2517,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       backupServers?: WorkBackupServerNodeDto[];
     }) => void;
     onRemoteMembersUpdated: (incomingMembers: WorkRoomServerMemberDto[]) => void;
+    onRemotePendingUploadStaged: () => void;
   }>({
     onRemoteSnapshot: () => {},
     onRemoteFileDeleted: () => {},
@@ -2518,6 +2525,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     onPresenceMembers: () => {},
     onRemoteTunnelEndpoint: () => {},
     onRemoteMembersUpdated: () => {},
+    onRemotePendingUploadStaged: () => {},
   });
 
   onWorkRoomEventsRef.current = {
@@ -2663,6 +2671,30 @@ export const WorkLoungeB2BHub: React.FC = () => {
       setServerMembers((prev) => (areWorkServerMembersEqual(prev, sorted) ? prev : sorted));
       saveCachedServerMembers(activeWorkRoomId, sorted, cleanMyEmail || undefined);
     },
+    onRemotePendingUploadStaged: () => {
+      if (isZCoreConnected && myRoomRole === 'host' && !isJoinedInvitedMember && activeWorkRoomId) {
+        void drainPendingWorkUploadsToLocalSDrive(activeWorkRoomId).then((res) => {
+          if (res.drainedCount > 0) {
+            void syncRealWorkFiles(true);
+          }
+        });
+        void ensureLocalHostOutboundTunnelAndRegister(activeWorkRoomId, {
+          masterServerName: masterWorkPcName,
+          backupServers,
+          verifyAlive: true,
+          forceRegister: true,
+        }).then((tRes) => {
+          if (tRes.tunnelUrl) {
+            realtimeRef.current?.broadcastTunnelEndpoint({
+              tunnelUrl: tRes.tunnelUrl,
+              accessKey: tRes.accessKey,
+              masterServerName: masterWorkPcName,
+              backupServers,
+            });
+          }
+        });
+      }
+    },
   };
 
   // 방장 ↔ 팀원 실시간 신호·잠금·삭제 Tombstone·터널 주소·팀원 권한 중매 채널 연결 (서버 파일 저장 0 Byte)
@@ -2692,6 +2724,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       onRemoteTunnelEndpoint: (ep) => onWorkRoomEventsRef.current.onRemoteTunnelEndpoint(ep),
       onRemoteMembersUpdated: (incomingMembers) =>
         onWorkRoomEventsRef.current.onRemoteMembersUpdated(incomingMembers),
+      onRemotePendingUploadStaged: () => onWorkRoomEventsRef.current.onRemotePendingUploadStaged(),
     });
     realtimeRef.current = handle;
     return () => {
@@ -3452,7 +3485,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
     let okCount = 0;
     let lastError = '';
+    let anyRelayed = false;
     const uploadedRelPaths: string[] = [];
+    const stagedDocs: WorkLoungeDocDto[] = [];
     const amHost = !isJoinedInvitedMember && myRoomRole === 'host';
     try {
       for (const file of files) {
@@ -3466,6 +3501,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
         if (uploaded.ok) {
           okCount += 1;
           if (uploaded.relPath) uploadedRelPaths.push(uploaded.relPath);
+          if (uploaded.relayed) anyRelayed = true;
+          if (uploaded.stagedDoc) stagedDocs.push(uploaded.stagedDoc);
         } else if (uploaded.error) {
           lastError = uploaded.error;
         }
@@ -3474,6 +3511,24 @@ export const WorkLoungeB2BHub: React.FC = () => {
         if (uploadedRelPaths.length > 0) {
           mergeAndPersistTombstones({}, uploadedRelPaths);
         }
+        if (stagedDocs.length > 0 && !isZCoreConnected) {
+          setHasLiveTunnelSnapshot(true);
+          setRemoteDocs((prev) => {
+            const stagedRels = new Set(stagedDocs.map((d) => d.relPath));
+            const next = [...stagedDocs, ...prev.filter((d) => !stagedRels.has(d.relPath))];
+            if (effectiveRoomIdForUpload) {
+              void cacheWorkRoomPreviewLocally(
+                effectiveRoomIdForUpload,
+                next,
+                merlinAuth?.email || undefined
+              );
+            }
+            return next;
+          });
+        }
+        if (anyRelayed && effectiveRoomIdForUpload) {
+          realtimeRef.current?.broadcastPendingUploadStaged({ roomId: effectiveRoomIdForUpload });
+        }
         showToast(`✅ 업무 파일 ${okCount}건이 방장 PC S:\\ 폴더 및 팀원 공유 목록에 즉시 반영되었습니다!`);
         if (isZCoreConnected) {
           await syncRealWorkFiles(true);
@@ -3481,15 +3536,20 @@ export const WorkLoungeB2BHub: React.FC = () => {
           const fromTunnel = await fetchWorkFilesFromHostTunnel();
           if (fromTunnel.ok) {
             setHasLiveTunnelSnapshot(true);
-            setRemoteDocs(fromTunnel.docs);
+            const tunnelRels = new Set(fromTunnel.docs.map((d) => d.relPath));
+            const mergedDocs = [
+              ...stagedDocs.filter((d) => !tunnelRels.has(d.relPath)),
+              ...fromTunnel.docs,
+            ];
+            setRemoteDocs(mergedDocs);
             if (effectiveRoomIdForUpload) {
               void cacheWorkRoomPreviewLocally(
                 effectiveRoomIdForUpload,
-                fromTunnel.docs,
+                mergedDocs,
                 merlinAuth?.email || undefined
               );
             }
-            realtimeRef.current?.broadcastSnapshot(fromTunnel.docs);
+            realtimeRef.current?.broadcastSnapshot(mergedDocs);
           }
         }
       } else {

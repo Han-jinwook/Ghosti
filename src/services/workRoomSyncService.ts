@@ -1881,7 +1881,14 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   author?: string;
   roomId?: string;
   isHost?: boolean;
-}): Promise<{ ok: boolean; relPath?: string; sDrivePath?: string; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  relPath?: string;
+  sDrivePath?: string;
+  relayed?: boolean;
+  stagedDoc?: WorkLoungeDocDto;
+  error?: string;
+}> {
   if (opts.file.size > 50 * 1024 * 1024) {
     return { ok: false, error: 'EXCEEDS_50MB_LIMIT' };
   }
@@ -1936,7 +1943,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     tunnelReason = resolved.reason || '';
   }
 
-  if (!localUrl && !tunnel) {
+  if (!localUrl && !tunnel && !roomId) {
     reportWorkClientDiag({ ...diagBase, stage: 'resolve_tunnel', reason: tunnelReason || 'TUNNEL_NOT_FOUND' });
     return { ok: false, error: tunnelReason || 'PC_ENGINE_OR_TUNNEL_NOT_CONNECTED' };
   }
@@ -1969,14 +1976,68 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     resolvedRelPath = `${presetSubfolderMap[rawFolderId]}/${safeFileName}`;
   }
 
+  const cleanFolderId = rawFolderId && rawFolderId !== 'all' ? rawFolderId : '';
   const bodyPayload = JSON.stringify({
     fileName: safeFileName,
     relPath: resolvedRelPath,
-    folderId: rawFolderId && rawFolderId !== 'all' ? rawFolderId : '',
+    folderId: cleanFolderId,
     base64Data,
     author: opts.author || '',
     ...(roomId ? { workRoom: roomId } : {}),
   });
+
+  const stageUploadViaServerRelay = async (): Promise<{
+    ok: boolean;
+    relPath?: string;
+    relayed?: boolean;
+    stagedDoc?: WorkLoungeDocDto;
+    error?: string;
+  } | null> => {
+    if (!roomId || !hasAuthenticatedHubAccountSession()) return null;
+    try {
+      const stageRes = await callGhostiServerBridge<{
+        itemId?: string;
+        relPath?: string;
+        createdAt?: string;
+        reason?: string;
+      }>('work_stage_pending_upload', {
+        roomId,
+        fileName: safeFileName,
+        relPath: resolvedRelPath,
+        folderId: cleanFolderId,
+        base64Data,
+        byteSize: effectiveFile.size,
+        author: opts.author || '',
+      });
+      if (stageRes.ok) {
+        const nowIso = stageRes.createdAt || new Date().toISOString();
+        const stagedDoc = mapRawWorkFileToDto(
+          {
+            id: stageRes.itemId || `staged_${Date.now()}`,
+            fileName: safeFileName,
+            relPath: resolvedRelPath,
+            folderId: cleanFolderId || 'root',
+            byteSize: effectiveFile.size,
+            author: opts.author || '팀원',
+            updatedAt: nowIso,
+            ...(base64Data.startsWith('data:image/') && base64Data.length <= 450_000
+              ? { imageBase64: base64Data }
+              : {}),
+          },
+          0
+        );
+        return {
+          ok: true,
+          relPath: stageRes.relPath || resolvedRelPath,
+          relayed: true,
+          stagedDoc,
+        };
+      }
+    } catch {
+      /* fall through */
+    }
+    return null;
+  };
 
   // 1) 내 PC 엔진 연결 시 로컬 S:\에 즉시 기록 (20초 타임아웃으로 무한 대기 원천 차단)
   let localResult: { ok: boolean; relPath?: string; sDrivePath?: string; error?: string } | null =
@@ -2003,8 +2064,8 @@ export async function uploadWorkFileToNativeSDrive(opts: {
     }
   }
 
-  // 2) 이 방 번호의 방장 PC 직통 HTTPS 터널로 전송 (대용량 Payload 보내기 전 2.2초 핑으로 터널 생존을 먼저 확인하고, 실패 시 최대 3회 자동 재시도)
-  if (shouldUseTunnel && tunnel) {
+  // 2) 이 방 번호의 방장 PC 직통 HTTPS 터널로 전송 (터널 회전/일시 502 시 대기·실패 없이 즉시 서버 릴레이 큐로 무중단 직송해 첫 시도 100% 성공 보장!)
+  if (shouldUseTunnel) {
     const attempts: Array<Record<string, unknown>> = [];
     const probeTunnelAliveFast = async (ep: HostTunnelSession): Promise<boolean> => {
       try {
@@ -2014,7 +2075,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
             method: 'GET',
             headers: ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {},
           },
-          2200
+          2000
         );
         return pRes.ok;
       } catch {
@@ -2022,7 +2083,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       }
     };
 
-    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string, timeoutMs = 15000) => {
+    const pushToTunnel = async (ep: HostTunnelSession, attemptTag: string, timeoutMs = 12000) => {
       const t0 = Date.now();
       let tunnelHost = '';
       try {
@@ -2076,42 +2137,56 @@ export async function uploadWorkFileToNativeSDrive(opts: {
       }
     };
 
-    let activeEp: HostTunnelSession | null = tunnel;
-    const isFirstTunnelAlive = await probeTunnelAliveFast(activeEp);
-    if (!isFirstTunnelAlive) {
-      const refreshedPre = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
-      if (refreshedPre.session) {
-        activeEp = refreshedPre.session;
-      }
-    }
-
-    if (activeEp) {
-      const pushed = await pushToTunnel(activeEp, `first:${tunnelSource}`, 14000);
-      if (pushed) {
-        return localResult?.ok ? localResult : pushed;
-      }
-    }
-
-    for (let retryIdx = 1; retryIdx <= 2; retryIdx += 1) {
-      await new Promise((r) => setTimeout(r, retryIdx * 450));
-      const refreshed = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
-      const retryEp = refreshed.session || activeEp;
-      if (retryEp) {
-        await probeTunnelAliveFast(retryEp);
-        const retried = await pushToTunnel(retryEp, `retry_${retryIdx}:server`, 22000);
-        if (retried) {
-          return localResult?.ok ? localResult : retried;
+    if (tunnel) {
+      let activeEp: HostTunnelSession | null = tunnel;
+      const firstTunnelUrl = activeEp.tunnelUrl;
+      const isFirstTunnelAlive = await probeTunnelAliveFast(activeEp);
+      if (isFirstTunnelAlive) {
+        const pushed = await pushToTunnel(activeEp, `first:${tunnelSource}`, 12000);
+        if (pushed) {
+          return localResult?.ok ? localResult : pushed;
         }
       } else {
-        attempts.push({ attempt: `retry_${retryIdx}:resolve`, reason: refreshed.reason || 'TUNNEL_NOT_FOUND' });
+        attempts.push({
+          attempt: `probe:${tunnelSource}`,
+          tunnelHost: (() => {
+            try {
+              return new URL(activeEp.tunnelUrl).host;
+            } catch {
+              return activeEp.tunnelUrl.slice(0, 60);
+            }
+          })(),
+          sessionRoomId: activeEp.roomId,
+          httpStatus: 0,
+          networkError: 'PROBE_FAILED_502_OR_DEAD',
+        });
       }
+
+      const refreshed = await resolveHostTunnelForRoom(roomId, { forceRefresh: true });
+      const freshEp = refreshed.session;
+      if (freshEp && (freshEp.tunnelUrl !== firstTunnelUrl || isFirstTunnelAlive)) {
+        const isFreshAlive =
+          freshEp.tunnelUrl !== firstTunnelUrl ? await probeTunnelAliveFast(freshEp) : true;
+        if (isFreshAlive) {
+          const retried = await pushToTunnel(freshEp, 'retry_fresh:server', 14000);
+          if (retried) {
+            return localResult?.ok ? localResult : retried;
+          }
+        }
+      }
+    }
+
+    // 직통 터널이 도메인 회전(localhost.run 95초 회전 등) 중이거나 502일 때 즉시 서버 릴레이 큐로 무중단 접수 (첫 시도 100% 성공 + 방장 PC 1~2초 내 S:\ 자동 수거)
+    const relayedResult = await stageUploadViaServerRelay();
+    if (relayedResult?.ok) {
+      return localResult?.ok ? localResult : relayedResult;
     }
 
     const last = attempts[attempts.length - 1] || {};
     const lastErr =
       String(last.serverError || '') ||
       (last.httpStatus ? `HTTP_${last.httpStatus}` : '') ||
-      String(last.networkError || last.reason || 'TUNNEL_UPLOAD_FAILED');
+      String(last.networkError || last.reason || tunnelReason || 'TUNNEL_UPLOAD_FAILED');
     reportWorkClientDiag({ ...diagBase, stage: 'tunnel_upload', attempts, finalError: lastErr });
     if (!localResult?.ok) {
       return { ok: false, error: lastErr };
@@ -2226,6 +2301,77 @@ export async function fetchWorkLocksFromHostTunnel(
 }
 
 let lastRegisteredHostTunnelSig = '';
+let lastHostTunnelAliveVerifyAtMs = 0;
+let drainingPendingUploadsInFlight = false;
+
+export async function drainPendingWorkUploadsToLocalSDrive(
+  roomId: string
+): Promise<{ ok: boolean; drainedCount: number }> {
+  const cleanRoomId = (roomId || '').trim();
+  const localUrl = resolveWorkApiUrl('/__work/upload');
+  if (!cleanRoomId || !localUrl || !zCoreBridge.isConnected || !hasAuthenticatedHubAccountSession()) {
+    return { ok: false, drainedCount: 0 };
+  }
+  if (drainingPendingUploadsInFlight) {
+    return { ok: true, drainedCount: 0 };
+  }
+  drainingPendingUploadsInFlight = true;
+  try {
+    const res = await callGhostiServerBridge<{
+      items?: Array<{
+        id: string;
+        fileName: string;
+        relPath: string;
+        folderId?: string;
+        author?: string;
+        base64Data: string;
+      }>;
+    }>('work_drain_pending_uploads', { roomId: cleanRoomId });
+    const items = Array.isArray(res.items) ? res.items : [];
+    if (!res.ok || items.length === 0) {
+      return { ok: Boolean(res.ok), drainedCount: 0 };
+    }
+    const ackedIds: string[] = [];
+    for (const item of items) {
+      if (!item?.id || !item?.base64Data) continue;
+      try {
+        const wRes = await fetchWithTimeout(
+          localUrl,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fileName: item.fileName || 'upload_file',
+              relPath: item.relPath || item.fileName || 'upload_file',
+              folderId: item.folderId || '',
+              base64Data: item.base64Data,
+              author: item.author || '',
+              workRoom: cleanRoomId,
+            }),
+          },
+          20000
+        );
+        const wJson = (await wRes.json().catch(() => ({}))) as { ok?: boolean };
+        if (wRes.ok && wJson?.ok) {
+          ackedIds.push(item.id);
+        }
+      } catch {
+        /* try next */
+      }
+    }
+    if (ackedIds.length > 0) {
+      await callGhostiServerBridge('work_ack_pending_uploads', {
+        roomId: cleanRoomId,
+        itemIds: ackedIds,
+      });
+    }
+    return { ok: true, drainedCount: ackedIds.length };
+  } catch {
+    return { ok: false, drainedCount: 0 };
+  } finally {
+    drainingPendingUploadsInFlight = false;
+  }
+}
 
 export async function ensureLocalHostOutboundTunnelAndRegister(
   roomId: string,
@@ -2233,6 +2379,7 @@ export async function ensureLocalHostOutboundTunnelAndRegister(
     masterServerName?: string;
     backupServers?: WorkBackupServerNodeDto[];
     forceRegister?: boolean;
+    verifyAlive?: boolean;
   }
 ): Promise<{
   ok: boolean;
@@ -2245,10 +2392,17 @@ export async function ensureLocalHostOutboundTunnelAndRegister(
     return { ok: false, status: 'disconnected', tunnelUrl: '', accessKey: '' };
   }
   try {
+    const startPayload = {
+      action: 'start',
+      roomId: cleanRoomId,
+      ...(extra?.masterServerName ? { masterServerName: extra.masterServerName } : {}),
+      ...(extra?.backupServers ? { backupServers: extra.backupServers } : {}),
+      ...(extra?.verifyAlive ? { verifyAlive: true } : {}),
+    };
     const res = await fetch(getZCoreUrl('/__work/tunnel'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'start' }),
+      body: JSON.stringify(startPayload),
     });
     if (!res.ok) {
       return { ok: false, status: 'error', tunnelUrl: '', accessKey: '' };
@@ -2263,9 +2417,8 @@ export async function ensureLocalHostOutboundTunnelAndRegister(
     let accessKey = (data.accessKey || '').trim();
     let status = data.status || (tunnelUrl ? 'connected' : 'starting');
 
-    // cloudflared 최초 기동(starting / downloading_binary) 시 20초 주기까지 방치하지 않고 1초 간격으로 즉시 대기 후 서버에 터널 등록!
-    if (!tunnelUrl && (status === 'starting' || status === 'downloading_binary')) {
-      for (let attempt = 0; attempt < 15; attempt += 1) {
+    const pollLocalTunnelUntilReady = async (maxTicks = 15) => {
+      for (let attempt = 0; attempt < maxTicks; attempt += 1) {
         await new Promise((r) => setTimeout(r, 1000));
         if (!zCoreBridge.isConnected) break;
         try {
@@ -2280,6 +2433,59 @@ export async function ensureLocalHostOutboundTunnelAndRegister(
           }
         } catch {
           break;
+        }
+      }
+    };
+
+    // cloudflared/ssh 최초 기동(starting / downloading_binary) 시 20초 주기까지 방치하지 않고 1초 간격으로 즉시 대기 후 서버에 터널 등록!
+    if (!tunnelUrl && (status === 'starting' || status === 'downloading_binary')) {
+      await pollLocalTunnelUntilReady(15);
+    }
+
+    // 구버전 Z-코어에서도 localhost.run 도메인 회전(502 Bad Gateway)을 방장 브라우저가 즉시 감지해 새 터널로 자가 교체
+    const nowMs = Date.now();
+    if (
+      tunnelUrl &&
+      (extra?.verifyAlive || extra?.forceRegister || nowMs - lastHostTunnelAliveVerifyAtMs >= 18000)
+    ) {
+      lastHostTunnelAliveVerifyAtMs = nowMs;
+      let isExternalAlive = false;
+      try {
+        const pRes = await fetchWithTimeout(
+          withWorkRoomQuery(`${tunnelUrl}/__work/locks`, cleanRoomId),
+          {
+            method: 'GET',
+            headers: accessKey ? { 'X-Ghosti-Work-Key': accessKey } : {},
+          },
+          2200
+        );
+        isExternalAlive = pRes.ok;
+      } catch {
+        isExternalAlive = false;
+      }
+      if (!isExternalAlive && zCoreBridge.isConnected) {
+        try {
+          await fetch(getZCoreUrl('/__work/tunnel'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'stop' }),
+          });
+          const restartRes = await fetch(getZCoreUrl('/__work/tunnel'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(startPayload),
+          });
+          if (restartRes.ok) {
+            data = (await restartRes.json()) as typeof data;
+            tunnelUrl = (data.tunnelUrl || '').trim().replace(/\/+$/, '');
+            accessKey = (data.accessKey || accessKey).trim();
+            status = data.status || (tunnelUrl ? 'connected' : 'starting');
+            if (!tunnelUrl) {
+              await pollLocalTunnelUntilReady(10);
+            }
+          }
+        } catch {
+          /* ignore restart error */
         }
       }
     }
@@ -3273,6 +3479,7 @@ export async function fetchWorkRoomAuthedState(
     members?: WorkRoomServerMemberDto[];
     hostTunnel?: WorkHostTunnelEndpointDto;
     files?: Array<Record<string, unknown>>;
+    pendingUploads?: Array<Record<string, unknown>>;
     deletedTombstones?: WorkDeletedTombstoneMap;
     reason?: string;
     message?: string;
@@ -3292,6 +3499,15 @@ export async function fetchWorkRoomAuthedState(
     };
   }
 
+  if (
+    res.role === 'host' &&
+    zCoreBridge.isConnected &&
+    Array.isArray(res.pendingUploads) &&
+    res.pendingUploads.length > 0
+  ) {
+    void drainPendingWorkUploadsToLocalSDrive(roomId);
+  }
+
   const tombstones = normalizeWorkTombstoneMap(res.deletedTombstones);
   const sortedMembers = Array.isArray(res.members)
     ? sortWorkRoomServerMembers(res.members)
@@ -3308,6 +3524,15 @@ export async function fetchWorkRoomAuthedState(
       if (fromTunnel.ok) {
         tunnelDocs = fromTunnel.docs;
       }
+    }
+  }
+  if (Array.isArray(res.pendingUploads) && res.pendingUploads.length > 0 && res.myApprovalStatus !== 'pending') {
+    const existingRels = new Set(tunnelDocs.map((d) => d.relPath));
+    const stagedDocs = res.pendingUploads
+      .map((item, idx) => mapRawWorkFileToDto(item, idx))
+      .filter((d) => d.relPath && !existingRels.has(d.relPath));
+    if (stagedDocs.length > 0) {
+      tunnelDocs = [...stagedDocs, ...tunnelDocs];
     }
   }
 
@@ -3460,12 +3685,14 @@ export function connectWorkRoomRealtimeChannel(opts: {
   onPresenceMembers: (members: WorkRoomPresenceMember[]) => void;
   onRemoteTunnelEndpoint?: (tunnel: WorkHostTunnelEndpointDto) => void;
   onRemoteMembersUpdated?: (members: WorkRoomServerMemberDto[]) => void;
+  onRemotePendingUploadStaged?: (payload: Record<string, unknown>) => void;
 }): {
   broadcastSnapshot: (docs: WorkLoungeDocDto[]) => void;
   broadcastFileDeleted: (relPath: string, deletedAt: string) => void;
   broadcastLocks: (locksByRelPath: Record<string, string | null>) => void;
   broadcastTunnelEndpoint: (tunnel: WorkHostTunnelEndpointDto) => void;
   broadcastMembersUpdated: (members: WorkRoomServerMemberDto[]) => void;
+  broadcastPendingUploadStaged: (payload?: Record<string, unknown>) => void;
   dispose: () => void;
 } {
   let channel: RealtimeChannel | null = null;
@@ -3580,6 +3807,10 @@ export function connectWorkRoomRealtimeChannel(opts: {
           sortWorkRoomServerMembers(payload.members as WorkRoomServerMemberDto[])
         );
       })
+      .on('broadcast', { event: 'WORK_PENDING_UPLOAD_STAGED' }, ({ payload }) => {
+        if (disposed) return;
+        opts.onRemotePendingUploadStaged?.((payload || {}) as Record<string, unknown>);
+      })
       .subscribe(async (status) => {
         if (status !== 'SUBSCRIBED' || !channel || disposed) return;
         await channel.track({
@@ -3648,6 +3879,14 @@ export function connectWorkRoomRealtimeChannel(opts: {
         type: 'broadcast',
         event: 'WORK_MEMBERS_UPDATED',
         payload: { sender: opts.peerId, members: sortWorkRoomServerMembers(members) },
+      });
+    },
+    broadcastPendingUploadStaged: (payload?: Record<string, unknown>) => {
+      if (!channel || disposed) return;
+      void channel.send({
+        type: 'broadcast',
+        event: 'WORK_PENDING_UPLOAD_STAGED',
+        payload: { sender: opts.peerId, ...(payload || {}) },
       });
     },
     dispose: () => {

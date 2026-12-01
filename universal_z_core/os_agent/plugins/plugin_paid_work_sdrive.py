@@ -3870,32 +3870,66 @@ _SERVER_BRIDGE_ENDPOINTS = (
 )
 
 
-def _notify_server_bridge_tunnel_url(tunnel_url: str) -> bool:
+def _probe_external_tunnel_url_alive(tunnel_url: str, access_key: str = "", timeout_sec: float = 2.8) -> bool:
+    """방장 PC 외부 터널 URL(*.trycloudflare.com / *.lhr.life)이 실제로 HTTP 200 응답을 반환하는지 자가 진단합니다 (502 Bad Gateway 좀비 터널 감지)."""
+    clean_url = str(tunnel_url or "").strip().rstrip("/")
+    if not clean_url or not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
+        return False
+    key = str(access_key or "").strip() or get_or_create_work_access_key(rotate=False)
+    try:
+        req = urllib.request.Request(
+            f"{clean_url}/__work/locks",
+            method="GET",
+            headers={
+                "X-Ghosti-Work-Key": key,
+                "User-Agent": "MerlinZCoreTunnelProbe/2.14",
+                "Cache-Control": "no-cache",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            if resp.status != 200:
+                return False
+            raw = resp.read().decode("utf-8", errors="ignore")
+            parsed = json.loads(raw or "{}")
+            return bool(parsed.get("ok"))
+    except Exception:
+        return False
+
+
+def _notify_server_bridge_tunnel_url(
+    tunnel_url: str,
+    drain_pending: bool = True,
+    ack_pending_ids: Optional[List[str]] = None,
+) -> bool:
     """방장 PC의 Z-코어가 새 아웃바운드 터널 주소(*.trycloudflare.com / *.lhr.life)를 확보한 즉시,
-    브라우저 창이 닫혀 있거나 다른 탭에 있어도 서버 중매 상태(p2p_state_v2.json)에 즉시 자동 갱신합니다."""
+    브라우저 창이 닫혀 있거나 다른 탭에 있어도 서버 중매 상태(p2p_state_v2.json)에 즉시 자동 갱신하고,
+    터널 회전 찰나에 모바일 LTE에서 서버 릴레이 큐로 접수된 업로드 파일이 있으면 즉시 S:\\ 드라이브에 저장 후 서버 큐를 비웁니다."""
     clean_url = str(tunnel_url or "").strip().rstrip("/")
     if not clean_url or not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
         return False
     cfg = _load_sdrive_config()
     if cfg.get("workEntitlementLocked") is True or not cfg.get("isWorkHost"):
         return False
-    room_id = str(cfg.get("activeWorkRoomId") or "").strip()
     host_email = str(cfg.get("activeAccountEmail") or "").strip().lower()
+    room_id = str(cfg.get("activeWorkRoomId") or "").strip()
+    if not room_id and host_email and "@" in host_email:
+        room_id = f"room_{hashlib.sha256(f'{host_email}:work'.encode('utf-8')).hexdigest()[:16]}"
     access_key = get_or_create_work_access_key(rotate=False)
     if not room_id or not host_email or len(access_key) < 24:
         return False
-    payload_bytes = json.dumps(
-        {
-            "action": "work_refresh_tunnel_by_key",
-            "roomId": room_id,
-            "hostEmail": host_email,
-            "accessKey": access_key,
-            "tunnelUrl": clean_url,
-            "masterServerName": str(cfg.get("masterServerName") or "").strip()[:48],
-            "backupServers": list(cfg.get("backupServers") or [])[:2],
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    req_obj: Dict[str, Any] = {
+        "action": "work_refresh_tunnel_by_key",
+        "roomId": room_id,
+        "hostEmail": host_email,
+        "accessKey": access_key,
+        "tunnelUrl": clean_url,
+        "masterServerName": str(cfg.get("masterServerName") or "").strip()[:48],
+        "backupServers": list(cfg.get("backupServers") or [])[:2],
+        "drainPending": bool(drain_pending),
+    }
+    if ack_pending_ids:
+        req_obj["ackPendingIds"] = [str(x).strip() for x in ack_pending_ids if str(x).strip()]
+    payload_bytes = json.dumps(req_obj, ensure_ascii=False).encode("utf-8")
     for endpoint in _SERVER_BRIDGE_ENDPOINTS:
         try:
             req = urllib.request.Request(
@@ -3905,7 +3939,7 @@ def _notify_server_bridge_tunnel_url(tunnel_url: str) -> bool:
                 headers={
                     "Content-Type": "application/json",
                     "Origin": "https://sundreamer.app",
-                    "User-Agent": "MerlinZCoreWorkTunnel/2.13",
+                    "User-Agent": "MerlinZCoreWorkTunnel/2.14",
                 },
             )
             with urllib.request.urlopen(req, timeout=6.0) as resp:
@@ -3915,6 +3949,37 @@ def _notify_server_bridge_tunnel_url(tunnel_url: str) -> bool:
                     with _TUNNEL_LOCK:
                         _TUNNEL_STATE["lastBridgeNotifyMono"] = time.monotonic()
                         _TUNNEL_STATE["lastBridgeNotifiedUrl"] = clean_url
+                    pending_items = parsed.get("pendingItems")
+                    if isinstance(pending_items, list) and pending_items:
+                        acked: List[str] = []
+                        for item in pending_items:
+                            if not isinstance(item, dict):
+                                continue
+                            item_id = str(item.get("id") or "").strip()
+                            b64 = str(item.get("base64Data") or "").strip()
+                            if not item_id or not b64:
+                                continue
+                            try:
+                                w_res = write_uploaded_work_file(
+                                    {
+                                        "fileName": str(item.get("fileName") or "upload_file"),
+                                        "relPath": str(item.get("relPath") or ""),
+                                        "folderId": str(item.get("folderId") or ""),
+                                        "base64Data": b64,
+                                        "author": str(item.get("author") or ""),
+                                        "workRoom": room_id,
+                                    }
+                                )
+                                if w_res.get("ok"):
+                                    acked.append(item_id)
+                            except Exception:
+                                pass
+                        if acked:
+                            _notify_server_bridge_tunnel_url(
+                                clean_url,
+                                drain_pending=False,
+                                ack_pending_ids=acked,
+                            )
                     return True
         except Exception:
             continue
@@ -3936,8 +4001,10 @@ def _tunnel_watchdog_loop() -> None:
     import time as _time
 
     first_pass = True
+    consecutive_probe_failures = 0
+    last_probe_mono = 0.0
     while True:
-        _time.sleep(3.5 if first_pass else 25.0)
+        _time.sleep(3.5 if first_pass else 8.0)
         first_pass = False
         try:
             cfg = _load_sdrive_config()
@@ -3946,6 +4013,7 @@ def _tunnel_watchdog_loop() -> None:
             now_m = _time.monotonic()
             need_start = False
             need_repush_url = ""
+            probe_url = ""
             with _TUNNEL_LOCK:
                 proc = _TUNNEL_STATE.get("proc")
                 alive = proc is not None and (proc.poll() is None)
@@ -3959,12 +4027,26 @@ def _tunnel_watchdog_loop() -> None:
                         _TUNNEL_STATE["status"] = "stopped"
                         _TUNNEL_STATE["url"] = ""
                         need_start = True
-                elif cur_url and (cur_url != last_push_url or (now_m - last_push_m) > 120.0):
-                    need_repush_url = cur_url
+                elif cur_url:
+                    if cur_url != last_push_url or (now_m - last_push_m) >= 8.0:
+                        need_repush_url = cur_url
+                    if (now_m - last_probe_mono) >= 24.0:
+                        probe_url = cur_url
+                        last_probe_mono = now_m
+            if probe_url and not need_start:
+                if _probe_external_tunnel_url_alive(probe_url):
+                    consecutive_probe_failures = 0
+                else:
+                    consecutive_probe_failures += 1
+                    if consecutive_probe_failures >= 2 or not _probe_external_tunnel_url_alive(probe_url, timeout_sec=3.0):
+                        consecutive_probe_failures = 0
+                        stop_outbound_work_tunnel()
+                        need_start = True
+                        need_repush_url = ""
             if need_start:
                 ensure_outbound_work_tunnel()
             elif need_repush_url:
-                _notify_server_bridge_tunnel_url(need_repush_url)
+                _notify_server_bridge_tunnel_url(need_repush_url, drain_pending=True)
         except Exception:
             pass
 
@@ -3985,6 +4067,19 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
     payload = data or {}
     allow_device_sync = bool(payload.get("allowDeviceSync"))
     wait_seconds = max(0.0, min(15.0, float(payload.get("waitSeconds") or 0.0)))
+    verify_alive = bool(payload.get("verifyAlive"))
+    req_room_id = str(payload.get("roomId") or "").strip()
+    req_master_name = str(payload.get("masterServerName") or "").strip()[:48]
+    req_backups = payload.get("backupServers")
+    cfg_patch: Dict[str, Any] = {}
+    if req_room_id.startswith("room_"):
+        cfg_patch["activeWorkRoomId"] = req_room_id
+    if req_master_name:
+        cfg_patch["masterServerName"] = req_master_name
+    if isinstance(req_backups, list):
+        cfg_patch["backupServers"] = req_backups[:2]
+    if cfg_patch:
+        _save_sdrive_config(cfg_patch)
     cfg = _load_sdrive_config()
     if not allow_device_sync and (cfg.get("workEntitlementLocked") is True or not bool(cfg.get("isWorkHost"))):
         stop_outbound_work_tunnel()
@@ -3996,6 +4091,14 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
         }
 
     _ensure_tunnel_watchdog_started()
+
+    if verify_alive:
+        with _TUNNEL_LOCK:
+            proc_chk = _TUNNEL_STATE.get("proc")
+            url_chk = str(_TUNNEL_STATE.get("url") or "")
+            alive_chk = proc_chk is not None and (proc_chk.poll() is None)
+        if alive_chk and url_chk and not _probe_external_tunnel_url_alive(url_chk, timeout_sec=2.6):
+            stop_outbound_work_tunnel()
 
     now_mono = time.monotonic()
     already_running = False
@@ -4018,7 +4121,7 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
         return get_outbound_work_tunnel_status()
 
     def _run_tunnel_cmd_and_stream(cmd_args: List[str], provider_tag: str) -> Tuple[bool, bool]:
-        """터널 프로세스를 실행하고 URL 발급 시 connected 전환 후 종료될 때까지 대기합니다.
+        """터널 프로세스를 실행하고 URL 발급(및 localhost.run 주기적 도메인 회전) 시마다 connected 전환 및 서버 즉시 통보를 수행합니다.
         반환값: (ever_connected, hit_rate_limit_429)"""
         ever_connected = False
         hit_429 = False
@@ -4042,19 +4145,21 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
             if "status 429" in low_line or "429 too many requests" in low_line or "provisioning failed" in low_line:
                 hit_429 = True
             m = _OUTBOUND_TUNNEL_URL_RE.search(line or "")
-            if m and not ever_connected:
+            if m:
                 found_url = m.group(1).rstrip("/")
                 ever_connected = True
                 with _TUNNEL_LOCK:
+                    prev_url = str(_TUNNEL_STATE.get("url") or "")
                     _TUNNEL_STATE["url"] = found_url
                     _TUNNEL_STATE["status"] = "connected"
                     _TUNNEL_STATE["error"] = ""
-                _save_sdrive_config({"lastTunnelUrl": found_url, "lastTunnelProvider": provider_tag})
-                threading.Thread(
-                    target=_notify_server_bridge_tunnel_url,
-                    args=(found_url,),
-                    daemon=True,
-                ).start()
+                if found_url != prev_url:
+                    _save_sdrive_config({"lastTunnelUrl": found_url, "lastTunnelProvider": provider_tag})
+                    threading.Thread(
+                        target=_notify_server_bridge_tunnel_url,
+                        args=(found_url,),
+                        daemon=True,
+                    ).start()
         try:
             proc.wait(timeout=1.5)
         except Exception:
