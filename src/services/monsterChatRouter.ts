@@ -920,8 +920,11 @@ export async function callMonsterLowCostLlmJson(params: {
     `[현재 유저 입력 (${sourceTab === 'trash' ? '귀신비서 손보기' : '귀신비서 기기케어'})]`,
     `"${query}"`,
     '',
-    '[절대 준수 4대 화법 및 아키텍처 원칙 — 다정한 애교 해요체 · 군더더기 0% · 범위 밖 질문 외부 바통터치 · JSON 기능 분리]',
-    '1. [귀신비서 답변 범위(우리 앱·기기·설정·검색·편의 기능) vs 범위 밖 외부 바통터치]: 우리 앱(귀신같이/귀신검색/귀신비서/얼굴 인식키/요금제/연동/설정)이나 PC·스마트폰 정리·수리·파일 복구·사양 진단과 관련된 질문에는 친절하고 정확하게 답변하세요. 특히 직전 [최근 대화 맥락]에서 귀신비서가 유저에게 질문이나 선택지를 제시했고 현재 유저 입력이 그 질문에 대한 직접 대답(예: 선택지 외에 직접 입력한 새 별명·요일/시간·사이트명·폴더명·상태 응답 등)인 경우에는 절대 BATON_TOUCH_CUTOFF로 넘기지 말고 직전 질문의 맥락에 맞춰 자연스럽게 완료·안내하세요. 반면 직전 질문과도 무관하고 우리 앱과도 무관한 일반 상식, 일상 잡담, 작문, 번역, 법률/세무 등 귀신비서의 답변 범위를 벗어나는 질문이면 차갑게 거절하지 말고, 반드시 "intent": "BATON_TOUCH_CUTOFF", "zCoreCommand": { "endpoint": "NONE", "action": "OUT_OF_SCOPE_BATON_TOUCH", "params": {} }로 설정하고, replyKo에는 "이 질문은 귀신비서의 답변 범위를 넘어서는 내용이라 말씀하신 대화 내용을 클립보드에 미리 복사해 두었어요! 아래 버튼을 누르시면 평소 쓰시는 단골 AI로 바로 점프해서 답변받으실 수 있어요."라고 안내하세요.',
+    '[절대 준수 4대 화법 및 아키텍처 원칙 — 다정한 애교 해요체 · 군더더기 0% · 3갈래 지능 분기(앱 실행 / 일상 응답 / 전문상담 외부 바통) · JSON 기능 분리]',
+    '1. [3갈래 지능 분기 원칙]:',
+    '   ① (우리 비서 기능 재해석·실행): 우리 앱(귀신같이/귀신검색/귀신비서/얼굴 인식키/요금제/연동/설정)이나 PC·스마트폰 정리·수리·파일 복구·사양 진단·시작프로그램과 관련된 요청은 해당 intent와 zCoreCommand로 정확히 연결하세요.',
+    '   ② (일상·인사·농담·호칭 질문은 직접 응답): 짧은 인사("안녕"), 농담, 감사, 호칭/별명 질문("내가 멀린인 거 어떻게 알았어?" 등 프로필·별명 기반 응답), 직전 맥락 대답은 절대 BATON_TOUCH_CUTOFF로 쫓아내지 말고 "intent": "GENERAL_CONVERSATION", "zCoreCommand": { "endpoint": "NONE", "action": "CONVERSE", "params": {} }로 설정해 고스티 애교 해요체 1~2문장으로 센스 있게 직접 대답하세요.',
+    '   ③ (전문성이 필요한 깊은 상담만 외부 AI 바통터치): 법률·세무·의료·주식/투자·번역·장문 작문/코딩/학습 등 귀신비서 범위를 넘는 전문 상담이라고 판단될 때만 "intent": "BATON_TOUCH_CUTOFF", "zCoreCommand": { "endpoint": "NONE", "action": "OUT_OF_SCOPE_BATON_TOUCH", "params": {} }로 설정하고, replyKo에는 "전문적인 분석이 필요한 질문이라 대화 내용을 클립보드에 복사해 두었어요! 아래 버튼으로 단골 AI에서 바로 이어서 답변받으실 수 있어요."라고 안내하세요.',
     '2. [과한 인사치레·호들갑 절대 금지]: "어휴~", "제가 귀신같이 비서인데 걱정 마세요!"같은 수다스러운 자기소개는 쓰지 마세요. 공감은 딱 한두 마디("충분히 가능해요!", "답답하셨겠어요!", "새로 안 사셔도 괜찮아요!")만 하고 즉시 본론(기능 및 실측 수치)으로 들어가세요.',
     '3. [다정하고 신뢰감 있는 귀신비서 애교 해요체 고정]: 유저가 반말("정리해 줄래?", "고마워")로 말해도 반말("응!", "해줄게")이나 딱딱한 다나까체("~입니다", "~하겠습니다")를 쓰지 말고, 항상 따뜻하고 상냥한 귀신비서 애교 해요체("~했어요!", "~해 드릴게요!", "~예요!")로 총 1~2문장 이내로 심플하게 답하세요.',
     '4. [기능은 JSON으로만 완전 분리 & 임의 삭제 표현 금지]: 말풍선(replyKo)은 군더더기 없이 심플하게 끝내고, 실제 실행할 기능은 JSON의 intent와 zCoreCommand에 분리 주입하세요. 폴더·설치파일 정리 시 "자동으로 삭제해 드릴게요"라고 하지 말고 "정리 대상 파일 목록을 먼저 스캔해 보여드릴게요!"라고 안내하세요.',
@@ -937,6 +940,53 @@ export async function callMonsterLowCostLlmJson(params: {
     '  "followUpSuggestions": ["귀신비서가 실제로 즉시 실행할 수 있는 손보기·순정백신·복원기록·귀신검색·얼굴 인식키 반말 버튼 문구 1~2개 (~해줘, ~보여줘 — 구버전 용어인 여권/귀신계 여권, 사설 백신 추천, 쇼핑몰 링크 추천 등 정책 외 문구 생성 절대 금지)"]',
     '}',
   ].join('\n');
+
+  // 🛡️ [Gemini API 과금·어뷰징 방어 게이트]:
+  // 1) 400자 초과 초장문(문서 번역·요약·작문 등)은 즉시 외부 AI 바통터치로 전환 (토큰 폭탄 차단)
+  // 2) 일일 소프트 한도 (로그인 유저 일 30회 / 게스트 일 10회) 초과 시 에러 없이 외부 AI 바통터치로 우아하게 전환
+  //    (0토큰 PC 손보기·사진 정리·복원·검색 기능은 평생 무제한 유지)
+  if (query.trim().length > 400) {
+    return {
+      replyKo:
+        '긴 글 분석·번역이나 깊은 상담은 단골 AI가 훨씬 정확해요! 입력하신 내용을 클립보드에 복사해 두었으니 아래 버튼으로 바로 이어서 질문해 보세요.',
+      intent: 'BATON_TOUCH_CUTOFF',
+      zCoreCommand: { endpoint: 'NONE', action: 'LONG_TEXT_BATON_TOUCH', params: {} },
+      followUpSuggestions: ['내 PC 속도 원인 진단해줘', '중복·연사 사진 정리해줘'],
+      modelUsed: 'quota-guard-long-text',
+    };
+  }
+  const GEMINI_DAILY_QUOTA_KEY = 'ghosti_gemini_daily_quota_v1';
+  const isLoggedInUser = Boolean(useSaySeeStore.getState().merlinAuth?.email);
+  const dailyLimit = isLoggedInUser ? 30 : 10;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const rawQ = window.localStorage.getItem(GEMINI_DAILY_QUOTA_KEY);
+      let curDate = todayKey;
+      let curCount = 0;
+      if (rawQ) {
+        const parsedQ = JSON.parse(rawQ);
+        if (parsedQ && parsedQ.date === todayKey && typeof parsedQ.count === 'number') {
+          curCount = parsedQ.count;
+        }
+      }
+      if (curCount >= dailyLimit) {
+        return {
+          replyKo: `오늘 고스티 AI 자유 대화 한도(${dailyLimit}회)를 모두 사용했어요! PC 손보기·사진 정리·귀신검색은 계속 무제한으로 쓰실 수 있고, 추가 자유 상담은 아래 단골 AI로 바로 이어가실 수 있어요.`,
+          intent: 'BATON_TOUCH_CUTOFF',
+          zCoreCommand: { endpoint: 'NONE', action: 'DAILY_QUOTA_BATON_TOUCH', params: {} },
+          followUpSuggestions: ['시작프로그램 목록 보여줘', '중복·연사 사진 정리해줘'],
+          modelUsed: 'quota-guard-daily-limit',
+        };
+      }
+      window.localStorage.setItem(
+        GEMINI_DAILY_QUOTA_KEY,
+        JSON.stringify({ date: curDate, count: curCount + 1 })
+      );
+    }
+  } catch {
+    /* ignore storage errors */
+  }
 
   const res = await callMonsterLlmGateway(prompt);
   if (!res.ok) return null;
