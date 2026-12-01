@@ -508,7 +508,7 @@ export async function loadInitialPhotoDataset(): Promise<{
   // 실전 사용자 PC에 과거 PoC 코퍼스 파일(20240719~20240722_*.jpg)이 단 1장도 없을 때는
   // 9.73MB corpus_550_semantic_index.json 등을 다운로드·파싱하지 않고 0.0ms로 즉시 통과합니다.
   const hasLegacyPoc2024Files = [...fileList, ...quarantinedList].some((f) =>
-    /^202407(?:19|20|21|22)_/i.test(f.originalName || f.path)
+    /^(?:202407(?:19|20|21|22)|2026(?:09|10)\d{2})_/i.test(f.originalName || f.path)
   );
   if (hasLegacyPoc2024Files) {
     try {
@@ -1182,7 +1182,7 @@ export async function executeTextSearch(
 
   const SOFT_WORDS = new Set([    '사진', '사진들', '사진만', '이미지', '모습', '장면', '찾아줘', '찾아', '보여줘', '보여', '검색', '검색해줘',
     '모아서', '모아줘', '골라줘', '해줘', '있나', '있어', '찍은', '찍힌', '찍어둔', '나온', '나오는', '적힌', '적혀',
-    '있는', '보이는', '에서', '으로', '에게', '하고', '이랑', '랑', '위', '안', '속', '때', '날', '만', '다',
+    '있는', '보이는', '에서', '으로', '에게', '하고', '이랑', '랑', '이나', '나', '또는', '혹은', '아니면', '및', '위', '안', '속', '때', '날', '만', '다',
     '우리', '내', '제', '같이', '함께', '많은', '예쁜', '멋진', '맛있는', '시원한', '따뜻한',
     '즐거운', '신나는', '행복한', '귀여운', '큰', '작은', '좋은', '맑은', '푸른', '넓은', '활짝', '환하게', '해맑게',
     '뛰노는', '뛰어노는', '뛰는', '달리는', '노는', '앉아', '앉은', '서있는', '걸어가는', '걷는', '보는', '먹는', '마시는',
@@ -1674,10 +1674,15 @@ export async function executeTextSearch(
   }
 
   const reqCount = activeTokens.length;
+  const isDisjunctiveOrMultiItemQuery =
+    /(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b)/i.test(
+      qLower
+    );
   let finalMatches: typeof scored;
 
-  if (reqCount <= 1) {
-    // 단일 개념 질의: 정확한 어휘 일치 사진과 CSLS 보정 비전 벡터 통과 실사진을 모두 누락 없이 통합 랭킹!
+  if (reqCount <= 1 || isDisjunctiveOrMultiItemQuery) {
+    // 단일 개념 질의 또는 선택·열거형 질의(예: '여권이나 운전면허증 신분증 찍어둔 사진 찾아줘', '기둥 번호랑 영수증'):
+    // 나열된 대상 중 1개라도 정확히 어휘 일치한 사진과 CSLS 보정 비전 벡터 통과 실사진을 모두 누락 없이 통합 랭킹!
     finalMatches = scored;
   } else {
     // 다중 조건 질의(예: '바닷가 아이', '선글라스 웃는 가족'):

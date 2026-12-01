@@ -1288,7 +1288,12 @@ export const createSearchSlice: StateCreator<
       !isExplicitPhotoOnlyQuery &&
       /문서|서류|파일|계약|견적|영수증|전표|엑셀|시트|한글|워드|피디에프|pdf|xlsx|xls|docx|hwp|txt/i.test(query);
 
-    const VAULT_STOP_WORDS = new Set(['서류', '문서', '파일', '사본', '사진', '및']);
+    const VAULT_STOP_WORDS = new Set([
+      '서류', '문서', '파일', '사본', '사진', '사진들', '사진만', '이미지', '모습', '장면', '및',
+      '찾아줘', '찾아', '보여줘', '보여', '검색', '검색해줘', '모아서', '모아줘', '골라줘', '해줘',
+      '찍어둔', '찍은', '찍힌', '적혀', '적힌', '나온', '나오는', '있는', '보이는',
+      '이나', '나', '또는', '혹은', '아니면', '이랑', '랑', '하고', '에서', '으로',
+    ]);
     const rawWordsForVault = query
       .toLowerCase()
       .replace(/[.,!?'"“”‘’()[\]{}]/g, ' ')
@@ -1296,7 +1301,7 @@ export const createSearchSlice: StateCreator<
       .map((t) => t.trim())
       .filter((t) => t.length >= 1);
     const filteredWordsForVault = rawWordsForVault.filter((t) => !VAULT_STOP_WORDS.has(t));
-    // 2어절 이상에서는 '파일/문서/서류'를 불용어로 제거하되, '파일' 등 1단어 단독 검색 시에는 해당 단어를 그대로 보존해 0장 깜빡임을 원천 차단합니다.
+    // 2어절 이상에서는 '파일/문서/서류/찾아줘/찍어둔'을 불용어로 제거하되, '파일' 등 1단어 단독 검색 시에는 해당 단어를 그대로 보존해 0장 깜빡임을 원천 차단합니다.
     const wordsForVault =
       filteredWordsForVault.length > 0 ? filteredWordsForVault : rawWordsForVault;
     const isSingleVaultWord = wordsForVault.length === 1;
@@ -1311,6 +1316,10 @@ export const createSearchSlice: StateCreator<
           )
       )
     );
+    const isDisjunctiveInstantQuery =
+      /(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b)/i.test(
+        query
+      );
 
     const instantDocMatches =
       isExplicitPhotoOnlyQuery || sharedMode
@@ -1382,7 +1391,10 @@ export const createSearchSlice: StateCreator<
           (k) => k && !folderNoise.has(k.trim().toLowerCase())
         );
         const corpus = `${cleanFileName} ${cleanTags.join(' ')} ${cleanKws.join(' ')} ${p.captionKo ?? ''}`.toLowerCase();
-        if (rawTokens.every((tk) => corpus.includes(tk))) {
+        const matchesInstantPhoto = isDisjunctiveInstantQuery
+          ? rawTokens.some((tk) => corpus.includes(tk))
+          : rawTokens.every((tk) => corpus.includes(tk));
+        if (matchesInstantPhoto) {
           instantPhotoResults.push({
             photo: p,
             score: 0.94,

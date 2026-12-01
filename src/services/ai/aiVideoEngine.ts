@@ -1469,8 +1469,15 @@ export function searchVideoSceneItems(
       }
     }
 
-    const requiredTokenMatches =
-      rawTokens.length <= 2 ? rawTokens.length : Math.max(2, Math.ceil(rawTokens.length * 0.67));
+    const isDisjunctiveVideoQuery =
+      /(?:[가-힣a-z0-9]{2,}(?:이나|나|이랑|랑)\s+[가-힣a-z0-9]{2,}|\b(?:또는|혹은|아니면)\b)/i.test(
+        q
+      );
+    const requiredTokenMatches = isDisjunctiveVideoQuery
+      ? 1
+      : rawTokens.length <= 2
+      ? rawTokens.length
+      : Math.max(2, Math.ceil(rawTokens.length * 0.67));
 
     const effectiveHitScore = Math.max(bestFrameScore, bestOcrLineScore);
     if ((effectiveHitScore > 0 || videoBaseHits > 0) && matchedTokenCount >= requiredTokenMatches) {
