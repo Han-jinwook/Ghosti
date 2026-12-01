@@ -259,6 +259,20 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
               <span className="font-semibold text-slate-700 shrink-0 inline-flex items-center gap-1">
                 {(() => {
                   const excludedSet = new Set(snap.excludedUsbDrives);
+                  const detectedCloudLabels = new Set<string>(snap.cloudDrives);
+                  const existingCloudDriveLetters = new Set(
+                    snap.cloudDrives
+                      .map((c) => c.match(/^([A-Z]:)/i)?.[1]?.toUpperCase() || '')
+                      .filter(Boolean)
+                  );
+                  for (const p of photos) {
+                    if (!p.cloudOnly || !p.fullPath) continue;
+                    const drv = p.fullPath.trim().match(/^([A-Za-z]:)[\\/]/)?.[1]?.toUpperCase();
+                    if (drv && !existingCloudDriveLetters.has(drv)) {
+                      existingCloudDriveLetters.add(drv);
+                      detectedCloudLabels.add(drv === 'G:' ? 'G: Google Drive' : drv);
+                    }
+                  }
                   const visibleEntries = (
                     snap.driveProgress.length > 0
                       ? snap.driveProgress
@@ -273,9 +287,10 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                     snap.excludedUsbDrives.length > 0
                       ? `USB 제외(${snap.excludedUsbDrives.join(', ')})`
                       : 'USB 제외';
+                  const mergedCloudList = Array.from(detectedCloudLabels).sort();
                   const cloudLabel =
-                    snap.cloudDrives.length > 0
-                      ? `클라우드(${snap.cloudDrives.join(', ')})`
+                    mergedCloudList.length > 0
+                      ? `클라우드(${mergedCloudList.join(', ')})`
                       : '';
                   if (visibleEntries.length === 0) {
                     return `대상 기기 (${usbLabel}${cloudLabel ? ` · ${cloudLabel}` : ''})`;

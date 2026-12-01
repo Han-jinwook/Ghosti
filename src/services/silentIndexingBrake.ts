@@ -564,7 +564,11 @@ class SilentIndexingBrakeManager {
         localOlder.push(p);
       }
     }
-    localRecent.sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0));
+    localRecent.sort((a, b) => {
+      const dr = getDriveRank(a) - getDriveRank(b);
+      if (dr !== 0) return dr;
+      return (b.mtimeMs || 0) - (a.mtimeMs || 0);
+    });
     localOlder.sort((a, b) => {
       const dr = getDriveRank(a) - getDriveRank(b);
       if (dr !== 0) return dr;
