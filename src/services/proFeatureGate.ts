@@ -8,12 +8,45 @@ export interface ProFeatureUsageStats {
   labelerCount: number;
 }
 
-const PRO_FEATURE_USAGE_KEY = 'ghosti_pro_feature_usage_v1';
+export interface ExpiredScorecardItem {
+  key: ProFeatureActionType;
+  icon: string;
+  label: string;
+  count: number;
+  savedMinutes: number;
+  savedTimeText: string;
+}
 
-export function getProFeatureUsageStats(): ProFeatureUsageStats {
+export interface ExpiredLossAversionSummary {
+  hasScorecard: boolean;
+  items: ExpiredScorecardItem[];
+  totalCount: number;
+  totalSavedMinutes: number;
+  totalSavedTimeText: string;
+  headline: string;
+  detailLine: string;
+}
+
+const PRO_FEATURE_USAGE_KEY = 'ghosti_pro_feature_usage_v1';
+const PRO_FEATURE_ACCOUNT_USAGE_PREFIX = 'ghosti_pro_feature_usage_v2::';
+
+let osTelemetryBaseline: { ocr: number; labeler: number } | null = null;
+let osTelemetryBaselineAccount = '';
+let lastAppliedOsDelta = { ocr: 0, labeler: 0 };
+
+function getActiveUsageAccountKey(): string {
+  try {
+    const email = (useSaySeeStore.getState().merlinAuth?.email || '').trim().toLowerCase();
+    return email && email !== 'guest' ? email : 'local_user';
+  } catch {
+    return 'local_user';
+  }
+}
+
+function readRawUsageStatsByKey(storageKey: string): ProFeatureUsageStats {
   if (typeof window === 'undefined') return { ocrCount: 0, labelerCount: 0 };
   try {
-    const raw = window.localStorage.getItem(PRO_FEATURE_USAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return { ocrCount: 0, labelerCount: 0 };
     const parsed = JSON.parse(raw) as Partial<ProFeatureUsageStats>;
     return {
@@ -25,58 +58,174 @@ export function getProFeatureUsageStats(): ProFeatureUsageStats {
   }
 }
 
-export function recordProFeatureUsage(actionType: ProFeatureActionType): ProFeatureUsageStats {
-  const cur = getProFeatureUsageStats();
-  const next: ProFeatureUsageStats = {
-    ocrCount: cur.ocrCount + (actionType === 'feat_6_screen_ocr' ? 1 : 0),
-    labelerCount: cur.labelerCount + (actionType === 'feat_ghost_labeler' ? 1 : 0),
-  };
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(PRO_FEATURE_USAGE_KEY, JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
+function writeRawUsageStatsByKey(storageKey: string, next: ProFeatureUsageStats): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(next));
+  } catch {
+    /* ignore */
   }
-  return next;
 }
 
-export function buildExpiredLossAversionSummary(targetAction: ProFeatureActionType): {
-  hasScorecard: boolean;
-  headline: string;
-  detailLine: string;
-} {
+export function formatSavedDurationKo(savedMinutes: number): string {
+  const safeMins = Math.max(1, Math.round(savedMinutes));
+  const hours = Math.floor(safeMins / 60);
+  const mins = safeMins % 60;
+  if (hours > 0) {
+    return mins > 0 ? `약 ${hours}시간 ${mins}분` : `약 ${hours}시간`;
+  }
+  return `약 ${mins}분`;
+}
+
+export function getProFeatureUsageStats(): ProFeatureUsageStats {
+  const acct = getActiveUsageAccountKey();
+  if (acct !== 'local_user') {
+    const perAcct = readRawUsageStatsByKey(`${PRO_FEATURE_ACCOUNT_USAGE_PREFIX}${acct}`);
+    if (perAcct.ocrCount > 0 || perAcct.labelerCount > 0) {
+      return perAcct;
+    }
+  }
+  return readRawUsageStatsByKey(PRO_FEATURE_USAGE_KEY);
+}
+
+export function recordProFeatureUsage(actionType: ProFeatureActionType): ProFeatureUsageStats {
+  const acct = getActiveUsageAccountKey();
+  const baseCur = readRawUsageStatsByKey(PRO_FEATURE_USAGE_KEY);
+  const nextGlobal: ProFeatureUsageStats = {
+    ocrCount: baseCur.ocrCount + (actionType === 'feat_6_screen_ocr' ? 1 : 0),
+    labelerCount: baseCur.labelerCount + (actionType === 'feat_ghost_labeler' ? 1 : 0),
+  };
+  writeRawUsageStatsByKey(PRO_FEATURE_USAGE_KEY, nextGlobal);
+
+  let effective = nextGlobal;
+  if (acct !== 'local_user') {
+    const acctKey = `${PRO_FEATURE_ACCOUNT_USAGE_PREFIX}${acct}`;
+    const acctCur = readRawUsageStatsByKey(acctKey);
+    const nextAcct: ProFeatureUsageStats = {
+      ocrCount: acctCur.ocrCount + (actionType === 'feat_6_screen_ocr' ? 1 : 0),
+      labelerCount: acctCur.labelerCount + (actionType === 'feat_ghost_labeler' ? 1 : 0),
+    };
+    writeRawUsageStatsByKey(acctKey, nextAcct);
+    effective = nextAcct;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ghosti_pro_usage_updated'));
+  }
+  return effective;
+}
+
+/**
+ * OS 네이티브 Ctrl+0 창(`[🏷️ 이 파일 귀신라벨링]` 등)에서 이번 세션 동안 실행된 횟수 증분만 안전 동기화합니다.
+ * (과거 누적 전체 카운트를 통째로 합산하지 않아 이번 테스트에서 안 써 본 기능은 정확히 0회로 숨김 유지)
+ */
+export async function syncProFeatureUsageWithZCore(): Promise<void> {
+  if (!zCoreBridge.isConnected || typeof window === 'undefined') return;
+  try {
+    const res = await fetch(getZCoreUrl('/api/superpower/telemetry'), {
+      signal: AbortSignal.timeout(700),
+    });
+    if (!res.ok) return;
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      total?: Record<string, number>;
+    } | null;
+    if (!data?.ok || !data.total) return;
+    const tot = data.total;
+    const curOcr =
+      Math.max(0, Number(tot.feat_6_screen_ocr || 0)) +
+      Math.max(0, Number(tot.ui3_photo_ocr || 0)) +
+      Math.max(0, Number(tot.screen_ocr || 0));
+    const curLabeler =
+      Math.max(0, Number(tot.feat_ghost_labeler || 0)) +
+      Math.max(0, Number(tot.ghost_labeler || 0)) +
+      Math.max(0, Number(tot.labeler || 0));
+
+    const acct = getActiveUsageAccountKey();
+    if (!osTelemetryBaseline || osTelemetryBaselineAccount !== acct) {
+      osTelemetryBaseline = { ocr: curOcr, labeler: curLabeler };
+      osTelemetryBaselineAccount = acct;
+      lastAppliedOsDelta = { ocr: 0, labeler: 0 };
+      return;
+    }
+
+    const deltaOcr = Math.max(0, curOcr - osTelemetryBaseline.ocr);
+    const deltaLabeler = Math.max(0, curLabeler - osTelemetryBaseline.labeler);
+    const addOcr = Math.max(0, deltaOcr - lastAppliedOsDelta.ocr);
+    const addLabeler = Math.max(0, deltaLabeler - lastAppliedOsDelta.labeler);
+    if (addOcr > 0 || addLabeler > 0) {
+      lastAppliedOsDelta = { ocr: deltaOcr, labeler: deltaLabeler };
+      for (let i = 0; i < addOcr; i += 1) recordProFeatureUsage('feat_6_screen_ocr');
+      for (let i = 0; i < addLabeler; i += 1) recordProFeatureUsage('feat_ghost_labeler');
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function primeOsProFeatureUsageBaseline(): void {
+  void syncProFeatureUsageWithZCore();
+}
+
+export function buildExpiredLossAversionSummary(
+  targetAction: ProFeatureActionType
+): ExpiredLossAversionSummary {
   const { ocrCount, labelerCount } = getProFeatureUsageStats();
+  const items: ExpiredScorecardItem[] = [];
   const usedParts: string[] = [];
-  if (ocrCount > 0) usedParts.push(`📝 사진·표 OCR ${ocrCount}번`);
-  if (labelerCount > 0) usedParts.push(`🏷️ 귀신 라벨링 ${labelerCount}번`);
+
+  if (ocrCount > 0) {
+    const ocrSaved = ocrCount * 2; // 사진·표 OCR 1회당 수작업 타이핑 약 2분 절약
+    items.push({
+      key: 'feat_6_screen_ocr',
+      icon: '📝',
+      label: '사진·표 글자 뽑기 (OCR)',
+      count: ocrCount,
+      savedMinutes: ocrSaved,
+      savedTimeText: formatSavedDurationKo(ocrSaved),
+    });
+    usedParts.push(`📝 사진·표 OCR ${ocrCount}회`);
+  }
+  if (labelerCount > 0) {
+    const labelerSaved = labelerCount * 3; // 귀신 라벨링 1회당 내용 확인·이름 변경 약 3분 절약
+    items.push({
+      key: 'feat_ghost_labeler',
+      icon: '🏷️',
+      label: '귀신 라벨링 (파일명 정리)',
+      count: labelerCount,
+      savedMinutes: labelerSaved,
+      savedTimeText: formatSavedDurationKo(labelerSaved),
+    });
+    usedParts.push(`🏷️ 귀신 라벨링 ${labelerCount}회`);
+  }
 
   const totalCount = ocrCount + labelerCount;
-  if (usedParts.length === 0 || totalCount <= 0) {
+  if (items.length === 0 || totalCount <= 0) {
     const featureLabel =
       targetAction === 'feat_6_screen_ocr' ? '사진·표 OCR 창' : '귀신 라벨링';
     return {
       hasScorecard: false,
+      items: [],
+      totalCount: 0,
+      totalSavedMinutes: 0,
+      totalSavedTimeText: '',
       headline: `30일 무료체험이 종료되었습니다. ${featureLabel}은 내 기기 통합 Pro(월 3,900원) 구독 시 계속 이용할 수 있습니다.`,
-      detailLine: '',
+      detailLine: '기본 사진·동영상·문서 내용 검색과 귀신비서 정리는 평생 무료로 계속 이용하실 수 있습니다.',
     };
   }
 
-  const savedMinutes = totalCount; // 1회당 평균 1분 절약 환산
-  const hours = Math.floor(savedMinutes / 60);
-  const mins = savedMinutes % 60;
-  const timeText =
-    hours > 0
-      ? mins > 0
-        ? `약 ${hours}시간 ${mins}분`
-        : `약 ${hours}시간`
-      : `약 ${mins}분`;
+  const totalSavedMinutes = items.reduce((acc, it) => acc + it.savedMinutes, 0);
+  const totalSavedTimeText = formatSavedDurationKo(totalSavedMinutes);
 
   return {
     hasScorecard: true,
-    headline: `그동안 ${usedParts.join(' · ')}으로 ${timeText}을 아끼셨습니다!`,
+    items,
+    totalCount,
+    totalSavedMinutes,
+    totalSavedTimeText,
+    headline: `그동안 ${usedParts.join(' · ')}으로 총 ${totalSavedTimeText}의 수작업 시간을 아끼셨습니다!`,
     detailLine:
-      '내 기기 통합 Pro(월 3,900원)를 구독하면 사진·표 OCR과 귀신 라벨링을 계속 무제한으로 사용할 수 있습니다.',
+      '내 기기 통합 Pro(월 3,900원)를 구독하면 사진·표 OCR과 귀신 라벨링을 계속 무제한으로 사용할 수 있습니다. (기본 검색은 평생 무료)',
   };
 }
 
@@ -214,6 +363,19 @@ export async function evaluateProFeatureGate(options: {
   const cachedGate = verifiedGateCache.get(cacheKey);
   const nowMs = Date.now();
 
+  // 로그인된 계정이 명시적으로 '무료체험 종료(trialExpired)' 상태인 경우, 로컬 PC 기기 원장의 잔여일 캐시로 우회되지 않도록
+  // 즉시 Z-코어 세션 사용량 증분을 반영한 뒤 '무료체험 종료 성적표(expired)' 상태를 반환합니다.
+  if (!ent?.isPaidUnlimited && ent?.trialExpired) {
+    await syncProFeatureUsageWithZCore();
+    const expiredSummary = buildExpiredLossAversionSummary(actionType);
+    return {
+      allowed: false,
+      state: 'expired',
+      message: expiredSummary.headline,
+      trialBadge: '',
+    };
+  }
+
   // 직전 60초 이내에 이미 권한 통과가 검증된 경우 Z-코어가 썸네일/OCR로 바쁘더라도 즉시 통과시켜 지연 오류 원천 차단
   if (cachedGate && nowMs - cachedGate.at < VERIFIED_GATE_FAST_TTL_MS) {
     return {
@@ -341,13 +503,12 @@ export async function evaluateProFeatureGate(options: {
           };
         }
 
+        await syncProFeatureUsageWithZCore();
         const expiredSummary = buildExpiredLossAversionSummary(actionType);
         return {
           allowed: false,
           state: 'expired',
-          message: isMachineCodeMsg
-            ? expiredSummary.headline
-            : rawMsg,
+          message: expiredSummary.headline,
           trialBadge: '',
         };
       }
