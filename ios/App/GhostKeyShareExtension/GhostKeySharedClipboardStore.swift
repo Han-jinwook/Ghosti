@@ -514,7 +514,7 @@ final class GhostKeySharedClipboardStore {
         endpoint: String,
         hubToken: String,
         body: [String: Any],
-        timeout: TimeInterval = 6.5,
+        timeout: TimeInterval = 14.0,
         completion: @escaping ([String: Any]?) -> Void
     ) {
         guard let url = URL(string: endpoint),
@@ -562,20 +562,41 @@ final class GhostKeySharedClipboardStore {
                 "senderName": entry.senderName.isEmpty ? ctx.deviceName : entry.senderName,
                 "createdAt": entry.createdAt
             ]
-            postBridgeJson(endpoint: ctx.bridgeUrl, hubToken: ctx.hubToken, body: body) { resp in
-                guard let resp = resp, (resp["ok"] as? Bool) == true else {
-                    completion?(false)
+            let handleResp: ([String: Any]?, Bool) -> Void = { resp, allowRetry in
+                if let resp = resp, (resp["ok"] as? Bool) == true {
+                    if let srvUid = (resp["canonicalUserId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !srvUid.isEmpty, srvUid != ctx.canonicalUserId {
+                        ctx.canonicalUserId = srvUid
+                        if let encCtx = try? JSONEncoder().encode(ctx) {
+                            writeSharedData(encCtx, forAccount: keyAuthContext)
+                        }
+                    }
+                    removePendingOutbound(byHash: entry.clipHash)
+                    completion?(true)
                     return
                 }
-                if let srvUid = (resp["canonicalUserId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !srvUid.isEmpty, srvUid != ctx.canonicalUserId {
-                    ctx.canonicalUserId = srvUid
-                    if let encCtx = try? JSONEncoder().encode(ctx) {
-                        writeSharedData(encCtx, forAccount: keyAuthContext)
+                if allowRetry {
+                    postBridgeJson(endpoint: ctx.bridgeUrl, hubToken: ctx.hubToken, body: body, timeout: 14.0) { retryResp in
+                        if let retryResp = retryResp, (retryResp["ok"] as? Bool) == true {
+                            if let srvUid = (retryResp["canonicalUserId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                               !srvUid.isEmpty, srvUid != ctx.canonicalUserId {
+                                ctx.canonicalUserId = srvUid
+                                if let encCtx = try? JSONEncoder().encode(ctx) {
+                                    writeSharedData(encCtx, forAccount: keyAuthContext)
+                                }
+                            }
+                            removePendingOutbound(byHash: entry.clipHash)
+                            completion?(true)
+                        } else {
+                            completion?(false)
+                        }
                     }
+                } else {
+                    completion?(false)
                 }
-                removePendingOutbound(byHash: entry.clipHash)
-                completion?(true)
+            }
+            postBridgeJson(endpoint: ctx.bridgeUrl, hubToken: ctx.hubToken, body: body, timeout: 14.0) { resp in
+                handleResp(resp, true)
             }
         }
     }
@@ -758,6 +779,7 @@ final class GhostKeySharedClipboardStore {
 
     /// [Ghosti 3귀신] iOS 제어센터·단축어·뒷면 2번 탭(AppIntent) 전용:
     /// PC에서 평소대로 Ctrl+C 한 최신 클립보드 1건을 0.3초 만에 E2EE 복호화해 반환합니다.
+    /// (자기 자신 아이폰에서 방금 보낸 항목은 자동 제외하여 항상 상대 기기/PC의 최신 복사본만 정확히 가져옵니다)
     static func fetchLatestPcClipText(completion: @escaping (_ plainText: String?) -> Void) {
         ioQueue.async {
             guard var ctx = loadAuthContext(),
@@ -766,10 +788,14 @@ final class GhostKeySharedClipboardStore {
                 completion(nil)
                 return
             }
-            let body: [String: Any] = [
+            let selfDeviceId = ctx.deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+            var body: [String: Any] = [
                 "action": "device_pull_e2ee_clips"
             ]
-            postBridgeJson(endpoint: ctx.bridgeUrl, hubToken: ctx.hubToken, body: body, timeout: 7.5) { resp in
+            if !selfDeviceId.isEmpty {
+                body["excludeDeviceId"] = selfDeviceId
+            }
+            postBridgeJson(endpoint: ctx.bridgeUrl, hubToken: ctx.hubToken, body: body, timeout: 12.0) { resp in
                 guard let resp = resp, (resp["ok"] as? Bool) == true else {
                     completion(nil)
                     return
@@ -789,18 +815,35 @@ final class GhostKeySharedClipboardStore {
                     completion(nil)
                     return
                 }
+                let fallbackKey: SymmetricKey? = (!ctx.canonicalUserId.isEmpty && ctx.canonicalUserId != effectiveUid)
+                    ? deriveSymmetricKey(email: ctx.email, uid: ctx.canonicalUserId)
+                    : nil
+                var fallbackSelfPlain: String?
                 for item in items {
+                    let senderDev = (item["senderDeviceId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let senderName = (item["senderName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let isFromThisIphone = (!selfDeviceId.isEmpty && senderDev == selfDeviceId)
+                        || senderDev == "ios-share-direct"
+                        || senderName.contains("아이폰")
                     let cB64 = (item["cipherB64"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     let ivB64 = (item["ivB64"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !cB64.isEmpty, !ivB64.isEmpty,
-                          let plain = decryptE2ee(cipherB64: cB64, ivB64: ivB64, key: key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    guard !cB64.isEmpty, !ivB64.isEmpty else { continue }
+                    let rawDec = decryptE2ee(cipherB64: cB64, ivB64: ivB64, key: key)
+                        ?? (fallbackKey != nil ? decryptE2ee(cipherB64: cB64, ivB64: ivB64, key: fallbackKey!) : nil)
+                    guard let plain = rawDec?.trimmingCharacters(in: .whitespacesAndNewlines),
                           !plain.isEmpty else {
+                        continue
+                    }
+                    if isFromThisIphone {
+                        if fallbackSelfPlain == nil {
+                            fallbackSelfPlain = plain
+                        }
                         continue
                     }
                     completion(plain)
                     return
                 }
-                completion(nil)
+                completion(fallbackSelfPlain)
             }
         }
     }

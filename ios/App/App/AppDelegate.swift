@@ -325,15 +325,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 #if canImport(AppIntents)
-/// [Ghosti 3귀신] Apple 공식 AppIntent (단축어 · 제어센터 · 뒷면 2번 탭 · 동작 버튼 지원)
-/// - iOS 16+ 보안 샌드박스 정책상 백그라운드(openAppWhenRun=false)에서는 UIPasteboard.general 읽기/쓰기가
-///   OS에 의해 무음 차단되므로, openAppWhenRun=true로 포그라운드 권한을 즉시 확보해 PC最新 복사본을
-///   아이폰 클립보드에 100% 반영하고 상단 토스트까지 함께 띄웁니다.
+/// [Ghosti 3귀신] Apple 공식 AppIntent (단축어 · 제어센터 · 뒷면 2번 탭 · 동작 버튼 무화면 직결)
+/// - openAppWhenRun = false: 제어센터/단축어 실행 시 귀신같이 본체 앱이 절대 켜지지 않으며(0%),
+///   앱 기동으로 인한 iOS [붙여넣기 허용] 권한 팝업도 원천 차단합니다.
+/// - 단축어 앱에서 「PC에서 가져오기 ➔ 클립보드에 복사」 또는 「클립보드 가져오기 ➔ PC로 보내기」로 연결하면
+///   OS 단축어 엔진이 클립보드를 직접 처리하며, 단독 실행 시에도 상단 1탭 복사 배너(PC에서 가져오기)를 즉시 띄워줍니다.
 @available(iOS 16.0, *)
 struct PullPcClipboardIntent: AppIntent {
     static var title: LocalizedStringResource = "PC에서 가져오기"
-    static var description = IntentDescription("연결된 내 PC에서 방금 복사(Ctrl+C)한 최신 글자를 가져와 아이폰 클립보드에 복사합니다.")
-    static var openAppWhenRun: Bool = true
+    static var description = IntentDescription("연결된 내 PC에서 방금 복사(Ctrl+C)한 최신 글자를 앱 열림 없이 가져옵니다.")
+    static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let latestText: String? = await withCheckedContinuation { continuation in
@@ -348,15 +349,24 @@ struct PullPcClipboardIntent: AppIntent {
             )
         }
         await MainActor.run {
+            let beforeCount = UIPasteboard.general.changeCount
             UIPasteboard.general.string = clean
             UserDefaults.standard.set(clean, forKey: "ghosti_pending_push_copy_text")
-            AppDelegate.showFloatingCopiedToast()
+            let copiedDirectly = UIPasteboard.general.changeCount != beforeCount || UIPasteboard.general.string == clean
+            if !copiedDirectly {
+                let pullPushId = "pull_intent_\(GhostKeySharedClipboardStore.sha256Hex(clean).prefix(16))_\(Int(Date().timeIntervalSince1970))"
+                AppDelegate.scheduleLocalPcClipNotification(
+                    pushId: pullPushId,
+                    plainText: clean,
+                    senderName: "내 PC"
+                )
+            }
         }
         let preview = clean.replacingOccurrences(of: "\n", with: " ")
         let shortPreview = preview.count > 36 ? String(preview.prefix(36)) + "…" : preview
         return .result(
             value: clean,
-            dialog: IntentDialog("복사 완료: \(shortPreview)")
+            dialog: IntentDialog("PC 글자 도착 (배너 탭 시 즉시 복사): \(shortPreview)")
         )
     }
 }
@@ -364,25 +374,23 @@ struct PullPcClipboardIntent: AppIntent {
 @available(iOS 16.0, *)
 struct SendToPcClipboardIntent: AppIntent {
     static var title: LocalizedStringResource = "PC로 보내기"
-    static var description = IntentDescription("아이폰에 복사해 둔 최신 글자를 연결된 내 PC(Ctrl+V)로 바로 보냅니다.")
-    static var openAppWhenRun: Bool = true
+    static var description = IntentDescription("아이폰 글자를 앱 열림 없이 연결된 내 PC(Ctrl+V)로 바로 보냅니다.")
+    static var openAppWhenRun: Bool = false
 
     @Parameter(
-        title: "보낼 글자 (비워두면 현재 복사된 글자 자동 전송)",
-        description: "단축어에서 클립보드나 입력 텍스트를 연결하거나, 비워두면 현재 아이폰 클립보드를 자동으로 읽어 전송합니다."
+        title: "보낼 글자",
+        description: "단축어에서 [클립보드]를 연결해 두면 무화면 0초 직송되며, 단독 실행 시 보낼 글자를 바로 입력하거나 붙여넣어 전송합니다.",
+        requestValueDialog: IntentDialog("PC로 바로 보낼 글자를 붙여넣어 주세요.")
     )
-    var inputText: String?
+    var inputText: String
 
     static var parameterSummary: some ParameterSummary {
         Summary("PC로 보내기 (\(\.$inputText))")
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let paramClean = (inputText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let clipText: String
-        if !paramClean.isEmpty {
-            clipText = paramClean
-        } else {
+        var clipText = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clipText.isEmpty {
             clipText = await MainActor.run {
                 (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             }
@@ -390,7 +398,7 @@ struct SendToPcClipboardIntent: AppIntent {
         guard !clipText.isEmpty else {
             return .result(
                 value: "",
-                dialog: IntentDialog("보낼 복사 내용이 비어 있습니다. 먼저 글자를 복사해 주세요.")
+                dialog: IntentDialog("보낼 글자가 비어 있습니다. 먼저 글자를 복사해 주세요.")
             )
         }
         let nowIso = GhostKeySharedClipboardStore.formatIsoUtcNow()

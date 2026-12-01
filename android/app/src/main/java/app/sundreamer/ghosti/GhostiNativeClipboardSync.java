@@ -640,6 +640,7 @@ public final class GhostiNativeClipboardSync {
     /**
      * [Ghosti 3귀신] Android 상단 빠른 설정 타일([PC에서 가져오기]) 1탭 전용:
      * PC에서 평소대로 Ctrl+C 한 최신 클립보드 1건을 0.3초 만에 E2EE 복호화해 반환합니다.
+     * (자기 자신 스마트폰에서 방금 보낸 항목은 자동 제외하여 항상 상대 기기/PC의 최신 복사본만 정확히 가져옵니다)
      */
     public static String fetchLatestPcClipTextSync(Context ctx) {
         if (ctx == null) return null;
@@ -649,12 +650,16 @@ public final class GhostiNativeClipboardSync {
             String email = prefs.getString("email", "");
             String uid = prefs.getString("canonicalUserId", "");
             String hubToken = prefs.getString("hubToken", "");
+            String selfDeviceId = prefs.getString("deviceId", "").trim();
             String endpoint = prefs.getString("bridgeUrl", DEFAULT_BRIDGE_URL);
             if (email.isEmpty() || hubToken.isEmpty()) return null;
 
             JSONObject req = new JSONObject();
             req.put("action", "device_pull_e2ee_clips");
-            JSONObject resp = postBridgeJson(endpoint, hubToken, req, 7500);
+            if (!selfDeviceId.isEmpty()) {
+                req.put("excludeDeviceId", selfDeviceId);
+            }
+            JSONObject resp = postBridgeJson(endpoint, hubToken, req, 12000);
             if (resp == null || !resp.optBoolean("ok", false)) return null;
 
             String srvUid = resp.optString("canonicalUserId", "").trim();
@@ -669,9 +674,16 @@ public final class GhostiNativeClipboardSync {
             JSONArray items = resp.optJSONArray("items");
             if (items == null || items.length() == 0) return null;
 
+            String fallbackSelfPlain = null;
             for (int i = 0; i < items.length(); i++) {
                 JSONObject env = items.optJSONObject(i);
                 if (env == null) continue;
+                String senderDev = env.optString("senderDeviceId", "").trim();
+                String senderName = env.optString("senderName", "").trim();
+                boolean isFromThisPhone = (!selfDeviceId.isEmpty() && selfDeviceId.equals(senderDev))
+                    || "android-native-direct".equals(senderDev)
+                    || senderName.contains("상단바 전송")
+                    || senderName.contains("안드로이드");
                 String cipherB64 = env.optString("cipherB64", "").trim();
                 String ivB64 = env.optString("ivB64", "").trim();
                 if (cipherB64.isEmpty() || ivB64.isEmpty()) continue;
@@ -680,9 +692,17 @@ public final class GhostiNativeClipboardSync {
                     plain = tryDecrypt(fallbackKey, cipherB64, ivB64);
                 }
                 if (plain != null && !plain.trim().isEmpty()) {
-                    return plain.trim();
+                    String cleanPlain = plain.trim();
+                    if (isFromThisPhone) {
+                        if (fallbackSelfPlain == null) {
+                            fallbackSelfPlain = cleanPlain;
+                        }
+                        continue;
+                    }
+                    return cleanPlain;
                 }
             }
+            return fallbackSelfPlain;
         } catch (Throwable ignored) {
         }
         return null;

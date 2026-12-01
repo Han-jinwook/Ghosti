@@ -60,7 +60,9 @@ function getStorageJsonCacheTtlMs(objectPath) {
     p.endsWith('phone_push_inbox_v1.json') ||
     p.endsWith('direct_photo_drops_v1.json')
   ) {
-    return 12_000;
+    // 실시간 클립보드·푸시·직송 사진 우체통은 PC(push)와 모바일(pull)이 서로 다른 서버리스 컨테이너에 라우팅될 때
+    // 1건 이전 목록을 반환하는 스테일 캐시(Stale Cache) 현상을 0%로 차단하기 위해 항상 최신 Storage 원본을 읽습니다.
+    return 0;
   }
   return 10_000;
 }
@@ -3505,16 +3507,15 @@ export async function handleAuthedWorkAndDeviceAction({
       );
       const trimmed = filtered.slice(0, CLIPBOARD_MAX_ITEMS);
       const newestStamped = stampedBatch[stampedBatch.length - 1];
-      const [saved] = await Promise.all([
-        writeStorageJson(
-          supabaseUrl,
-          serviceKey,
-          DEVICE_BUCKET,
-          `${emailHash}/clipboard_mailbox_v1.json`,
-          { updatedAt: new Date(baseStampMs + stampedBatch.length).toISOString(), items: trimmed }
-        ),
-        broadcastSupabaseRealtimeClipPush(supabaseUrl, serviceKey, email, newestStamped),
-      ]);
+      const saved = await writeStorageJson(
+        supabaseUrl,
+        serviceKey,
+        DEVICE_BUCKET,
+        `${emailHash}/clipboard_mailbox_v1.json`,
+        { updatedAt: new Date(baseStampMs + stampedBatch.length).toISOString(), items: trimmed }
+      );
+      // WebSocket 브로드캐스트는 HTTP 응답 지연을 유발하지 않도록 백그라운드 비차단 발사
+      void broadcastSupabaseRealtimeClipPush(supabaseUrl, serviceKey, email, newestStamped);
       if (!saved) {
         return {
           status: 502,
@@ -3557,8 +3558,15 @@ export async function handleAuthedWorkAndDeviceAction({
     const CLIPBOARD_TTL_MS = 7 * 24 * 3600 * 1000; // 7일(168시간) 보관 통일
     const CLIPBOARD_MAX_ITEMS = 500;
     const cutoffMs = nowMs - CLIPBOARD_TTL_MS;
+    const excludeDeviceId = String(body?.excludeDeviceId || '').trim();
     const items = (Array.isArray(mailbox.items) ? mailbox.items : [])
-      .filter((it) => it && (Date.parse(it.createdAt || '') || 0) >= cutoffMs)
+      .filter((it) => {
+        if (!it || (Date.parse(it.createdAt || '') || 0) < cutoffMs) return false;
+        if (excludeDeviceId && it.senderDeviceId && String(it.senderDeviceId).trim() === excludeDeviceId) {
+          return false;
+        }
+        return true;
+      })
       .sort(
         (a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0)
       )

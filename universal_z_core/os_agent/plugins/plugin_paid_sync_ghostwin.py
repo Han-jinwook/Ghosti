@@ -747,6 +747,7 @@ def start_native_clipboard_e2ee_daemon() -> None:
                             *[x for x in _RECENT_NATIVE_PUSHED_CLIPS if x.get("clipHash") != c_hash],
                         ][:20]
                         _enqueue_native_clip_push(txt, c_hash, created_iso)
+                    continue
 
             now_pull = time.time()
             if (now_pull - last_pull_ts) >= 1.2:
