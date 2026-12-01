@@ -1479,7 +1479,7 @@ export async function handleAuthedWorkAndDeviceAction({
           String(rm?.member_email || '').trim().toLowerCase() === email &&
           actorNick &&
           !isGenericPlaceholderWorkNick(actorNick) &&
-          rm.room_persona_nickname !== actorNick
+          isGenericPlaceholderWorkNick(rm.room_persona_nickname)
         ) {
           rm.room_persona_nickname = actorNick;
           fetch(
@@ -1843,6 +1843,7 @@ export async function handleAuthedWorkAndDeviceAction({
       myMemberRow &&
       targetPersonaNick &&
       !isGenericPlaceholderWorkNick(targetPersonaNick) &&
+      (Boolean(myExpectedProfileNick) || isGenericPlaceholderWorkNick(myMemberRow.room_persona_nickname)) &&
       myMemberRow.room_persona_nickname !== targetPersonaNick
     ) {
       myMemberRow.room_persona_nickname = targetPersonaNick;
