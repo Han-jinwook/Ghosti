@@ -38,6 +38,7 @@ import {
   fetchWorkRoomAuthedState,
   fetchWorkRoomCloudPreview,
   getActiveHostTunnelSession,
+  isGenericWorkPlaceholderNickname,
   loadCachedWorkRoomPreview,
   loadCachedWorkRoomPreviewSync,
   loadCachedWorkTombstones,
