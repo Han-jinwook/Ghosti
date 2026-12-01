@@ -1,13 +1,22 @@
 # 🟠 [3귀신] 세션 인계장 (SESSION_HANDOVER_3.md — 사진 공유 · 내 기기 통합 · 모바일 앱)
 
-- **최종 갱신 일시**: 2026-12-01 16:05 (KST)
+- **최종 갱신 일시**: 2026-12-01 23:46 (KST)
 - **담당 역할**: `[3귀신]` (`3. 사진 공유` · `4. 내 기기 통합 Pro` · 모바일 웹 브릿지 · 양대 스토어 앱)
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · 3·4귀신 테스터는 해나라님이 아닌 달나라님으로 호칭)
-- **최신 배포 버전**: **Merlin Z-Core `v2.16.19`** · 양대 스토어 **`v1.0.161 (161)`** (Google Play & Apple TestFlight 동시 출시)
+- **최신 배포 버전**: **Merlin Z-Core `v2.16.27`** · 양대 스토어 **`v1.0.161 (161)`** (Google Play & Apple TestFlight 동시 출시)
 - **세션 창 제목**: `3귀신`
 
 ## 최근 완료 내역 (2026-12-01 핵심 요약)
-1. **Z-Core `1~5호컴` 사전 다운로드 + 헤더 `[🔄 엔진 업데이트]` 1~2초 수동 교체 & `6호컴`·외부 실유저 자동 유휴 교체 체계 확립 (`v2.16.19`, `e7d7c6f9`~`7be375f6`)**:
+1. **클라우드 사진(`G:` 구글 드라이브 · `N:` MYBOX) 셸 썸네일 AI 비전 개방 + 3대 안전장치 & 4단계 분석 순서 고정 (`v2.16.27`, `e00c85a8`, `62c9ea4d`)**:
+   - **안전장치 ① (원본 하이드레이션 원천 차단)**: `plugin_ghosti_os.py`(`os_agent`·`core_power_agent`)에서 `thumbnail_only=True`일 때 `SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY (0x09)` 최우선 적용 + `OFFLINE/RECALL` 속성은 `0x09`만 허용, `aiPhotoFaceEngine.ts`에서 `cloudOnly`는 오직 `thumbUrl`만 fetch(원본 `fullUrl` 폴백 차단).
+   - **안전장치 ② (256px 썸네일 얼굴 품질 컷오프)**: `onDeviceFacePassportEngine.ts`에서 `cloudOnly` 사진은 `minFacePx >= 56px` · 프레임 비율 `>= 16%` · 신뢰도 `>= 0.88`인 선명한 독사진·중거리만 얼굴 인식키에 등록(장면·사물 검색 100% 실행).
+   - **안전장치 ③ & 4단계 순차 큐**: `silentIndexingBrake.ts` & `aiPhotoFaceEngine.ts`에서 **`로컬 최근 90일` → `C: 전체` → `D: 전체` → `클라우드(G:, N:)`** 4단계 순서 및 `cloudOnly` 저속 축소 배치(PC 40장·120ms 양보) 적용.
+2. **진행 바(`SilentIndexingStatusBar.tsx`) 2단 슬림 고정 & `MYBOX (N:)` USB 오탐 박멸 & 미개설 방 리얼 카운트 (`312b4959`~`c92300dd`)**:
+   - `3. 사진 공유` 및 순수 웹에서 `문서·글자` 오표기 제거, 2단 고정 높이(`flex-nowrap`·`tabular-nums`)로 하단 박스 튐 0% 차단.
+   - 드라이브별 진행률(`C: 84%`, 완료 시 `C: 완료 ✓`), `MYBOX (N:)` USB 오탐 제거 및 `클라우드(N: MYBOX)` 정상 분리, `조용한 정리 | 빠른 정리` 기본 툴팁 제거 및 버튼 상단 우측 정렬 구체적 정식 안내, `VoiceHeroStage.tsx` 미개설 방 `사진 N`/`동영상 M` 실시간 분석 카운트 연동.
+3. **사진 공유 3대 방 시그니처 3색 SSOT & 미생성 `[...방 만들기 +]` 버튼 & 상단 잘림 수정 (`3b63acc7`~`0566715d`)**:
+   - `photoShareTheme.ts` 신설(가족 딥 틸 · 모임/동호회 코발트 블루 · 동창회 딥 바이올렛), 사이드바 하위 3개 메뉴 박스 제거 + 컬러 밑줄 악센트, 미생성 상단 버튼 화이트+컬러 테두리 **`가족방 만들기 +` / `모임/동호회방 만들기 +` / `동창회방 만들기 +`**, `가족 사진방`(`우리집` 제거) + **`인원·장수 무제한, 모든 가족, 평생 0원`** 배지, `SampleSharedRoomExperienceCard.tsx` 중복 안내·CTA 제거, `dashboardNavState.ts` `scrollAppToTop()` 상단 잘림 근본 수정.
+4. **Z-Core `1~5호컴` 사전 다운로드 + 헤더 `[🔄 엔진 업데이트]` 1~2초 수동 교체 & `6호컴`·외부 실유저 자동 유휴 교체 체계 확립 (`v2.16.19`, `e7d7c6f9`~`7be375f6`)**:
    - **데몬 (`merlin_z_core_daemon.py`)**: `_is_tester_manual_update_machine()`로 `1~5호컴`은 5분 주기 사전 스테이징(`stageOnly=True`)까지만 수행(자동 재기동 100% 차단)하고, `6호컴` 및 외부 실유저는 1시간 주기 + 3분 유휴 시 1초 무소음 자동 교체 유지.
    - **SSL 다운로드 실패 0% 차단**: `certifi.where()` CA 번들 SSL 우선 + 실패 시 Windows 내장 `curl.exe`(Schannel TLS) 자동 폴백 적용 (`1호컴`·`3호컴` `v2.16.19` 복구 기동 완료).
    - **프론트 (`zCoreBridge.ts` · `DesktopSidebarAndHeader.tsx`)**: 백그라운드 사전 다운로드·`--selftest` 검증 완료(`stagedUpdateVersion` 준비) 후에만 `[🔄 엔진 업데이트]` 버튼 노출(클릭 즉시 1~2초 교체, 실패 시 무한 로딩 차단).
