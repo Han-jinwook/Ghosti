@@ -141,22 +141,22 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
       >
         {isIndexingInProgress && (
           <div className="flex flex-col gap-1 w-full">
-            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-              <div className="flex flex-wrap items-center gap-1.5 text-[12px] min-w-0">
-                <span className="font-semibold text-teal-800">
+            <div className="flex items-center justify-between gap-2 w-full min-h-[24px] flex-nowrap">
+              <div className="flex items-center gap-1.5 text-[12px] min-w-0 flex-1 overflow-hidden whitespace-nowrap">
+                <span className="font-semibold text-teal-800 shrink-0 tabular-nums">
                   {includeLocalDocs
-                    ? '⏳ 내 사진·동영상·문서를 분석 중입니다'
-                    : '⏳ 내 사진·동영상의 얼굴과 장면을 분석 중입니다'}{' '}
+                    ? '⏳ 사진·동영상·문서 분석 중'
+                    : '⏳ 사진·동영상 얼굴·장면 분석 중'}{' '}
                   ({effectivePct}% ·{' '}
                   {effectiveDone.toLocaleString('ko-KR')}/{effectiveTotal.toLocaleString('ko-KR')}건)
                 </span>
-                <span className="text-slate-600">
+                <span className="text-slate-600 truncate hidden sm:inline">
                   {includeLocalDocs
-                    ? '— 분석된 파일부터 먼저 검색됩니다'
-                    : '— 분석된 사진부터 바로 찾을 수 있습니다'}
+                    ? '— 분석된 파일부터 바로 검색'
+                    : '— 분석된 사진부터 바로 검색'}
                 </span>
                 {guard.thermalOrBatteryPaused && guard.pauseReason && (
-                  <span className="text-amber-700 font-medium">
+                  <span className="text-amber-700 font-medium truncate hidden md:inline">
                     · {guard.pauseReason}
                   </span>
                 )}
