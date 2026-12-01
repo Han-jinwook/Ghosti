@@ -82,6 +82,46 @@ class SecretarySubPanelErrorBoundary extends React.Component<
   }
 }
 
+type PcCareSubCategory = 'speed' | 'security' | 'storage' | 'desktop';
+
+const PC_CARE_SUB_TABS_4: Array<{
+  key: PcCareSubCategory;
+  title: string;
+  subtitle: string;
+}> = [
+  { key: 'speed', title: '① 속도 높이기', subtitle: '메모리 · CPU · 자동실행' },
+  { key: 'security', title: '② 광고 · 보안앱', subtitle: '보안앱 절전 · 기본 백신' },
+  { key: 'storage', title: '③ 용량 · 묵은 앱', subtitle: '임시캐시 · 안 쓰는 앱' },
+  { key: 'desktop', title: '④ 바탕화면 정돈', subtitle: '방치 파일 체크 정리' },
+];
+
+function resolvePcCareSubCategory(
+  cardKind?: string | null,
+  hasHealthRecord = false
+): PcCareSubCategory {
+  if (
+    cardKind === 'SECURITY_SLEEP_RESULT_CARD' ||
+    cardKind === 'BOOT_CARE_PREVIEW_GATE' ||
+    cardKind === 'DEFENDER_GUARD_CARD'
+  ) {
+    return 'security';
+  }
+  if (
+    cardKind === 'DEEP_UNINSTALL_GATE' ||
+    cardKind === 'INSTALLED_APPS_CARD' ||
+    cardKind === 'AGENT_CARE_BATCH_CARD'
+  ) {
+    return 'storage';
+  }
+  if (cardKind === 'CLEANUP_PREVIEW_GATE' || cardKind === 'DESKTOP_SHORTCUT_GATE') {
+    return 'desktop';
+  }
+  if (hasHealthRecord && !cardKind) {
+    return 'security';
+  }
+  return 'speed';
+}
+
 const TRASH_TABS_4: {
   key: 'screenshot' | 'memo' | 'blurry' | 'duplicate';
   stepNum: string;
@@ -199,6 +239,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
     pc_care?: string;
     restore?: string;
   }>({});
+  const [activePcCareCat, setActivePcCareCat] = useState<PcCareSubCategory>('speed');
   const [dismissedProjectedIds, setDismissedProjectedIds] = useState<Set<string>>(() => new Set());
   const [stageActionToast, setStageActionToast] = useState<string | null>(null);
   const lastStageTikiRef = React.useRef<{ text: string; at: number }>({ text: '', at: 0 });
@@ -215,6 +256,16 @@ export const Stage1MinimalCarePreview: React.FC = () => {
       const detail = (e as CustomEvent<{ messageId?: string; tab?: 'pc_care' | 'restore' }>).detail;
       if (!detail?.messageId || !detail?.tab) return;
       setFocusedProjectedByTab((prev) => ({ ...prev, [detail.tab!]: detail.messageId }));
+      if (detail.tab === 'pc_care') {
+        const targetMsg = getSharedMonsterChatState().messages.find(
+          (m) => m.id === detail.messageId
+        );
+        if (targetMsg) {
+          setActivePcCareCat(
+            resolvePcCareSubCategory(targetMsg.cardKind, Boolean(targetMsg.healthRecordIssued))
+          );
+        }
+      }
       setDismissedProjectedIds((prev) => {
         if (!prev.has(detail.messageId!)) return prev;
         const next = new Set(prev);
@@ -1040,167 +1091,277 @@ export const Stage1MinimalCarePreview: React.FC = () => {
             </SecretarySubPanelErrorBoundary>
           )}
 
-          {activeSubTab === 'pc_care' && !(isStoreAppMode || layout === 'mobile') && (
-            <>
-              {projectedPcCareMsg &&
-                renderProjectedStagePanel(projectedPcCareMsg, 'PC 손보기 진단 · 관리')}
+          {activeSubTab === 'pc_care' && !(isStoreAppMode || layout === 'mobile') && (() => {
+            const catProjectedMsg = (() => {
+              if (
+                projectedPcCareMsg &&
+                resolvePcCareSubCategory(
+                  projectedPcCareMsg.cardKind,
+                  Boolean(projectedPcCareMsg.healthRecordIssued)
+                ) === activePcCareCat
+              ) {
+                return projectedPcCareMsg;
+              }
+              for (let i = sharedChatSnap.messages.length - 1; i >= 0; i--) {
+                const m = sharedChatSnap.messages[i];
+                if (!m || m.role === 'user') continue;
+                if (resolveStageProjectionSubTab(m.cardKind, Boolean(m.healthRecordIssued)) !== 'pc_care') {
+                  continue;
+                }
+                if (resolvePcCareSubCategory(m.cardKind, Boolean(m.healthRecordIssued)) === activePcCareCat) {
+                  return dismissedProjectedIds.has(m.id) ? null : m;
+                }
+              }
+              return null;
+            })();
+
+            const activeMeta =
+              PC_CARE_SUB_TABS_4.find((t) => t.key === activePcCareCat) || PC_CARE_SUB_TABS_4[0];
+
+            const tossToChat = (query: string) =>
+              window.dispatchEvent(
+                new CustomEvent('ghosti_toss_to_monster_chat', { detail: { query } })
+              );
+
+            return (
               <section
                 data-allow-secretary-jump="true"
-                aria-label="PC 손보기 주요 기능"
-                className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3.5"
+                aria-label="PC 손보기 4대 점검"
+                className="flex flex-col"
               >
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="text-[14px] font-bold text-slate-900">
-                  PC 손보기 빠른 진단 · 관리
-                </span>
-                <span className="text-[12px] text-slate-500">
-                  클릭하면 오른쪽 비서 대화창에서 실측 진단 후 승인 여부를 먼저 묻습니다
-                </span>
-              </div>
-              {isDesktopWebMode && !zConnected && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[12.5px] text-amber-900 font-medium break-keep">
-                  오른쪽 귀신비서 대화창에서 내 컴퓨터를 연결하면 실제 PC 상태 진단과 손보기를 바로 실행할 수 있습니다.
-                </div>
-              )}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘' },
-                      })
-                    )
-                  }
-                  className="text-left p-4 rounded-xl bg-indigo-50/45 hover:bg-indigo-50/80 border border-indigo-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                >
-                  <div className="flex flex-col gap-1">
-                    <span className="font-bold text-indigo-950 text-[13.5px]">
-                      ⚡ 느려진 속도 · 상주 앱 진단
-                    </span>
-                    <span className="text-slate-600 leading-relaxed text-[12px]">
-                      현재 CPU·메모리 점유율과 자동 실행 시작프로그램을 점검해 속도 저하 원인을 분석합니다.
-                    </span>
-                  </div>
-                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-indigo-800 font-semibold text-[11.5px]">
-                    속도 원인 진단하기
-                  </span>
-                </button>
-
-                <div className="p-4 rounded-xl bg-teal-50/45 border border-teal-200/75 flex flex-col justify-between gap-2.5">
-                  <div className="flex flex-col gap-1">
-                    <span className="font-bold text-teal-950 text-[13.5px]">
-                      🏦 은행·관공서 보안앱 절전
-                    </span>
-                    <span className="text-slate-600 leading-relaxed text-[12px]">
-                      평소에는 보안모듈을 절전 상태로 두고, 은행·관공서 이용 시에만 즉시 다시 깨웁니다.
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.dispatchEvent(
-                          new CustomEvent('ghosti_toss_to_monster_chat', {
-                            detail: { query: '안 쓰는 은행·관공서 보안프로그램 절전시켜 줘' },
-                          })
-                        )
-                      }
-                      className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11.5px] cursor-pointer"
-                    >
-                      보안앱 절전
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.dispatchEvent(
-                          new CustomEvent('ghosti_toss_to_monster_chat', {
-                            detail: { query: '절전해 둔 보안프로그램 다시 깨워줘' },
-                          })
-                        )
-                      }
-                      className="px-2.5 py-1 rounded-md bg-white hover:bg-teal-50 border border-teal-200 text-teal-800 font-medium text-[11.5px] cursor-pointer"
-                    >
-                      다시 깨우기
-                    </button>
-                  </div>
+                {/* 온보딩 쇼룸과 동일한 4대 폴더형 하위 탭 */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                  {PC_CARE_SUB_TABS_4.map((tab) => {
+                    const isSelected = activePcCareCat === tab.key;
+                    const hasResult = sharedChatSnap.messages.some(
+                      (m) =>
+                        m.role !== 'user' &&
+                        resolveStageProjectionSubTab(m.cardKind, Boolean(m.healthRecordIssued)) ===
+                          'pc_care' &&
+                        resolvePcCareSubCategory(m.cardKind, Boolean(m.healthRecordIssued)) ===
+                          tab.key &&
+                        !dismissedProjectedIds.has(m.id)
+                    );
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setActivePcCareCat(tab.key)}
+                        className={`relative text-left px-3.5 py-2.5 rounded-t-xl border transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-white border-2 border-orange-500 border-b-white z-10 -mb-[2px] shadow-2xs'
+                            : 'bg-slate-50/90 hover:bg-white border-slate-200 text-slate-600 rounded-xl mb-1.5'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className={`text-[13px] font-bold truncate ${
+                              isSelected ? 'text-orange-600' : 'text-slate-800'
+                            }`}
+                          >
+                            {tab.title}
+                          </span>
+                          {hasResult && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold shrink-0">
+                              결과
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                          {tab.subtitle}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '윈도우 순정 백신으로 빠른 바이러스 검사 실행해줘' },
-                      })
-                    )
-                  }
-                  className="text-left p-4 rounded-xl bg-sky-50/45 hover:bg-sky-50/80 border border-sky-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                >
-                  <div className="flex flex-col gap-1">
-                    <span className="font-bold text-sky-950 text-[13.5px]">
-                      🛡️ Windows 기본 백신 점검
-                    </span>
-                    <span className="text-slate-600 leading-relaxed text-[12px]">
-                      별도 광고형 백신 없이 Windows 기본 보안 엔진으로 다운로드·시스템 상태를 점검합니다.
+                {/* 선택된 하위 탭 본문 박스 (온보딩 폴더 연결 스타일) */}
+                <div className="p-4 sm:p-5 rounded-b-xl rounded-tr-xl bg-white border-2 border-orange-500/85 shadow-xs flex flex-col gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
+                      <span className="text-[14px] font-bold text-slate-900">
+                        {activeMeta.title}
+                      </span>
+                      <span className="text-[12px] text-slate-500">{activeMeta.subtitle}</span>
+                    </div>
+                    <span className="text-[11.5px] text-slate-400">
+                      클릭하면 고스티와 대화하며 실측 결과를 바로 보여드립니다
                     </span>
                   </div>
-                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-sky-200 text-sky-700 font-semibold text-[11.5px]">
-                    빠른 백신 검사
-                  </span>
-                </button>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '어지러운 바탕화면에 쌓인 임시·설치파일 깔끔하게 정돈해줘' },
-                      })
-                    )
-                  }
-                  className="text-left p-4 rounded-xl bg-emerald-50/45 hover:bg-emerald-50/80 border border-emerald-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
-                >
-                  <div className="flex flex-col gap-1">
-                    <span className="font-bold text-emerald-950 text-[13.5px]">
-                      🗂️ 바탕화면 · 임시파일 정돈
-                    </span>
-                    <span className="text-slate-600 leading-relaxed text-[12px]">
-                      바탕화면에 어지럽게 흩어진 설치파일·임시파일과 브라우저 캐시 정리 대상을 찾아 보여드립니다.
-                    </span>
-                  </div>
-                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-emerald-200 text-emerald-800 font-semibold text-[11.5px]">
-                    정돈 후보 확인하기
-                  </span>
-                </button>
+                  {isDesktopWebMode && !zConnected && (
+                    <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[12.5px] text-amber-900 font-medium break-keep">
+                      오른쪽 고스티 대화창에서 내 컴퓨터를 연결하면 실제 PC 상태 진단과 손보기를 바로 실행할 수 있습니다.
+                    </div>
+                  )}
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('ghosti_toss_to_monster_chat', {
-                        detail: { query: '안 쓰는 프로그램이나 백신 심층 제거 점검해줘' },
-                      })
-                    )
-                  }
-                  className="text-left p-4 rounded-xl bg-rose-50/45 hover:bg-rose-50/80 border border-rose-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors md:col-span-2"
-                >
-                  <div className="flex flex-col gap-1">
-                    <span className="font-bold text-rose-950 text-[13.5px]">
-                      🧹 안 쓰는 프로그램 · 백신 심층 제거
-                    </span>
-                    <span className="text-slate-600 leading-relaxed text-[12px]">
-                      V3·알약 등 안 쓰는 백신이나 묵은 프로그램을 공식 제거창과 잔여 파일 점검으로 안전하게 정리합니다.
-                    </span>
-                  </div>
-                  <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-rose-200 text-rose-800 font-semibold text-[11.5px]">
-                    프로그램 정리 확인하기
-                  </span>
-                </button>
-              </div>
-            </section>
-            </>
-          )}
+                  {/* 해당 카테고리의 고스티 실행 결과 카드 */}
+                  {catProjectedMsg && renderProjectedStagePanel(catProjectedMsg, activeMeta.title)}
+
+                  {/* 카테고리별 빠른 실행 액션 */}
+                  {activePcCareCat === 'speed' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          tossToChat('요즘 컴퓨터가 좀 느린데 내 사양이랑 누가 속도 잡아먹는지 분석해줘')
+                        }
+                        className="text-left p-4 rounded-xl bg-indigo-50/45 hover:bg-indigo-50/80 border border-indigo-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-indigo-950 text-[13.5px]">
+                            ⚡ CPU · 메모리 속도 원인 진단
+                          </span>
+                          <span className="text-slate-600 leading-relaxed text-[12px]">
+                            현재 CPU·메모리 점유율과 속도를 잡아먹는 상주 앱을 실측 분석합니다.
+                          </span>
+                        </div>
+                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-indigo-800 font-semibold text-[11.5px]">
+                          속도 원인 진단하기
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => tossToChat('부팅할 때 켜지는 시작프로그램 목록 보여줘')}
+                        className="text-left p-4 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-slate-900 text-[13.5px]">
+                            🚀 부팅 시작프로그램 관리
+                          </span>
+                          <span className="text-slate-600 leading-relaxed text-[12px]">
+                            컴퓨터를 켤 때 자동으로 실행되는 프로그램을 스위치로 켜고 끕니다.
+                          </span>
+                        </div>
+                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-[11.5px]">
+                          시작프로그램 보기
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {activePcCareCat === 'security' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+                      <div className="p-4 rounded-xl bg-teal-50/45 border border-teal-200/75 flex flex-col justify-between gap-2.5">
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-teal-950 text-[13.5px]">
+                            🏦 은행·관공서 보안앱 절전
+                          </span>
+                          <span className="text-slate-600 leading-relaxed text-[12px]">
+                            평소에는 보안모듈을 절전 상태로 두고, 은행·관공서 이용 시에만 즉시 다시 깨웁니다.
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              tossToChat('안 쓰는 은행·관공서 보안프로그램 자동 절전 설정해줘')
+                            }
+                            className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11.5px] cursor-pointer"
+                          >
+                            보안앱 절전
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => tossToChat('절전해 둔 보안프로그램 다시 깨워줘')}
+                            className="px-2.5 py-1 rounded-md bg-white hover:bg-teal-50 border border-teal-200 text-teal-800 font-medium text-[11.5px] cursor-pointer"
+                          >
+                            다시 깨우기
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          tossToChat('윈도우 순정 백신으로 빠른 바이러스 검사 실행해줘')
+                        }
+                        className="text-left p-4 rounded-xl bg-sky-50/45 hover:bg-sky-50/80 border border-sky-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-sky-950 text-[13.5px]">
+                            🛡️ Windows 기본 백신 점검
+                          </span>
+                          <span className="text-slate-600 leading-relaxed text-[12px]">
+                            별도 광고형 백신 없이 Windows 기본 보안 엔진으로 시스템 상태를 점검합니다.
+                          </span>
+                        </div>
+                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-sky-200 text-sky-700 font-semibold text-[11.5px]">
+                          빠른 백신 검사
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {activePcCareCat === 'storage' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+                      <button
+                        type="button"
+                        onClick={() => tossToChat('안 쓰는 프로그램이나 백신 심층 제거 점검해줘')}
+                        className="text-left p-4 rounded-xl bg-rose-50/45 hover:bg-rose-50/80 border border-rose-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-rose-950 text-[13.5px]">
+                            🧹 안 쓰는 프로그램 · 백신 심층 제거
+                          </span>
+                          <span className="text-slate-600 leading-relaxed text-[12px]">
+                            V3·알약 등 안 쓰는 백신이나 묵은 프로그램을 공식 제거창과 잔여 파일 점검으로 정리합니다.
+                          </span>
+                        </div>
+                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-rose-200 text-rose-800 font-semibold text-[11.5px]">
+                          프로그램 정리 확인하기
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => tossToChat('설치된 프로그램 목록 보여줘')}
+                        className="text-left p-4 rounded-xl bg-amber-50/45 hover:bg-amber-50/80 border border-amber-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-amber-950 text-[13.5px]">
+                            📦 설치된 프로그램 · 용량 확인
+                          </span>
+                          <span className="text-slate-600 leading-relaxed text-[12px]">
+                            내 PC에 설치된 전체 앱 목록과 오래 안 쓴 프로그램을 한눈에 점검합니다.
+                          </span>
+                        </div>
+                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-amber-200 text-amber-800 font-semibold text-[11.5px]">
+                          설치 앱 목록 보기
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {activePcCareCat === 'desktop' && (
+                    <div className="grid grid-cols-1 gap-3 text-[12.5px]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          tossToChat('어지러운 바탕화면에 쌓인 임시·설치파일 깔끔하게 정돈해줘')
+                        }
+                        className="text-left p-4 rounded-xl bg-emerald-50/45 hover:bg-emerald-50/80 border border-emerald-200/75 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <span className="font-bold text-emerald-950 text-[13.5px]">
+                            🗂️ 바탕화면 · 임시파일 정돈
+                          </span>
+                          <span className="text-slate-600 leading-relaxed text-[12px]">
+                            바탕화면에 어지럽게 흩어진 설치파일·임시파일과 브라우저 캐시 정리 대상을 찾아 체크 후 정리합니다.
+                          </span>
+                        </div>
+                        <span className="inline-flex self-start px-2.5 py-1 rounded-md bg-white border border-emerald-200 text-emerald-800 font-semibold text-[11.5px]">
+                          정돈 후보 확인하기
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
 
           {activeSubTab === 'restore' && !(isStoreAppMode || layout === 'mobile') && (
             <>
