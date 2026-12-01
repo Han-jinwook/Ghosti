@@ -33,14 +33,20 @@ export function restorePhotoShareScroll(): void {
 
 export function scrollAppToTop(): void {
   if (typeof window !== 'undefined') {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-    // main-content-stage 등 개별 스크롤 컨테이너 방어
-    const mainEl = document.getElementById('photo-share-main-top');
-    if (mainEl) {
-      mainEl.scrollIntoView({ behavior: 'auto', block: 'start' });
-    }
+    const resetTop = () => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      const scrollContainers = document.querySelectorAll<HTMLElement>(
+        '[data-app-scroll-container], main'
+      );
+      scrollContainers.forEach((el) => {
+        if (el.scrollTop > 0) el.scrollTop = 0;
+      });
+    };
+    resetTop();
+    requestAnimationFrame(resetTop);
+    setTimeout(resetTop, 30);
   }
 }
 
