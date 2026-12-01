@@ -38,6 +38,25 @@ import { MonsterStandardChatColumn } from '../MonsterStandardChatColumn';
 import { PassportRegistrationPanel } from '../PassportRegistrationPanel';
 import { GhostSecretaryFirstGuard } from '../GhostSecretaryFirstGuard';
 
+class SecretarySubPanelErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  render(): React.ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 const TRASH_TABS_4: {
   key: 'screenshot' | 'memo' | 'blurry' | 'duplicate';
   stepNum: string;
@@ -527,7 +546,9 @@ export const Stage1MinimalCarePreview: React.FC = () => {
           context="secretary_left"
           className="xl:col-span-7 2xl:col-span-8 flex flex-col gap-4 min-w-0"
         >
-          <PassportRegistrationPanel />
+          <SecretarySubPanelErrorBoundary>
+            <PassportRegistrationPanel />
+          </SecretarySubPanelErrorBoundary>
 
           <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-3">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">

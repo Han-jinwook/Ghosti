@@ -120,19 +120,30 @@ if (typeof window !== 'undefined') {
 }
 
 // [배포 직후 열린 귀신검색창·탭 구 청크(vite:preloadError) 무오류 자동 갱신 가드]:
-// 백그라운드 재배포 이후 아직 열려 있던 창에서 지연 청크를 처음 호출할 때 에러 바운더리('일시적인 화면 표시 오류') 대신
-// 현재 URL(검색어·창 모드 포함)을 그대로 보존한 채 1회 즉시 최신 번들로 무소음 전환합니다.
+// ⚠️ 주의: event.preventDefault()를 무조건 호출하면 Vite 내부 __vitePreload 헬퍼가 에러를 삼키고
+// import(...) 결과를 undefined로 반환하여 React.lazy 모듈이 'Cannot read properties of undefined'로 영구 오염됨!
+// 따라서 실제로 즉시 페이지 리로드를 수행하는 1회 시점에만 preventDefault()를 호출하고,
+// lazyWithChunkRecovery 자체 160ms 재시도 키와 충돌하지 않도록 전용 세션 키(ghosti_vite_preload_reload_ts_v1)로 분리합니다.
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault();
     try {
-      const guardKey = 'ghosti_chunk_reload_ts_v1';
+      const guardKey = 'ghosti_vite_preload_reload_ts_v1';
       const lastTs = Number(sessionStorage.getItem(guardKey) || 0);
-      if (Date.now() - lastTs > 15_000) {
+      if (Date.now() - lastTs > 8_000) {
+        event.preventDefault();
         sessionStorage.setItem(guardKey, String(Date.now()));
+        const cacheStorage = window.caches;
+        if (cacheStorage && typeof cacheStorage.keys === 'function') {
+          void cacheStorage
+            .keys()
+            .then((keys) => Promise.all(keys.map((k) => cacheStorage.delete(k))))
+            .finally(() => window.location.reload());
+          return;
+        }
         window.location.reload();
       }
     } catch {
+      event.preventDefault();
       window.location.reload();
     }
   });

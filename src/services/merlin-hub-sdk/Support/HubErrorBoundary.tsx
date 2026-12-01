@@ -83,17 +83,33 @@ export class HubErrorBoundary extends Component<HubErrorBoundaryProps, HubErrorB
         target: 'React.ErrorBoundary',
         value: `${msg} ${errorInfo?.componentStack?.substring(0, 120) || ''}`,
       });
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(
+            'ghosti_last_boundary_crash_v1',
+            JSON.stringify({
+              at: new Date().toISOString(),
+              name: String(error?.name || 'Error'),
+              message: msg.slice(0, 500),
+              componentStack: String(errorInfo?.componentStack || '').slice(0, 800),
+              href: window.location.href,
+            })
+          );
+        } catch {
+          /* ignore storage quota */
+        }
+      }
 
-      // 1) 배포 직후 동적 import 청크/CSS 해시 불일치(SPA fallback HTML 응답에 의한 Unexpected token '<' 포함)는 무소음 1회 새로고침으로 자동 복구
+      // 1) 배포 직후 동적 import 청크/CSS 해시 불일치(SPA fallback HTML 응답 및 지연 청크 export undefined 포함)는 무소음 1회 새로고침으로 자동 복구
       if (
-        /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError|Loading chunk|Loading CSS chunk|Unable to preload CSS|Unexpected token '<'|not a valid JavaScript MIME type/i.test(
+        /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError|Loading chunk|Loading CSS chunk|Unable to preload CSS|Unexpected token '<'|not a valid JavaScript MIME type|Lazy element type must resolve|Element type is invalid.*Received a promise/i.test(
           msg
         ) &&
         typeof window !== 'undefined'
       ) {
         const reloadKey = 'ghosti_chunk_auto_reload_ts';
         const lastReload = Number(sessionStorage.getItem(reloadKey) || '0');
-        if (Date.now() - lastReload > 10_000) {
+        if (Date.now() - lastReload > 8_000) {
           sessionStorage.setItem(reloadKey, String(Date.now()));
           window.location.reload();
           return;

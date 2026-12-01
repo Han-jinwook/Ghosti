@@ -175,6 +175,9 @@ export function loadWeeklyCareSchedule(): WeeklyCareScheduleConfig {
     const raw = window.localStorage.getItem(WEEKLY_CARE_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_WEEKLY_CARE_CONFIG };
     const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ...DEFAULT_WEEKLY_CARE_CONFIG };
+    }
     return {
       ...DEFAULT_WEEKLY_CARE_CONFIG,
       ...parsed,

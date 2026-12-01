@@ -131,7 +131,10 @@ export function loadPassportRegState(): PassportRegState {
   try {
     const raw = localStorage.getItem(getScopedFaceStorageKey(PASSPORT_REG_STATE_KEY));
     if (!raw) return { ...EMPTY_STATE };
-    const parsed = JSON.parse(raw) as Partial<PassportRegState>;
+    const parsed = JSON.parse(raw) as Partial<PassportRegState> | null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ...EMPTY_STATE };
+    }
     return {
       ...EMPTY_STATE,
       ...parsed,

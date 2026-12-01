@@ -29,6 +29,31 @@ import { resolveViewportLayout, storeSharedRefs } from './store/slices/storeShar
 // '일시적인 화면 표시 오류' 화면으로 튕기지 않고 1회 재시도 후 최신 번들로 즉시 무소음 전환합니다.
 const EMPTY_FALLBACK_COMPONENT: React.FC<any> = () => null;
 
+class SilentOverlayErrorBoundary extends React.Component<
+  { children: React.ReactNode; resetKey?: string | number | boolean },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; resetKey?: string | number | boolean }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey?: string | number | boolean }): void {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render(): React.ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 function isDynamicChunkLoadError(err: unknown): boolean {
   const msg = String((err as { message?: string })?.message || err || '').toLowerCase();
   return (
@@ -40,26 +65,40 @@ function isDynamicChunkLoadError(err: unknown): boolean {
     msg.includes('loading chunk') ||
     msg.includes('chunkloaderror') ||
     msg.includes("unexpected token '<'") ||
-    msg.includes('mime type')
+    msg.includes('mime type') ||
+    msg.includes('resolved empty export')
   );
 }
 
 function lazyWithChunkRecovery<T extends React.ComponentType<any>>(
-  loader: () => Promise<{ default: T }>
+  loader: () => Promise<{ default: T | undefined }>,
+  options?: { fallbackToEmptyOnFailure?: boolean }
 ): React.LazyExoticComponent<T> {
+  const runValidatedLoader = async (): Promise<{ default: T }> => {
+    const mod = await loader();
+    if (
+      !mod ||
+      !mod.default ||
+      (typeof mod.default !== 'function' && typeof mod.default !== 'object')
+    ) {
+      throw new Error('Failed to fetch dynamically imported module: resolved empty export');
+    }
+    return { default: mod.default };
+  };
+
   return lazy(async () => {
     try {
-      return await loader();
+      return await runValidatedLoader();
     } catch (firstErr) {
-      await new Promise((resolve) => setTimeout(resolve, 160));
+      await new Promise((resolve) => setTimeout(resolve, 200));
       try {
-        return await loader();
+        return await runValidatedLoader();
       } catch (secondErr) {
         if (typeof window !== 'undefined' && isDynamicChunkLoadError(secondErr)) {
           try {
             const guardKey = 'ghosti_chunk_reload_ts_v1';
             const lastTs = Number(sessionStorage.getItem(guardKey) || 0);
-            if (Date.now() - lastTs > 15_000) {
+            if (Date.now() - lastTs > 8_000) {
               sessionStorage.setItem(guardKey, String(Date.now()));
               window.location.reload();
               return { default: EMPTY_FALLBACK_COMPONENT as unknown as T };
@@ -69,6 +108,9 @@ function lazyWithChunkRecovery<T extends React.ComponentType<any>>(
             return { default: EMPTY_FALLBACK_COMPONENT as unknown as T };
           }
         }
+        if (options?.fallbackToEmptyOnFailure) {
+          return { default: EMPTY_FALLBACK_COMPONENT as unknown as T };
+        }
         throw secondErr;
       }
     }
@@ -76,66 +118,102 @@ function lazyWithChunkRecovery<T extends React.ComponentType<any>>(
 }
 
 const GhostiShowroomLanding = lazyWithChunkRecovery(() =>
-  import('./components/GhostiShowroomLanding').then((m) => ({ default: m.GhostiShowroomLanding }))
+  import('./components/GhostiShowroomLanding').then((m) => ({ default: m?.GhostiShowroomLanding }))
 );
 const MobileAppView = lazyWithChunkRecovery(() =>
-  import('./components/MobileAppView').then((m) => ({ default: m.MobileAppView }))
+  import('./components/MobileAppView').then((m) => ({ default: m?.MobileAppView }))
 );
-const OnboardingModal = lazyWithChunkRecovery(() =>
-  import('./components/OnboardingModal').then((m) => ({ default: m.OnboardingModal }))
+const OnboardingModal = lazyWithChunkRecovery(
+  () => import('./components/OnboardingModal').then((m) => ({ default: m?.OnboardingModal })),
+  { fallbackToEmptyOnFailure: true }
 );
-const PhotoDetailModal = lazyWithChunkRecovery(() =>
-  import('./components/PhotoDetailModal').then((m) => ({ default: m.PhotoDetailModal }))
+const PhotoDetailModal = lazyWithChunkRecovery(
+  () => import('./components/PhotoDetailModal').then((m) => ({ default: m?.PhotoDetailModal })),
+  { fallbackToEmptyOnFailure: true }
 );
 if (typeof window !== 'undefined') {
   window.setTimeout(() => {
     void import('./components/PhotoDetailModal').catch(() => {});
   }, 900);
 }
-const PricingModal = lazyWithChunkRecovery(() =>
-  import('./components/PricingModal').then((m) => ({ default: m.PricingModal }))
+const PricingModal = lazyWithChunkRecovery(
+  () => import('./components/PricingModal').then((m) => ({ default: m?.PricingModal })),
+  { fallbackToEmptyOnFailure: true }
 );
-const MobileMasterPcIntroModal = lazyWithChunkRecovery(() =>
-  import('./components/PricingModal').then((m) => ({ default: m.MobileMasterPcIntroModal }))
+const MobileMasterPcIntroModal = lazyWithChunkRecovery(
+  () => import('./components/PricingModal').then((m) => ({ default: m?.MobileMasterPcIntroModal })),
+  { fallbackToEmptyOnFailure: true }
 );
-const LocalDocPreviewModal = lazyWithChunkRecovery(() =>
-  import('./components/PricingModal').then((m) => ({ default: m.LocalDocPreviewModal }))
+const LocalDocPreviewModal = lazyWithChunkRecovery(
+  () => import('./components/PricingModal').then((m) => ({ default: m?.LocalDocPreviewModal })),
+  { fallbackToEmptyOnFailure: true }
 );
-const VideoScenePreviewModal = lazyWithChunkRecovery(() =>
-  import('./components/PricingModal').then((m) => ({ default: m.VideoScenePreviewModal }))
+const VideoScenePreviewModal = lazyWithChunkRecovery(
+  () => import('./components/PricingModal').then((m) => ({ default: m?.VideoScenePreviewModal })),
+  { fallbackToEmptyOnFailure: true }
 );
-const FaceMemberRegistryModal = lazyWithChunkRecovery(() =>
-  import('./components/FaceMemberRegistryModal').then((m) => ({ default: m.FaceMemberRegistryModal }))
+const FaceMemberRegistryModal = lazyWithChunkRecovery(
+  () =>
+    import('./components/FaceMemberRegistryModal').then((m) => ({
+      default: m?.FaceMemberRegistryModal,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
-const PassportDoorplateStyleModal = lazyWithChunkRecovery(() =>
-  import('./components/FaceMemberRegistryModal').then((m) => ({ default: m.PassportDoorplateStyleModal }))
+const PassportDoorplateStyleModal = lazyWithChunkRecovery(
+  () =>
+    import('./components/FaceMemberRegistryModal').then((m) => ({
+      default: m?.PassportDoorplateStyleModal,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
-const SetupFloatingOverlayGuide = lazyWithChunkRecovery(() =>
-  import('./components/SetupMonsterModal').then((m) => ({ default: m.SetupFloatingOverlayGuide }))
+const SetupFloatingOverlayGuide = lazyWithChunkRecovery(
+  () =>
+    import('./components/SetupMonsterModal').then((m) => ({
+      default: m?.SetupFloatingOverlayGuide,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
-const GhostCastAndLiveGlobalOverlay = lazyWithChunkRecovery(() =>
-  import('./components/GhostCastAndLiveSystem').then((m) => ({ default: m.GhostCastAndLiveGlobalOverlay }))
+const GhostCastAndLiveGlobalOverlay = lazyWithChunkRecovery(
+  () =>
+    import('./components/GhostCastAndLiveSystem').then((m) => ({
+      default: m?.GhostCastAndLiveGlobalOverlay,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
-const FreePhotoShareOverlays = lazyWithChunkRecovery(() =>
-  import('./domains/free_photo_share/FreePhotoShareOverlays').then((m) => ({ default: m.FreePhotoShareOverlays }))
+const FreePhotoShareOverlays = lazyWithChunkRecovery(
+  () =>
+    import('./domains/free_photo_share/FreePhotoShareOverlays').then((m) => ({
+      default: m?.FreePhotoShareOverlays,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
-const MobileShareInviteBridgeOverlay = lazyWithChunkRecovery(() =>
-  import('./domains/free_photo_share/MobileShareInviteBridgeOverlay').then((m) => ({
-    default: m.MobileShareInviteBridgeOverlay,
-  }))
+const MobileShareInviteBridgeOverlay = lazyWithChunkRecovery(
+  () =>
+    import('./domains/free_photo_share/MobileShareInviteBridgeOverlay').then((m) => ({
+      default: m?.MobileShareInviteBridgeOverlay,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
-const MobileQrPairBridgeOverlay = lazyWithChunkRecovery(() =>
-  import('./domains/paid_device_sync/MobileQrPairBridgeOverlay').then((m) => ({
-    default: m.MobileQrPairBridgeOverlay,
-  }))
+const MobileQrPairBridgeOverlay = lazyWithChunkRecovery(
+  () =>
+    import('./domains/paid_device_sync/MobileQrPairBridgeOverlay').then((m) => ({
+      default: m?.MobileQrPairBridgeOverlay,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
-const MobileWorkInviteBridgeOverlay = lazyWithChunkRecovery(() =>
-  import('./domains/paid_work_share/MobileWorkInviteBridgeOverlay').then((m) => ({
-    default: m.MobileWorkInviteBridgeOverlay,
-  }))
+const MobileWorkInviteBridgeOverlay = lazyWithChunkRecovery(
+  () =>
+    import('./domains/paid_work_share/MobileWorkInviteBridgeOverlay').then((m) => ({
+      default: m?.MobileWorkInviteBridgeOverlay,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
-const GhostPhotoOcrTeleportModal = lazyWithChunkRecovery(() =>
-  import('./components/GhostPhotoOcrTeleportModal').then((m) => ({ default: m.GhostPhotoOcrTeleportModal }))
+const GhostPhotoOcrTeleportModal = lazyWithChunkRecovery(
+  () =>
+    import('./components/GhostPhotoOcrTeleportModal').then((m) => ({
+      default: m?.GhostPhotoOcrTeleportModal,
+    })),
+  { fallbackToEmptyOnFailure: true }
 );
 
 export const App: React.FC = () => {
@@ -1489,16 +1567,18 @@ export const App: React.FC = () => {
 
   return (
     <GhostiHubRootProvider>
-      <Suspense fallback={null}>
-        {/* [프로필 내 본인 여권 단독 보관함 — D-35] 쇼룸·워크스페이스·모바일 전 화면 어디서든 프로필 [🛂 여권] 클릭 시 즉시 오픈 */}
-        <PassportDoorplateStyleModal />
-        {/* [모바일 웹 전용 PC QR 기기 연결 브릿지] 쇼룸·워크스페이스 무관 최상단 노출 (앱 열기·스토어 이동·계정 선택) */}
-        <MobileQrPairBridgeOverlay />
-        {/* [모바일 웹 전용 사진 공유방 초대 브릿지] 초대 링크 접속 시 앱 열기·스토어 설치 이동 안내 */}
-        <MobileShareInviteBridgeOverlay />
-        {/* [모바일 웹 전용 업무 공유방(S:) 초대 브릿지] 업무방 초대 링크 접속 시 앱 열기·스토어 설치 이동 안내 */}
-        <MobileWorkInviteBridgeOverlay />
-      </Suspense>
+      <SilentOverlayErrorBoundary resetKey={doorplatePickerClusterId || 'idle'}>
+        <Suspense fallback={null}>
+          {/* [프로필 내 본인 여권 단독 보관함 — D-35] 쇼룸·워크스페이스·모바일 전 화면 어디서든 프로필 [🛂 여권] 클릭 시 즉시 오픈 */}
+          <PassportDoorplateStyleModal />
+          {/* [모바일 웹 전용 PC QR 기기 연결 브릿지] 쇼룸·워크스페이스 무관 최상단 노출 (앱 열기·스토어 이동·계정 선택) */}
+          <MobileQrPairBridgeOverlay />
+          {/* [모바일 웹 전용 사진 공유방 초대 브릿지] 초대 링크 접속 시 앱 열기·스토어 설치 이동 안내 */}
+          <MobileShareInviteBridgeOverlay />
+          {/* [모바일 웹 전용 업무 공유방(S:) 초대 브릿지] 업무방 초대 링크 접속 시 앱 열기·스토어 설치 이동 안내 */}
+          <MobileWorkInviteBridgeOverlay />
+        </Suspense>
+      </SilentOverlayErrorBoundary>
 
       {/* 모바일(iOS/AOS) 전 화면 공통 상단 당겨서 새로고침(Pull-to-refresh) 플로팅 인디케이터 — iOS 상단 상태바(topSafeAreaShieldView) 차폐 영역 아래에 배치하여 상단 잘림 원천 차단 */}
       {(ptrPullDist > 0 || isPtrRefreshing) && (
@@ -1554,51 +1634,73 @@ export const App: React.FC = () => {
             </Suspense>
           )}
 
-          {/* [직렬 Lazy Suspense 워터폴 박멸]: 열려 있지 않은 대형 모달은 실제 오픈 시에만 로드하고, 상시 오버레이는 각자 독립 Suspense로 분리 */}
-          <Suspense fallback={null}>
-            <FreePhotoShareOverlays />
-          </Suspense>
-          <Suspense fallback={null}>
-            <GhostCastAndLiveGlobalOverlay />
-          </Suspense>
-          <Suspense fallback={null}>
-            <OnboardingModal />
-          </Suspense>
-          <Suspense fallback={null}>
-            <SetupFloatingOverlayGuide />
-          </Suspense>
-          <Suspense fallback={null}>
-            <MobileMasterPcIntroModal />
-          </Suspense>
-          {selectedPhoto && (
+          {/* [직렬 Lazy Suspense 워터폴 박멸]: 열려 있지 않은 대형 모달은 실제 오픈 시에만 로드하고, 상시 오버레이는 각자 독립 Suspense + SilentOverlayErrorBoundary로 격리 */}
+          <SilentOverlayErrorBoundary resetKey={activeLoungeType}>
             <Suspense fallback={null}>
-              <PhotoDetailModal />
+              <FreePhotoShareOverlays />
             </Suspense>
+          </SilentOverlayErrorBoundary>
+          <SilentOverlayErrorBoundary resetKey={desktopTab}>
+            <Suspense fallback={null}>
+              <GhostCastAndLiveGlobalOverlay />
+            </Suspense>
+          </SilentOverlayErrorBoundary>
+          <SilentOverlayErrorBoundary resetKey={showOnboarding}>
+            <Suspense fallback={null}>
+              <OnboardingModal />
+            </Suspense>
+          </SilentOverlayErrorBoundary>
+          <SilentOverlayErrorBoundary resetKey={showSetupMonsterModal}>
+            <Suspense fallback={null}>
+              <SetupFloatingOverlayGuide />
+            </Suspense>
+          </SilentOverlayErrorBoundary>
+          <SilentOverlayErrorBoundary resetKey={mobileTab}>
+            <Suspense fallback={null}>
+              <MobileMasterPcIntroModal />
+            </Suspense>
+          </SilentOverlayErrorBoundary>
+          {selectedPhoto && (
+            <SilentOverlayErrorBoundary resetKey={selectedPhoto.id}>
+              <Suspense fallback={null}>
+                <PhotoDetailModal />
+              </Suspense>
+            </SilentOverlayErrorBoundary>
           )}
           {showProModal && (
-            <Suspense fallback={null}>
-              <PricingModal />
-            </Suspense>
+            <SilentOverlayErrorBoundary resetKey={showProModal}>
+              <Suspense fallback={null}>
+                <PricingModal />
+              </Suspense>
+            </SilentOverlayErrorBoundary>
           )}
           {selectedDocModal && (
-            <Suspense fallback={null}>
-              <LocalDocPreviewModal />
-            </Suspense>
+            <SilentOverlayErrorBoundary resetKey={selectedDocModal.path || 'doc'}>
+              <Suspense fallback={null}>
+                <LocalDocPreviewModal />
+              </Suspense>
+            </SilentOverlayErrorBoundary>
           )}
           {selectedVideoModal && (
-            <Suspense fallback={null}>
-              <VideoScenePreviewModal />
-            </Suspense>
+            <SilentOverlayErrorBoundary resetKey={selectedVideoModal.videoFileName}>
+              <Suspense fallback={null}>
+                <VideoScenePreviewModal />
+              </Suspense>
+            </SilentOverlayErrorBoundary>
           )}
           {showFaceRegistryModal && (
-            <Suspense fallback={null}>
-              <FaceMemberRegistryModal />
-            </Suspense>
+            <SilentOverlayErrorBoundary resetKey={showFaceRegistryModal}>
+              <Suspense fallback={null}>
+                <FaceMemberRegistryModal />
+              </Suspense>
+            </SilentOverlayErrorBoundary>
           )}
           {ocrModalPhoto && (
-            <Suspense fallback={null}>
-              <GhostPhotoOcrTeleportModal photo={ocrModalPhoto} onClose={() => setOcrModalPhoto(null)} />
-            </Suspense>
+            <SilentOverlayErrorBoundary resetKey={ocrModalPhoto.id}>
+              <Suspense fallback={null}>
+                <GhostPhotoOcrTeleportModal photo={ocrModalPhoto} onClose={() => setOcrModalPhoto(null)} />
+              </Suspense>
+            </SilentOverlayErrorBoundary>
           )}
           <GhostSecretaryFirstModal />
 

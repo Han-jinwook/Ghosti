@@ -505,7 +505,13 @@ const TEST_ACCOUNT_NICKNAMES = new Set(['AppReviewer', 'KCP심사관']);
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (parsed === null || parsed === undefined) return fallback;
+    if (typeof fallback === 'object' && fallback !== null && !Array.isArray(fallback)) {
+      if (typeof parsed !== 'object' || Array.isArray(parsed)) return fallback;
+    }
+    return parsed as T;
   } catch {
     return fallback;
   }
