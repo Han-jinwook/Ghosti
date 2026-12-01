@@ -116,6 +116,12 @@ export interface WeeklyCareScheduleConfig {
   hour: number;
   /** 0 ~ 59 (기본 0분) */
   minute: number;
+  /** 정기 손보기 주기: 주 1회 / 월 1회 / 연 1회 (기본 weekly) */
+  frequency?: 'weekly' | 'monthly' | 'yearly';
+  /** 월 1회 · 연 1회용 일자 (1 ~ 28, 기본 1일) */
+  dayOfMonth?: number;
+  /** 연 1회용 월 (1 ~ 12, 기본 1월) */
+  monthOfYear?: number;
   /** 상징 밈 타이틀 */
   memeTitleKo: string;
   /** 마지막 정기 검진/수시 검진 청소 완료 시각(ms) — 48시간 스마트 쿨타임 판정용 */
@@ -128,6 +134,8 @@ export interface WeeklyCareScheduleConfig {
   baselineRamUsedPct: number;
 }
 
+export type CareScheduleFrequency = 'weekly' | 'monthly' | 'yearly';
+
 const WEEKLY_CARE_STORAGE_KEY = 'ghosti_weekly_care_schedule_v1';
 
 const DAY_NAMES_KO = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'] as const;
@@ -137,6 +145,9 @@ export const DEFAULT_WEEKLY_CARE_CONFIG: WeeklyCareScheduleConfig = {
   dayOfWeek: 3, // 수요일
   hour: 13, // 오후 1시 (13:00)
   minute: 0,
+  frequency: 'weekly',
+  dayOfMonth: 1,
+  monthOfYear: 1,
   memeTitleKo: '수요 손 없는 날 (기기 손보는 시간)',
   lastCareCompletedAtMs: 0,
   lastTriggeredWeekKey: '',
@@ -155,8 +166,35 @@ export function resolveMemeTitleBySchedule(dayOfWeek: number, hour: number): str
   return `매주 ${dayLabel} ${ampm} 정기 손보기 (${dayLabel.slice(0, 1)}요 손 없는 날)`;
 }
 
+function formatSimpleTimeKo(hour: number, minute = 0): string {
+  const ampm = hour < 12 ? '오전' : '오후';
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${ampm} ${h12}시${minute > 0 ? ` ${minute}분` : ''}`;
+}
+
+export function formatCompactScheduleLabelKo(cfg: WeeklyCareScheduleConfig): string {
+  if (!cfg.enabled) return '정기 손보기 꺼짐';
+  const freq: CareScheduleFrequency = cfg.frequency || 'weekly';
+  const timeStr = formatSimpleTimeKo(cfg.hour, cfg.minute);
+  if (freq === 'monthly') {
+    const dom = Math.max(1, Math.min(28, Number(cfg.dayOfMonth) || 1));
+    return `월 1회 · 매월 ${dom}일 ${timeStr}`;
+  }
+  if (freq === 'yearly') {
+    const mon = Math.max(1, Math.min(12, Number(cfg.monthOfYear) || 1));
+    const dom = Math.max(1, Math.min(28, Number(cfg.dayOfMonth) || 1));
+    return `연 1회 · 매년 ${mon}월 ${dom}일 ${timeStr}`;
+  }
+  const dayLabel = DAY_NAMES_KO[cfg.dayOfWeek] || '수요일';
+  return `주 1회 · 매주 ${dayLabel} ${timeStr}`;
+}
+
 export function formatScheduleLabelKo(cfg: WeeklyCareScheduleConfig): string {
   if (!cfg.enabled) return '정기 검진 꺼짐 (원할 때 수동 호출)';
+  const freq: CareScheduleFrequency = cfg.frequency || 'weekly';
+  if (freq === 'monthly' || freq === 'yearly') {
+    return `${formatCompactScheduleLabelKo(cfg)} 정기 손보기`;
+  }
   const dayLabel = DAY_NAMES_KO[cfg.dayOfWeek] || '수요일';
   const h = cfg.hour;
   const m = cfg.minute;
@@ -165,7 +203,7 @@ export function formatScheduleLabelKo(cfg: WeeklyCareScheduleConfig): string {
       ? '낮 12시'
       : h === 13 && m === 0
       ? '오후 1시(점심 13:00)'
-      : `${h < 12 ? '오전' : '오후'} ${h % 12 === 0 ? 12 : h % 12}시${m > 0 ? ` ${m}분` : ''}`;
+      : formatSimpleTimeKo(h, m);
   return `매주 ${dayLabel} ${timeStr} · 「${cfg.memeTitleKo}」`;
 }
 
