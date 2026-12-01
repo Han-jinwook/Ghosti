@@ -115,11 +115,20 @@ export type MonsterCardKind =
   | 'STUDIO_SUPPORT_PROXY'
   | 'WEEKLY_CARE_BRIEFING'
   | 'BOOT_CARE_PREVIEW_GATE'
+  | 'SECURITY_SLEEP_RESULT_CARD'
   | 'DEFENDER_GUARD_CARD'
   | 'STARTUP_MANAGER_CARD'
   | 'INSTALLED_APPS_CARD'
   | 'AGENT_CARE_BATCH_CARD'
   | 'MOBILE_KAKAO_ONE_TAP_SHARE';
+
+export interface SecuritySleepResultPayload {
+  mode: 'slept_now' | 'already_sleeping' | 'clean_zero';
+  stoppedCount: number;
+  reclaimedMb: number;
+  sleepingModules: Array<{ name: string; role: string }>;
+  selfDefenseModules: Array<{ name: string; role: string }>;
+}
 
 export interface MonsterInfoDeskPayload {
   topicBadge: string;
@@ -439,6 +448,7 @@ export interface MonsterChatMessage {
   /** [전환율 보강 ④] 얼굴 인식키 가족 실명 등록 직후: 가족 사진 카톡방 1초 구경시켜 주기 바이럴 버튼 대상 실명 */
   passportViralFamilyName?: string;
   bootCarePreviewPayload?: MonsterBootCarePreviewPayload;
+  securitySleepPayload?: SecuritySleepResultPayload;
   defenderGuardPayload?: MonsterDefenderGuardPayload;
   startupManagerPayload?: MonsterStartupManagerPayload;
   installedAppsPayload?: MonsterInstalledAppsPayload;
@@ -2860,18 +2870,30 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
       speedUpSummary: '평소엔 잠재워 두고 은행·홈택스 접속 또는 [보안프로그램 즉시 깨우기] 시 1초 기상',
     });
 
+    const parseSecMod = (rawLabel: string): { name: string; role: string } => {
+      const m = String(rawLabel || '').trim().match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+      if (m) return { name: m[1].trim(), role: m[2].trim() };
+      return { name: String(rawLabel || '').trim(), role: '은행·관공서 웹 보안 모듈' };
+    };
+    const securitySleepPayload: SecuritySleepResultPayload = {
+      mode:
+        stoppedCount > 0
+          ? 'slept_now'
+          : sleepingLabels.length > 0
+          ? 'already_sleeping'
+          : 'clean_zero',
+      stoppedCount,
+      reclaimedMb,
+      sleepingModules: displaySleepList.map(parseSecMod),
+      selfDefenseModules: selfDefenseLabels.map(parseSecMod),
+    };
+
     const msgKo =
       stoppedCount > 0
-        ? ` **[은행·관공서 보안절전 완료]**\n` +
-          `지금 뒤에서 메모리를 차지하던 은행·관공서 보안프로그램 **${stoppedCount}종**(${displaySleepList.join(', ') || '웹 보안 모듈'})을 삭제하지 않고 조용히 재워두었습니다! (메모리 약 **${reclaimedMb}MB** 확보 완료)\n` +
-          `은행·홈택스 접속 시 자동으로 깨어나며, 아래 **[보안프로그램 즉시 깨우기]** 버튼으로 언제든 즉시 깨우실 수 있어요!${sleepListBlock}${selfDefenseBlock}`
+        ? `은행·관공서 보안프로그램 **${stoppedCount}종**을 조용히 재워두었어요! (메모리 약 **${reclaimedMb}MB** 확보)\n은행 업무 보실 때만 필요 시 깨워 쓰시면 됩니다.`
         : sleepingLabels.length > 0
-        ? ` **[은행·관공서 보안절전 상태 유지 확인]**\n` +
-          `현재 추가로 실행 중인 절전 대상 보안프로그램은 **0종**이며, 기존 **${sleepingLabels.length}종**(${sleepingLabels.join(', ')})이 변함없이 조용히 절전 수면 중입니다!\n` +
-          `은행 업무가 필요하시면 아래 **[보안프로그램 즉시 깨우기]** 버튼을 눌러 깨워보세요!${sleepListBlock}${selfDefenseBlock}`
-        : ` **[은행·관공서 보안절전 설정 완료]**\n` +
-          `지금은 켜져 있는 절전 대상 은행·관공서 보안프로그램이 **0종**으로 아주 깨끗합니다!${selfDefenseBlock}\n` +
-          `앞으로 은행이나 홈택스 사이트에 들어가실 때만 자동으로 깨우고, 업무가 끝난 뒤에는 다시 조용히 재워드릴게요!`;
+        ? `은행·관공서 보안프로그램 **${sleepingLabels.length}종**이 조용히 절전 중이에요!\n은행 업무 보실 때만 필요 시 깨워 쓰시면 됩니다.`
+        : `현재 실행 중인 절전 대상 은행·관공서 보안프로그램이 **0종**으로 깔끔해요!\n앞으로 은행 사이트 이용 후 자동으로 재워드릴게요.`;
 
     speak(
       stoppedCount > 0
@@ -2881,10 +2903,12 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
         : '은행 보안프로그램 자동 관리 설정을 마쳤습니다.'
     );
     return reply(sourceTab, msgKo, {
+      cardKind: 'SECURITY_SLEEP_RESULT_CARD',
+      securitySleepPayload,
       healthRecordIssued: issuedRec,
-      followUpSuggestions: [        '보안프로그램 즉시 깨우기',
+      followUpSuggestions: [
+        '보안프로그램 즉시 깨우기',
         '안 쓰는 보안앱 완전 삭제',
-        '은행 보안프로그램 상태 확인해줘',
         '은행 보안프로그램 원래대로 복구해줘',
       ],
     });

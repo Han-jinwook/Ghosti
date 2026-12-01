@@ -1067,8 +1067,8 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
         </div>
       )}
 
-      {/* 8) 작업 완료 기록 요약 카드 */}
-      {message.healthRecordIssued && (
+      {/* 8) 작업 완료 기록 요약 카드 (구조화 도표 카드가 있는 경우 중복 생략) */}
+      {message.healthRecordIssued && message.cardKind !== 'SECURITY_SLEEP_RESULT_CARD' && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs font-bold text-slate-900">
@@ -1719,6 +1719,97 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           )}
         </div>
       )}
+
+      {/* 11-B3b) 은행·관공서 보안앱 절전 현황 도표 카드 (반복 없는 심플 1회 정리) */}
+      {message.cardKind === 'SECURITY_SLEEP_RESULT_CARD' && message.securitySleepPayload && (() => {
+        const sp = message.securitySleepPayload;
+        return (
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-slate-900 text-[13.5px]">
+                  은행·관공서 보안앱 절전 현황
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+                  절전 중 {sp.sleepingModules.length}종
+                </span>
+                {sp.reclaimedMb > 0 && sp.stoppedCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
+                    메모리 약 {sp.reclaimedMb}MB 확보
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent('ghosti_toss_to_monster_chat', {
+                      detail: { query: '절전해 둔 보안프로그램 다시 깨워줘' },
+                    })
+                  )
+                }
+                className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-teal-300 text-teal-800 text-[11.5px] font-semibold transition cursor-pointer shrink-0"
+              >
+                보안앱 다시 깨우기
+              </button>
+            </div>
+
+            {sp.sleepingModules.length > 0 || sp.selfDefenseModules.length > 0 ? (
+              <div className="divide-y divide-slate-100">
+                {sp.sleepingModules.map((mod, idx) => (
+                  <div
+                    key={`sleep-${idx}`}
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
+                  >
+                    <div className="min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-2">
+                      <span className="font-semibold text-slate-900 text-[12.5px] truncate">
+                        {mod.name}
+                      </span>
+                      <span className="text-[11.5px] text-slate-500 truncate">{mod.role}</span>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-semibold shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+                      절전 중
+                    </span>
+                  </div>
+                ))}
+                {sp.selfDefenseModules.map((mod, idx) => (
+                  <div
+                    key={`selfdef-${idx}`}
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 bg-amber-50/35"
+                  >
+                    <div className="min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-2">
+                      <span className="font-semibold text-slate-900 text-[12.5px] truncate">
+                        {mod.name}
+                      </span>
+                      <span className="text-[11.5px] text-amber-800/90 truncate">
+                        커널 자가보호 상주 · 미사용 시 정식 제거 권장
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.dispatchEvent(
+                          new CustomEvent('ghosti_toss_to_monster_chat', {
+                            detail: { query: `${mod.name} 삭제해줘` },
+                          })
+                        )
+                      }
+                      className="px-2.5 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-[11px] font-semibold cursor-pointer shrink-0"
+                    >
+                      완전 삭제
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="px-4 py-4 text-[12.5px] text-slate-600">
+                현재 실행 중인 절전 대상 은행·관공서 보안프로그램이 없습니다.
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 11-B4) Windows 기본 백신 점검 카드 */}
       {message.cardKind === 'DEFENDER_GUARD_CARD' && message.defenderGuardPayload && (
