@@ -908,7 +908,7 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
       {/* 공유 라운지 본문 상단 서브탭 (2귀신 UI와 동일한 본문 바탕색 #D8E1EC 일체화) */}
       {activeLoungeType !== 'personal' && (
         <div className="w-full bg-[#D8E1EC]">
-          <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pt-5 pb-1 flex flex-col gap-2">
+          <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pt-3.5 pb-0 flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 {isSharedPhotoLoungeHeader && !hasAnySharedRoomActivity ? (() => {

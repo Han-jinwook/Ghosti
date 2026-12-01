@@ -290,7 +290,11 @@ export const GhostSearchPane: React.FC<{
         ) : (
           <GhostSecretaryFirstGuard>
             <div className="flex-1 w-full min-h-full bg-[#D8E1EC]">
-              <main className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-8 pb-20 flex flex-col gap-5">
+              <main
+                className={`w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pb-20 flex flex-col gap-5 ${
+                  activeLoungeType !== 'personal' ? 'pt-3 sm:pt-3.5' : 'pt-6 sm:pt-8'
+                }`}
+              >
                 {activeLoungeType === 'work' ? (
                   <LoungeFeedContextBanner />
                 ) : (
