@@ -299,7 +299,7 @@ import plugin_ghosti_superpowers  # noqa: E402
 from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 
-CORE_VERSION = "2.15.79"
+CORE_VERSION = "2.15.89"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -2697,6 +2697,62 @@ def _is_internal_dev_or_qa_machine() -> bool:
     return False
 
 
+def start_periodic_ram_watchdog() -> None:
+    """[상시 60초 주기 메모리(RAM) 워치독 — 3호기 4.93GB 과점유 원천 방지]
+    - WorkingSet / PrivateUsage가 600MB를 넘으면 즉시 대용량 인메모리 캐시(응답·스캔·OCR)를
+      안전 해제하고 전 세대 gc.collect() + SetProcessWorkingSetSize(-1, -1)을 실행합니다.
+    - 300MB 이상이면서 최근 3분간 API 비활성(유휴) 상태이면 경량 트림을 수행합니다."""
+    if sys.platform != "win32":
+        return
+
+    def _ram_watchdog_loop() -> None:
+        import ctypes as _ct_ram
+        import gc as _gc_ram
+
+        class _PMC_W(_ct_ram.Structure):
+            _fields_ = [
+                ("cb", _ct_ram.c_ulong),
+                ("PageFaultCount", _ct_ram.c_ulong),
+                ("PeakWorkingSetSize", _ct_ram.c_size_t),
+                ("WorkingSetSize", _ct_ram.c_size_t),
+                ("QuotaPeakPagedPoolUsage", _ct_ram.c_size_t),
+                ("QuotaPagedPoolUsage", _ct_ram.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", _ct_ram.c_size_t),
+                ("QuotaNonPagedPoolUsage", _ct_ram.c_size_t),
+                ("PagefileUsage", _ct_ram.c_size_t),
+                ("PeakPagefileUsage", _ct_ram.c_size_t),
+            ]
+
+        HARD_CAP_BYTES = 600 * 1024 * 1024
+        SOFT_IDLE_CAP_BYTES = 300 * 1024 * 1024
+        time.sleep(60.0)
+        while True:
+            try:
+                if not _SELF_UPDATE_IN_PROGRESS:
+                    pmc = _PMC_W()
+                    pmc.cb = _ct_ram.sizeof(_PMC_W)
+                    h_proc = _ct_ram.windll.kernel32.GetCurrentProcess()
+                    if _ct_ram.windll.psapi.GetProcessMemoryInfo(h_proc, _ct_ram.byref(pmc), pmc.cb):
+                        ws_bytes = int(pmc.WorkingSetSize)
+                        pf_bytes = int(pmc.PagefileUsage)
+                        peak_now = max(ws_bytes, pf_bytes)
+                        if peak_now >= HARD_CAP_BYTES:
+                            trim_fn = getattr(plugin_ghosti_os, "trim_in_memory_caches_for_ram_guard", None)
+                            res = trim_fn(aggressive=True) if callable(trim_fn) else {"gcFreed": _gc_ram.collect()}
+                            _self_update_diag_log(
+                                f"RAM_WATCHDOG_HARD_TRIM ws_mb={ws_bytes / 1048576:.1f} pf_mb={pf_bytes / 1048576:.1f} cleared={res.get('cleared', [])}"
+                            )
+                        elif ws_bytes >= SOFT_IDLE_CAP_BYTES and not _is_zcore_busy_with_user_activity(180.0):
+                            trim_fn = getattr(plugin_ghosti_os, "trim_in_memory_caches_for_ram_guard", None)
+                            if callable(trim_fn):
+                                trim_fn(aggressive=False)
+            except Exception:
+                pass
+            time.sleep(60.0)
+
+    threading.Thread(target=_ram_watchdog_loop, name="zcore-ram-watchdog", daemon=True).start()
+
+
 def start_periodic_remote_version_watcher() -> None:
     """설치된 상주 Z-코어(.exe)가 원격 최신 버전을 주기 감지합니다.
     - 사내 테스터 PC (1~4호컴): 5분(300초) 주기 사전 다운로드·--selftest 검증까지만(stageOnly=True), 절대 자동 재기동 금지.
@@ -3611,6 +3667,10 @@ def main() -> None:
             pass
         try:
             plugin_ghosti_os.start_local_media_list_prewarmer()
+        except Exception:
+            pass
+        try:
+            start_periodic_ram_watchdog()
         except Exception:
             pass
         try:

@@ -955,7 +955,7 @@ def _virtual_dir_listing_worker() -> None:
                 max((x[2].st_mtime for x in prev[1]), default=0.0) != max((x[2].st_mtime for x in listing), default=0.0)
             ):
                 changed = changed or bool(listing) or prev is not None
-            if len(_VIRT_DIR_LISTING_CACHE) > 20000:
+            if len(_VIRT_DIR_LISTING_CACHE) > 4000:
                 _VIRT_DIR_LISTING_CACHE.clear()
             _VIRT_DIR_LISTING_CACHE[d_key] = (time.monotonic(), listing)
             processed += 1
@@ -2226,7 +2226,7 @@ def _list_local_photos_unlocked(
             return cached_resp
 
     scan_dirs = _iter_scan_dirs(_get_user_scan_roots(req_dir), max_depth=3)
-    if len(_LOCAL_DIR_PHOTO_SCAN_CACHE) > 12000:
+    if len(_LOCAL_DIR_PHOTO_SCAN_CACHE) > 3000:
         _LOCAL_DIR_PHOTO_SCAN_CACHE.clear()
 
     raw_photo_candidates: List[tuple[Path, str, str, os.stat_result, Path, str]] = []
@@ -4179,7 +4179,7 @@ def _list_local_docs_unlocked() -> Dict[str, Any]:
         ".tgz": ("TGZ", "📦 압축파일(TGZ) · 1초 스마트 압축 풀기"),
     }
 
-    if len(_DOCS_ENTRY_MEM_CACHE) > 20000:
+    if len(_DOCS_ENTRY_MEM_CACHE) > 3000:
         _DOCS_ENTRY_MEM_CACHE.clear()
     if len(_DOCS_FULL_TEXT_MEM_MAP) > 20000:
         _DOCS_FULL_TEXT_MEM_MAP.clear()
@@ -7462,6 +7462,104 @@ def detect_scan_performance_tier(force: bool = False) -> Dict[str, Any]:
     return dict(data)
 
 
+def trim_in_memory_caches_for_ram_guard(aggressive: bool = False) -> Dict[str, Any]:
+    """[3호기 RAM 5.67GB 과점유 근본 방지 — 대용량 인메모리 캐시 상한 트림 & 전 세대 GC]
+    - 상주 프로세스 RSS가 500~600MB를 넘거나 장시간 유휴 상태일 때 응답·스캔·OCR 인메모리 캐시를
+      디스크 플러시 후 안전하게 해제하여 메모리 팽창을 원천 차단합니다."""
+    global _DOC_TEXT_MEM_CACHE, _PHOTO_OCR_MEM_CACHE, _VIDEO_OCR_MEM_CACHE
+    import gc
+
+    cleared: list[str] = []
+    try:
+        with _PHOTOS_LIST_BUILD_LOCK:
+            if _PHOTOS_RESP_MEM_CACHE.get("resp") is not None:
+                _PHOTOS_RESP_MEM_CACHE["sig"] = ""
+                _PHOTOS_RESP_MEM_CACHE["quarantine_len"] = -1
+                _PHOTOS_RESP_MEM_CACHE["resp"] = None
+                cleared.append("photos_resp")
+    except Exception:
+        pass
+    try:
+        with _DOCS_LIST_BUILD_LOCK:
+            if _DOCS_RESP_MEM_CACHE.get("resp") is not None:
+                _DOCS_RESP_MEM_CACHE["sig"] = ""
+                _DOCS_RESP_MEM_CACHE["resp"] = None
+                cleared.append("docs_resp")
+    except Exception:
+        pass
+    try:
+        with _VIDEOS_LIST_BUILD_LOCK:
+            if _VIDEOS_RESP_MEM_CACHE.get("resp") is not None:
+                _VIDEOS_RESP_MEM_CACHE["sig"] = ""
+                _VIDEOS_RESP_MEM_CACHE["resp"] = None
+                cleared.append("videos_resp")
+    except Exception:
+        pass
+    try:
+        if _LOCAL_DIR_PHOTO_SCAN_CACHE:
+            _LOCAL_DIR_PHOTO_SCAN_CACHE.clear()
+            cleared.append("local_photo_scan")
+        if _LOCAL_DIR_DOC_SCAN_CACHE:
+            _LOCAL_DIR_DOC_SCAN_CACHE.clear()
+            cleared.append("local_doc_scan")
+        if _DOCS_ENTRY_MEM_CACHE:
+            _DOCS_ENTRY_MEM_CACHE.clear()
+            cleared.append("docs_entry")
+        if _VIRT_DIR_LISTING_CACHE:
+            _VIRT_DIR_LISTING_CACHE.clear()
+            cleared.append("virt_dir_listing")
+        if _PREWARMED_PHOTO_THUMB_SIGS:
+            _PREWARMED_PHOTO_THUMB_SIGS.clear()
+            cleared.append("prewarmed_thumbs")
+        with _SCAN_DIRS_CACHE_LOCK:
+            if _SCAN_DIRS_MEM_CACHE:
+                _SCAN_DIRS_MEM_CACHE.clear()
+                cleared.append("scan_dirs")
+    except Exception:
+        pass
+
+    if aggressive:
+        try:
+            if _DOC_TEXT_CACHE_DIRTY:
+                _flush_doc_text_cache_to_disk()
+        except Exception:
+            pass
+        try:
+            if _DOC_TEXT_MEM_CACHE is not None:
+                _DOC_TEXT_MEM_CACHE = None
+                cleared.append("doc_text_mem")
+        except Exception:
+            pass
+        try:
+            if _PHOTO_OCR_MEM_CACHE is not None:
+                _PHOTO_OCR_MEM_CACHE = None
+                cleared.append("photo_ocr_mem")
+        except Exception:
+            pass
+        try:
+            if _VIDEO_OCR_MEM_CACHE is not None:
+                _VIDEO_OCR_MEM_CACHE = None
+                cleared.append("video_ocr_mem")
+        except Exception:
+            pass
+
+    gc_freed = gc.collect()
+    ws_trimmed = False
+    if os.name == "nt":
+        try:
+            h_proc = ctypes.windll.kernel32.GetCurrentProcess()
+            ws_trimmed = bool(
+                ctypes.windll.kernel32.SetProcessWorkingSetSize(
+                    h_proc,
+                    ctypes.c_size_t(-1),
+                    ctypes.c_size_t(-1),
+                )
+            )
+        except Exception:
+            pass
+    return {"cleared": cleared, "gcFreed": gc_freed, "workingSetTrimmed": ws_trimmed}
+
+
 _LAST_HW_GC_TS: float = 0.0
 
 
@@ -7518,12 +7616,9 @@ def apply_hardware_protection_guard(mode: str = "silent", batch_count: int = 0) 
                 h_proc = ctypes.windll.kernel32.GetCurrentProcess()
                 psapi_ok = bool(ctypes.windll.psapi.GetProcessMemoryInfo(h_proc, ctypes.byref(pmc), pmc.cb))
                 if psapi_ok and int(pmc.WorkingSetSize) > MAX_RAM_BYTES_500MB:
-                    ctypes.windll.kernel32.SetProcessWorkingSetSize(
-                        h_proc,
-                        ctypes.c_size_t(-1),
-                        ctypes.c_size_t(-1),
-                    )
-                    working_set_trimmed = True
+                    trim_res = trim_in_memory_caches_for_ram_guard(aggressive=True)
+                    gc_collected += int(trim_res.get("gcFreed") or 0)
+                    working_set_trimmed = bool(trim_res.get("workingSetTrimmed"))
             except Exception:
                 pass
 
