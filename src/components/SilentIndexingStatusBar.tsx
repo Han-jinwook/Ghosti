@@ -18,6 +18,7 @@ import {
 } from '../services/passportRegistrationFlow';
 import { jumpToGhostSecretary } from './GhostSecretaryFirstGuard';
 import { zCoreBridge } from '../services/zCoreBridge';
+import { executeRealOsAction } from '../services/setupMonsterEngine';
 
 interface SilentIndexingStatusBarProps {
   variant?: 'search-bar' | 'lounge-top';
@@ -66,6 +67,33 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
       unsubZCore();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isZCoreConnected || variant !== 'search-bar') return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = (await executeRealOsAction('defender_status')) as {
+          ok?: boolean;
+          removableDrives?: Array<{ drive?: string; label?: string }>;
+        } | null;
+        if (cancelled || !res?.ok) return;
+        const usbList = Array.isArray(res.removableDrives)
+          ? res.removableDrives
+              .map((u) => String(u?.drive || '').trim().toUpperCase().replace(/[\\/]+$/, ''))
+              .filter((d) => /^[A-Z]:$/.test(d))
+          : [];
+        if (usbList.length > 0) {
+          silentIndexingBrake.setExcludedUsbDrives(usbList);
+        }
+      } catch {
+        // Z-코어 조회 실패 시 무시
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isZCoreConnected, variant]);
 
   const isTurbo = snap.speedMode === 'turbo';
   const guard = snap.hardwareGuard;
@@ -199,10 +227,48 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
             </div>
 
             <div className="flex items-center gap-1.5 min-h-[17px] text-[11px] text-slate-600 flex-nowrap overflow-hidden whitespace-nowrap">
-              <span className="font-semibold text-slate-700 shrink-0">
-                {snap.targetDrives.length > 0
-                  ? `대상 ${snap.targetDrives.join(' · ')} (USB 제외)`
-                  : '대상 내 기기 사진첩'}
+              <span className="font-semibold text-slate-700 shrink-0 inline-flex items-center gap-1">
+                {(() => {
+                  const excludedSet = new Set(snap.excludedUsbDrives);
+                  const visibleEntries = (
+                    snap.driveProgress.length > 0
+                      ? snap.driveProgress
+                      : snap.targetDrives.map((drive) => ({
+                          drive,
+                          total: 0,
+                          done: 0,
+                          completed: false,
+                        }))
+                  ).filter((entry) => !excludedSet.has(entry.drive));
+                  const usbLabel =
+                    snap.excludedUsbDrives.length > 0
+                      ? `USB 제외(${snap.excludedUsbDrives.join(', ')})`
+                      : 'USB 제외';
+                  if (visibleEntries.length === 0) {
+                    return `대상 기기 (${usbLabel})`;
+                  }
+                  return (
+                    <>
+                      <span>대상 드라이브</span>
+                      {visibleEntries.map((entry, idx) => (
+                        <React.Fragment key={entry.drive}>
+                          {idx > 0 && <span className="text-slate-300">·</span>}
+                          <span
+                            className={
+                              entry.completed
+                                ? 'text-emerald-700 font-bold'
+                                : 'text-slate-700 font-semibold'
+                            }
+                          >
+                            {entry.drive}
+                            {entry.completed ? ' ✓' : ''}
+                          </span>
+                        </React.Fragment>
+                      ))}
+                      <span className="text-slate-400 font-medium">· {usbLabel}</span>
+                    </>
+                  );
+                })()}
               </span>
               {snap.currentMediaKind && (
                 <>

@@ -3505,18 +3505,39 @@ export async function startSilentRealMediaVisionIndexing(params: {
       return `${drive}\\${dirParts[0]}`;
     };
 
-    const driveSet = new Set<string>();
+    const driveTotalMap = new Map<string, number>();
+    const driveRemainingMap = new Map<string, number>();
     for (const p of params.photos) {
       if (p.quarantined || p.cloudOnly) continue;
       const d = extractDriveLabel(p.fullPath);
-      if (d) driveSet.add(d);
+      if (d) driveTotalMap.set(d, (driveTotalMap.get(d) || 0) + 1);
     }
     for (const v of params.videos) {
       if (v.isAllBlack) continue;
       const d = extractDriveLabel(v.fullPath);
-      if (d) driveSet.add(d);
+      if (d) driveTotalMap.set(d, (driveTotalMap.get(d) || 0) + 1);
     }
-    const targetDrives = Array.from(driveSet).sort();
+    for (const p of unindexedCandidates) {
+      const d = extractDriveLabel(p.fullPath);
+      if (d) driveRemainingMap.set(d, (driveRemainingMap.get(d) || 0) + 1);
+    }
+    for (const v of allUnindexedLocalVids) {
+      const d = extractDriveLabel(v.fullPath);
+      if (d) driveRemainingMap.set(d, (driveRemainingMap.get(d) || 0) + 1);
+    }
+    const targetDrives = Array.from(driveTotalMap.keys()).sort();
+    const buildDriveProgress = () =>
+      targetDrives.map((drive) => {
+        const total = driveTotalMap.get(drive) || 0;
+        const remaining = Math.max(0, driveRemainingMap.get(drive) || 0);
+        const done = Math.max(0, total - remaining);
+        return {
+          drive,
+          total,
+          done,
+          completed: total > 0 && remaining === 0,
+        };
+      });
 
     let cumulativeUnits = trulyDoneAtStart;
     let highestReportedDone = Math.min(totalTrackCount - 1, Math.floor(cumulativeUnits));
@@ -3531,9 +3552,14 @@ export async function startSilentRealMediaVisionIndexing(params: {
     const emitMonotonicProgress = (meta?: {
       currentMediaKind?: 'photo' | 'video' | null;
       currentTopFolder?: string;
+      completedDrive?: string | null;
     }) => {
       if (meta?.currentMediaKind !== undefined) lastMediaKind = meta.currentMediaKind;
       if (meta?.currentTopFolder !== undefined) lastTopFolder = meta.currentTopFolder;
+      if (meta?.completedDrive) {
+        const prevRem = driveRemainingMap.get(meta.completedDrive) || 0;
+        if (prevRem > 0) driveRemainingMap.set(meta.completedDrive, prevRem - 1);
+      }
       const nextDone = Math.max(
         highestReportedDone,
         Math.min(totalTrackCount - 1, Math.floor(cumulativeUnits))
@@ -3545,6 +3571,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
           processedCount: nextDone,
           totalCount: totalTrackCount,
           targetDrives,
+          driveProgress: buildDriveProgress(),
           currentMediaKind: lastMediaKind,
           currentTopFolder: lastTopFolder,
         });
@@ -3598,7 +3625,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
         10000
       );
       cumulativeUnits += 1;
-      emitMonotonicProgress();
+      emitMonotonicProgress({ completedDrive: extractDriveLabel(vidItem.fullPath) });
       await new Promise((r) => setTimeout(r, isMobileEnv ? 260 : 25));
     }
 
@@ -3758,7 +3785,9 @@ export async function startSilentRealMediaVisionIndexing(params: {
       }
 
       cumulativeUnits += queuedForPass2Ocr ? 0.5 : 1;
-      emitMonotonicProgress();
+      emitMonotonicProgress({
+        completedDrive: queuedForPass2Ocr ? null : extractDriveLabel(item.fullPath),
+      });
     }
 
     // 3) Pass 2 (미추출 서류·영수증·스크린샷 PP-OCRv5 1회 추출 후 IndexedDB 영구 캐싱):
@@ -3821,7 +3850,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
         hydratedPhotoMetaMap.set(ocrJob.pKey, ocrDoneMeta);
         await persistMediaCacheEntry(ocrJob.pKey, ocrJob.vec, undefined, ocrDoneMeta);
         cumulativeUnits += 0.5;
-        emitMonotonicProgress();
+        emitMonotonicProgress({ completedDrive: extractDriveLabel(ocrJob.item.fullPath) });
         await new Promise((r) => setTimeout(r, isMobileEnv ? 90 : 50));
       }
 

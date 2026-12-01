@@ -8,6 +8,7 @@ import {
 } from '../store/slices/storeSharedRefs';
 import { requestConnectMyComputer, zCoreBridge } from '../services/zCoreBridge';
 import { SilentIndexingStatusBar } from './SilentIndexingStatusBar';
+import { isLocalVideoAlreadyVisionIndexed } from '../services/ai/aiVideoEngine';
 import { VoiceActorControlPill } from './VoiceActorControlPill';
 import { isMobileVoiceEnvironment, unlockMobileAudioOnUserGesture } from '../services/setupMonsterTts';
 import {
@@ -99,14 +100,56 @@ export const VoiceHeroStage: React.FC = () => {
     sharedRoomHostPhotos,
   ]);
 
+  const isUninitializedSharedPreview =
+    sharedMode &&
+    !activeSharedRoomId &&
+    activePhotos.length === 0 &&
+    !hasExecutedUserSearch;
+
+  const localAnalyzedPhotoCount = useMemo(() => {
+    if (!isUninitializedSharedPreview) return 0;
+    return filterVisibleGalleryPhotos(
+      photos.filter(
+        (p) =>
+          !p.quarantined &&
+          !p.cloudOnly &&
+          (Boolean(p.fullPath) ||
+            String(p.id || '').startsWith('local_') ||
+            String(p.id || '').startsWith('mobile_')) &&
+          Array.isArray(p.vec) &&
+          p.vec.length > 0
+      )
+    ).length;
+  }, [isUninitializedSharedPreview, photos]);
+
+  const localAnalyzedVideoCount = useMemo(() => {
+    if (!isUninitializedSharedPreview) return 0;
+    return videoSceneItems.filter(
+      (v) =>
+        !v.isAllBlack &&
+        (Boolean(v.fullPath) ||
+          String(v.id || '').startsWith('local_vid_') ||
+          String(v.id || '').startsWith('mobile_vid_')) &&
+        (isLocalVideoAlreadyVisionIndexed(v, 1) || Boolean(v.thumbUrl))
+    ).length;
+  }, [isUninitializedSharedPreview, videoSceneItems]);
+
   const gallerySceneCount = useMemo(
     () =>
-      filterPhotosByClubFeedTrack(
-        filterVisibleGalleryPhotos(activePhotos),
-        activeLoungeType,
-        clubFeedTrack
-      ).length,
-    [activePhotos, activeLoungeType, clubFeedTrack]
+      isUninitializedSharedPreview
+        ? localAnalyzedPhotoCount
+        : filterPhotosByClubFeedTrack(
+            filterVisibleGalleryPhotos(activePhotos),
+            activeLoungeType,
+            clubFeedTrack
+          ).length,
+    [
+      isUninitializedSharedPreview,
+      localAnalyzedPhotoCount,
+      activePhotos,
+      activeLoungeType,
+      clubFeedTrack,
+    ]
   );
   const vaultPhotoCount = useMemo(
     () => (sharedMode ? 0 : activePhotos.filter((p) => p.isVaultDocument).length),
@@ -384,7 +427,11 @@ export const VoiceHeroStage: React.FC = () => {
                   searchSpace === 'video' ? 'text-slate-300' : 'text-slate-400'
                 }`}
               >
-                {hasExecutedUserSearch ? matchedVideoScenes.length : scopedVideoSceneItems.length}
+                {hasExecutedUserSearch
+                  ? matchedVideoScenes.length
+                  : isUninitializedSharedPreview
+                  ? localAnalyzedVideoCount
+                  : scopedVideoSceneItems.length}
               </span>
             </button>
 

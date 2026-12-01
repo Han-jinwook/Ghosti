@@ -34,6 +34,13 @@ import type { ScanPerformanceTier } from './scanPerformanceTier';
 export type IndexingSpeedMode = 'silent' | 'turbo';
 export type UserActivityState = 'active' | 'idle';
 
+export interface DriveProgressEntry {
+  drive: string;
+  total: number;
+  done: number;
+  completed: boolean;
+}
+
 export interface HardwareProtectionStatus {
   /** 1) OS/워커 스레드 우선순위 최하위 고정 여부 */
   threadPriorityBelowNormal: boolean;
@@ -88,6 +95,10 @@ export interface SilentIndexingBrakeSnapshot {
   isIndexingActive: boolean;
   /** 분석 대상 로컬 드라이브 목록 (예: ['C:', 'D:'], USB 외장 제외) */
   targetDrives: string[];
+  /** 드라이브별 분석 진행 현황 (완료 여부 표시용) */
+  driveProgress: DriveProgressEntry[];
+  /** 정책상 제외된 USB/외장 드라이브 목록 (예: ['F:', 'G:']) */
+  excludedUsbDrives: string[];
   /** 현재 분석 중인 미디어 유형 */
   currentMediaKind: 'photo' | 'video' | 'doc' | null;
   /** 현재 분석 중인 1차 폴더 경로 (파일명 제외, 예: D:\여행사진) */
@@ -132,6 +143,8 @@ class SilentIndexingBrakeManager {
     archiveProgressPercent: 100,
     isIndexingActive: false,
     targetDrives: [],
+    driveProgress: [],
+    excludedUsbDrives: [],
     currentMediaKind: null,
     currentTopFolder: '',
     allMetadataInstantReady: true,
@@ -397,11 +410,28 @@ class SilentIndexingBrakeManager {
    * 실제 사진·영상·문서 비전/OCR 인덱싱 파이프라인의 진행률을 동기화합니다.
    * - isIndexingActive === false (100% 완료) 시 귀신검색창 상단 진행 바는 완전히 숨겨집니다(0px).
    */
+  public setExcludedUsbDrives(drives: string[]): void {
+    const normalized = Array.from(
+      new Set(
+        (drives || [])
+          .map((d) => String(d || '').trim().toUpperCase().replace(/[\\/]+$/, ''))
+          .filter((d) => /^[A-Z]:$/.test(d))
+      )
+    ).sort();
+    const prev = this.state.excludedUsbDrives;
+    if (prev.length === normalized.length && prev.every((v, i) => v === normalized[i])) {
+      return;
+    }
+    this.state.excludedUsbDrives = normalized;
+    this.emit();
+  }
+
   public reportRealIndexingProgress(opts: {
     active: boolean;
     processedCount: number;
     totalCount: number;
     targetDrives?: string[];
+    driveProgress?: DriveProgressEntry[];
     currentMediaKind?: 'photo' | 'video' | 'doc' | null;
     currentTopFolder?: string;
   }): void {
@@ -418,6 +448,9 @@ class SilentIndexingBrakeManager {
     this.state.archiveProgressPercent = pct;
     if (Array.isArray(opts.targetDrives)) {
       this.state.targetDrives = opts.targetDrives;
+    }
+    if (Array.isArray(opts.driveProgress)) {
+      this.state.driveProgress = opts.driveProgress;
     }
     if (!this.state.isIndexingActive) {
       this.state.currentMediaKind = null;
