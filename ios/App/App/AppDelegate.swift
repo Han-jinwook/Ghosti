@@ -1,9 +1,6 @@
 import UIKit
 import UserNotifications
 import Capacitor
-#if canImport(AppIntents)
-import AppIntents
-#endif
 
 /// Capacitor 공식 NotificationRouter.localNotificationHandler와 직접 결합하여
 /// 앱이 전면(Foreground)이나 백그라운드 어느 상태에 있든 GHOSTI_PC_CLIP 로컬 알림 배너·사운드·[📋 복사] 액션을 100% 보장
@@ -324,132 +321,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
-#if canImport(AppIntents)
-/// [Ghosti 3귀신] Apple 공식 AppIntent (단축어 · 제어센터 · 뒷면 2번 탭 · 동작 버튼 무화면 직결)
-/// - openAppWhenRun = false: 제어센터/단축어 실행 시 귀신같이 본체 앱이 절대 켜지지 않으며(0%),
-///   앱 기동으로 인한 iOS [붙여넣기 허용] 권한 팝업도 원천 차단합니다.
-/// - 단축어 앱에서 「PC에서 가져오기 ➔ 클립보드에 복사」 또는 「클립보드 가져오기 ➔ PC로 보내기」로 연결하면
-///   OS 단축어 엔진이 클립보드를 직접 처리하며, 단독 실행 시에도 상단 1탭 복사 배너(PC에서 가져오기)를 즉시 띄워줍니다.
-@available(iOS 16.0, *)
-struct PullPcClipboardIntent: AppIntent {
-    static var title: LocalizedStringResource = "PC에서 가져오기"
-    static var description = IntentDescription("연결된 내 PC에서 방금 복사(Ctrl+C)한 최신 글자를 앱 열림 없이 가져옵니다.")
-    static var openAppWhenRun: Bool = false
-
-    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let latestText: String? = await withCheckedContinuation { continuation in
-            GhostKeySharedClipboardStore.fetchLatestPcClipText { plain in
-                continuation.resume(returning: plain)
-            }
-        }
-        guard let clean = latestText?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty else {
-            return .result(
-                value: "",
-                dialog: IntentDialog("가져올 PC 복사 기록이 없습니다. PC에서 Ctrl+C 후 다시 시도해 주세요.")
-            )
-        }
-        await MainActor.run {
-            let beforeCount = UIPasteboard.general.changeCount
-            UIPasteboard.general.string = clean
-            UserDefaults.standard.set(clean, forKey: "ghosti_pending_push_copy_text")
-            // 주의: UIPasteboard.general.string 을 읽으면(== clean 비교 포함) iOS 16+가
-            // "'귀신같이'이(가) 다른 앱에서 붙여넣으려고 함" 권한 팝업을 띄우므로 changeCount 증가로만 판정!
-            let copiedDirectly = UIPasteboard.general.changeCount != beforeCount
-            if !copiedDirectly {
-                let pullPushId = "pull_intent_\(GhostKeySharedClipboardStore.sha256Hex(clean).prefix(16))_\(Int(Date().timeIntervalSince1970))"
-                AppDelegate.scheduleLocalPcClipNotification(
-                    pushId: pullPushId,
-                    plainText: clean,
-                    senderName: "내 PC"
-                )
-            }
-        }
-        let preview = clean.replacingOccurrences(of: "\n", with: " ")
-        let shortPreview = preview.count > 36 ? String(preview.prefix(36)) + "…" : preview
-        return .result(
-            value: clean,
-            dialog: IntentDialog("PC 글자 도착 (배너 탭 시 즉시 복사): \(shortPreview)")
-        )
-    }
-}
-
-@available(iOS 16.0, *)
-struct SendToPcClipboardIntent: AppIntent {
-    static var title: LocalizedStringResource = "PC로 보내기"
-    static var description = IntentDescription("아이폰 글자를 앱 열림 없이 연결된 내 PC(Ctrl+V)로 바로 보냅니다.")
-    static var openAppWhenRun: Bool = false
-
-    @Parameter(
-        title: "보낼 글자",
-        description: "단축어에서 [클립보드]를 연결해 두면 무화면 0초 직송되며, 단독 실행 시 보낼 글자를 바로 입력하거나 붙여넣어 전송합니다.",
-        requestValueDialog: IntentDialog("PC로 바로 보낼 글자를 붙여넣어 주세요.")
-    )
-    var inputText: String
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("PC로 보내기 (\(\.$inputText))")
-    }
-
-    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let clipText = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clipText.isEmpty else {
-            return .result(
-                value: "",
-                dialog: IntentDialog("보낼 글자가 비어 있습니다. 먼저 글자를 입력해 주세요.")
-            )
-        }
-        let nowIso = GhostKeySharedClipboardStore.formatIsoUtcNow()
-        let entry = GhostKeyClipEntry(
-            clipHash: GhostKeySharedClipboardStore.sha256Hex(clipText),
-            text: clipText,
-            senderName: "내 아이폰 (단축어 전송)",
-            createdAt: nowIso,
-            createdAtMs: Date().timeIntervalSince1970 * 1000.0
-        )
-        let ok: Bool = await withCheckedContinuation { continuation in
-            GhostKeySharedClipboardStore.pushEntryAsync(entry) { success in
-                continuation.resume(returning: success)
-            }
-        }
-        if ok {
-            let preview = clipText.replacingOccurrences(of: "\n", with: " ")
-            let shortPreview = preview.count > 36 ? String(preview.prefix(36)) + "…" : preview
-            return .result(
-                value: clipText,
-                dialog: IntentDialog("PC로 전송 완료: \(shortPreview)")
-            )
-        }
-        return .result(
-            value: "",
-            dialog: IntentDialog("전송에 실패했습니다. 귀신같이 앱 로그인 상태를 확인해 주세요.")
-        )
-    }
-}
-
-@available(iOS 16.0, *)
-struct GhostiAppShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: PullPcClipboardIntent(),
-            phrases: [
-                "\(.applicationName) PC에서 가져오기",
-                "\(.applicationName) PC 복사 가져오기",
-                "\(.applicationName) 피씨에서 가져오기",
-                "PC에서 가져오기 \(.applicationName)"
-            ],
-            shortTitle: "PC에서 가져오기",
-            systemImageName: "doc.on.clipboard"
-        )
-        AppShortcut(
-            intent: SendToPcClipboardIntent(),
-            phrases: [
-                "\(.applicationName) PC로 보내기",
-                "\(.applicationName) 피씨로 보내기",
-                "PC로 보내기 \(.applicationName)"
-            ],
-            shortTitle: "PC로 보내기",
-            systemImageName: "paperplane"
-        )
-    }
-}
-#endif
+// [iOS 제어센터 단축어(AppIntents) 홀딩 — 향후 재논의 필요]:
+// Apple iOS 16+ 백그라운드 클립보드 읽기/쓰기 차단 정책에 따라 제어센터 단축어(PC에서 가져오기 · PC로 보내기)는
+// 제어센터 목록에 노출되지 않도록 AppIntent/AppShortcutsProvider 등록을 제거했습니다.
+// (iOS 정식 동선: 폰➔PC [공유... ➔ 귀신같이] Share Extension / PC➔폰 [📱 폰으로 보내기] 알림 [📋 복사])
