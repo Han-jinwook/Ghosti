@@ -33,6 +33,7 @@
 | **통합 코어 게이트웨이** | `GET /__merlin/health`<br>`POST /__merlin/query` | 코어 버전, 자동실행 여부, 내장 플러그인 3종 상태 확인 및 단일 진입점 호출 (`plugin: "ghosti" \| "senstalk" \| "aggrofilter"`) |
 | **귀신같이(Z몬스터) & 썬드리머 스튜디오 (`plugin_ghosti_os`)** | `GET /__zcore/os-inspect`<br>`POST /__zcore/forensic-scan`<br>`POST /__zcore/os-overlay`<br>`GET /__zcore/restore-points`<br>`POST /__zcore/restore-rollback`<br>`POST /__zcore/folder-tree-summary` | 실물 Windows OS 진단, 3초 포렌식, TopMost 화살표 오버레이, 최근 한 달 **`[복원 기록]` 0.01초 3단계 무결성 사전 검진(`🟢 100% 복원 가능` / `🟡 부분 복원 가능` / `🔴 복원 불가`)** 및 1초 원복, Zero-LLM 폴더 트리 요약 |
 | **센스톡 (`plugin_senstalk`)** | `GET /api/senstalk/health`<br>`GET /api/senstalk/poll`<br>`POST /api/senstalk/sync`<br>`POST /api/senstalk/start`<br>`POST /api/senstalk/pause`<br>`POST /api/senstalk/skip`<br>`POST /api/senstalk/dispatch` | 6대 메신저 발송 대기열 동기화, 클립보드 자동 장전, `[Enter]` 연속 발송 및 `F8`/`F9` 제어 (구 `28888` 포트 완전 대체) |
+| **업무 공유 S: 드라이브 (`plugin_paid_work_sdrive`)** | `POST /__work/s-drive`<br>`GET /__work/files` (`?lite=1`)<br>`GET /__work/locks` (`?excludePeerId=`)<br>`POST /__work/peer-locks`<br>`POST /__work/check-open-conflict`<br>`POST /__work/delete-file`<br>`GET /__work/download` | 방장·팀원 `subst S:` 마운트, 경량 목록(`?lite=1`) 및 원문 직통 스트리밍, 브라우저 종료 시 팀원 백그라운드 무인 전수 미러링(`work_resolve_tunnel_by_key`), 탐색기(`0.6초`)·`Ctrl+0` 귀신검색창 전용 3버튼 충돌 토스트(`[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]`), Google Drive(`G:\`) 등 가상드라이브 파일의 로컬 스테이징 경유 윈도우 `[휴지통]` 안전 이동 |
 | **어그로필터 (`plugin_aggrofilter`)** | `GET /api/aggrofilter/health`<br>`POST /api/aggrofilter/extract` | 크롬 확장팩 없이 유저 로컬 IP로 유튜브 URL(`watch?v=`, `youtu.be/`, `shorts/`)의 자막 트랙(`TimedText`) 및 메타데이터 즉시 추출 |
 
 ---
@@ -47,4 +48,4 @@
 ## 📦 4. 로컬 AI 모델 가중치(Weights) 자체 스토리지 ‘마스터 사본’ 영구 보관 강령
 
 > **🚨 전사 인프라 절대 원칙:**  
-> **“현재 로컬 서버와 PC 코어에 사용 중인 젬마 2 및 비전/임베딩 모델 가중치 원본 파일들을 외부(HuggingFace 등)에서 매번 당겨오지 말고, 우리 자체 스토리지(백업 하드디스크 및 R2 CDN)에 ‘마스터 사본’으로 영구 보관해 두어라.”**
+> **“현재 로컬 서버와 PC 코어에 사용 중인 젬마 2 및 비전/임베딩 모델 가중치 원본 파일들을 외부(HuggingFace 등)에서 매번 당겨오지 말고, 우리 자체 스토리지(사내 오프라인 백업 하드디스크 및 GitHub Releases 무제한 무료 CDN 미러)에 ‘마스터 사본’으로 영구 보관해 두어라.”**

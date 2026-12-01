@@ -186,7 +186,7 @@
 
       - **[4단계 👑 4. 내 기기 통합 Pro (`[3귀신]`)]**: 내 PC + 스마트폰 기기 통합 검색, 양방향 1초 암호화 클립보드 연동.
 
-      - **[5단계 🏢 5. 업무 공유 S: (`[4귀신]`)]**: 대장 PC `S:` 드라이브 마운트, 팀원 문서 실시간 잠금(Lock), 권한별 업무 라운지.
+      - **[5단계 🏢 5. 업무 공유 S: (`[4귀신]`)]**: 방장 PC `S:` 드라이브 마운트·브라우저 무관 팀원 `S:` 전수 미러링, 탐색기·`Ctrl+0` 3버튼 동시열기 충돌 토스트, 권한별 업무 라운지.
 
    - 상세 가이드: [`docs/노션_무인QA_전사확장_가이드.md`](file:///d:/Ghosti/docs/노션_무인QA_전사확장_가이드.md)
 
@@ -331,7 +331,7 @@
        * 담당 영역: `📸 사진 공유` 무제한 0원 가족·동호회·동창회 공유방 + `👑 내 기기 통합 Pro` 기기 페어링·방 연결·과금 관문 (`[3귀신]` 노션 카드 전담 / 귀신Key 본질 기능인 연속복사·7일 클립보드·상용구는 `귀신Key`가 원소스·기획 주인이며 `3귀신`은 연결·환경설정으로 협업).
        * 전담 모듈: `src/domains/free_photo_share/*`, `src/domains/paid_device_sync/*`, `src/store/slices/freePhotoShareSlice.ts`, `src/store/slices/paidDeviceSyncSlice.ts`, `universal_z_core/os_agent/plugins/plugin_paid_sync_ghostwin.py`.
      - **4번 창: `🎯 [4귀신]` (`D:\Ghosti` · `--role 4`) — 5. 업무 공유 (`S:` 드라이브 · 팀방 연결 협업)**:
-       * 담당 영역: `🏢 업무 공유 (S:)` 24시간 대장 PC `S:` 드라이브 마운트·직통 터널·백업 PC 이중화·File Lock·B2B 과금 게이트 (`[4귀신]` 노션 카드 전담 / `F7~F12` 팀 상용구는 `귀신Key`가 원소스·기획 주인이며 `4귀신`은 팀방 연결·권한으로 협업).
+       * 담당 영역: `🏢 업무 공유 (S:)` 24시간 방장 PC `S:` 드라이브 마운트·직통 터널·팀원 브라우저 종료 시 무인 `S:` 전수 미러링·백업 PC 이중화·탐색기/`Ctrl+0` 단독 3버튼 충돌 토스트(`[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]`)·가상드라이브 윈도우 휴지통 경유 안전 이동·B2B 과금 게이트 (`[4귀신]` 노션 카드 전담 / `F7~F12` 팀 상용구는 `귀신Key`가 원소스·기획 주인이며 `4귀신`은 팀방 연결·권한으로 협업).
        * 전담 모듈: `src/domains/paid_work_share/*`, `src/store/slices/paidWorkShareSlice.ts`, `universal_z_core/os_agent/plugins/plugin_paid_work_sdrive.py`.
    - **🔑 Door 2 귀신Key 전담 (`D:\Ghosti\ghostkey\` 통합 완료 · 2026-11-24 멀린님 확정)**:
      - **5번 창: `🔑 [귀신Key]` (`D:\Ghosti` · `"귀신키"` / `"귀신Key"` 한마디 체크인)**:
