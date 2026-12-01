@@ -913,7 +913,7 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                       {activeLoungeType === 'family'
                         ? '가족방 만들기'
                         : activeLoungeType === 'club'
-                        ? '동호회방 만들기'
+                        ? '모임/동호회방 만들기'
                         : '동창회방 만들기'}
                     </span>
                     <span className="text-[14px] font-bold leading-none">+</span>

@@ -803,7 +803,7 @@ export const MobileAppView: React.FC = () => {
                             {activeLoungeType === 'family'
                               ? '가족방 만들기'
                               : activeLoungeType === 'club'
-                              ? '동호회방 만들기'
+                              ? '모임/동호회방 만들기'
                               : '동창회방 만들기'}
                           </span>
                           <span className="text-[13px] font-bold leading-none">+</span>
@@ -974,7 +974,7 @@ export const MobileAppView: React.FC = () => {
                           {activeLoungeType === 'family'
                             ? '가족방 만들기'
                             : activeLoungeType === 'club'
-                            ? '동호회방 만들기'
+                            ? '모임/동호회방 만들기'
                             : '동창회방 만들기'}
                         </span>
                         <span className="text-[12px] font-bold leading-none">+</span>
