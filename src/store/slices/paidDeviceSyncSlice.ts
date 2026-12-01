@@ -1074,19 +1074,24 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       return;
     }
 
-    const liveDeviceCount = hb.ok ? hb.devices.length : get().connectedDevices.length;
-    const isZCoreConnected = zCoreBridge.isConnected;
-    if (!isZCoreConnected && liveDeviceCount < 2 && !get().pcAgentPairedMobile) {
+    const livePeers = hb.ok ? hb.devices : get().connectedDevices;
+    const myDevId = getThisDeviceIdentity().deviceId;
+    const liveDeviceCount = livePeers.length;
+    const hasOtherPeer =
+      livePeers.some((d) => d.device_id && d.device_id !== myDevId) ||
+      liveDeviceCount >= 2 ||
+      Boolean(get().pcAgentPairedMobile);
+    if (!hasOtherPeer) {
       set((state) => ({
         syncState: {
           ...state.syncState,
           syncing: false,
           connectedPeer: '연결된 기기 없음',
-          lastSyncedAt: '연결된 내 PC 없음 (대기 중)',
+          lastSyncedAt: '연결된 다른 기기 없음 (대기 중)',
         },
         deviceSyncProgress: null,
         lastQuarantineToast:
-          '같은 이메일로 연결된 다른 기기가 없습니다. 내 PC 또는 스마트폰에서 동일한 이메일로 로그인해 주세요.',
+          '같은 이메일로 연결된 스마트폰이나 다른 PC가 없습니다. 먼저 다른 기기에서 동일한 이메일로 로그인해 주세요.',
       }));
       return;
     }
@@ -1253,6 +1258,12 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
     }
     } finally {
       clearSyncResumeGuard();
+      if (get().syncState.syncing) {
+        set((state) => ({
+          syncState: { ...state.syncState, syncing: false },
+          deviceSyncProgress: null,
+        }));
+      }
     }
   },
 

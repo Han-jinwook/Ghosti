@@ -57,6 +57,7 @@ test_photos_quarantine/
 poc/.chrome-profile/
 poc/node_modules/
 poc/cloudflared.exe
+universal_z_core/os_agent/bin/cloudflared.exe
 poc/audio/*.wav
 poc/results/*_vectors.json
 poc/results/gemma2_*.json

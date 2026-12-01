@@ -3806,11 +3806,28 @@ def verify_tunnel_access_key(provided_key: Optional[str], is_external_tunnel_req
 
 
 def _find_local_cloudflared_binary_only() -> Optional[Path]:
-    """네트워크 다운로드 차단 없이 이미 PC에 설치된 cloudflared.exe만 0ms 조회합니다."""
-    bin_dir = _get_merlin_appdata_dir() / "bin"
-    local_bin = bin_dir / "cloudflared.exe"
-    if local_bin.is_file() and local_bin.stat().st_size > 5 * 1024 * 1024:
-        return local_bin
+    """Z-코어 기본 내장(bundled) 및 PC 설치 cloudflared.exe를 0ms 즉시 조회합니다."""
+    bundled_candidates: List[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled_candidates.append(Path(meipass) / "bin" / "cloudflared.exe")
+    try:
+        exe_dir = Path(sys.executable).resolve().parent
+        bundled_candidates.append(exe_dir / "_internal" / "bin" / "cloudflared.exe")
+        bundled_candidates.append(exe_dir / "bin" / "cloudflared.exe")
+    except Exception:
+        pass
+    try:
+        bundled_candidates.append(Path(__file__).resolve().parent.parent / "bin" / "cloudflared.exe")
+    except Exception:
+        pass
+    bundled_candidates.append(_get_merlin_appdata_dir() / "bin" / "cloudflared.exe")
+    for cand in bundled_candidates:
+        try:
+            if cand.is_file() and cand.stat().st_size > 5 * 1024 * 1024:
+                return cand
+        except Exception:
+            continue
     which_p = shutil.which("cloudflared")
     if which_p:
         return Path(which_p)
@@ -4276,19 +4293,10 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
         with _TUNNEL_LOCK:
             cf_cooldown_until = float(_TUNNEL_STATE.get("cfCooldownUntilMono") or 0.0)
 
-        # 1순위: 이미 PC에 설치된 cloudflared.exe가 있고 쿨다운 중이 아니면 즉시 기동.
-        # (아직 cloudflared.exe가 PC에 없으면 60초 다운로드 대기로 동기화·백업을 멈추지 않고,
-        #  백그라운드에서 조용히 다운로드만 예약한 뒤 즉시 2순위 Windows 내장 OpenSSH 터널을 1초 만에 개통합니다!)
+        # 1순위(주력 정공법): Z-코어 기본 내장 cloudflared.exe(*.trycloudflare.com) — 대용량(50MB+) 사진·파일 POST 무제한 & 0초 대기!
+        # (OpenSSH localhost.run은 500KB+ POST 타임아웃 한계가 실측 확인되어 cloudflared 차단·429 비상 시에만 2순위 폴백으로 사용)
         if time.monotonic() >= cf_cooldown_until:
-            bin_p = _find_local_cloudflared_binary_only()
-            if bin_p is None and _find_windows_openssh_binary():
-                threading.Thread(
-                    target=_find_or_download_cloudflared_binary,
-                    name="ghosti-bg-cloudflared-dl",
-                    daemon=True,
-                ).start()
-            elif bin_p is None:
-                bin_p = _find_or_download_cloudflared_binary()
+            bin_p = _find_local_cloudflared_binary_only() or _find_or_download_cloudflared_binary()
             if bin_p is not None:
                 try:
                     ever_ok, hit_429 = _run_tunnel_cmd_and_stream(

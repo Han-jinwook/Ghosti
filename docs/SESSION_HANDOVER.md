@@ -6,15 +6,30 @@
 
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-01 10:41 (KST · 작업 진행 중)
+- **최종 갱신 일시**: 2026-12-01 12:43 (KST · 운영 중)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`Z-Core v2.14.79`** (무음 자동 업데이트 동반사·`.exe` 증발 근본 수정 및 MS 코드서명 빌드·GitHub Releases `z-core-latest` 업로드), **`3대 모드 전환기 v1.6.1`**
-- **노션 QA 상태**: `[1귀신]` 발견 버그 실시간 수정 및 `[재테스트 대기]` 전환 완료
+- **최신 커밋 & 버전**: **`Z-Core v2.15.29`**, **모바일 `v1.0.153 (153)`**, **`3대 모드 전환기 v1.6.1`**
+- **노션 QA 상태**: `[1귀신]` 발견 버그 전건 수정 및 `[재테스트 대기]` 전환 완료
 
 ---
 
 ## 🚀 완료 내역 (2026-12-01)
+
+### 0-0E. 귀신비서 사진 정리 후보·중복 연사 세트 수(`4세트 / 136장` 역행) 불일치 재발 근본 해결 (`assistantOnboardingSlice.ts`, `mobilePhotoPicker.ts`)
+- **정적 코퍼스 비동기 보강(`pendingStaticCorpusHydration`) 시 광학 감사 결과 덮어쓰기 경합 제거**: 첫 화면 즉시 렌더링 직후 백그라운드 정적 코퍼스(`hydratedDs`)가 도착할 때, 이미 IndexedDB 광학 캐시(`applyCachedPcOpticalAuditInstant`)로 계산된 전체 실제 연사(`56세트`)와 `trashCategory`·`selectedTrashIds`를 정적 JSON 임시 값(`4세트`)으로 덮어쓰고 `sessionStorage` 스냅샷까지 오염시키던 레이스 컨디션을 제거(보강 직후 `applyCachedPcOpticalAuditInstant` 즉시 재적용 + `Stage 1` 직렬 대기 + `sessionStorage` 키 `v4` 갱신).
+
+### 0-0D. 귀신비서 프로그램 심층 제거(`안랩 V3` 등) 미실행 및 거짓 `'제거 완료'` 보고 근본 해결 (`Z-Core v2.15.29`)
+- **레지스트리 `UninstallString` 따옴표 없는 공백 경로(`C:\Program Files\...`) 정밀 파싱 & `ShellExecuteExW` 공식 제거창 완료 대기 (`plugin_ghosti_care_suite.py`, `plugin_ghosti_agent_care.py`)**: 기존 `shlex.split`이 따옴표 없는 `C:\Program Files\AhnLab\...`를 `C:\Program`으로 잘라 공식 언인스톨러가 실행되지 않던 버그를 `_split_uninstall_exe_and_args`로 해결하고, 커널 자가보호 백신(`AhnLab V3`·`Safe Transaction`·`알약` 등)은 무소음(`/S`) 대신 대화형 공식 제거창을 관리자 권한으로 띄워 프로세스·레지스트리 소멸까지 실시간 대기하도록 개선.
+- **사후 재스캔(`post_scan`) 진실 검증 게이트 탑재 (`0%` 거짓 완료 보고 차단)**: 커널 자가보호로 인해 실제 제거가 아직 완료되지 않았거나 UAC가 취소되었을 때 `0개 / 0.0MB`인 채 초록색 `'제거 완료'`로 거짓 표시하던 문제를 원천 차단하고(`ok: False`), 커널 자가보호 사유와 화면에 뜬 공식 제거창 클릭 안내를 정직하게 표시하도록 완결(`MonsterInteractiveCards.tsx`, `monsterChatRouter.ts`).
+
+### 0-0C. 귀신비서 은행·관공서 보안프로그램(`INISAFE CrossWeb EX Client` 등) 트레이·백그라운드 미종료 및 자가보호(`AhnLab Safe Transaction`) 탐지 근본 해결 (`Z-Core v2.15.9`)
+- **표준 권한 프로세스 경로 조회(`QueryFullProcessImageNameW`) & 보안 벤더 폴더 매칭 (`plugin_ghosti_care_suite.py`, `security_services_whitelist.json`)**: 관리자(`High IL`) 권한으로 떠 있는 `INISAFE CrossWeb EX Client Tray`(`CWEXClient.exe` 등) 및 `AhnLab Safe Transaction`(`StSess.exe`/`StSess32.exe`)에서 `psutil` `exe` 경로가 비어 누락되던 문제를 `OpenProcess(0x1000) + QueryFullProcessImageNameW` 및 보안사 설치 경로 매칭으로 100% 포착.
+- **최고권한 헬퍼 트레이 동반 종료 + `WM_CLOSE` 트레이 아이콘 회수 + SCM 자동 복구(`sc failure`) 차단**: 서비스만 중지되고 관리자 권한 트레이 프로세스가 살아남거나 SCM `FailureActions`로 되살아나던 결함을 `WM_CLOSE(0x0010)` 선행 전송(트레이 아이콘 자진 제거) + 승격 헬퍼 Zero-Trust `bridgePids` 종료 + `sc failure reset= 0 actions= ""`로 근본 차단하고, `AhnLab Safe Transaction` 등 커널 자가보호 상주 사유 안내를 명확화(`monsterChatRouter.ts`).
+
+### 0-0B. 귀신비서 카카오톡 파일 보내기(`카톡 보내기` · `카톡 나에게 보내기`) 실물 파일 복사 및 어순 무관 발화 분기 근본 해결 (`Z-Core v2.14.89`)
+- **Windows 탐색기 Ctrl+C 5종 표준 클립보드 포맷 완벽 구현 (`seq_paste_daemon.py`, `plugin_senstalk.py`, `merlin_z_core_daemon.py`)**: 원시 `CF_HDROP` 단일 포맷만 넣거나 `나` 친구 검색 시 복수 매칭 180초 대기·클립보드 소거가 발생하던 문제를 해결하기 위해 `CF_HDROP` + `Shell IDList Array(CIDA)` + `Preferred DropEffect` + `FileNameW` + `FileName` 및 워커 스레드 `SetThreadDesktop` 연결을 적용하고, `'나'` 발송 시 타인 창 오매칭·친구 검색 블로킹을 원천 차단(`quickSingleFile`).
+- **`카톡 보내기` · `카톡으로 보내기` 외부 AI 점프 박멸 및 맥락 파일 안내 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`)**: `'보내기'` 어미 누락으로 외부 AI로 빠지던 정규식을 어순 무관 통합 슬롯 파서로 교체하고, 직전 검색 파일이 없을 때 엉뚱한 파일(`캡처3.JPG`)을 잡는 대신 보낼 파일명을 친절히 되묻도록 정합화 및 `engineAlive` 오판 수정.
 
 ### 0-0A. 안드로이드 모바일 앱 `[1. 귀신비서]` 악성 클리너·광고앱 상시 점검 안내 통합 및 iOS 구독 안내 정합화 (`v1.0.153`)
 - **Android `[안 쓰는 앱 솎아내기 · 악성 클리너 점검]` 카드 인라인 점검 섹션 탑재 (`MobileUnusedAppsCleanerCard.tsx`, `MobileCleanerRescueBanner.tsx`)**: 평시 0건일 때 상단 0층 배너는 `0px` 비노출 원칙을 유지하면서도, 안드로이드 전용 카드 내부 최상단에 `[사용 정보 접근 허용]` 전에도 즉시 작동하는 **`악성 클리너 · 광고앱 점검 (178종 기준)`** 상태 안내와 `[Play 정기구독 확인]`·`[구글 계정 권한 확인]`·`[다시 점검]` 버튼을 상시 노출(감지 시 3단 구출 전환, iOS는 `return null` 영구 비노출 유지).
@@ -70,16 +85,28 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-01 11:39 (KST · 운영 중)
+- **최종 갱신 일시**: 2026-12-01 13:01 (KST · 운영 중)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신`
 - **배포 버전 현황**:
-  - **데스크톱 Z-코어**: **`v2.14.82`** (MS 코드서명 빌드 · `Merlin_Z_Core.zip` & GitHub Releases `z-core-latest` 업로드 완료)
+  - **데스크톱 Z-코어**: **`v2.15.9`** (클러스터 최신 동기화)
   - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 배포 완료
   - **모바일 양대 스토어**: **`v1.0.132 (132)`** 기준 동기화 유지
 
 ## 최근 완료 내역 (2026-11-30 ~ 2026-12-01)
-1. **전 코드베이스 잔존 땜빵 정규식·불용어 전수 박멸 & Layer 0 단일 SSOT 완전 일원화 + 귀신검색창 초기 로딩 0초 비차단 즉시 렌더링 (`Z-Core v2.14.82`)**
+1. **노션 카드 `429f9ffd-ed4c` 2차 재테스트 (`연사·연관 스트립 내 S: 드라이브 이미지 403 깨짐 및 미존재 유령 사진 잔존`) 근본 해결**
+   - **원인**: ① `S:\` 가상드라이브(`AppData\Local\Merlin\업무공유폴더_S` 마운트)의 사진(`캡처.JPG`, `캡처2.JPG`, `캡처3.JPG`)이 `/__photos/file` 호출 시 `resolve()` 경로의 `\appdata\local\` 가드에 걸려 403 반환, ② 디스크에서 삭제·이동된 과거 캐시 항목이나 미고정 클라우드 0바이트 플레이스홀더가 모든 URL 재시도 실패 후에도 연사 비교(`#1`)·하단 연관 스트립·검색 목록에 검은 깨진 박스로 잔존.
+   - **해결**: ① `zCoreBridge.ts`에 `extractWorkSDriveRelPath`·`resolveWorkSDriveDownloadUrl`·`handleLocalPhotoImgError` SSOT를 구축해 `S:\` 사진을 `/__work/download?relPath=...&inline=1` 직통 서빙으로 연결(`aiPhotoFaceEngine.ts`, `PhotoDetailModal.tsx`, `Stage1MinimalSearchPreview.tsx`), ② `searchSlice.ts`에 `pruneUnreachableLocalPhoto`(Z-코어 정상 연결 상태에서만 동작, 자가 업데이트 유예 구간 제외)를 신설해 실물이 존재하지 않는 유령 사진을 `photos`·`duplicateGroups`·`searchResults`·세션 스냅샷에서 즉시 자동 정화.
+
+2. **노션 카드 `429f9ffd-80bd` (`귀신검색창 검색어 입력 후 1% 로딩 고착 오류` — `"공 사진"`) 3중 근본 해결**
+   - **원인**: ① `aiPhotoFaceEngine.ts` `startSilentRealMediaVisionIndexing`에서 이미 인덱싱 완료된 로컬 동영상(`12건`)을 제외하지 않은 채 비전 모델 준비 전에 `isIndexingActive=true`(`1% · 1/12건`)를 먼저 켜고 `callEmbeddingWorker`에 타임아웃이 없어 진행 바가 `1%`에 영구 고착, ② `Stage1MinimalSearchPreview.tsx`가 검색 완료 후 0건 상태를 모래시계(`⏳ 아직 내 파일을 1%까지 읽었어요!`)로 덮어써 무한 로딩처럼 오인 유발, ③ `aiSharedRuntime.ts` `extractKoStems`가 `next.length >= 2`만 보존해 `'공을'`·`'꽃이'`·`'산에'` 등 1음절 한국어 명사(`'공 사진'`) 어간이 탈락하고 구체어 확장이 부재.
+   - **해결**: ① `isLocalVideoAlreadyVisionIndexed` 사전 필터링 + 비전 인코더 실준비 완료 시점에만 진행 바 활성화 + `callEmbeddingWorker` 28초 타임아웃 추가, ② 검색 0건 시 모래시계 로딩 문구 대신 즉시 결과 안내 후 실진행 중(`processed > 0`)일 때만 보조 안내 노출, ③ `CORE_KO_MONOSYLLABLE_NOUNS` 조사 분리 보존 및 `'공'→'축구공/농구공/야구공/비치볼'` 등 1음절 구체 명사 동의어·시맨틱 프롬프트 보강.
+
+2. **노션 카드 `429f9ffd-ed4c` 재테스트 피드백 (`귀신검색창 상세보기 이미지 미표시`) 4중 근본 해결**
+   - **원인**: ① `assistantOnboardingSlice.ts` 독립 귀신검색창(`isStandaloneSearchWin`) 초기 부팅에서 캐시 전용 복원(`applyCachedPcOpticalAuditInstant`) 대신 전체 재감사(`auditRealPcPhotosAndCluster`)가 호출되어 최대 2,000건의 `127.0.0.1:5199` 썸네일 요청이 크롬 6소켓 풀을 점유, ② `PhotoDetailModal.tsx` 메인 프리뷰 `<img>`에 불필요한 `crossOrigin="anonymous"`(PNA 프리플라이트·CORS 캐시 불일치 유발)가 걸려 있고 `onError` 복구·캐시 썸네일 선표시가 전무하여 Z-코어 자가 업데이트 재시작 구간이나 HEIC·특수 코덱·클라우드 미고정 파일 열람 시 깨진 이미지 아이콘이 그대로 노출, ③ `index.css` `.bg-zinc-950` 라이트 테마 예외 누락.
+   - **해결**: ① `PhotoDetailModal.tsx`에 `resolvePhotoPreviewCandidates` SSOT 및 `0ms` 캐시 썸네일 선표시(Layer A) + 고해상도 원본 무결성 승격(Layer B: 원본 ➔ 380ms 소켓 재시도 ➔ `&thumb=1` JPEG 변환 ➔ 캐시 썸네일 폴백 + `zCoreConnected` 자동 고화질 재승격) 탑재 및 불필요 `crossOrigin` 제거(`GhostPhotoOcrTeleportModal.tsx` 동시 적용), ② `assistantOnboardingSlice.ts` 귀신검색창 부팅 시 `applyCachedPcOpticalAuditInstant` 직결로 불필요 백그라운드 소켓 점유 0건화, ③ `App.tsx` 유휴 시점 `PhotoDetailModal` 청크 선로드 및 `index.css` 다크 프리뷰 프레임 보존 반영.
+
+2. **전 코드베이스 잔존 땜빵 정규식·불용어 전수 박멸 & Layer 0 단일 SSOT 완전 일원화 + 귀신검색창 초기 로딩 0초 비차단 즉시 렌더링 (`Z-Core v2.14.82`)**
    - **전수 조사 및 6곳 잔존 땜빵 정규식 완전 통합**: ① `aiSharedRuntime.ts` `encodeQueryVectors`의 비경계 부분치환 정규식(`'동영상강의'`·`'부분합'`·`'검색엔진'` 훼손 위험) 제거 ➔ `analyzeKoreanSearchQuery` 직결 및 구어체 붙여쓰기(`'웃는거'`, `'들어간거'`, `'찍어둔거'`) 형태 분리 추가, ② `voiceSearchAndAiBatonEngine.ts` 중복 `DOC_QUERY_STOP_WORDS`(55단어)·한글 무효 `\b` 정규식·빈 토큰 1점 반환 버그 제거 ➔ Layer 0 SSOT + `fieldScope` 직결, ③ `shortformCurationEngine.ts` 6개 고정 어미 정규식 ➔ 한국어 용언 어간+생산적 어미 형태 인식 전환, ④ `Stage1MinimalSearchPreview.tsx`·`GhostSearchTrainingPage.tsx` 인라인 `conversationalStop` 폐기 ➔ Layer 0 SSOT 직결, ⑤ `vite.config.ts` `SOFT_WORDS` 내 `'웃는'` 오분류 제거 및 경음/동의어 확장 동기화, ⑥ PC 엔진 `ghosti_setup_parity.py`·`ghost_search_window_ui2.py`를 웹 Layer 0와 1:1 정합(`_analyze_ko_query`: `fieldScope`, 관계절 목적어 보호, 단독 `'파일'` 전체 문서 노출 버그 제거).
    - **노션 카드 `429f9ffd-80f7` (`귀신검색창 예시 검색 문장 문맥·절 단위 정밀 매칭`) 근본 해결**: ① 절(Clause) 단위 DNF 논리 분해(`clauseSlots` + `matchesAnalyzedClauseGroups`)로 `'맛집 음식 사진이나 카드 영수증 내역 사진'`에서 단독 `'카드'` 파일(`캡컷카드불가.JPG`) 오탐 차단, ② 명시적 매체·확장자 범위(`mediaScope`: `photo/video/doc`, `fileExtScope`: `PDF/엑셀/한글/워드`) 및 문서 1단어 부분합 폴백 제거 + 외래어 브랜드 접미사(`아이마켓` 등) 가드로 `'바닷가에서 아이가 뛰어노는 동영상'` 검색 시 무관한 문서(`여름수면조사.hwp`, `아이마켓코리아.docx`) 및 성인 서핑/보트 사진 노출 원천 차단, ③ 3대 쓰레기 독립 게이트(`allowBlurry`/`allowScreenshot`/`allowMemoAndVault`) 및 아동↔성인 대조 비전 앵커(`getContrastiveAdultOnlyAnchorVecs`) + 개념별 합성 비전 검증(`encodeConceptTokenVecs`) 적용.
    - **노션 카드 `429f9ffd-ed4c` (`귀신검색창 결과에 아무것도 뜨지 않는 오류`) 근본 해결**: `corpus_550_semantic_index.json` 경량화(`17.98MB` ➔ `8.25MB`) + `loadInitialPhotoDataset({ deferStaticCorpus: true })` 비차단 즉시 렌더링(정적 코퍼스 다운로드 대기 제거, 로컬 사진·영상·문서 `0.1초` 내 첫 화면 즉시 표시 후 백그라운드 보강) + `assistantOnboardingSlice.ts` `instantSnap` F5 새로고침 시 `searchResults`·`matchedVaultPhotos` 동시 복원 + `Stage1MinimalSearchPreview.tsx` 초기 적재 중 허위 `'0장 / 일치하는 사진을 찾지 못했습니다'` 표시 차단.
@@ -142,7 +169,7 @@
    - **Android / iOS 양방향 OS 1탭 통일 (`v1.0.142`)**:
      - Android: 상단 빠른 설정 타일 `[PC에서 가져오기]`(`GhostiPcClipboardTileService`) + `[PC로 보내기]`(`GhostiSendToPcTileService`) + 0ms 투명 브릿지(`GhostiClipboardReadBridgeActivity`) + 앱 내 2열 그리드 원탭 타일 추가 버튼.
      - iOS: `[공유... ➔ 귀신같이]`(폰➔PC 글자·사진 무화면 직송) 및 `[📱 폰으로 보내기]` 알림 `[📋 복사]`(PC➔폰) 정식 지원. 제어센터 단축어(`AppIntents`)는 Apple OS 백그라운드 클립보드 차단 정책으로 홀딩(**향후 재논의 필요**) 및 등록 제거 완료.
-     - P2P 백업 터널: `cloudflared.exe` 미설치 시 60초 다운로드 대기 없이 Windows 10/11 기본 내장 OpenSSH(`*.lhr.life`) 1초 즉시 우선 개통 + 엣지 워밍업 + 서버 터널 캐시 0ms + 모바일 3회 자동 재시도 적용.
+     - P2P 백업 터널: `cloudflared.exe`를 Z-코어(`_internal/bin/cloudflared.exe`)에 기본 내장하여 0초 즉시 `*.trycloudflare.com`(50MB+ 대용량 무제한) 1순위 개통 + 외부 `/health` 엣지 워밍업 + 서버 터널 캐시 0ms + 모바일 3회 자동 재시도 적용 *(OpenSSH `*.lhr.life`는 500KB+ POST 타임아웃 한계로 `cloudflared` 차단·429 비상 폴백 전용)*.
    - **기획서 로그인 선행 원칙 정정 (`eebbd68c`)**: `docs/귀신같이_기획서.md` L60·L184·L201을 현행 확정 스펙(비로그인 시 웹 샘플 구경·사진 공유방 초대 링크 읽기 구경만 허용 / 내 PC 연결·Z-코어 설치부터 로그인 필수)으로 정정.
 3. **`4. 내 기기 통합` 구버전 클라우드(`mirror_blobs` · `shadow_catalog`) 전면 제거 & 100% Zero-Cloud Z-코어 직통 터널 전환 (`98c679d3`~`47b8e0bd`, `Z-Core v2.14.41`) (2026-11-30)**
    - `plugin_paid_sync_ghostwin.py` · `merlin_z_core_daemon.py`(`v2.14.41` GitHub Releases 업로드)에 `POST /__sync/tunnel` · `/__sync/catalog-exchange` · `/__sync/push-original`(`X-Ghosti-Device-Key` 256-bit) 구축.

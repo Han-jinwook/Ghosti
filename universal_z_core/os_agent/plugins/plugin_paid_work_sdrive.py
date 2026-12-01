@@ -3806,11 +3806,28 @@ def verify_tunnel_access_key(provided_key: Optional[str], is_external_tunnel_req
 
 
 def _find_local_cloudflared_binary_only() -> Optional[Path]:
-    """네트워크 다운로드 차단 없이 이미 PC에 설치된 cloudflared.exe만 0ms 조회합니다."""
-    bin_dir = _get_merlin_appdata_dir() / "bin"
-    local_bin = bin_dir / "cloudflared.exe"
-    if local_bin.is_file() and local_bin.stat().st_size > 5 * 1024 * 1024:
-        return local_bin
+    """Z-코어 기본 내장(bundled) 및 PC 설치 cloudflared.exe를 0ms 즉시 조회합니다."""
+    bundled_candidates: List[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled_candidates.append(Path(meipass) / "bin" / "cloudflared.exe")
+    try:
+        exe_dir = Path(sys.executable).resolve().parent
+        bundled_candidates.append(exe_dir / "_internal" / "bin" / "cloudflared.exe")
+        bundled_candidates.append(exe_dir / "bin" / "cloudflared.exe")
+    except Exception:
+        pass
+    try:
+        bundled_candidates.append(Path(__file__).resolve().parent.parent / "bin" / "cloudflared.exe")
+    except Exception:
+        pass
+    bundled_candidates.append(_get_merlin_appdata_dir() / "bin" / "cloudflared.exe")
+    for cand in bundled_candidates:
+        try:
+            if cand.is_file() and cand.stat().st_size > 5 * 1024 * 1024:
+                return cand
+        except Exception:
+            continue
     which_p = shutil.which("cloudflared")
     if which_p:
         return Path(which_p)
@@ -3962,12 +3979,29 @@ def _probe_external_tunnel_url_alive(tunnel_url: str, access_key: str = "", time
         return False
 
 
-def _notify_server_bridge_tunnel_url(tunnel_url: str) -> bool:
+def _notify_server_bridge_tunnel_url(tunnel_url: str, verify_edge_warmup: bool = False) -> bool:
     """방장 PC의 Z-코어가 새 아웃바운드 터널 주소(*.trycloudflare.com / *.lhr.life)를 확보한 즉시,
-    브라우저 창이 닫혀 있거나 다른 탭에 있어도 서버 중매 상태(p2p_state_v2.json)에 즉시 자동 갱신합니다 (서버 파일 저장 0 Byte)."""
+    외부 엣지(/health 200 OK) 개통 워밍업을 검증한 뒤 브라우저 창 닫힘 여부와 무관하게 서버 중매 상태(p2p_state_v2.json)에 갱신합니다."""
     clean_url = str(tunnel_url or "").strip().rstrip("/")
     if not clean_url or not _OUTBOUND_TUNNEL_URL_RE.fullmatch(clean_url):
         return False
+    if verify_edge_warmup:
+        for _ in range(5):
+            with _TUNNEL_LOCK:
+                cur_active_u = str(_TUNNEL_STATE.get("url") or "").strip().rstrip("/")
+            if cur_active_u and cur_active_u != clean_url:
+                return False
+            try:
+                req_h = urllib.request.Request(
+                    f"{clean_url}/health",
+                    method="GET",
+                    headers={"User-Agent": "MerlinZCoreEdgeWarmup/2.15", "Cache-Control": "no-cache"},
+                )
+                with urllib.request.urlopen(req_h, timeout=2.5) as resp_h:
+                    if 200 <= resp_h.status < 300:
+                        break
+            except Exception:
+                time.sleep(0.75)
     cfg = _load_sdrive_config()
     if cfg.get("workEntitlementLocked") is True or not cfg.get("isWorkHost"):
         return False
@@ -4150,7 +4184,7 @@ def _tunnel_watchdog_loop() -> None:
             if need_start:
                 ensure_outbound_work_tunnel()
             elif need_repush_url:
-                _notify_server_bridge_tunnel_url(need_repush_url, drain_pending=True)
+                _notify_server_bridge_tunnel_url(need_repush_url)
         except Exception:
             pass
 
@@ -4261,7 +4295,7 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
                     _save_sdrive_config({"lastTunnelUrl": found_url, "lastTunnelProvider": provider_tag})
                     threading.Thread(
                         target=_notify_server_bridge_tunnel_url,
-                        args=(found_url,),
+                        args=(found_url, True),
                         daemon=True,
                     ).start()
         try:
@@ -4276,19 +4310,10 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
         with _TUNNEL_LOCK:
             cf_cooldown_until = float(_TUNNEL_STATE.get("cfCooldownUntilMono") or 0.0)
 
-        # 1순위: 이미 PC에 설치된 cloudflared.exe가 있고 쿨다운 중이 아니면 즉시 기동.
-        # (아직 cloudflared.exe가 PC에 없으면 60초 다운로드 대기로 동기화·백업을 멈추지 않고,
-        #  백그라운드에서 조용히 다운로드만 예약한 뒤 즉시 2순위 Windows 내장 OpenSSH 터널을 1초 만에 개통합니다!)
+        # 1순위(주력 정공법): Z-코어 기본 내장 cloudflared.exe(*.trycloudflare.com) — 대용량(50MB+) 사진·파일 POST 무제한 & 0초 대기!
+        # (OpenSSH localhost.run은 500KB+ POST 타임아웃 한계가 실측 확인되어 cloudflared 차단·429 비상 시에만 2순위 폴백으로 사용)
         if time.monotonic() >= cf_cooldown_until:
-            bin_p = _find_local_cloudflared_binary_only()
-            if bin_p is None and _find_windows_openssh_binary():
-                threading.Thread(
-                    target=_find_or_download_cloudflared_binary,
-                    name="ghosti-bg-cloudflared-dl",
-                    daemon=True,
-                ).start()
-            elif bin_p is None:
-                bin_p = _find_or_download_cloudflared_binary()
+            bin_p = _find_local_cloudflared_binary_only() or _find_or_download_cloudflared_binary()
             if bin_p is not None:
                 try:
                     ever_ok, hit_429 = _run_tunnel_cmd_and_stream(

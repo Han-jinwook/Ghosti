@@ -968,6 +968,15 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                 >
                   Pro 구독
                 </button>
+              ) : !realMobileConnected && !subPcConnected ? (
+                <button
+                  type="button"
+                  disabled
+                  title="먼저 스마트폰이나 다른 PC에서 같은 이메일로 로그인해 기기를 연결해 주세요."
+                  className="px-3.5 py-1.5 rounded-lg bg-slate-200 text-slate-500 text-[12px] font-semibold cursor-not-allowed whitespace-nowrap"
+                >
+                  연결된 기기 없음
+                </button>
               ) : (
                 <button
                   type="button"

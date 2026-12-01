@@ -288,6 +288,7 @@ def build_with_pyinstaller(console: bool = False) -> Dict[str, Any]:
     assets_dir = THIS_DIR / "assets"
     baby_ghost_sounds_dir = THIS_DIR / "baby_ghost_sounds"
     ocr_models_dir = THIS_DIR / "models" / "ocr"
+    cloudflared_bin = THIS_DIR / "bin" / "cloudflared.exe"
     py_root = Path(sys.executable).resolve().parent
     vc_dll_args: list[str] = []
     for dll_pat in ("msvcp140*.dll", "vcruntime140*.dll", "concrt140.dll", "vcomp140.dll"):
@@ -306,6 +307,7 @@ def build_with_pyinstaller(console: bool = False) -> Dict[str, Any]:
         *(["--add-data", f"{logo_png};."] if logo_png.exists() else []),
         *(["--add-data", f"{whitelist_json};."] if whitelist_json.exists() else []),
         *(["--add-data", f"{seven_zip_dir};bin/7z"] if seven_zip_dir.exists() else []),
+        *(["--add-binary", f"{cloudflared_bin};bin"] if cloudflared_bin.exists() else []),
         *(["--add-data", f"{assets_dir};assets"] if assets_dir.exists() else []),
         *(["--add-data", f"{baby_ghost_sounds_dir};baby_ghost_sounds"] if baby_ghost_sounds_dir.exists() else []),
         *(["--add-data", f"{ocr_models_dir};models/ocr"] if ocr_models_dir.exists() else []),
