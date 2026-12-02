@@ -1652,7 +1652,15 @@ export async function executeAgentCareBatchCard(
     'USER_LARGE_ITEM',
   ]);
   const ratItems = selectedItems.filter((i) => Boolean(i.ratKind));
-  const diskHogItems = selectedItems.filter((i) => !i.ratKind && DISK_HOG_CATS.has(i.cat));
+  const diskHogItems = selectedItems.filter((i) => {
+    if (i.ratKind || !DISK_HOG_CATS.has(i.cat)) return false;
+    // 다른 드라이브 안전 이사(moveDestinationDrive)가 아닌 일반 정리/캐시 청소에서는
+    // 유저 개인 폴더·파일(USER_FOLDER/USER_LARGE_ITEM/APP_DATA_HOG)을 절대 삭제 대상으로 전송하지 않음
+    if (!card.moveDestinationDrive && i.cat !== 'SAFE_CACHE' && i.cat !== 'DESKTOP_HIBERFIL') {
+      return false;
+    }
+    return true;
+  });
   const desktopItems = selectedItems.filter(
     (i) => !i.ratKind && !DISK_HOG_CATS.has(i.cat) && i.cat.startsWith('DESKTOP_')
   );

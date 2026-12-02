@@ -779,13 +779,14 @@ def execute_disk_hog_cleanup(
 
     for it in all_items:
         iid = str(it.get("id") or "").lower()
-        ino = f"#{it.get('no')}"
         iname = str(it.get("name") or "").lower()
-        if any(e in (iid, ino, str(it.get("no"))) or (len(e) >= 2 and e in iname) for e in exc_set):
+        if any(e == iid or (len(e) >= 2 and e in iname) for e in exc_set):
             skipped_excluded.append(str(it.get("name") or iid))
             continue
         if inc_set:
-            if any(inc in (iid, ino, str(it.get("no"))) or (len(inc) >= 2 and inc in iname) for inc in inc_set):
+            # [안전 가드]: 병렬 스캔 순서 변동으로 번호(#1)나 부분 문자열이 엉뚱한 개인 폴더에 오매칭되는 사고 원천 차단!
+            # 오직 정확한 항목 ID(iid) 일치만 허용합니다.
+            if iid in inc_set:
                 selected.append(it)
         else:
             # include가 비어 있으면 안전 캐시(SAFE_CACHE, DESKTOP_HIBERFIL)만 기본 선택 (사용자 폴더 임의 삭제 방지)
@@ -839,7 +840,14 @@ def execute_disk_hog_cleanup(
                     errors.append(f"{name} 이사 실패: {exc}")
                     continue
 
-        # 일반 캐시 및 선택 폴더 ➔ Windows 기본 [휴지통] 안전 이동
+        # [최종 안전 가드 — 유저 개인 파일/폴더 휴지통 오삭제 영구 금지]:
+        # 안전 캐시(SAFE_CACHE) 외의 사용자 폴더·바탕화면·다운로드·앱 데이터(USER_FOLDER/USER_LARGE_ITEM/APP_DATA_HOG)는
+        # 다른 드라이브 이사(move_destination_drive) 요청이 아닌 이상 절대 휴지통으로 삭제하지 않습니다.
+        if cat != "SAFE_CACHE":
+            skipped_excluded.append(f"{name} (개인 파일·폴더 보호: 캐시 정리에서 자동 제외)")
+            continue
+
+        # 순수 안전 캐시 ➔ Windows 기본 [휴지통] 안전 이동
         target_paths = [Path(p) for p in (it.get("paths") or ([it["path"]] if it.get("path") else [])) if p]
         item_reclaimed = 0
         item_moved_any = False
