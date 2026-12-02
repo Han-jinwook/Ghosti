@@ -32,7 +32,7 @@ import { useSaySeeStore } from '../store/useSaySeeStore';
 import {
   computeLocalPhotoCleanupSummary,
 } from '../services/mobilePhotoPicker';
-import { getZCoreUrl, hasActiveGhostiLoginSession, zCoreBridge } from '../services/zCoreBridge';
+import { getZCoreUrl, hasActiveGhostiLoginSession, Z_CORE_ZIP_URL, zCoreBridge } from '../services/zCoreBridge';
 import {
   PC_MONSTER_ROLLING_PLACEHOLDERS_10,
   MOBILE_CLEAN_ROLLING_PLACEHOLDERS_10,
@@ -1685,6 +1685,29 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
           return;
         }
 
+        if (raw === 'PC 엔진(Merlin_Z_Core.zip) 내려받기') {
+          try {
+            window.open(Z_CORE_ZIP_URL, '_blank', 'noopener,noreferrer');
+          } catch {
+            /* ignore */
+          }
+          setSharedMonsterMessages((prev) => [
+            ...prev,
+            {
+              id: `secretary_download_zcore_${Date.now()}`,
+              role: 'assistant',
+              timestamp: nowTimeKo(),
+              sourceTab,
+              text:
+                `${nickLabel}, PC 엔진(\`Merlin_Z_Core.zip\`) 다운로드를 시작했습니다.\n` +
+                `다운로드한 압축 파일을 풀고 \`Merlin_Z_Core.exe\`를 실행한 뒤 아래 **내 컴퓨터 연결 다시 확인**을 눌러주세요.`,
+              followUpSuggestions: ['내 컴퓨터 연결 다시 확인'],
+            },
+          ]);
+          setSharedMonsterBusy(false);
+          return;
+        }
+
         if (isExplicitConnectAndAnalyzeChip && zCoreBridge.isConnected) {
           try {
             sessionStorage.removeItem('ghosti_awaiting_engine_rite');
@@ -1705,13 +1728,37 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         }
 
         if (isAgreeOrCareOrImpatient) {
+          if (!zCoreBridge.isConnected && !isExplicitConnectAndAnalyzeChip) {
+            await zCoreBridge.checkHealth(true);
+          }
+          if (zCoreBridge.isConnected) {
+            try {
+              sessionStorage.removeItem('ghosti_awaiting_engine_rite');
+              sessionStorage.setItem('ghosti_one_stop_agreed', '1');
+              localStorage.setItem('ghosti_secretary_engine_agreed', '1');
+            } catch {
+              /* ignore */
+            }
+            const routerReply = await processUnifiedMonsterChatQuery({
+              query:
+                isDirectCareOrStatusCommand && !/마음\s*바꿨|엔진\s*연결|내\s*컴퓨터\s*연결|누가\s*속도\s*잡아먹는지|연결\s*다시\s*확인/.test(raw)
+                  ? raw
+                  : SECRETARY_FIRST_CARE_QUERY,
+              sourceTab,
+              literacyLevel,
+              ttsEnabled: false,
+            });
+            setSharedMonsterMessages((prev) => [...prev, routerReply]);
+            setSharedMonsterBusy(false);
+            return;
+          }
           try {
             sessionStorage.removeItem('ghosti_awaiting_engine_rite');
             sessionStorage.setItem('ghosti_one_stop_agreed', '1');
             localStorage.setItem('ghosti_secretary_engine_agreed', '1');
             sessionStorage.setItem(
               'ghosti_pending_secretary_care_query',
-              isDirectCareOrStatusCommand && !/마음\s*바꿨|엔진\s*연결|내\s*컴퓨터\s*연결|누가\s*속도\s*잡아먹는지/.test(raw)
+              isDirectCareOrStatusCommand && !/마음\s*바꿨|엔진\s*연결|내\s*컴퓨터\s*연결|누가\s*속도\s*잡아먹는지|연결\s*다시\s*확인/.test(raw)
                 ? raw
                 : SECRETARY_FIRST_CARE_QUERY
             );
@@ -1724,21 +1771,23 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
           const isDesktopCleanOffline = /바탕\s*화면|정돈/i.test(raw);
           const isPhotoCleanOffline = /사진|중복|흔들린/i.test(raw);
           const isRestoreOffline = /복원|되돌|지웠던|타임머신/i.test(raw);
-          const riteText = isImpatientIntent(raw)
-            ? `${nickLabel}, 실제 내 사진·문서를 찾으시려면 먼저 **내 컴퓨터 연결**을 켜주셔야 합니다.\n연결 즉시 내 파일을 읽어들여 검색할 수 있도록 연결 안내 창을 열어드렸습니다.`
+          const installGuideSuffix =
+            `\n\n아래 **PC 엔진(Merlin_Z_Core.zip) 내려받기**를 눌러 압축을 풀고 \`Merlin_Z_Core.exe\`를 실행해 주세요. 이미 실행 중이라면 **내 컴퓨터 연결 다시 확인**을 눌러주세요.`;
+          const riteText = (isImpatientIntent(raw)
+            ? `${nickLabel}, 실제 내 사진·문서를 찾으시려면 먼저 **PC 엔진(내 컴퓨터 연결)**이 필요합니다.`
             : isBootOrStartupDiagOffline
-            ? `${nickLabel}, 시작프로그램 목록 점검과 자동실행 정리는 내 PC 1대에서 무료로 이용할 수 있습니다.\n윈도우 가동 시간과 시작프로그램 목록을 확인하려면 **내 컴퓨터 연결**을 켜주시면 됩니다. 연결 즉시 목록부터 먼저 보여드릴게요.`
+            ? `${nickLabel}, 시작프로그램 목록 점검과 자동실행 정리는 내 PC 1대에서 무료로 이용할 수 있습니다.`
             : isAdOrSecurityOffline
-            ? `${nickLabel}, 연결하셔도 임의로 백신이나 프로그램을 지우지 않습니다.\n**내 컴퓨터 연결**을 켜주시면 중복 백신과 광고·상주 앱을 분석해 목록부터 먼저 보여드리겠습니다.`
+            ? `${nickLabel}, 연결하셔도 임의로 백신이나 프로그램을 지우지 않습니다. 중복 백신과 광고·상주 앱을 먼저 분석해 목록부터 보여드리겠습니다.`
             : isStorageOrOldAppOffline
-            ? `${nickLabel}, 연결하셔도 임의로 파일이나 앱을 삭제하지 않습니다.\n**내 컴퓨터 연결**을 켜주시면 임시캐시와 묵은 앱·큰 파일 목록을 분석해 확보 가능 용량부터 보여드리겠습니다.`
+            ? `${nickLabel}, 연결하셔도 임의로 파일이나 앱을 삭제하지 않습니다. 임시캐시와 묵은 앱·큰 파일 목록을 분석해 확보 가능 용량부터 보여드리겠습니다.`
             : isDesktopCleanOffline
-            ? `${nickLabel}, 연결하셔도 임의로 바탕화면 파일을 지우지 않습니다.\n**내 컴퓨터 연결**을 켜주시면 바탕화면의 설치파일·임시파일 정돈 후보를 먼저 보여드리겠습니다.`
+            ? `${nickLabel}, 연결하셔도 임의로 바탕화면 파일을 지우지 않습니다. 바탕화면의 설치파일·임시파일 정돈 후보를 먼저 보여드리겠습니다.`
             : isPhotoCleanOffline
-            ? `${nickLabel}, 중복·흔들린 사진 정리는 원본을 임의로 삭제하지 않고 후보만 먼저 추려드립니다.\n**내 컴퓨터 연결**을 켜주시거나 왼쪽 **[사진 정리]** 탭에서 폴더를 선택해 주세요.`
+            ? `${nickLabel}, 중복·흔들린 사진 정리는 원본을 임의로 삭제하지 않고 후보만 먼저 추려드립니다.`
             : isRestoreOffline
-            ? `${nickLabel}, 지웠거나 정리한 항목은 언제든 되돌릴 수 있습니다.\n상단 **[복원 기록]** 또는 **내 컴퓨터 연결**을 켜시면 최근 정리 내역을 바로 확인해 복원하실 수 있습니다.`
-            : `${nickLabel}, 연결하셔도 임의로 프로그램을 지우거나 설정을 바꾸지 않습니다.\n**내 컴퓨터 연결**을 켜주시면 속도 저하 원인을 분석해 목록부터 먼저 보여드리겠습니다.`;
+            ? `${nickLabel}, 지웠거나 정리한 항목은 언제든 되돌릴 수 있습니다.`
+            : `${nickLabel}, 연결하셔도 임의로 프로그램을 지우거나 설정을 바꾸지 않습니다. 속도 저하 원인을 분석해 목록부터 먼저 보여드리겠습니다.`) + installGuideSuffix;
 
           setSharedMonsterMessages((prev) => [
             ...prev,
@@ -1748,6 +1797,10 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
               timestamp: nowTimeKo(),
               sourceTab,
               text: riteText,
+              followUpSuggestions: [
+                'PC 엔진(Merlin_Z_Core.zip) 내려받기',
+                '내 컴퓨터 연결 다시 확인',
+              ],
             },
           ]);
           setSharedMonsterBusy(false);
