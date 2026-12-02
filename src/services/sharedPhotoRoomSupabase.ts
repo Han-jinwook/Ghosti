@@ -100,12 +100,37 @@ export interface JoinedSharedPhotoRoomInfo {
   inviteToken?: string;
 }
 
-const MY_ROOM_TOKEN_SESSION_PREFIX = 'ghosti_my_room_token_v1::';
-const JOINED_ROOMS_SESSION_PREFIX = 'ghosti_joined_rooms_v1::';
+const MY_ROOM_TOKEN_SESSION_PREFIX = 'ghosti_my_room_token_v2::';
+const LEGACY_MY_ROOM_TOKEN_PREFIX = 'ghosti_my_room_token_v1::';
+const JOINED_ROOMS_SESSION_PREFIX = 'ghosti_joined_rooms_v2::';
+const LEGACY_JOINED_ROOMS_PREFIX = 'ghosti_joined_rooms_v1::';
 const LEFT_ROOMS_LOCAL_PREFIX = 'ghosti_left_shared_rooms_v1::';
 const ROOM_TOKEN_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const JOINED_ROOMS_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
-const JOINED_ROOMS_BG_REVALIDATE_MS = 5 * 60 * 1000;
+const JOINED_ROOMS_BG_REVALIDATE_MS = 60 * 1000;
+let legacyRoomTokenCachePurged = false;
+
+function purgeLegacyRoomTokenStorageOnce(): void {
+  if (legacyRoomTokenCachePurged || typeof window === 'undefined') return;
+  legacyRoomTokenCachePurged = true;
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const k = storage.key(i);
+        if (
+          k &&
+          (k.startsWith(LEGACY_MY_ROOM_TOKEN_PREFIX) || k.startsWith(LEGACY_JOINED_ROOMS_PREFIX))
+        ) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach((k) => storage.removeItem(k));
+    } catch {
+      /* ignore */
+    }
+  }
+}
 
 function readLocallyLeftRoomIdSet(email: string): Set<string> {
   const cleanEmail = (email || '').trim().toLowerCase();
@@ -240,6 +265,7 @@ function saveCachedRoomTokenEntry(cacheKey: string, entry: CachedRoomTokenEntry)
 }
 
 function readCachedRoomTokenEntry(cacheKey: string): CachedRoomTokenEntry | null {
+  purgeLegacyRoomTokenStorageOnce();
   const mem = roomTokenCache.get(cacheKey);
   if (mem && Date.now() - mem.cachedAt < ROOM_TOKEN_CACHE_TTL_MS) {
     return mem;
@@ -740,9 +766,15 @@ export async function ensureMyRoomAndInviteToken(opts: {
     const hydratedJoinedList = getCachedJoinedSharedRoomsSync();
     const cachedJoined = joinedRoomsMemoryCache.get(fastEmail);
     if (fastCached?.roomId && fastCached?.inviteToken && cachedJoined) {
-      if (Date.now() - cachedJoined.cachedAt > JOINED_ROOMS_BG_REVALIDATE_MS) {
-        void ensureMyRoomAndInviteToken({ ...opts, forceRefresh: true }).catch(() => {});
-      }
+      // 캐시 히트 시에도 백그라운드 서버 브릿지 교차 검증을 항상 수행하여,
+      // 방장 PC와 모바일 앱 간 roomId가 1건이라도 다르면 즉시 최신 roomId로 교체·동기화합니다.
+      void ensureMyRoomAndInviteToken({ ...opts, forceRefresh: true })
+        .then((fresh) => {
+          if (fresh.ok && fresh.roomId && fresh.roomId !== fastCached.roomId && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('ghostiSupabaseUserSynced'));
+          }
+        })
+        .catch(() => {});
       return {
         ok: true,
         roomId: fastCached.roomId,

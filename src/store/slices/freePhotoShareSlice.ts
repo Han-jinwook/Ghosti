@@ -51,9 +51,18 @@ let lastCompletedRoomAt = 0;
 let inflightRoomSyncSig = '';
 let inflightRoomSyncAt = 0;
 
-const SHARED_ROOM_SOFT_DELETED_STORAGE_KEY = 'ghosti_shared_room_soft_deleted_v1';
+const SHARED_ROOM_SOFT_DELETED_STORAGE_KEY = 'ghosti_shared_room_soft_deleted_v2';
 const SHARED_ROOM_STICK_OVERLAY_STORAGE_KEY = 'ghosti_shared_room_stickers_v1';
-const SHARED_ROOM_FEED_TRACK_STORAGE_KEY = 'ghosti_shared_room_feed_track_v1';
+const SHARED_ROOM_FEED_TRACK_STORAGE_KEY = 'ghosti_shared_room_feed_track_v2';
+
+if (typeof window !== 'undefined') {
+  try {
+    localStorage.removeItem('ghosti_shared_room_soft_deleted_v1');
+    localStorage.removeItem('ghosti_shared_room_feed_track_v1');
+  } catch {
+    /* ignore */
+  }
+}
 
 function readSharedRoomFeedTrackMap(): Record<string, ClubFeedTrackId> {
   if (typeof window === 'undefined') return {};
@@ -149,7 +158,15 @@ function applySharedRoomLocalOverlays(
     return items;
   }
   return items.map((item) => {
-    const deletedAt = softDeletedMap[item.id];
+    // 서버(ghosti_room_shared_photos, is_hidden_by_master=false)에서 정식 내려온 사진은
+    // 방금(60초 이내) 낙관적 삭제를 누른 직후가 아니면 해묵은 로컬 softDeletedMap에 의해 기기마다 다르게 숨겨지지 않도록 보호
+    const nowOverlayMs = Date.now();
+    const deletedAtRaw = softDeletedMap[item.id];
+    const isFreshOptimisticDelete =
+      Boolean(deletedAtRaw) &&
+      (!item.id.startsWith('shared_sb_') ||
+        nowOverlayMs - (Date.parse(deletedAtRaw) || 0) < 60_000);
+    const deletedAt = isFreshOptimisticDelete ? deletedAtRaw : undefined;
     const stickOverlay = stickOverlayMap[item.id];
     const savedTrack = item.sharedFeedTrack ?? feedTrackMap[item.id];
     if (!deletedAt && !stickOverlay && !savedTrack) return item;
@@ -2225,7 +2242,9 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
     const isStillOnSameView =
       stNow.activeLoungeType === targetLounge &&
       (targetLounge !== 'family' || stNow.activeFamilyRoom === targetFamilyRoom) &&
-      (stNow.activeSharedRoomId || null) === (explicitRoomId || null);
+      (explicitRoomId
+        ? (stNow.activeJoinedRoomMeta?.roomId || stNow.activeSharedRoomId) === explicitRoomId
+        : !stNow.activeJoinedRoomMeta);
 
     if (isStillOnSameView) {
       lastCompletedRoomSig = `${finalLounge}|${finalFamilyRoom}|${finalRoomId || ''}`;
