@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 import {
   isSharedPhotoLounge,
@@ -32,9 +33,11 @@ import {
   registerLocalPhotoPreviewDataUrl,
   resolveMyRegisteredRealName,
   saveMyRegisteredRealName,
+  savePhotoRoomMemberProfile,
   syncAllMyHostPhotoTunnels,
   updateMySharedPhotoRoomTitle,
 } from '../../services/sharedPhotoRoomSupabase';
+import { resolveAccountScopedNickname } from '../../services/ghostSecretaryEngine';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { parseWorkInviteInput } from '../../services/workRoomSyncService';
 import {
@@ -83,6 +86,46 @@ export const FreePhotoShareOverlays: React.FC = () => {
   const [guestRealNameAutoFilled, setGuestRealNameAutoFilled] = useState(false);
   const [guestNicknameDraft, setGuestNicknameDraft] = useState('');
   const [guestEmailDraft, setGuestEmailDraft] = useState('');
+
+  // [3귀신-4] 로그인 회원이 타인 공유방에 정식 합류/첫 입장할 때도 실명(필수) · 방 닉네임 2칸 입력 팝업 표시
+  const [memberProfileModalRoomId, setMemberProfileModalRoomId] = useState<string | null>(null);
+  const [memberRealNameDraft, setMemberRealNameDraft] = useState('');
+  const [memberRealNameAutoFilled, setMemberRealNameAutoFilled] = useState(false);
+  const [memberRoomNickDraft, setMemberRoomNickDraft] = useState('');
+  const [savingMemberProfile, setSavingMemberProfile] = useState(false);
+  const merlinAuthEmail = useSaySeeStore((s) => s.merlinAuth?.email || '');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!activeJoinedRoomMeta?.roomId || isGuestPreviewMode || !hasAuthenticatedHubAccountSession()) {
+      setMemberProfileModalRoomId(null);
+      return;
+    }
+    const cleanEmail = (
+      merlinAuthEmail ||
+      localStorage.getItem('ghosti_hub_user_email') ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!cleanEmail) return;
+    const confirmKey = `ghosti_room_profile_confirmed_v1::${cleanEmail}::${activeJoinedRoomMeta.roomId}`;
+    try {
+      if (localStorage.getItem(confirmKey) === '1') {
+        return;
+      }
+    } catch {
+      /* ignore */
+    }
+    const knownReal = resolveMyRegisteredRealName();
+    setMemberRealNameDraft(knownReal || '');
+    setMemberRealNameAutoFilled(Boolean(knownReal));
+    const appNick =
+      resolveAccountScopedNickname(cleanEmail, '') ||
+      String(localStorage.getItem('userNickname') || '').trim();
+    setMemberRoomNickDraft(appNick || '');
+    setMemberProfileModalRoomId(activeJoinedRoomMeta.roomId);
+  }, [activeJoinedRoomMeta?.roomId, isGuestPreviewMode, merlinAuthEmail]);
 
   useEffect(() => {
     if (!guestJoinWallReason) return;
@@ -1641,6 +1684,125 @@ export const FreePhotoShareOverlays: React.FC = () => {
           applyCustomOwnRoomName(newName);
         }}
       />
+
+      {memberProfileModalRoomId &&
+        activeJoinedRoomMeta &&
+        activeJoinedRoomMeta.roomId === memberProfileModalRoomId &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            style={{ backgroundColor: 'rgba(15, 23, 42, 0.48)' }}
+            className="fixed inset-0 z-[170] backdrop-blur-[2px] flex items-center justify-center p-4"
+          >
+            <div className="w-full max-w-md rounded-2xl bg-white border border-slate-300 p-5 sm:p-6 shadow-2xl flex flex-col gap-4">
+              <div className="flex flex-col gap-1">
+                <span className="inline-flex self-start px-2.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+                  초대받은 공유방 정식 합류
+                </span>
+                <h3 className="text-[17px] font-extrabold text-slate-900 break-keep">
+                  『{activeJoinedRoomMeta.roomTitle}』에서 쓸 실명과 닉네임을 입력해 주세요
+                </h3>
+                <p className="text-[12.5px] text-slate-500 break-keep">
+                  방장({activeJoinedRoomMeta.masterNickname})이 참여 멤버를 구분할 수 있도록 실명(필수)과 이 방 닉네임을 설정합니다.
+                </p>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const cleanReal = memberRealNameDraft.trim();
+                  if (!cleanReal) {
+                    useSaySeeStore.setState({
+                      lastQuarantineToast: '방장 신분 확인을 위해 실명을 먼저 입력해 주세요.',
+                    });
+                    return;
+                  }
+                  const cleanNick = memberRoomNickDraft.trim() || cleanReal;
+                  setSavingMemberProfile(true);
+                  try {
+                    saveMyRegisteredRealName(cleanReal);
+                    await savePhotoRoomMemberProfile(activeJoinedRoomMeta.roomId, {
+                      realName: cleanReal,
+                      roomNickname: cleanNick,
+                    });
+                    const cleanEmail = (
+                      merlinAuthEmail ||
+                      localStorage.getItem('ghosti_hub_user_email') ||
+                      ''
+                    )
+                      .trim()
+                      .toLowerCase();
+                    if (cleanEmail) {
+                      try {
+                        localStorage.setItem(
+                          `ghosti_room_profile_confirmed_v1::${cleanEmail}::${activeJoinedRoomMeta.roomId}`,
+                          '1'
+                        );
+                      } catch {
+                        /* ignore */
+                      }
+                    }
+                    setMemberProfileModalRoomId(null);
+                    window.dispatchEvent(new CustomEvent('ghostiRoomMembersUpdated'));
+                    useSaySeeStore.setState({
+                      lastQuarantineToast: `『${cleanNick} (${cleanReal})』 프로필로 공유방 합류가 완료되었습니다.`,
+                    });
+                  } finally {
+                    setSavingMemberProfile(false);
+                  }
+                }}
+                className="flex flex-col gap-3"
+              >
+                <label className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold text-slate-800">
+                      실명 <span className="text-rose-600">(필수 · 방장 확인용)</span>
+                    </span>
+                    {memberRealNameAutoFilled && (
+                      <span className="text-[11px] text-teal-700 font-semibold">
+                        1귀신 얼굴 인식키에서 자동 채움
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={memberRealNameDraft}
+                    onChange={(e) => setMemberRealNameDraft(e.target.value)}
+                    maxLength={20}
+                    placeholder="예: 홍길동 (방장 멤버 목록에 괄호로 표시)"
+                    className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
+                    autoFocus
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[12px] font-bold text-slate-800">
+                    이 방에서 쓸 이름 (방 닉네임 · 수정 가능)
+                  </span>
+                  <input
+                    type="text"
+                    value={memberRoomNickDraft}
+                    onChange={(e) => setMemberRoomNickDraft(e.target.value)}
+                    maxLength={24}
+                    placeholder="예: 산악대장 (비워두면 실명으로 표시)"
+                    className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
+                  />
+                </label>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="submit"
+                    disabled={savingMemberProfile || !memberRealNameDraft.trim()}
+                    className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-[13px] font-bold cursor-pointer shadow-xs"
+                  >
+                    {savingMemberProfile ? '저장 중...' : '이 프로필로 공유방 합류 완료'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 };
