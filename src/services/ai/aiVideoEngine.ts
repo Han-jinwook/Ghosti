@@ -1,5 +1,5 @@
 import { RawImage } from '@huggingface/transformers';
-import { getZCoreUrl, zCoreBridge, hasActiveGhostiLoginSession } from '../zCoreBridge';
+import { getZCoreUrl, zCoreBridge, canAccessLocalZCore } from '../zCoreBridge';
 import {
   extractNativeMobileVideoKeyframes,
   extractNativeMobileVideoOcr,
@@ -225,7 +225,7 @@ export function resolveVideoCardThumbUrl(vid: VideoSceneItem): string {
   if (cachedRepThumb) return cachedRepThumb;
   if (vid.thumbUrl) return vid.thumbUrl;
   const rawUrl = vid.videoUrl || '';
-  if (hasActiveGhostiLoginSession() && rawUrl.includes('127.0.0.1:5199') && vid.videoFileName) {
+  if (canAccessLocalZCore() && rawUrl.includes('127.0.0.1:5199') && vid.videoFileName) {
     const seekSec = Math.max(1, Math.round(vid.matchedSeekSec || Math.min((vid.durationSec || 6) * 0.2, 3)));
     return getZCoreUrl(`/__videos/thumb?p=${encodeURIComponent(vid.videoFileName)}&t=${seekSec}`);
   }
@@ -547,7 +547,7 @@ export async function probeBrowserVideoDurationSec(
   timeoutMs = 1100
 ): Promise<number | null> {
   if (typeof document === 'undefined' || !videoUrl) return null;
-  if (videoUrl.includes('127.0.0.1:') && !hasActiveGhostiLoginSession()) {
+  if (videoUrl.includes('127.0.0.1:') && !canAccessLocalZCore()) {
     return null;
   }
   if (probedDurationMemoryCache.has(videoUrl)) {
@@ -659,7 +659,7 @@ export function wasLastVideosFetchOk(): boolean {
 
 export async function _fetchIndexedVideosMerged(): Promise<VideoSceneItem[]> {
   try {
-    const canProbeLocal = hasActiveGhostiLoginSession() && zCoreBridge.isConnected;
+    const canProbeLocal = canAccessLocalZCore() && zCoreBridge.isConnected;
     // [실전 전용 철칙]: Z-코어 미연결 시 번들 쇼케이스/샘플 영상(코타키나발루·회의실 등)을 자동 적재하지 않고 0건 즉시 반환 (불필요한 정적 JSON 다운로드 0건)
     if (!canProbeLocal) {
       lastLocalVideosOcrIndexingPending = false;
@@ -918,7 +918,7 @@ export async function searchVideoSceneItemsAsync(
   if (
     analyzedAsync.targetTokens.length === 0 ||
     analyzedAsync.fieldScope !== 'any' ||
-    !hasActiveGhostiLoginSession() ||
+    !canAccessLocalZCore() ||
     !zCoreBridge.isConnected
   ) {
     return localScored;
@@ -2181,7 +2181,7 @@ export async function ensureVideoKeyframesEmbeddedForSearch(
   shouldAbort?: () => boolean,
   maxCheckpoints = 2
 ): Promise<boolean> {
-  if (!hasActiveGhostiLoginSession() || !zCoreBridge.isConnected) return false;
+  if (!canAccessLocalZCore() || !zCoreBridge.isConnected) return false;
   await hydrateRealMediaVectorCacheOnce();
 
   const targets = videos

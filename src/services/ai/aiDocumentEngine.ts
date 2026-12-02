@@ -1,4 +1,4 @@
-import { getZCoreUrl, zCoreBridge, hasActiveGhostiLoginSession } from '../zCoreBridge';
+import { getZCoreUrl, zCoreBridge, canAccessLocalZCore } from '../zCoreBridge';
 import type { LocalDocumentFile } from '../../types/saysee';
 import {
   analyzeKoreanSearchQuery,
@@ -222,7 +222,7 @@ export async function fetchIndexedDocumentsSafe(): Promise<{
   docs: LocalDocumentFile[];
 }> {
   try {
-    const canProbeLocal = hasActiveGhostiLoginSession() && zCoreBridge.isConnected;
+    const canProbeLocal = canAccessLocalZCore() && zCoreBridge.isConnected;
     if (!canProbeLocal) {
       return { ok: false, docs: [] };
     }
@@ -305,7 +305,7 @@ export async function searchLocalDocumentFilesAsync(
 
   let effectiveSourceDocs = fallbackDocs;
   if (
-    hasActiveGhostiLoginSession() &&
+    canAccessLocalZCore() &&
     zCoreBridge.isConnected &&
     (effectiveSourceDocs.length === 0 || isStaticSampleDocList(effectiveSourceDocs))
   ) {
@@ -323,7 +323,7 @@ export async function searchLocalDocumentFilesAsync(
   if (
     (effectiveSourceDocs.length > 0 && !isStaticSampleDocList(effectiveSourceDocs)) ||
     exactLocalHits.length > 0 ||
-    !hasActiveGhostiLoginSession() ||
+    !canAccessLocalZCore() ||
     !zCoreBridge.isConnected
   ) {
     return localScored;

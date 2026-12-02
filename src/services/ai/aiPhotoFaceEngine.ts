@@ -10,6 +10,7 @@ import {
   extractWorkSDriveRelPath,
   getZCoreUrl,
   zCoreBridge,
+  canAccessLocalZCore,
   hasActiveGhostiLoginSession,
 } from '../zCoreBridge';
 import { normalizeSpokenKoreanQuery } from '../voiceSearchAndAiBatonEngine';
@@ -104,7 +105,7 @@ export async function fetchAutonomousFaceClusters(): Promise<{
   latestCorpusYear: number;
   clusters: FaceMemberCluster[];
 }> {
-  if (!hasActiveGhostiLoginSession() || !zCoreBridge.isConnected) {
+  if (!canAccessLocalZCore() || !zCoreBridge.isConnected) {
     return { latestCorpusYear: 2026, clusters: [] };
   }
   try {
@@ -592,7 +593,7 @@ export async function loadInitialPhotoDataset(
     lastPhotoDatasetFetchOk = true;
   } else {
     try {
-      if (hasActiveGhostiLoginSession() && zCoreBridge.isConnected) {
+      if (canAccessLocalZCore() && zCoreBridge.isConnected) {
         const fetchWithTimeout = (timeoutMs = 25000) => {
           const ctrl = new AbortController();
           const tid = typeof window !== 'undefined' ? window.setTimeout(() => ctrl.abort(), timeoutMs) : null;

@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand';
-import { getZCoreUrl, hasActiveGhostiLoginSession, zCoreBridge, ensureLoginAndZCoreReady } from '../../services/zCoreBridge';
+import { getZCoreUrl, canAccessLocalZCore, zCoreBridge, ensureLoginAndZCoreReady } from '../../services/zCoreBridge';
 import { submitExternalMonsterChatQuery } from '../../services/monsterChatRouter';
 import {
   isMobileVoiceEnvironment,
@@ -552,7 +552,7 @@ export const createAssistantOnboardingSlice: StateCreator<
   },
 
   ensureLocalDocsAndVideosLoaded: async () => {
-    if (!zCoreBridge.isConnected || !hasActiveGhostiLoginSession()) return;
+    if (!zCoreBridge.isConnected || !canAccessLocalZCore()) return;
     const stInit = get();
     if (stInit.localDocuments.length > 0 && stInit.videoSceneItems.length > 0) return;
     const existingProm = (window as any).__GHOSTI_PENDING_DOCS_VIDEOS_HYDRATE__ as Promise<void> | undefined;
@@ -623,7 +623,7 @@ export const createAssistantOnboardingSlice: StateCreator<
         force &&
         !activeInitAppStartedConnected &&
         zCoreBridge.isConnected &&
-        hasActiveGhostiLoginSession()
+        canAccessLocalZCore()
       ) {
         pendingQueuedForceInit = true;
       }
@@ -632,7 +632,7 @@ export const createAssistantOnboardingSlice: StateCreator<
     }
 
     const runSingleInitApp = async (): Promise<void> => {
-      activeInitAppStartedConnected = zCoreBridge.isConnected && hasActiveGhostiLoginSession();
+      activeInitAppStartedConnected = zCoreBridge.isConnected && canAccessLocalZCore();
 
       const isStandaloneSearchWin =
         typeof window !== 'undefined' &&
@@ -651,7 +651,7 @@ export const createAssistantOnboardingSlice: StateCreator<
       if (
         !isCapacitorNativeMobileRuntime() &&
         !isStandaloneSearchWin &&
-        hasActiveGhostiLoginSession() &&
+        canAccessLocalZCore() &&
         get().photos.length === 0
       ) {
         const instantSnap = loadSessionCachedPcCleanupSnapshot();
@@ -701,7 +701,7 @@ export const createAssistantOnboardingSlice: StateCreator<
     if (
       !isCapacitorNativeMobileRuntime() &&
       !zCoreBridge.isConnected &&
-      (isStandaloneSearchWin || hasActiveGhostiLoginSession())
+      (isStandaloneSearchWin || canAccessLocalZCore())
     ) {
       await Promise.race([
         zCoreBridge.checkHealth(isStandaloneSearchWin),
@@ -837,7 +837,7 @@ export const createAssistantOnboardingSlice: StateCreator<
       .catch(() => {});
 
     const canUseDesktopLocalFaces =
-      isCapacitorNativeMobileRuntime() || (zCoreBridge.isConnected && hasActiveGhostiLoginSession());
+      isCapacitorNativeMobileRuntime() || (zCoreBridge.isConnected && canAccessLocalZCore());
     const cachedOnDeviceFaces = canUseDesktopLocalFaces
       ? loadCachedOnDeviceFaceClusters()
       : { clusters: [], latestCorpusYear: 2026 };
@@ -1254,7 +1254,7 @@ export const createAssistantOnboardingSlice: StateCreator<
     // ➔ Stage 3: 백그라운드 비전/OCR 768D 인덱싱(120장 배치, 완료 후 워커 terminate) 순으로 1개씩만 순차 실행합니다.
     const runFacePassportStage = async (): Promise<void> => {
       if (isStandaloneSearchWin || typeof window === 'undefined' || enrichedPhotos.length === 0) return;
-      if (!isCapacitorNativeMobileRuntime() && (!zCoreBridge.isConnected || !hasActiveGhostiLoginSession())) {
+      if (!isCapacitorNativeMobileRuntime() && (!zCoreBridge.isConnected || !canAccessLocalZCore())) {
         return;
       }
       try {
@@ -1622,7 +1622,7 @@ export const createAssistantOnboardingSlice: StateCreator<
 
     activeInitAppPromise = runSingleInitApp()
       .then(() => {
-        if (zCoreBridge.isConnected && hasActiveGhostiLoginSession() && wasLastPhotoDatasetFetchOk()) {
+        if (zCoreBridge.isConnected && canAccessLocalZCore() && wasLastPhotoDatasetFetchOk()) {
           lastCompletedConnectedInitDone = true;
           connectedPhotoRetryCount = 0;
         } else {
@@ -1631,7 +1631,7 @@ export const createAssistantOnboardingSlice: StateCreator<
           if (
             !isCapacitorNativeMobileRuntime() &&
             zCoreBridge.isConnected &&
-            hasActiveGhostiLoginSession() &&
+            canAccessLocalZCore() &&
             !wasLastPhotoDatasetFetchOk() &&
             connectedPhotoRetryCount < 2 &&
             typeof window !== 'undefined'
@@ -1640,7 +1640,7 @@ export const createAssistantOnboardingSlice: StateCreator<
             window.setTimeout(() => {
               if (
                 zCoreBridge.isConnected &&
-                hasActiveGhostiLoginSession() &&
+                canAccessLocalZCore() &&
                 !wasLastPhotoDatasetFetchOk() &&
                 !activeInitAppPromise
               ) {

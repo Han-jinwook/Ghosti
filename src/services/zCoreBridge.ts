@@ -27,6 +27,36 @@ function isMobileBrowserRuntime(): boolean {
   return false;
 }
 
+/**
+ * [로컬 PC Z-코어(127.0.0.1:5199) 접근 허용 SSOT]
+ * - 비로그인 공유방 초대 링크 열람 게스트(?invite= / ?preview=guest)만 로컬 PC 엔진 자동 연결을 차단합니다.
+ * - 일반 PC 웹(비로그인 첫 방문자 수동 ZIP 설치 · 2번 개인 무료 모드 포함)에서는 로그인 여부와 무관하게
+ *   실제 PC에 설치된 Z-코어 연결 및 내 PC 사진·문서·동영상 로컬 인덱싱을 100% 허용합니다.
+ */
+export function canAccessLocalZCore(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isMobileBrowserRuntime()) return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('ghostSearchWindow')) return true;
+  try {
+    const hubToken = (localStorage.getItem('merlin_session_token') || '').trim();
+    const hubEmail = (localStorage.getItem('ghosti_hub_user_email') || '').trim();
+    const hasHubLogin = Boolean((hubToken && hubToken.includes('.')) || hubEmail);
+    const isUnauthedInvitePreview =
+      !hasHubLogin &&
+      (params.has('invite') ||
+        params.has('inviteToken') ||
+        params.get('preview') === 'guest' ||
+        Boolean(sessionStorage.getItem('ghosti_active_invite_token')));
+    if (isUnauthedInvitePreview) {
+      return sessionStorage.getItem('ghosti_one_stop_agreed') === '1';
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 export function hasActiveGhostiLoginSession(): boolean {
   if (typeof window === 'undefined') return false;
   const params = new URLSearchParams(window.location.search);
@@ -389,7 +419,7 @@ class ZCoreBridgeManager {
       }
       return false;
     }
-    if (!forceProbe && !hasActiveGhostiLoginSession()) {
+    if (!forceProbe && !canAccessLocalZCore()) {
       if (this.isConnected) {
         this.isConnected = false;
         this.notify();
@@ -684,7 +714,7 @@ export function ensureLoginAndZCoreReady(_actionName = '실행'): boolean {
       return false;
     }
     // 귀신비서 안에서는 로그인·동의된 세션일 때만 조용히 헬스체크 재확인 수행 (비로그인·미동의 게스트 자동 연결 차단)
-    if (hasActiveGhostiLoginSession()) {
+    if (canAccessLocalZCore()) {
       void zCoreBridge.checkHealth(false);
     }
     return false;
