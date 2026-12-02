@@ -349,7 +349,90 @@ def format_ocr_boxes_smart(
     return " · ".join(out_texts)
 
 
-def _extract_connected_components_rle(mask: Any, prob: Any) -> List[tuple[Any, Any, int, int, int, int, float, int]]:
+def _detect_table_grid_geometry(im_rgb: Any) -> Dict[str, Any]:
+    """
+    [범용 표 격자선 기하 검출기 (~5ms, NumPy 단독)]:
+    검은/회색 테두리 표 및 컬러 배경 경계 표에서 수직 격자선(vlines) X 좌표와
+    표 본문 수직 범위(topY, bottomY)를 추출하여 엑셀(TSV) 전역 열 정렬의 SSOT로 제공합니다.
+    """
+    import numpy as np
+
+    w, h = im_rgb.size
+    if w < 80 or h < 60:
+        return {"vlines": [], "topY": 0, "bottomY": h}
+    arr = np.asarray(im_rgb, dtype=np.float32)
+    gray = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+
+    dx = np.abs(np.diff(gray, axis=1, prepend=gray[:, :1]))
+    dy = np.abs(np.diff(gray, axis=0, prepend=gray[:1, :]))
+    is_vert = ((dx >= 12.0) | ((gray < 215.0) & (dy <= 6.0))) & (dy <= 14.0)
+
+    col_ratio = is_vert.mean(axis=0)
+    cand_xs = np.where(col_ratio >= 0.22)[0]
+    if len(cand_xs) == 0:
+        return {"vlines": [], "topY": 0, "bottomY": h}
+
+    min_run = max(40, int(h * 0.25))
+    valid_xs: List[tuple[int, float, int, int]] = []
+    for x in cand_xs.tolist():
+        col_bits = is_vert[:, x]
+        run = 0
+        best_run = 0
+        gap = 0
+        cur_start = 0
+        best_start = 0
+        best_end = 0
+        for y_idx, val in enumerate(col_bits):
+            if val:
+                if run == 0:
+                    cur_start = y_idx
+                run += 1 + gap
+                gap = 0
+                if run > best_run:
+                    best_run = run
+                    best_start = cur_start
+                    best_end = y_idx
+            else:
+                if run > 0:
+                    gap += 1
+                    if gap > 3:
+                        run = 0
+                        gap = 0
+        if best_run >= min_run:
+            valid_xs.append((x, float(col_ratio[x]), best_start, best_end))
+
+    if not valid_xs:
+        return {"vlines": [], "topY": 0, "bottomY": h}
+
+    merge_tol = max(6, int(w * 0.012))
+    merged: List[int] = []
+    tops: List[int] = []
+    bottoms: List[int] = []
+    cluster: List[tuple[int, float, int, int]] = [valid_xs[0]]
+    for item in valid_xs[1:]:
+        if item[0] - cluster[-1][0] <= merge_tol:
+            cluster.append(item)
+        else:
+            w_sum = sum(p[1] for p in cluster)
+            merged.append(int(round(sum(p[0] * p[1] for p in cluster) / w_sum)))
+            tops.append(min(p[2] for p in cluster))
+            bottoms.append(max(p[3] for p in cluster))
+            cluster = [item]
+    w_sum = sum(p[1] for p in cluster)
+    merged.append(int(round(sum(p[0] * p[1] for p in cluster) / w_sum)))
+    tops.append(min(p[2] for p in cluster))
+    bottoms.append(max(p[3] for p in cluster))
+
+    tops_s = sorted(tops)
+    bots_s = sorted(bottoms)
+    top_y = tops_s[len(tops_s) // 4] if tops_s else 0
+    bot_y = bots_s[min(len(bots_s) - 1, (len(bots_s) * 3) // 4)] if bots_s else h
+    return {"vlines": merged, "topY": int(top_y), "bottomY": int(bot_y)}
+
+
+def _extract_connected_components_rle(
+    mask: Any, prob: Any, min_score: float = 0.52
+) -> List[tuple[Any, Any, int, int, int, int, float, int]]:
     """
     [100% 무손실 벡터화 RLE 수평 구간 Union-Find 4-방향 연결요소 추출기]:
     기존 픽셀 단위 Python deque BFS(수십만 픽셀 시 ~850ms)와 수학적으로 100% 동일한 4-이웃 연결요소를
@@ -448,7 +531,7 @@ def _extract_connected_components_rle(mask: Any, prob: Any) -> List[tuple[Any, A
     for cnt, min_x, max_x, min_y, max_y, score_sum, spans in comps.values():
         bw_det = max_x - min_x + 1
         bh_det = max_y - min_y + 1
-        if cnt < 8 or bh_det < 4 or bw_det < 5 or (score_sum / cnt) < 0.52:
+        if cnt < 8 or bh_det < 4 or bw_det < 5 or (score_sum / cnt) < min_score:
             continue
         px = np.empty(cnt, dtype=np.float32)
         py = np.empty(cnt, dtype=np.float32)
@@ -512,7 +595,7 @@ class _PpOcrRuntimeSession:
         if filter_video_ui:
             cap_side = 1792 if src_h >= src_w * 1.35 else 1536
         else:
-            cap_side = 1792
+            cap_side = 2048 if _allow_roi_zoom else 2560
         target_max = max(960, min(cap_side, max_side))
         scale = target_max / float(max_side)
         det_w = max(32, int(round((src_w * scale) / 32.0)) * 32)
@@ -530,7 +613,8 @@ class _PpOcrRuntimeSession:
         sy = src_h / float(det_h)
 
         cand_items: List[Dict[str, Any]] = []
-        for px_raw, py_raw, _min_x, _max_x, _min_y, _max_y, _score_sum, cnt in _extract_connected_components_rle(mask, prob):
+        det_min_sc = 0.52 if filter_video_ui else 0.45
+        for px_raw, py_raw, _min_x, _max_x, _min_y, _max_y, _score_sum, cnt in _extract_connected_components_rle(mask, prob, min_score=det_min_sc):
             px = px_raw * sx
             py = py_raw * sy
             cx_m = float(px.mean())
@@ -776,7 +860,12 @@ class _PpOcrRuntimeSession:
             txt = polish_korean_ocr_spacing("".join(ch for ch, _ in char_pairs))
             scored_chars = [sc for ch, sc in char_pairs if ch != " "]
             avg_conf = (sum(scored_chars) / len(scored_chars)) if scored_chars else 0.0
-            min_box_conf = 0.78 if filter_video_ui else 0.72
+            if filter_video_ui:
+                min_box_conf = 0.78
+            elif re.fullmatch(r"[가-힣0-9]{1,2}", txt):
+                min_box_conf = 0.62
+            else:
+                min_box_conf = 0.70
             if not txt or avg_conf < min_box_conf:
                 continue
 
@@ -806,6 +895,13 @@ class _PpOcrRuntimeSession:
 
             lines_out.append({"text": txt, "words": words_list})
 
+        table_grid: Dict[str, Any] = {"vlines": [], "topY": 0, "bottomY": src_h}
+        if _allow_roi_zoom and not filter_video_ui and len(cand_items) >= 4:
+            try:
+                table_grid = _detect_table_grid_geometry(im_rgb)
+            except Exception:
+                table_grid = {"vlines": [], "topY": 0, "bottomY": src_h}
+
         if _allow_roi_zoom and len(cand_items) >= 2:
             heights = sorted(float(c.get("true_h") or 40.0) for c in cand_items)
             med_h = heights[len(heights) // 2]
@@ -821,8 +917,64 @@ class _PpOcrRuntimeSession:
                 if boxes_out
                 else 0.0
             )
-            # 국소 소형 라벨(컵·소품 등 작은 영역 roi_ratio < 0.32 & 저신뢰/초소형 글자)에만 선별 적용하여 일반 다문장 문서의 중복 추론 배제
-            if rw >= 96 and rh >= 64 and roi_ratio < 0.32 and (med_h < 28.0 or mean_conf < 0.86):
+            # 1) 고밀도 소형 글자 표(식단표·시간표·명세서 등): 작은 글자(med_h < 22px)가 다수 밀집된 경우
+            #    LANCZOS 고해상도 1회 재추론으로 한글 받침/획 뭉개짐 및 단음절(월~일·쌀밥 등) 탈락 근본 해소
+            is_dense_small_table = (
+                not filter_video_ui
+                and (
+                    (len(cand_items) >= 12 and med_h < 22.0)
+                    or (len(table_grid.get("vlines") or []) >= 3 and len(cand_items) >= 8 and med_h < 24.0)
+                )
+            )
+            if is_dense_small_table:
+                up_dense = max(1.0, min(2.4, 26.0 / max(6.0, med_h), 2400.0 / float(max(src_w, src_h))))
+                if up_dense >= 1.25:
+                    hi_im = im_rgb.resize(
+                        (int(round(src_w * up_dense)), int(round(src_h * up_dense))),
+                        Image.Resampling.LANCZOS,
+                    )
+                    inv_x = src_w / float(hi_im.width)
+                    inv_y = src_h / float(hi_im.height)
+                    hi_res = self.infer_pil_image(hi_im, filter_video_ui=False, _allow_roi_zoom=False)
+                    hi_boxes = hi_res.get("boxes") or []
+                    if hi_boxes and (
+                        self._score_ocr_boxes(hi_boxes) > self._score_ocr_boxes(boxes_out) * 1.01
+                        or len(hi_boxes) > len(boxes_out)
+                    ):
+                        mapped_boxes_hi: List[Dict[str, Any]] = []
+                        mapped_lines_hi: List[Dict[str, Any]] = []
+                        for hb in hi_boxes:
+                            mx0 = int(round(hb["x0"] * inv_x))
+                            my0 = int(round(hb["y0"] * inv_y))
+                            mx1 = int(round(hb["x1"] * inv_x))
+                            my1 = int(round(hb["y1"] * inv_y))
+                            mw = max(4, mx1 - mx0)
+                            mh = max(4, int(round(hb["h"] * inv_y)))
+                            mapped_boxes_hi.append({
+                                "x0": mx0, "y0": my0, "x1": mx1, "y1": my1,
+                                "w": mw, "h": mh, "conf": hb["conf"], "text": hb["text"],
+                            })
+                            toks = [tk for tk in str(hb["text"]).split(" ") if tk]
+                            t_chars = max(1, len(str(hb["text"])))
+                            c_off = 0
+                            w_list: List[Dict[str, Any]] = []
+                            for tk in toks:
+                                pos = str(hb["text"]).find(tk, c_off)
+                                if pos < 0:
+                                    pos = c_off
+                                w_list.append({
+                                    "t": tk,
+                                    "x": round(mx0 + (pos / t_chars) * mw, 1),
+                                    "y": float(my0),
+                                    "w": round(max(4.0, (len(tk) / t_chars) * mw), 1),
+                                    "h": float(mh),
+                                })
+                                c_off = pos + len(tk)
+                            mapped_lines_hi.append({"text": hb["text"], "words": w_list})
+                        boxes_out = mapped_boxes_hi
+                        lines_out = mapped_lines_hi
+            # 2) 국소 소형 라벨(컵·소품 등 작은 영역 roi_ratio < 0.32 & 저신뢰/초소형 글자)에만 선별 적용하여 일반 다문장 문서의 중복 추론 배제
+            elif rw >= 96 and rh >= 64 and roi_ratio < 0.32 and (med_h < 28.0 or mean_conf < 0.86):
                 roi_im = im_rgb.crop((rx0, ry0, rx1, ry1))
                 up = max(1.0, min(2.4, 1216.0 / float(max(rw, rh))))
                 if up > 1.12:
@@ -879,6 +1031,7 @@ class _PpOcrRuntimeSession:
             "boxes": boxes_out,
             "lines": lines_out,
             "smartText": smart_txt,
+            "tableGrid": table_grid,
         }
 
     def infer_request_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:

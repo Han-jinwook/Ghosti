@@ -3187,7 +3187,7 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
 
     heights_sorted = sorted(heights) if heights else [18.0]
     med_h = heights_sorted[len(heights_sorted) // 2]
-    row_tol = max(6.5, min(10.5, med_h * 0.42))
+    row_tol = max(6.5, med_h * 0.55)
 
     flat_words.sort(key=lambda item: (item["cy"], item["x"]))
     clustered_rows: List[List[Dict[str, Any]]] = []
@@ -3212,33 +3212,189 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
             row_centers.append(wd["cy"])
 
     paired = sorted(zip(row_centers, clustered_rows), key=lambda p: p[0])
-    table_rows: List[List[str]] = []
-    text_lines: List[str] = []
+    img_w = int(ocr_data.get("width") or 0)
+    img_h = int(ocr_data.get("height") or 0)
+    if img_w <= 0 and flat_words:
+        img_w = int(max(w["x"] + w["w"] for w in flat_words) + 8)
+    if img_h <= 0 and flat_words:
+        img_h = int(max(w["y"] + w["h"] for w in flat_words) + 8)
+
     col_gap_thresh = max(26.0, med_h * 1.45)
     tight_join_thresh = max(7.0, med_h * 0.30)
 
-    for _, r_words in paired:
-        r_words.sort(key=lambda item: item["x"])
-        cells: List[str] = []
-        prev_right: float | None = None
-        for wd in r_words:
+    def _split_row_by_gap(r_words_in: List[Dict[str, Any]]) -> List[str]:
+        r_sorted = sorted(r_words_in, key=lambda item: item["x"])
+        cells_g: List[str] = []
+        prev_r: float | None = None
+        for wd in r_sorted:
             tok = wd["t"]
-            if prev_right is None or not cells:
-                cells.append(tok)
+            if prev_r is None or not cells_g:
+                cells_g.append(tok)
             else:
-                gap = wd["x"] - prev_right
-                if gap <= tight_join_thresh and (cells[-1].endswith(("-", ".", "/", ":")) or tok.startswith(("-", ".", "/", ":"))):
-                    cells[-1] = f"{cells[-1]}{tok}"
+                gap = wd["x"] - prev_r
+                if gap <= tight_join_thresh and (cells_g[-1].endswith(("-", ".", "/", ":")) or tok.startswith(("-", ".", "/", ":"))):
+                    cells_g[-1] = f"{cells_g[-1]}{tok}"
                 elif gap <= col_gap_thresh:
-                    # 단일 한글 음절 분리 보정 (예: '거 래'가 아닌 긴 간격 외 결합)
-                    cells[-1] = f"{cells[-1]} {tok}"
+                    cells_g[-1] = f"{cells_g[-1]} {tok}"
                 else:
-                    cells.append(tok)
-            prev_right = wd["x"] + wd["w"]
-        clean_cells = [_normalize_winrt_ocr_ligatures(re.sub(r"\s+", " ", c).strip()) for c in cells if c.strip()]
-        if clean_cells:
-            table_rows.append(clean_cells)
-            text_lines.append("  ".join(clean_cells))
+                    cells_g.append(tok)
+            prev_r = wd["x"] + wd["w"]
+        return [_normalize_winrt_ocr_ligatures(re.sub(r"\s+", " ", c).strip()) for c in cells_g if c.strip()]
+
+    # [2D 전역 열 그리드 구축 (선 있는 표 시각 수직선 우선 + 선 없는 표 1D 수직 골짜기 폴백)]:
+    # 빈 셀(세로 병합 라벨 열, 비어 있는 요일 열 등)이 왼쪽 A열로 밀려 무너지는 현상을 원천 차단합니다.
+    table_grid = ocr_data.get("tableGrid") if isinstance(ocr_data.get("tableGrid"), dict) else {}
+    raw_vlines = [int(v) for v in (table_grid.get("vlines") or []) if isinstance(v, (int, float))]
+    table_top_y = float(table_grid.get("topY") or 0.0)
+    table_bot_y = float(table_grid.get("bottomY") or img_h)
+
+    col_bounds: List[tuple[float, float]] = []
+    used_visual_grid = False
+    if len(raw_vlines) >= 3 and img_w > 0:
+        edges = sorted(set(v for v in raw_vlines if 0 <= v <= img_w))
+        if edges and edges[0] > img_w * 0.04:
+            edges = [0] + edges
+        if edges and edges[-1] < img_w * 0.96:
+            edges = edges + [img_w]
+        min_col_w = max(14.0, img_w * 0.028)
+        for a_e, b_e in zip(edges[:-1], edges[1:]):
+            if (b_e - a_e) >= min_col_w:
+                col_bounds.append((float(a_e), float(b_e)))
+        if len(col_bounds) >= 2:
+            used_visual_grid = True
+
+    if not used_visual_grid and img_w >= 120:
+        # 선 없는 표(Borderless Table): 다열 행(간격 분리 시 2셀 이상) 단어들의 X 투영에서 수직 골짜기(Gutter) 추출
+        multi_rows_words = [rw for _, rw in paired if len(_split_row_by_gap(rw)) >= 2]
+        if len(multi_rows_words) >= 3:
+            cov = [0] * (img_w + 1)
+            for rw in multi_rows_words:
+                for wd in rw:
+                    x_s = max(0, min(img_w, int(wd["x"])))
+                    x_e = max(x_s + 1, min(img_w, int(wd["x"] + wd["w"])))
+                    for px_i in range(x_s, x_e):
+                        cov[px_i] += 1
+            valley_max = max(0, int(len(multi_rows_words) * 0.06))
+            min_gutter = max(8, int(med_h * 0.45))
+            cuts: List[int] = []
+            in_g = False
+            g_start = 0
+            for px_i in range(img_w + 1):
+                if cov[px_i] <= valley_max:
+                    if not in_g:
+                        in_g = True
+                        g_start = px_i
+                else:
+                    if in_g:
+                        g_len = px_i - g_start
+                        if g_len >= min_gutter and g_start > 4 and px_i < img_w - 4:
+                            cuts.append((g_start + px_i) // 2)
+                        in_g = False
+            if len(cuts) >= 1:
+                g_edges = [0] + cuts + [img_w]
+                for a_e, b_e in zip(g_edges[:-1], g_edges[1:]):
+                    if (b_e - a_e) >= max(20, img_w * 0.04):
+                        col_bounds.append((float(a_e), float(b_e)))
+
+    table_rows: List[List[str]] = []
+    text_lines: List[str] = []
+
+    if len(col_bounds) >= 2:
+        n_cols = len(col_bounds)
+        raw_grid_entries: List[Dict[str, Any]] = []
+        for r_cy, r_words in paired:
+            r_sorted = sorted(r_words, key=lambda item: item["x"])
+            is_outside_table = used_visual_grid and (
+                r_cy < max(0.0, table_top_y - med_h * 0.35)
+                or r_cy > min(float(img_h), table_bot_y + med_h * 0.55)
+            )
+            if is_outside_table:
+                gap_cells = _split_row_by_gap(r_sorted)
+                if gap_cells:
+                    raw_grid_entries.append({"cy": r_cy, "outside": True, "cells": gap_cells})
+                continue
+
+            slots = [""] * n_cols
+            for wd in r_sorted:
+                cx = wd["x"] + wd["w"] * 0.5
+                c_idx = -1
+                for idx_c, (bx0, bx1) in enumerate(col_bounds):
+                    if bx0 <= cx <= bx1:
+                        c_idx = idx_c
+                        break
+                if c_idx < 0:
+                    c_idx = min(range(n_cols), key=lambda i: abs(cx - 0.5 * (col_bounds[i][0] + col_bounds[i][1])))
+                tok = _normalize_winrt_ocr_ligatures(re.sub(r"\s+", " ", wd["t"]).strip())
+                if not tok:
+                    continue
+                if slots[c_idx]:
+                    if slots[c_idx].endswith(("-", ".", "/", ":")) or tok.startswith(("-", ".", "/", ":")):
+                        slots[c_idx] = f"{slots[c_idx]}{tok}"
+                    else:
+                        slots[c_idx] = f"{slots[c_idx]} {tok}"
+                else:
+                    slots[c_idx] = tok
+            if any(slots):
+                raw_grid_entries.append({"cy": r_cy, "outside": False, "cells": slots})
+
+        # 세로 병합된 A열 라벨(예: '날짜', '조식', '중식', '구분', '점심')이 혼자 1행을 차지하고
+        # 바로 위/아래 표 본문 행의 A열이 비어 있으면 자연스럽게 합쳐 불필요한 헛줄 제거
+        merged_entries: List[Dict[str, Any]] = []
+        idx_e = 0
+        while idx_e < len(raw_grid_entries):
+            cur_e = raw_grid_entries[idx_e]
+            if (
+                not cur_e["outside"]
+                and len(cur_e["cells"]) == n_cols
+                and cur_e["cells"][0]
+                and all(not c for c in cur_e["cells"][1:])
+            ):
+                prev_ok = (
+                    len(merged_entries) > 0
+                    and not merged_entries[-1]["outside"]
+                    and len(merged_entries[-1]["cells"]) == n_cols
+                    and not merged_entries[-1]["cells"][0]
+                    and abs(cur_e["cy"] - merged_entries[-1]["cy"]) <= med_h * 2.2
+                )
+                next_ok = (
+                    idx_e + 1 < len(raw_grid_entries)
+                    and not raw_grid_entries[idx_e + 1]["outside"]
+                    and len(raw_grid_entries[idx_e + 1]["cells"]) == n_cols
+                    and not raw_grid_entries[idx_e + 1]["cells"][0]
+                    and abs(raw_grid_entries[idx_e + 1]["cy"] - cur_e["cy"]) <= med_h * 2.2
+                )
+                if prev_ok and (not next_ok or abs(cur_e["cy"] - merged_entries[-1]["cy"]) <= abs(raw_grid_entries[idx_e + 1]["cy"] - cur_e["cy"])):
+                    merged_entries[-1]["cells"][0] = cur_e["cells"][0]
+                    idx_e += 1
+                    continue
+                if next_ok:
+                    raw_grid_entries[idx_e + 1]["cells"][0] = cur_e["cells"][0]
+                    idx_e += 1
+                    continue
+            merged_entries.append(cur_e)
+            idx_e += 1
+
+        # 표 본문 기준 완전히 비어있는 유령 열 제거
+        inside_rows = [e["cells"] for e in merged_entries if not e["outside"] and len(e["cells"]) == n_cols]
+        active_cols = [c for c in range(n_cols) if any(r[c] for r in inside_rows)] if inside_rows else list(range(n_cols))
+        for ent in merged_entries:
+            if ent["outside"]:
+                row_out = ent["cells"]
+            else:
+                row_out = [ent["cells"][c] for c in active_cols]
+                # 행 끝의 불필요한 빈 탭은 정리하되, 앞쪽·중간의 빈 열은 그대로 유지!
+                while row_out and not row_out[-1]:
+                    row_out.pop()
+            if any(row_out):
+                table_rows.append(row_out)
+                non_empty_parts = [c for c in row_out if c]
+                text_lines.append("  ".join(non_empty_parts))
+    else:
+        for _, r_words in paired:
+            clean_cells = _split_row_by_gap(r_words)
+            if clean_cells:
+                table_rows.append(clean_cells)
+                text_lines.append("  ".join(clean_cells))
 
     full_text = _normalize_winrt_ocr_ligatures("\n".join(text_lines).strip())
     if not full_text or not _is_meaningful_ocr_text(full_text):
@@ -3423,7 +3579,7 @@ def extract_photo_winrt_ocr(params: Dict[str, Any] | None = None) -> Dict[str, A
                 b64_in = b64_in.split(",", 1)[1]
             raw_img_bytes = base64.b64decode(b64_in)
             digest = hashlib.sha1(raw_img_bytes).hexdigest()[:24]
-            cache_sig = f"b64_{digest}|v5_ppocr5"
+            cache_sig = f"b64_{digest}|v6_ppocr5_grid"
             fd, tmp_name = tempfile.mkstemp(prefix="ghosti_ocr_b64_", suffix=".png")
             os.close(fd)
             temp_b64_file = Path(tmp_name)
@@ -3444,7 +3600,7 @@ def extract_photo_winrt_ocr(params: Dict[str, Any] | None = None) -> Dict[str, A
             if target_path is None or not target_path.exists():
                 return {"ok": False, "error": "IMAGE_NOT_FOUND"}
             st_i = target_path.stat()
-            cache_sig = f"{target_path}|{st_i.st_size}|{int(st_i.st_mtime)}|v5_ppocr5"
+            cache_sig = f"{target_path}|{st_i.st_size}|{int(st_i.st_mtime)}|v6_ppocr5_grid"
 
         cache_map = _load_photo_ocr_cache()
         if not force and cache_sig in cache_map:
