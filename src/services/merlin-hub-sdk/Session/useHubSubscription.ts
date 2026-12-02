@@ -43,14 +43,15 @@ export function notifyHubSubscriptionUpdated(appId?: string): void {
 }
 
 export function useHubSubscription(appId?: string, enabled = true) {
-  const { isLoggedIn, token, appId: hubAppId } = useHub() as any;
+  const { isLoggedIn, token, user, appId: hubAppId } = useHub() as any;
   const targetAppId = (appId || hubAppId || 'ghosti').toLowerCase();
-  const scopeKey = enabled && isLoggedIn && token ? `${targetAppId}:${token}` : '';
+  const accountKey = String(user?.id || user?.email || token || '').trim().toLowerCase();
+  const scopeKey = enabled && isLoggedIn && token && accountKey ? `${targetAppId}:${accountKey}` : '';
   const [subscription, setSubscription] = useState<HubSubscriptionSummary | null>(null);
   const [boundScopeKey, setBoundScopeKey] = useState<string>('');
   const [loading, setLoading] = useState(false);
 
-  // 계정 전환(token 변경) 또는 로그아웃 즉시 네트워크 응답 전에도 이전 계정 배지 잔상을 0ms 동기 차단
+  // 계정 전환(user 변경) 또는 로그아웃 즉시 네트워크 응답 전에도 이전 계정 배지 잔상을 0ms 동기 차단 (동일 계정 토큰 롤링 시 깜빡임 방지)
   if (boundScopeKey !== scopeKey) {
     setBoundScopeKey(scopeKey);
     if (subscription !== null) {
@@ -59,11 +60,11 @@ export function useHubSubscription(appId?: string, enabled = true) {
   }
 
   const refresh = useCallback(async () => {
-    if (!enabled || !isLoggedIn || !token) {
+    if (!enabled || !isLoggedIn || !token || !accountKey) {
       setSubscription(null);
       return null;
     }
-    const reqScopeKey = `${targetAppId}:${token}`;
+    const reqScopeKey = `${targetAppId}:${accountKey}`;
     setLoading(true);
     try {
       const baseUrl = getConfig()?.hubUrl || 'https://os.sundreamer.app';
@@ -90,7 +91,7 @@ export function useHubSubscription(appId?: string, enabled = true) {
     } finally {
       setLoading(false);
     }
-  }, [enabled, isLoggedIn, token, targetAppId]);
+  }, [enabled, isLoggedIn, token, accountKey, targetAppId]);
 
   useEffect(() => {
     refresh();
