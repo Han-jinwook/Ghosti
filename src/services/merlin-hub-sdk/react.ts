@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Merlin Hub SDK v2.26.6
+ * Merlin Hub SDK v2.27.0
  * ─────────────────────────────────────────────
  * [CLIENT ONLY] 리액트 전용 엔트리
  * 이 파일은 클라이언트 컴포넌트에서만 임포트해야 합니다.
@@ -10,6 +10,8 @@
 // 1. Core Hooks (비즈니스 로직)
 export { HubProvider, useHub } from './HubProvider';
 export { useHubSession } from './Session/useHubSession';
+export { useHubSubscription } from './Session/useHubSubscription';
+export type { HubSubscriptionSummary, HubSeatRole, HubBadgeVariant } from './Session/useHubSubscription';
 export { useHubAuth } from './Auth/useHubAuth';
 export { useHubPayment } from './Wallet/useHubPayment';
 export { useHubReferral } from './Referral/useHubReferral';

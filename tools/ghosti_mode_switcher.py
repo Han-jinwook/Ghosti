@@ -43,7 +43,7 @@ import urllib.request
 import webbrowser
 import zipfile
 
-SWITCHER_VERSION = "2.0.5"
+SWITCHER_VERSION = "2.0.6"
 WINDOW_TITLE = f"귀신같이 4대 모드 전환기 v{SWITCHER_VERSION}"
 
 GHOSTI_ORIGIN = "https://ghosti.sundreamer.app"
@@ -2025,15 +2025,20 @@ def _read_saved_qa_hub_token() -> str:
 
 
 def _sync_qa_db_entitlement_for_mode(mode_num: int, hub_token: str) -> None:
-    """4대 모드 전환 시 서버 DB(ghosti_product_subscriptions)의 QA 테스터 30일 무료체험을 자동으로 넣거나 뺍니다."""
+    """4대 모드 전환 시 MerlinHub 중앙 원장(family_subscriptions)의 QA 테스터 등급을 자동으로 전환합니다."""
     tok = str(hub_token or "").strip()
     if len(tok) < 16:
         return
-    target_mode = "pro_trial" if mode_num in (3, 4) else "free"
+    if mode_num == 3:
+        target_mode = "trial"
+    elif mode_num == 4:
+        target_mode = "team_member"
+    else:
+        target_mode = "free"
     try:
         req = urllib.request.Request(
-            "https://ghosti.sundreamer.app/.netlify/functions/hub-supabase-bridge",
-            data=json.dumps({"action": "device_qa_sync_mode_entitlement", "mode": target_mode}).encode("utf-8"),
+            "https://os.sundreamer.app/api/subscriptions/qa-sync",
+            data=json.dumps({"app_id": "ghosti", "mode": target_mode}).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {tok}",

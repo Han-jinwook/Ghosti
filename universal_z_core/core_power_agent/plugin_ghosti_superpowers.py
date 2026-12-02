@@ -54,37 +54,37 @@ def _is_s_drive_path(raw_path: str) -> bool:
 
 
 def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
-    """Merlin Hub 서버(device_get_state)로 본체 Pro 구독 및 귀신키(GhostKey) 권한을 분리 검증합니다."""
+    """Merlin Hub 중앙 구독 원장(GET /api/subscriptions/me?app_id=ghosti)으로 본체 Pro 구독·30일 체험 및 귀신키 권한을 단일 검증합니다."""
     tok = str(hub_token or "").strip()
     if len(tok) < 16:
-        return {"proPaid": False, "proUnlocked": False, "ghostkeyUnlocked": False}
+        return {"proPaid": False, "proUnlocked": False, "ghostkeyUnlocked": False, "verified": False}
     tok_hash = hashlib.sha256(tok.encode("utf-8")).hexdigest()
     now_m = time.monotonic()
     with _HUB_SUB_CACHE_LOCK:
         cached = _HUB_SUB_CACHE.get(tok_hash)
-        if cached and (now_m - cached[0]) < 300.0 and isinstance(cached[1], dict):
+        if cached and (now_m - cached[0]) < 120.0 and isinstance(cached[1], dict):
             return dict(cached[1])
     res_map = {"proPaid": False, "proUnlocked": False, "ghostkeyUnlocked": False, "verified": False}
     try:
         import urllib.request
 
         req = urllib.request.Request(
-            "https://ghosti.sundreamer.app/.netlify/functions/hub-supabase-bridge",
-            data=json.dumps({"action": "device_get_state"}).encode("utf-8"),
+            "https://os.sundreamer.app/api/subscriptions/me?app_id=ghosti",
             headers={
-                "Content-Type": "application/json",
                 "Authorization": f"Bearer {tok}",
-                "User-Agent": "MerlinZCore/2.7.19",
+                "User-Agent": "MerlinZCore/2.16.83",
             },
-            method="POST",
+            method="GET",
         )
-        with urllib.request.urlopen(req, timeout=2.8) as resp:
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
-        ent = payload.get("entitlement") if isinstance(payload, dict) else None
-        if isinstance(ent, dict):
-            pro_paid = bool(ent.get("isPaidUnlimited"))
-            pro_unl = bool(pro_paid or ent.get("trialActive") or ent.get("ocrAndLabelerUnlocked"))
-            gk_unl = bool(ent.get("ghostkeySubscriptionUnlocked") or pro_unl)
+        sub = payload.get("subscription") if isinstance(payload, dict) else None
+        if isinstance(sub, dict):
+            pro_paid = bool(sub.get("isPaidPro"))
+            pro_unl = bool(sub.get("proUnlocked") or pro_paid or sub.get("proTrialActive"))
+            prods = sub.get("products") if isinstance(sub.get("products"), dict) else {}
+            gk_prod = prods.get("ghostkey") if isinstance(prods.get("ghostkey"), dict) else {}
+            gk_unl = bool(gk_prod.get("isUnlocked") or pro_unl)
             res_map = {"proPaid": pro_paid, "proUnlocked": pro_unl, "ghostkeyUnlocked": gk_unl, "verified": True}
     except Exception:
         return res_map

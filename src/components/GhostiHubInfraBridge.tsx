@@ -186,64 +186,17 @@ export const GhostiHeaderQuickShareButton: React.FC<{
 };
 
 export const GhostiTopRightHubAnchor: React.FC = () => {
-  const { isLoggedIn } = useHub();
-  const deviceEntitlement = useSaySeeStore((s) => s.deviceEntitlement);
-
-  const tierBadge = React.useMemo(() => {
-    if (!isLoggedIn) return null;
-    if (deviceEntitlement?.workPaidActive) {
-      return {
-        label: 'Team',
-        title: `Team 유료 구독 중${deviceEntitlement.workPaidDaysLeft ? ` (${deviceEntitlement.workPaidDaysLeft}일 남음)` : ''}`,
-        cls: 'bg-indigo-600 text-white border-indigo-600',
-      };
-    }
-    if (deviceEntitlement?.workTrialActive && Number(deviceEntitlement?.workTrialDaysLeft || 0) > 0) {
-      return {
-        label: `Team 체험 D-${deviceEntitlement.workTrialDaysLeft}`,
-        title: `Team 30일 무료체험 중 (${deviceEntitlement.workTrialDaysLeft}일 남음)`,
-        cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-      };
-    }
-    if (deviceEntitlement?.isPaidUnlimited) {
-      return {
-        label: 'Pro',
-        title: `Pro 유료 구독 중${deviceEntitlement.paidDaysLeft ? ` (${deviceEntitlement.paidDaysLeft}일 남음)` : ''}`,
-        cls: 'bg-teal-600 text-white border-teal-600',
-      };
-    }
-    if (deviceEntitlement?.trialActive && Number(deviceEntitlement?.trialDaysLeft || 0) > 0) {
-      return {
-        label: `Pro 체험 D-${deviceEntitlement.trialDaysLeft}`,
-        title: `Pro 30일 무료체험 중 (${deviceEntitlement.trialDaysLeft}일 남음)`,
-        cls: 'bg-teal-50 text-teal-700 border-teal-200',
-      };
-    }
-    return {
-      label: '무료',
-      title: '무료 계정 · 클릭하여 Pro 30일 무료체험 또는 구독 확인',
-      cls: 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200',
-    };
-  }, [isLoggedIn, deviceEntitlement]);
-
   return (
     <div className="flex items-center gap-1.5 shrink-0">
-      <div className="flex items-center gap-1 rounded-full px-0.5 sm:px-1 py-0.5 border border-slate-200 bg-slate-50 transition-colors">
+      <div className="rounded-full px-0.5 sm:px-1 py-0.5 border border-slate-200 bg-slate-50 transition-colors">
         <HubProfileWidget
           layout="row"
+          showTierBadge={true}
+          subscriptionAppId="ghosti"
+          onTierBadgeClick={() => window.dispatchEvent(new CustomEvent('openPricingModal'))}
           onLoginClick={() => window.dispatchEvent(new CustomEvent('openLoginModal'))}
           onProfileClick={() => window.dispatchEvent(new CustomEvent('openProfileModal'))}
         />
-        {tierBadge && (
-          <button
-            type="button"
-            title={tierBadge.title}
-            onClick={() => window.dispatchEvent(new CustomEvent('openPricingModal'))}
-            className={`mr-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold leading-none tracking-tight whitespace-nowrap cursor-pointer transition-colors ${tierBadge.cls}`}
-          >
-            {tierBadge.label}
-          </button>
-        )}
       </div>
     </div>
   );
