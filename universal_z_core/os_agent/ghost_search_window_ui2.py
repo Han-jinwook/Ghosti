@@ -2145,28 +2145,19 @@ def build_ui2_search_window(
                     st_state["pref_large_w"] = nw
                     st_state["pref_large_h"] = nh
                     st_state["user_pos"] = (nx, ny)
-                    outer.place_configure(x=0, y=0, relwidth="", relheight="", width=nw, height=nh)
-                    hwnd_t = int(_rsz_state.get("hwnd") or 0)
-                    if _u32_ui2_drag is not None and hwnd_t > 0:
-                        # SWP_NOZORDER(0x0004) | SWP_NOACTIVATE(0x0010) | SWP_NOCOPYBITS(0x0100) | SWP_NOOWNERZORDER(0x0200)
-                        _u32_ui2_drag.SetWindowPos(
-                            wintypes.HWND(hwnd_t),
-                            wintypes.HWND(-1),
-                            nx,
-                            ny,
-                            nw,
-                            nh,
-                            0x0004 | 0x0010 | 0x0100 | 0x0200,
-                        )
-                    else:
-                        win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
+                    # [무진동 단일 원자 리사이즈 정공법]:
+                    # raw SetWindowPos(SWP_NOCOPYBITS) + outer.place_configure 동시 호출 시
+                    # Tk 내부 캐시 크기(구 sw,sh)와 Win32 HWND(신 nw,nh)가 매 10ms마다 서로 되돌리며 싸우는
+                    # '드드득' 진동이 발생하므로, Tk-Win32 동기화 단일 경로인 win.geometry()만 호출하고
+                    # outer는 relwidth=1.0/relheight=1.0 유지 + 드롭 직후 1회만 결과 그리드를 재배치합니다.
+                    win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
                     if isinstance(win_rect_ref, list) and win_rect_ref:
                         win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
         except Exception:
             pass
         if _rsz_state.get("active"):
             try:
-                _rsz_state["poll_job"] = win.after(10, _poll_live_resize_tick)
+                _rsz_state["poll_job"] = win.after(16, _poll_live_resize_tick)
             except Exception:
                 pass
 
@@ -2191,17 +2182,14 @@ def build_ui2_search_window(
                 ui_dragging_ref[0] = True
             hwnd_c, wx, wy, ww, wh = _get_top_hwnd_and_rect()
             sx, sy = _read_phys_cursor_xy(int(getattr(event, "x_root", wx)), int(getattr(event, "y_root", wy)))
-            # 드래그 도중 8개 리사이즈 핸들 자식 HWND 이동 피드백을 원천 차단하고 결과 목록 래퍼의 폭·높이를 일시 고정
+            # 드래그 도중 8개 리사이즈 핸들 자식 HWND 이동 피드백을 원천 차단하고
+            # outer는 relwidth=1.0/relheight=1.0 그대로 유지해 win.geometry()와 1:1 무진동 동기화
             _set_resize_handles_visible(False)
             win.config(cursor=_edge_cursor_map.get(edge, "size_nw_se"))
-            for _bw_ch in body_frame.winfo_children():
-                try:
-                    bw_cur = max(460, int(body_frame.winfo_width() or (ww - 22)))
-                    bh_cur = max(120, int(body_frame.winfo_height() or (wh - 90)))
-                    _bw_ch.place_configure(x=0, y=0, relwidth="", relheight="", width=bw_cur, height=bh_cur)
-                except Exception:
-                    pass
-            outer.place_configure(x=0, y=0, relwidth="", relheight="", width=ww, height=wh)
+            try:
+                body_frame.pack_propagate(False)
+            except Exception:
+                pass
             _rsz_state.update(
                 {
                     "active": True,
@@ -2215,7 +2203,7 @@ def build_ui2_search_window(
                     "hwnd": hwnd_c,
                     "last_pt": (sx, sy),
                     "last_rect": (wx, wy, ww, wh),
-                    "poll_job": win.after(10, _poll_live_resize_tick),
+                    "poll_job": win.after(16, _poll_live_resize_tick),
                 }
             )
         except Exception:
@@ -2252,6 +2240,7 @@ def build_ui2_search_window(
         st_state["pref_large_h"] = nh
         st_state["user_pos"] = (nx, ny)
         try:
+            body_frame.pack_propagate(False)
             outer.place_configure(x=0, y=0, width="", height="", relwidth=1.0, relheight=1.0)
             win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
         except Exception:
@@ -2259,6 +2248,7 @@ def build_ui2_search_window(
         if isinstance(win_rect_ref, list) and win_rect_ref:
             win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
         _save_ui2_window_state("large", nw, nh)
+        _set_resize_handles_visible(True)
         _render_search_results(force=True)
         return "break"
 
