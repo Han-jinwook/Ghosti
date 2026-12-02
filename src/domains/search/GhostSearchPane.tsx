@@ -359,7 +359,6 @@ export const GhostSearchPane: React.FC<{
                         !hasExecutedUserSearch &&
                         groupedResults.length === 0 &&
                         !activeJoinedRoomMeta &&
-                        !activeSharedRoomId &&
                         !isGuestPreviewMode &&
                         trashedSharedPhotoCount === 0;
 

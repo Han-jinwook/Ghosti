@@ -341,10 +341,22 @@ export function mapUiLoungeToDbRoom(
   familyRoom: FamilyRoomId
 ): { dbLoungeType: 'family' | 'club'; dbSubType: string } {
   if (loungeType === 'club') {
-    return { dbLoungeType: 'club', dbSubType: '동호회' };
+    const sub =
+      familyRoom === '본가(친가)'
+        ? '동호회_2'
+        : familyRoom === '처가(친정)'
+        ? '동호회_3'
+        : '동호회';
+    return { dbLoungeType: 'club', dbSubType: sub };
   }
   if (loungeType === 'student') {
-    return { dbLoungeType: 'club', dbSubType: '동창회' };
+    const sub =
+      familyRoom === '본가(친가)'
+        ? '동창회_2'
+        : familyRoom === '처가(친정)'
+        ? '동창회_3'
+        : '동창회';
+    return { dbLoungeType: 'club', dbSubType: sub };
   }
   return { dbLoungeType: 'family', dbSubType: familyRoom || '우리집' };
 }
@@ -356,6 +368,8 @@ export function mapDbRoomToUiLounge(
   const lt = String(dbLoungeType || '').trim().toLowerCase();
   const st = String(dbSubType || '').trim();
   const stLower = st.toLowerCase();
+  const slotFromSuffix: FamilyRoomId =
+    st.endsWith('_2') ? '본가(친가)' : st.endsWith('_3') ? '처가(친정)' : '우리집';
   if (lt === 'club' || lt === 'student') {
     if (
       lt === 'student' ||
@@ -363,9 +377,9 @@ export function mapDbRoomToUiLounge(
       stLower.includes('alumni') ||
       stLower.includes('student')
     ) {
-      return { loungeType: 'student', familyRoom: '우리집' };
+      return { loungeType: 'student', familyRoom: slotFromSuffix };
     }
-    return { loungeType: 'club', familyRoom: '우리집' };
+    return { loungeType: 'club', familyRoom: slotFromSuffix };
   }
   const fam: FamilyRoomId =
     st.includes('본가') || st.includes('친가') || stLower.includes('parent')

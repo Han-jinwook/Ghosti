@@ -42,7 +42,7 @@ import {
   ROOM_NAME_TEMPLATES_BY_LOUNGE,
   RenameSharedRoomModal,
   getRoomDoorplateAccent,
-  useCustomFamilyRoomSlots,
+  useCustomSharedRoomSlots,
 } from './customFamilyRoomSlots';
 
 const PERSISTENT_BATCH_THUMB_CACHE = new Map<string, string>();
@@ -128,18 +128,13 @@ export const FreePhotoShareOverlays: React.FC = () => {
   const setAlumniBannerInfo = useSaySeeStore((s) => s.setAlumniBannerInfo);
 
   const {
-    slots: familyRoomSlots,
-    addFamilyRoomWithCustomLabel,
-    renameRoom: renameFamilyRoom,
-    getDisplayName: getFamilyRoomDisplayName,
-  } = useCustomFamilyRoomSlots();
+    slots: activeOwnRoomSlots,
+    addRoomWithCustomLabel: addActiveOwnRoomWithCustomLabel,
+    renameRoom: renameActiveOwnRoom,
+    getDisplayName: getActiveOwnRoomDisplayName,
+  } = useCustomSharedRoomSlots(activeLoungeType);
 
-  const currentOwnRoomName =
-    activeLoungeType === 'club'
-      ? clubBannerTitle
-      : activeLoungeType === 'student'
-      ? alumniBannerTitle
-      : getFamilyRoomDisplayName(activeFamilyRoom || '우리집');
+  const currentOwnRoomName = getActiveOwnRoomDisplayName(activeFamilyRoom || '우리집');
 
   const activeSharedRoomTitle = activeJoinedRoomMeta
     ? `${activeJoinedRoomMeta.masterNickname} · ${activeJoinedRoomMeta.roomTitle}`
@@ -173,24 +168,44 @@ export const FreePhotoShareOverlays: React.FC = () => {
   const applyCustomOwnRoomName = (rawName: string): string => {
     const clean = (rawName || '').trim().slice(0, 28);
     if (!clean || activeJoinedRoomMeta) return currentOwnRoomName;
+    const targetSlot = activeFamilyRoom || '우리집';
     if (activeLoungeType === 'club') {
-      if (clean !== clubBannerTitle) {
+      renameActiveOwnRoom(targetSlot, clean);
+      if (targetSlot === '우리집' && clean !== clubBannerTitle) {
         setClubBannerTitle(clean);
+      } else {
+        void updateMySharedPhotoRoomTitle({
+          loungeType: 'club',
+          familyRoom: targetSlot,
+          roomTitle: clean,
+        });
+        useSaySeeStore
+          .getState()
+          .showToast(`모임/동호회 공유방 이름이 『${clean}』으로 저장되었습니다.`);
       }
       return clean;
     }
     if (activeLoungeType === 'student') {
-      if (clean !== alumniBannerTitle) {
+      renameActiveOwnRoom(targetSlot, clean);
+      if (targetSlot === '우리집' && clean !== alumniBannerTitle) {
         setAlumniBannerInfo(alumniSchoolName, alumniGradYear, undefined, clean);
+      } else {
+        void updateMySharedPhotoRoomTitle({
+          loungeType: 'student',
+          familyRoom: targetSlot,
+          roomTitle: clean,
+        });
+        useSaySeeStore
+          .getState()
+          .showToast(`동창회 공유방 이름이 『${clean}』으로 저장되었습니다.`);
       }
       return clean;
     }
-    const targetFam = activeFamilyRoom || '우리집';
-    if (clean !== getFamilyRoomDisplayName(targetFam)) {
-      renameFamilyRoom(targetFam, clean);
+    if (clean !== getActiveOwnRoomDisplayName(targetSlot)) {
+      renameActiveOwnRoom(targetSlot, clean);
       void updateMySharedPhotoRoomTitle({
         loungeType: 'family',
-        familyRoom: targetFam,
+        familyRoom: targetSlot,
         roomTitle: clean,
       });
       useSaySeeStore
@@ -1586,20 +1601,33 @@ export const FreePhotoShareOverlays: React.FC = () => {
 
       <AddFamilyRoomModal
         open={showAddFamilyRoomModal}
-        existingSlots={familyRoomSlots}
+        loungeType={activeLoungeType}
+        existingSlots={activeOwnRoomSlots}
         onClose={() => setShowAddFamilyRoomModal(false)}
         onAddRoom={(customLabel) => {
-          const createdId = addFamilyRoomWithCustomLabel(customLabel);
+          const targetLounge: 'family' | 'club' | 'student' =
+            activeLoungeType === 'club'
+              ? 'club'
+              : activeLoungeType === 'student'
+              ? 'student'
+              : 'family';
+          const createdId = addActiveOwnRoomWithCustomLabel(customLabel);
           if (createdId) {
-            selectOwnSharedRoom('family', createdId);
+            selectOwnSharedRoom(targetLounge, createdId);
             void updateMySharedPhotoRoomTitle({
-              loungeType: 'family',
+              loungeType: targetLounge,
               familyRoom: createdId,
               roomTitle: customLabel,
             });
+            const noun =
+              targetLounge === 'club'
+                ? '모임/동호회방'
+                : targetLounge === 'student'
+                ? '동창회방'
+                : '가족방';
             useSaySeeStore
               .getState()
-              .showToast(`『${customLabel}』 가족방이 추가되었습니다.`);
+              .showToast(`『${customLabel}』 ${noun}이 추가되었습니다.`);
           }
         }}
       />

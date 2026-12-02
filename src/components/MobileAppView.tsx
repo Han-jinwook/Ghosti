@@ -54,7 +54,7 @@ import {
   importMobileDocumentFiles,
   loadPersistedMobileImportedDocuments,
 } from '../services/mobileDocumentImportService';
-import { useCustomFamilyRoomSlots } from '../domains/free_photo_share/customFamilyRoomSlots';
+import { useCustomSharedRoomSlots } from '../domains/free_photo_share/customFamilyRoomSlots';
 import {
   getPhotoShareTheme,
   PHOTO_SHARE_THEMES,
@@ -185,12 +185,10 @@ export const MobileAppView: React.FC = () => {
     };
   }, []);
   const {
-    slots: familyRoomSlots,
-    canAddMore: canAddMoreFamilyRooms,
+    slots: activeOwnRoomSlotsMobile,
+    canAddMore: canAddMoreOwnRoomsMobile,
     getDisplayName: getFamilyRoomDisplayName,
-  } = useCustomFamilyRoomSlots();
-  const clubBannerTitle = useSaySeeStore((s) => s.clubBannerTitle);
-  const alumniBannerTitle = useSaySeeStore((s) => s.alumniBannerTitle);
+  } = useCustomSharedRoomSlots(activeLoungeType);
   const setShowAddFamilyRoomModal = useSaySeeStore((s) => s.setShowAddFamilyRoomModal);
   const [roomMembersTick, setRoomMembersTick] = useState(0);
   useEffect(() => {
@@ -211,8 +209,7 @@ export const MobileAppView: React.FC = () => {
       activeJoinedRoomMeta ||
       isGuestPreviewMode ||
       searchResults.length > 0 ||
-      isLoadingSharedRoomPhotos ||
-      (activeLoungeType === 'family' && familyRoomSlots.length > 1)
+      activeOwnRoomSlotsMobile.length > 1
     ) {
       return true;
     }
@@ -220,8 +217,7 @@ export const MobileAppView: React.FC = () => {
       (p) =>
         !p.quarantined &&
         (p.sharedLoungeType ?? 'family') === activeLoungeType &&
-        (activeLoungeType !== 'family' ||
-          (p.sharedFamilyRoom ?? '우리집') === (activeFamilyRoom || '우리집'))
+        (p.sharedFamilyRoom ?? '우리집') === (activeFamilyRoom || '우리집')
     );
     if (hasOwnPhotos) return true;
     void roomMembersTick;
@@ -236,8 +232,7 @@ export const MobileAppView: React.FC = () => {
     activeJoinedRoomMeta,
     isGuestPreviewMode,
     searchResults.length,
-    isLoadingSharedRoomPhotos,
-    familyRoomSlots.length,
+    activeOwnRoomSlotsMobile.length,
     sharedRoomAddedPhotos,
     activeFamilyRoom,
     activeSharedRoomId,
@@ -846,87 +841,73 @@ export const MobileAppView: React.FC = () => {
                     activeLoungeType === 'club' ||
                     activeLoungeType === 'student') && (
                     <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                      {!hasOwnSharedRoomActivityMobile ? (() => {
+                      {(() => {
                         const activeTheme = getPhotoShareTheme(activeLoungeType);
-                        return (
-                          <button
-                            type="button"
-                            data-create-shared-room={activeLoungeType}
-                            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                            className={`px-3 py-1 rounded-lg text-[11.5px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
-                          >
-                            <span>{activeTheme.createLabel}</span>
-                            <span
-                              className={`w-4 h-4 rounded-full flex items-center justify-center text-[12px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
-                            >
-                              +
-                            </span>
-                          </button>
-                        );
-                      })() : activeLoungeType === 'family' ? (
-                        <>
-                          <span className="text-[11px] font-semibold text-slate-500 shrink-0 whitespace-nowrap">
-                            내 가족방
-                          </span>
-                          {familyRoomSlots.map((room) => {
-                            const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
-                            return (
-                              <button
-                                key={room.id}
-                                type="button"
-                                data-own-room={room.id}
-                                onClick={() => {
-                                  selectOwnSharedRoom('family', room.id);
-                                }}
-                                className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1 ${
-                                  roomActive
-                                    ? PHOTO_SHARE_THEMES.family.mobileActivePill
-                                    : 'bg-white border-slate-200 text-slate-600 font-medium'
-                                }`}
-                              >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                    roomActive
-                                      ? PHOTO_SHARE_THEMES.family.sidebarActiveDot
-                                      : 'bg-teal-400/60'
-                                  }`}
-                                />
-                                <span>{room.label}</span>
-                              </button>
-                            );
-                          })}
-                          {canAddMoreFamilyRooms && !isGuestPreviewMode && (
+                        if (!hasOwnSharedRoomActivityMobile) {
+                          return (
                             <button
                               type="button"
-                              onClick={() => setShowAddFamilyRoomModal(true)}
-                              title="가족방 추가 (최대 3개)"
-                              aria-label="가족방 추가"
-                              className="w-6 h-6 rounded-md bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-700 hover:text-teal-700 text-[14px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                              data-create-shared-room={activeLoungeType}
+                              onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                              className={`px-3 py-1 rounded-lg text-[11.5px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
                             >
-                              +
+                              <span>{activeTheme.addLabel}</span>
+                              <span
+                                className={`w-4 h-4 rounded-full flex items-center justify-center text-[12px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
+                              >
+                                +
+                              </span>
                             </button>
-                          )}
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => selectOwnSharedRoom(activeLoungeType)}
-                          className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
-                            !activeJoinedRoomMeta
-                              ? getPhotoShareTheme(activeLoungeType).mobileActivePill
-                              : 'bg-white border-slate-200 text-slate-600 font-medium'
-                          }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              getPhotoShareTheme(activeLoungeType).sidebarActiveDot
-                            }`}
-                          />
-                          <span>
-                            {activeLoungeType === 'club' ? clubBannerTitle : alumniBannerTitle}
-                          </span>
-                        </button>
-                      )}
+                          );
+                        }
+                        return (
+                          <>
+                            {activeOwnRoomSlotsMobile.map((room) => {
+                              const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
+                              return (
+                                <button
+                                  key={room.id}
+                                  type="button"
+                                  data-own-room={room.id}
+                                  onClick={() => {
+                                    selectOwnSharedRoom(activeLoungeType, room.id);
+                                  }}
+                                  className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                                    roomActive
+                                      ? activeTheme.mobileActivePill
+                                      : 'bg-white border-slate-200 text-slate-600 font-medium'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                      roomActive
+                                        ? activeTheme.sidebarActiveDot
+                                        : 'bg-slate-300'
+                                    }`}
+                                  />
+                                  <span>{room.label}</span>
+                                </button>
+                              );
+                            })}
+                            {canAddMoreOwnRoomsMobile && !isGuestPreviewMode && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAddFamilyRoomModal(true)}
+                                title={`${activeTheme.addLabel} (최대 3개)`}
+                                aria-label={activeTheme.addLabel}
+                                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
+                              >
+                                <span>{activeTheme.addLabel}</span>
+                                <span
+                                  className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[11px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
+                                >
+                                  +
+                                </span>
+                              </button>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -1042,63 +1023,67 @@ export const MobileAppView: React.FC = () => {
                 })}
                 {(activeLoungeType === 'family' ||
                   activeLoungeType === 'club' ||
-                  activeLoungeType === 'student') && (
-                  !activeJoinedRoomMeta &&
-                  !isGuestPreviewMode &&
-                  searchResults.length === 0 ? (() => {
+                  activeLoungeType === 'student') && (() => {
                     const activeTheme = getPhotoShareTheme(activeLoungeType);
+                    if (!hasOwnSharedRoomActivityMobile) {
+                      return (
+                        <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
+                          <button
+                            type="button"
+                            data-create-shared-room={activeLoungeType}
+                            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+                            className={`px-2.5 py-0.5 rounded-lg text-[10.5px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
+                          >
+                            <span>{activeTheme.addLabel}</span>
+                            <span
+                              className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[11px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
+                            >
+                              +
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    }
                     return (
                       <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
-                        <button
-                          type="button"
-                          data-create-shared-room={activeLoungeType}
-                          onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-                          className={`px-2.5 py-0.5 rounded-lg text-[10.5px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
-                        >
-                          <span>{activeTheme.createLabel}</span>
-                          <span
-                            className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[11px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
+                        {activeOwnRoomSlotsMobile.map((room) => {
+                          const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
+                          return (
+                            <button
+                              key={room.id}
+                              type="button"
+                              onClick={() => {
+                                selectOwnSharedRoom(activeLoungeType, room.id);
+                              }}
+                              className={`px-2 py-0.5 rounded-md border text-[10.5px] shrink-0 whitespace-nowrap cursor-pointer ${
+                                roomActive
+                                  ? activeTheme.mobileActivePill
+                                  : 'bg-white border-slate-200 text-slate-600 font-medium'
+                              }`}
+                            >
+                              {room.label}
+                            </button>
+                          );
+                        })}
+                        {canAddMoreOwnRoomsMobile && !isGuestPreviewMode && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAddFamilyRoomModal(true)}
+                            title={`${activeTheme.addLabel} (최대 3개)`}
+                            aria-label={activeTheme.addLabel}
+                            className={`px-2 py-0.5 rounded-lg text-[10.5px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${activeTheme.createBtn}`}
                           >
-                            +
-                          </span>
-                        </button>
+                            <span>{activeTheme.addLabel}</span>
+                            <span
+                              className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[11px] font-extrabold leading-none ${activeTheme.createBtnPlusBadge}`}
+                            >
+                              +
+                            </span>
+                          </button>
+                        )}
                       </div>
                     );
-                  })() : activeLoungeType === 'family' ? (
-                    <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
-                      {familyRoomSlots.map((room) => {
-                        const roomActive = !activeJoinedRoomMeta && activeFamilyRoom === room.id;
-                        return (
-                          <button
-                            key={room.id}
-                            type="button"
-                            onClick={() => {
-                              selectOwnSharedRoom('family', room.id);
-                            }}
-                            className={`px-2 py-0.5 rounded-md border text-[10.5px] shrink-0 whitespace-nowrap cursor-pointer ${
-                              roomActive
-                                ? 'bg-teal-600 border-teal-600 text-white font-semibold'
-                                : 'bg-white border-slate-200 text-slate-600 font-medium'
-                            }`}
-                          >
-                            {room.label}
-                          </button>
-                        );
-                      })}
-                      {canAddMoreFamilyRooms && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAddFamilyRoomModal(true)}
-                          title="가족방 추가 (최대 3개)"
-                          aria-label="가족방 추가"
-                          className="w-6 h-6 rounded-md bg-white hover:bg-teal-50 border border-slate-300 text-slate-700 text-[13px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
-                        >
-                          +
-                        </button>
-                      )}
-                    </div>
-                  ) : null
-                )}
+                  })()}
               </div>
             )}
 
@@ -1245,7 +1230,6 @@ export const MobileAppView: React.FC = () => {
               !hasExecutedUserSearch &&
               groupedResults.length === 0 &&
               !activeJoinedRoomMeta &&
-              !activeSharedRoomId &&
               !isGuestPreviewMode;
 
             if (isUninitializedEmptySharedRoomMobile) {

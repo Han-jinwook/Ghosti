@@ -3,6 +3,7 @@ export type PhotoShareLoungeId = 'family' | 'club' | 'student';
 export interface PhotoShareTheme {
   id: PhotoShareLoungeId;
   createLabel: string;
+  addLabel: string;
   sidebarActiveText: string;
   sidebarActiveUnderline: string;
   sidebarActiveDot: string;
@@ -16,7 +17,8 @@ export interface PhotoShareTheme {
 export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
   family: {
     id: 'family',
-    createLabel: '가족방 만들기',
+    createLabel: '가족방 추가',
+    addLabel: '가족방 추가',
     sidebarActiveText: 'text-teal-700 font-extrabold',
     sidebarActiveUnderline: 'border-b-[2.5px] border-teal-600 pb-0.5',
     sidebarActiveDot: 'bg-teal-600 ring-2 ring-teal-600/20',
@@ -29,7 +31,8 @@ export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
   },
   club: {
     id: 'club',
-    createLabel: '모임/동호회방 만들기',
+    createLabel: '모임/동호회방 추가',
+    addLabel: '모임/동호회방 추가',
     sidebarActiveText: 'text-blue-700 font-extrabold',
     sidebarActiveUnderline: 'border-b-[2.5px] border-blue-600 pb-0.5',
     sidebarActiveDot: 'bg-blue-600 ring-2 ring-blue-600/20',
@@ -42,7 +45,8 @@ export const PHOTO_SHARE_THEMES: Record<PhotoShareLoungeId, PhotoShareTheme> = {
   },
   student: {
     id: 'student',
-    createLabel: '동창회방 만들기',
+    createLabel: '동창회방 추가',
+    addLabel: '동창회방 추가',
     sidebarActiveText: 'text-violet-700 font-extrabold',
     sidebarActiveUnderline: 'border-b-[2.5px] border-violet-600 pb-0.5',
     sidebarActiveDot: 'bg-violet-600 ring-2 ring-violet-600/20',

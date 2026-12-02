@@ -82,11 +82,37 @@ export function getRoomDoorplateAccent(loungeType: LoungeType): {
 
 const ALL_FAMILY_SLOT_IDS: FamilyRoomId[] = ['우리집', '본가(친가)', '처가(친정)'];
 
-export function loadCustomFamilyRoomSlots(): CustomFamilyRoomSlot[] {
-  const defaultSlots: CustomFamilyRoomSlot[] = [{ id: '우리집', label: '우리집' }];
+const CUSTOM_ROOM_SLOTS_KEY_BY_LOUNGE: Record<'family' | 'club' | 'student', string> = {
+  family: CUSTOM_FAMILY_ROOM_SLOTS_KEY,
+  club: 'ghosti_custom_club_room_slots_v1',
+  student: 'ghosti_custom_student_room_slots_v1',
+};
+
+function normalizePhotoShareLoungeKey(loungeType?: LoungeType): 'family' | 'club' | 'student' {
+  if (loungeType === 'club') return 'club';
+  if (loungeType === 'student') return 'student';
+  return 'family';
+}
+
+function defaultPrimarySlotLabel(loungeKey: 'family' | 'club' | 'student'): string {
+  if (loungeKey === 'club') {
+    const t = useSaySeeStore.getState().clubBannerTitle?.trim();
+    return t || '동호회·모임 사진방';
+  }
+  if (loungeKey === 'student') {
+    const t = useSaySeeStore.getState().alumniBannerTitle?.trim();
+    return t || '동창회 사진방';
+  }
+  return '우리집';
+}
+
+export function loadCustomSharedRoomSlots(loungeType: LoungeType = 'family'): CustomFamilyRoomSlot[] {
+  const loungeKey = normalizePhotoShareLoungeKey(loungeType);
+  const primaryLabel = defaultPrimarySlotLabel(loungeKey);
+  const defaultSlots: CustomFamilyRoomSlot[] = [{ id: '우리집', label: primaryLabel }];
   if (typeof window === 'undefined') return defaultSlots;
   try {
-    const raw = localStorage.getItem(CUSTOM_FAMILY_ROOM_SLOTS_KEY);
+    const raw = localStorage.getItem(CUSTOM_ROOM_SLOTS_KEY_BY_LOUNGE[loungeKey]);
     if (!raw) return defaultSlots;
     const parsed = JSON.parse(raw) as CustomFamilyRoomSlot[];
     if (!Array.isArray(parsed) || parsed.length === 0) return defaultSlots;
@@ -105,7 +131,7 @@ export function loadCustomFamilyRoomSlots(): CustomFamilyRoomSlot[] {
       }
     }
     if (!seenIds.has('우리집')) {
-      cleaned.unshift({ id: '우리집', label: '우리집' });
+      cleaned.unshift({ id: '우리집', label: primaryLabel });
     }
     return cleaned.slice(0, 3);
   } catch {
@@ -113,14 +139,29 @@ export function loadCustomFamilyRoomSlots(): CustomFamilyRoomSlot[] {
   }
 }
 
-export function saveCustomFamilyRoomSlots(slots: CustomFamilyRoomSlot[]): void {
+export function saveCustomSharedRoomSlots(
+  loungeType: LoungeType,
+  slots: CustomFamilyRoomSlot[]
+): void {
   if (typeof window === 'undefined') return;
+  const loungeKey = normalizePhotoShareLoungeKey(loungeType);
   try {
-    localStorage.setItem(CUSTOM_FAMILY_ROOM_SLOTS_KEY, JSON.stringify(slots.slice(0, 3)));
+    localStorage.setItem(
+      CUSTOM_ROOM_SLOTS_KEY_BY_LOUNGE[loungeKey],
+      JSON.stringify(slots.slice(0, 3))
+    );
     window.dispatchEvent(new CustomEvent(CUSTOM_FAMILY_ROOM_EVENT));
   } catch {
     /* ignore */
   }
+}
+
+export function loadCustomFamilyRoomSlots(): CustomFamilyRoomSlot[] {
+  return loadCustomSharedRoomSlots('family');
+}
+
+export function saveCustomFamilyRoomSlots(slots: CustomFamilyRoomSlot[]): void {
+  saveCustomSharedRoomSlots('family', slots);
 }
 
 export function ensureFamilyRoomSlotVisible(
@@ -151,13 +192,14 @@ export function getFamilyRoomDisplayName(roomId: FamilyRoomId): string {
   return found?.label || roomId;
 }
 
-export function renameFamilyRoomSlot(
+export function renameSharedRoomSlot(
+  loungeType: LoungeType,
   roomId: FamilyRoomId,
   rawNewLabel: string
 ): string | null {
   const cleanLabel = (rawNewLabel || '').trim().slice(0, 24);
   if (!cleanLabel) return null;
-  const current = loadCustomFamilyRoomSlots();
+  const current = loadCustomSharedRoomSlots(loungeType);
   let updated = false;
   const nextSlots: CustomFamilyRoomSlot[] = current.map((s) => {
     if (s.id === roomId) {
@@ -171,84 +213,128 @@ export function renameFamilyRoomSlot(
     updated = true;
   }
   if (!updated) return null;
-  saveCustomFamilyRoomSlots(nextSlots);
+  saveCustomSharedRoomSlots(loungeType, nextSlots);
   return cleanLabel;
 }
 
-export function useCustomFamilyRoomSlots() {
+export function renameFamilyRoomSlot(
+  roomId: FamilyRoomId,
+  rawNewLabel: string
+): string | null {
+  return renameSharedRoomSlot('family', roomId, rawNewLabel);
+}
+
+export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
+  const loungeKey = normalizePhotoShareLoungeKey(loungeType);
+  const activeLoungeType = useSaySeeStore((s) => s.activeLoungeType);
   const activeFamilyRoom = useSaySeeStore((s) => s.activeFamilyRoom);
+  const clubBannerTitle = useSaySeeStore((s) => s.clubBannerTitle);
+  const alumniBannerTitle = useSaySeeStore((s) => s.alumniBannerTitle);
   const sharedRoomAddedPhotos = useSaySeeStore((s) => s.sharedRoomAddedPhotos);
   const sharedRoomHostPhotos = useSaySeeStore((s) => s.sharedRoomHostPhotos);
-  const [slots, setSlots] = useState<CustomFamilyRoomSlot[]>(() => loadCustomFamilyRoomSlots());
+  const [slots, setSlots] = useState<CustomFamilyRoomSlot[]>(() =>
+    loadCustomSharedRoomSlots(loungeKey)
+  );
 
   useEffect(() => {
-    const sync = () => setSlots(loadCustomFamilyRoomSlots());
+    const sync = () => setSlots(loadCustomSharedRoomSlots(loungeKey));
+    sync();
     window.addEventListener(CUSTOM_FAMILY_ROOM_EVENT, sync);
     window.addEventListener('storage', sync);
     return () => {
       window.removeEventListener(CUSTOM_FAMILY_ROOM_EVENT, sync);
       window.removeEventListener('storage', sync);
     };
-  }, []);
+  }, [loungeKey, clubBannerTitle, alumniBannerTitle]);
 
   // 외부 초대 링크나 이미 사진이 등록된 슬롯으로 진입한 경우 해당 탭이 상단에 자동 노출되도록 보장
   useEffect(() => {
     let updated = false;
-    let current = loadCustomFamilyRoomSlots();
-    if (activeFamilyRoom && !current.some((s) => s.id === activeFamilyRoom) && current.length < 3) {
-      current = [...current, { id: activeFamilyRoom, label: activeFamilyRoom }];
+    let current = loadCustomSharedRoomSlots(loungeKey);
+    if (
+      activeLoungeType === loungeKey &&
+      activeFamilyRoom &&
+      !current.some((s) => s.id === activeFamilyRoom) &&
+      current.length < 3
+    ) {
+      const fallbackLbl =
+        loungeKey === 'family'
+          ? activeFamilyRoom
+          : loungeKey === 'club'
+          ? `모임방 ${current.length + 1}`
+          : `동창방 ${current.length + 1}`;
+      current = [...current, { id: activeFamilyRoom, label: fallbackLbl }];
       updated = true;
     }
     for (const slotId of ['본가(친가)', '처가(친정)'] as FamilyRoomId[]) {
       if (current.some((s) => s.id === slotId) || current.length >= 3) continue;
       const hasPhotosInSlot =
-        sharedRoomAddedPhotos.some((p) => p.sharedFamilyRoom === slotId && !p.quarantined) ||
-        sharedRoomHostPhotos.some((p) => p.sharedFamilyRoom === slotId && !p.quarantined);
+        sharedRoomAddedPhotos.some(
+          (p) =>
+            !p.quarantined &&
+            (p.sharedLoungeType ?? 'family') === loungeKey &&
+            p.sharedFamilyRoom === slotId
+        ) ||
+        sharedRoomHostPhotos.some(
+          (p) =>
+            !p.quarantined &&
+            (p.sharedLoungeType ?? 'family') === loungeKey &&
+            p.sharedFamilyRoom === slotId
+        );
       if (hasPhotosInSlot) {
-        current = [...current, { id: slotId, label: slotId }];
+        const fallbackLbl =
+          loungeKey === 'family'
+            ? slotId
+            : loungeKey === 'club'
+            ? `모임방 ${current.length + 1}`
+            : `동창방 ${current.length + 1}`;
+        current = [...current, { id: slotId, label: fallbackLbl }];
         updated = true;
       }
     }
     if (updated) {
-      saveCustomFamilyRoomSlots(current);
+      saveCustomSharedRoomSlots(loungeKey, current);
       setSlots(current);
     }
-  }, [activeFamilyRoom, sharedRoomAddedPhotos, sharedRoomHostPhotos]);
+  }, [loungeKey, activeLoungeType, activeFamilyRoom, sharedRoomAddedPhotos, sharedRoomHostPhotos]);
 
-  const addFamilyRoomWithCustomLabel = (rawLabel: string): FamilyRoomId | null => {
-    const cleanLabel = rawLabel.trim().slice(0, 18);
+  const addRoomWithCustomLabel = (rawLabel: string): FamilyRoomId | null => {
+    const cleanLabel = rawLabel.trim().slice(0, 24);
     if (!cleanLabel) return null;
-    const current = loadCustomFamilyRoomSlots();
+    const current = loadCustomSharedRoomSlots(loungeKey);
     if (current.length >= 3) return null;
 
-    // 템플릿 이름과 어울리는 내부 슬롯 ID 매핑 (최대 3개: '우리집', '본가(친가)', '처가(친정)')
     const usedIds = new Set(current.map((s) => s.id));
     let nextId: FamilyRoomId | undefined;
-    if (
-      (cleanLabel.includes('처가') || cleanLabel.includes('친정')) &&
-      !usedIds.has('처가(친정)')
-    ) {
-      nextId = '처가(친정)';
-    } else if (
-      (cleanLabel.includes('본가') || cleanLabel.includes('친가') || cleanLabel.includes('부모')) &&
-      !usedIds.has('본가(친가)')
-    ) {
-      nextId = '본가(친가)';
+    if (loungeKey === 'family') {
+      if (
+        (cleanLabel.includes('처가') || cleanLabel.includes('친정')) &&
+        !usedIds.has('처가(친정)')
+      ) {
+        nextId = '처가(친정)';
+      } else if (
+        (cleanLabel.includes('본가') || cleanLabel.includes('친가') || cleanLabel.includes('부모')) &&
+        !usedIds.has('본가(친가)')
+      ) {
+        nextId = '본가(친가)';
+      } else {
+        nextId = ALL_FAMILY_SLOT_IDS.find((id) => !usedIds.has(id));
+      }
     } else {
       nextId = ALL_FAMILY_SLOT_IDS.find((id) => !usedIds.has(id));
     }
 
     if (!nextId) return null;
     const nextSlots = [...current, { id: nextId, label: cleanLabel }];
-    saveCustomFamilyRoomSlots(nextSlots);
+    saveCustomSharedRoomSlots(loungeKey, nextSlots);
     setSlots(nextSlots);
     return nextId;
   };
 
   const renameRoom = (roomId: FamilyRoomId, rawNewLabel: string): string | null => {
-    const applied = renameFamilyRoomSlot(roomId, rawNewLabel);
+    const applied = renameSharedRoomSlot(loungeKey, roomId, rawNewLabel);
     if (applied) {
-      setSlots(loadCustomFamilyRoomSlots());
+      setSlots(loadCustomSharedRoomSlots(loungeKey));
     }
     return applied;
   };
@@ -256,31 +342,47 @@ export function useCustomFamilyRoomSlots() {
   return {
     slots,
     canAddMore: slots.length < 3,
-    addFamilyRoomWithCustomLabel,
+    addFamilyRoomWithCustomLabel: addRoomWithCustomLabel,
+    addRoomWithCustomLabel,
     renameRoom,
-    getDisplayName: (roomId: FamilyRoomId) =>
-      slots.find((s) => s.id === roomId)?.label || roomId,
+    getDisplayName: (roomId: FamilyRoomId) => {
+      const found = slots.find((s) => s.id === roomId)?.label;
+      if (found) return found;
+      if (roomId === '우리집') return defaultPrimarySlotLabel(loungeKey);
+      return roomId;
+    },
   };
+}
+
+export function useCustomFamilyRoomSlots() {
+  return useCustomSharedRoomSlots('family');
 }
 
 export const AddFamilyRoomModal: React.FC<{
   open: boolean;
+  loungeType?: LoungeType;
   existingSlots: CustomFamilyRoomSlot[];
   onClose: () => void;
   onAddRoom: (customLabel: string) => void;
-}> = ({ open, existingSlots, onClose, onAddRoom }) => {
+}> = ({ open, loungeType = 'family', existingSlots, onClose, onAddRoom }) => {
+  const loungeKey = normalizePhotoShareLoungeKey(loungeType);
+  const accent = getRoomDoorplateAccent(loungeKey);
+  const templates = ROOM_NAME_TEMPLATES_BY_LOUNGE[loungeKey];
+  const shortNoun =
+    loungeKey === 'club' ? '모임/동호회방' : loungeKey === 'student' ? '동창회방' : '가족방';
   const existingLabels = new Set(existingSlots.map((s) => s.label));
-  const availableTemplates = FAMILY_ROOM_NAME_TEMPLATES.filter((t) => !existingLabels.has(t));
-  const [roomNameDraft, setRoomNameDraft] = useState<string>(() => availableTemplates[0] || '본가(친가)');
+  const availableTemplates = templates.filter((t) => !existingLabels.has(t));
+  const [roomNameDraft, setRoomNameDraft] = useState<string>(
+    () => availableTemplates[0] || `새 ${shortNoun}`
+  );
 
   useEffect(() => {
     if (open) {
       const nextDefault =
-        FAMILY_ROOM_NAME_TEMPLATES.find((t) => !existingSlots.some((s) => s.label === t)) ||
-        '새 가족방';
+        templates.find((t) => !existingSlots.some((s) => s.label === t)) || `새 ${shortNoun}`;
       setRoomNameDraft(nextDefault);
     }
-  }, [open, existingSlots]);
+  }, [open, existingSlots, loungeKey, shortNoun, templates]);
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') return;
@@ -313,14 +415,16 @@ export const AddFamilyRoomModal: React.FC<{
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
-            <span className="inline-flex self-start px-2.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
-              가족 공유방 추가 ({existingSlots.length}/3)
+            <span
+              className={`inline-flex self-start px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${accent.badgeClass}`}
+            >
+              {accent.modeLabel} 추가 ({existingSlots.length}/3)
             </span>
             <h3 className="text-[17px] font-extrabold text-slate-900">
-              새로 만들 가족방 이름을 정해 주세요
+              새로 만들 {shortNoun} 이름을 정해 주세요
             </h3>
             <p className="text-[12.5px] text-slate-500 break-keep">
-              추천 이름을 누르거나 원하는 이름을 직접 입력하면 상단 탭에 새 가족방이 바로 추가됩니다. (최대 3개)
+              추천 이름을 누르거나 원하는 이름을 직접 입력하면 상단 탭에 새 {shortNoun}이 바로 추가됩니다. (최대 3개)
             </p>
           </div>
           <button
@@ -337,7 +441,7 @@ export const AddFamilyRoomModal: React.FC<{
             추천 이름 선택
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {FAMILY_ROOM_NAME_TEMPLATES.map((tpl) => {
+            {templates.map((tpl) => {
               const alreadyUsed = existingLabels.has(tpl);
               const isSelected = roomNameDraft.trim() === tpl;
               return (
@@ -350,7 +454,7 @@ export const AddFamilyRoomModal: React.FC<{
                     alreadyUsed
                       ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
                       : isSelected
-                      ? 'bg-teal-600 border-teal-600 text-white cursor-pointer'
+                      ? `${accent.chipSelectedClass} cursor-pointer`
                       : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-700 cursor-pointer'
                   }`}
                 >
@@ -364,7 +468,7 @@ export const AddFamilyRoomModal: React.FC<{
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 pt-1">
           <label className="flex flex-col gap-1.5">
             <span className="text-[12px] font-semibold text-slate-700">
-              가족방 이름 직접 입력
+              {shortNoun} 이름 직접 입력
             </span>
             <input
               type="text"
@@ -372,7 +476,7 @@ export const AddFamilyRoomModal: React.FC<{
               onChange={(e) => setRoomNameDraft(e.target.value)}
               maxLength={24}
               placeholder="추천 외에 원하는 방 이름을 자유롭게 입력하세요"
-              className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
+              className={`px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none ${accent.inputFocusClass}`}
               autoFocus
             />
           </label>
@@ -388,9 +492,9 @@ export const AddFamilyRoomModal: React.FC<{
             <button
               type="submit"
               disabled={!roomNameDraft.trim()}
-              className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-[12.5px] font-bold cursor-pointer shadow-xs"
+              className={`px-4 py-2 rounded-xl disabled:opacity-40 text-[12.5px] font-bold cursor-pointer shadow-xs ${accent.submitBtnClass}`}
             >
-              이 이름으로 가족방 만들기
+              이 이름으로 {shortNoun} 추가
             </button>
           </div>
         </form>

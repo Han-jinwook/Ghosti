@@ -2379,7 +2379,9 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
 
   selectOwnSharedRoom: (loungeType, familyRoom) => {
     lastCompletedRoomSig = '';
-    const nextFamily: FamilyRoomId = familyRoom || get().activeFamilyRoom || '우리집';
+    const prevLounge = get().activeLoungeType;
+    const nextFamily: FamilyRoomId =
+      familyRoom || (loungeType === prevLounge ? get().activeFamilyRoom : '우리집') || '우리집';
     const prewarmedOwnRoomId =
       hasAuthenticatedHubAccountSession()
         ? getPrewarmedRoomInviteTokenSync(loungeType, nextFamily)?.roomId || null
