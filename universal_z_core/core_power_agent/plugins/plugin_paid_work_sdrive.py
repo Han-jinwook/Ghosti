@@ -3412,17 +3412,60 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
         peer_t_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
         peer_t_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
     up_map = dict(cfg.get("uploaderByRelPath") or {})
-    merged_tombstones: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
-    if isinstance(tombstones, dict):
-        for tk, tv in tombstones.items():
-            clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
-            if clean_tk:
-                merged_tombstones[clean_tk] = tv
+    remote_tomb_low = {
+        str(tk or "").strip().replace("\\", "/").lstrip("/").lower()
+        for tk in (tombstones.keys() if isinstance(tombstones, dict) else [])
+        if str(tk or "").strip()
+    }
+    pending_del_low = {
+        str(x or "").strip().replace("\\", "/").lstrip("/").lower()
+        for x in (cfg.get("pendingExplorerDeletedRelPaths") or [])
+        if str(x or "").strip()
+    }
+    host_live_low: set = set()
+    if not bool(cfg.get("isWorkHost")):
+        if isinstance(raw_auth_rels, list):
+            for r in raw_auth_rels:
+                cr = str(r or "").strip().replace("\\", "/").lstrip("/").lower()
+                if cr:
+                    host_live_low.add(cr)
+        for item_rc in remote_catalog:
+            if isinstance(item_rc, dict):
+                cr = str(item_rc.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
+                if cr:
+                    host_live_low.add(cr)
+        for item_in in incoming:
+            if isinstance(item_in, dict):
+                cr = str(item_in.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
+                if cr:
+                    host_live_low.add(cr)
 
     removed_by_tombstone = 0
     removed_rel_set: set = set()
     added_rel_set: set = set()
     revived_rel_set: set = set()
+
+    merged_tombstones: Dict[str, Any] = {}
+    for lk, lv in (cfg.get("deletedTombstones") or {}).items():
+        clean_lk = str(lk or "").strip().replace("\\", "/").lstrip("/")
+        if not clean_lk:
+            continue
+        # 팀원 PC 로컬에 과거 찌꺼기 Tombstone이 남아있더라도, 방장 정본 목록에 살아있고 방장 Tombstone에도 없으면 즉시 자가 치유(소거)
+        if (
+            host_live_low
+            and clean_lk.lower() in host_live_low
+            and clean_lk.lower() not in remote_tomb_low
+            and clean_lk.lower() not in pending_del_low
+        ):
+            revived_rel_set.add(lk)
+            revived_rel_set.add(clean_lk)
+            continue
+        merged_tombstones[clean_lk] = lv
+    if isinstance(tombstones, dict):
+        for tk, tv in tombstones.items():
+            clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
+            if clean_tk:
+                merged_tombstones[clean_tk] = tv
     for t_rel, t_info in merged_tombstones.items():
         clean_t = str(t_rel or "").strip().replace("\\", "/").lstrip("/")
         target_t = _safe_resolve_inside_vault(vault_dir, clean_t)
@@ -6927,10 +6970,14 @@ def _autonomous_peer_mirror_sync_tick(
 ) -> None:
     """팀원 PC(2호컴 등)에서 웹 브라우저를 완전히 닫아둔 상태에서도 방장 PC 직통 터널·무저장 파이프로부터
     모든 공유 파일과 휴지통 삭제 내역을 S:\\ 로컬 미러 폴더에 1.8초 주기·4병렬 SHA-256 무결성 검증으로 동기화합니다."""
+    is_invited_member = (
+        str(cfg.get("workPlanId") or "").strip() == "work_invited_member"
+        or (not bool(cfg.get("isWorkHost")) and bool(str(cfg.get("workRoomId") or "").strip()))
+    )
     if (
         cfg.get("workEntitlementLocked") is True
         or bool(cfg.get("isWorkHost"))
-        or str(cfg.get("workPlanId") or "").strip() != "work_invited_member"
+        or not is_invited_member
         or not _same_path(vault_dir, _default_work_vault_dir())
     ):
         return
@@ -7005,7 +7052,43 @@ def _autonomous_peer_mirror_sync_tick(
         r_scan_complete = bool(remote_data.get("scanComplete", False))
         r_tombs = remote_data.get("localDeletedTombstones") if isinstance(remote_data.get("localDeletedTombstones"), dict) else {}
 
-        merged_tombs: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
+        host_live_low = {
+            str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
+            for rf in r_files
+            if str(rf.get("relPath") or "").strip()
+        }
+        host_tomb_low = {
+            str(tk or "").strip().replace("\\", "/").lstrip("/").lower()
+            for tk in r_tombs.keys()
+            if str(tk or "").strip()
+        }
+        pending_del_low = {
+            str(x or "").strip().replace("\\", "/").lstrip("/").lower()
+            for x in (cfg.get("pendingExplorerDeletedRelPaths") or [])
+            if str(x or "").strip()
+        }
+
+        removed_rels: set = set()
+        added_rels: set = set()
+        revived_rels: set = set()
+        up_patch: Dict[str, str] = {}
+
+        merged_tombs: Dict[str, Any] = {}
+        for lk, lv in (cfg.get("deletedTombstones") or {}).items():
+            clean_lk = str(lk or "").strip().replace("\\", "/").lstrip("/")
+            if not clean_lk:
+                continue
+            # 방장 정본(r_files)에 실제로 살아 있고 방장 삭제 기록(r_tombs)에도 없는 파일은
+            # 팀원 PC 로컬의 낡은 Tombstone 찌꺼기를 즉시 소거(자가 치유)하여 100% 정상 미러링합니다!
+            if (
+                clean_lk.lower() in host_live_low
+                and clean_lk.lower() not in host_tomb_low
+                and clean_lk.lower() not in pending_del_low
+            ):
+                revived_rels.add(lk)
+                revived_rels.add(clean_lk)
+                continue
+            merged_tombs[clean_lk] = lv
         for tk, tv in r_tombs.items():
             clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
             if clean_tk:
@@ -7013,11 +7096,6 @@ def _autonomous_peer_mirror_sync_tick(
 
         vault_dir.mkdir(parents=True, exist_ok=True)
         mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
-
-        removed_rels: set = set()
-        added_rels: set = set()
-        revived_rels: set = set()
-        up_patch: Dict[str, str] = {}
 
         # 1) 삭제 Tombstone 반영 (영구 삭제 금지 -> OS 휴지통 안전 이동)
         for t_rel, t_info in list(merged_tombs.items()):
