@@ -163,34 +163,10 @@ alter table public.users add column if not exists ghosti_last_login_at timestamp
 alter table public.users add column if not exists ghostkey_last_login_at timestamptz;
 alter table public.users add column if not exists ghostkey_notify_opt_in boolean;
 
-create table if not exists public.ghosti_product_subscriptions (
-  email text not null,
-  user_id uuid references public.users(id) on delete cascade,
-  product_code text not null check (product_code in ('ghosti_pro', 'ghosti_work', 'ghostkey')),
-  plan_id text not null default 'free_trial',
-  trial_started_at timestamptz,
-  paid_expires_at timestamptz,
-  last_order_id text,
-  last_paid_coins integer not null default 0,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  primary key (email, product_code)
-);
-
-create index if not exists idx_ghosti_product_subs_user_id on public.ghosti_product_subscriptions(user_id);
-
-alter table public.ghosti_product_subscriptions enable row level security;
-
-drop policy if exists "ghosti_product_subs_select_own" on public.ghosti_product_subscriptions;
-create policy "ghosti_product_subs_select_own"
-  on public.ghosti_product_subscriptions
-  for select
-  using (lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')));
-
-drop trigger if exists trg_ghosti_product_subs_touch on public.ghosti_product_subscriptions;
-create trigger trg_ghosti_product_subs_touch
-  before update on public.ghosti_product_subscriptions
-  for each row execute function public.ghosti_touch_updated_at();
+-- [2026-12-02 전사 중앙 통합 완료]:
+-- 기존 public.ghosti_product_subscriptions 테이블은 MerlinHub 중앙 DB(cqfojoetrmexdcfgpgpa)의
+-- public.family_subscriptions 단일 진실 공급원(SSOT)으로 완전 이관·폐기되었습니다.
+drop table if exists public.ghosti_product_subscriptions cascade;
 
 -- ----------------------------------------------------------------------------
 -- 1. 만국공통 귀신같이 여권 (Face Passport) — 1인당 약 15KB 고정
