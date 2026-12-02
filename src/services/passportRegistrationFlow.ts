@@ -1938,7 +1938,7 @@ export function triggerGlobalPassportFileInputClick(
   pendingManualRealNameHint = (realNameHint || '').trim();
   pendingManualTargetMode = targetMode;
   try {
-    if (!globalPassportFileInput) {
+    if (!globalPassportFileInput || !document.body.contains(globalPassportFileInput)) {
       const inp = document.createElement('input');
       inp.type = 'file';
       inp.accept = 'image/*';
@@ -1958,6 +1958,7 @@ export function triggerGlobalPassportFileInputClick(
       document.body.appendChild(inp);
       globalPassportFileInput = inp;
     }
+    globalPassportFileInput.value = '';
     globalPassportFileInput.click();
     return true;
   } catch {

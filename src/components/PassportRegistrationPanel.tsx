@@ -245,6 +245,8 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
   }, [embedded, nothingToShow, setMode]);
 
   const [isEngineLive, setIsEngineLive] = useState<boolean>(zCoreBridge.isConnected);
+  const [familyManualError, setFamilyManualError] = useState<string | null>(null);
+  const familyNameInputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     setIsEngineLive(zCoreBridge.isConnected);
     return zCoreBridge.subscribe((conn) => setIsEngineLive(conn));
@@ -675,13 +677,19 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
+              ref={familyNameInputRef}
               type="text"
               value={manualRealName}
               maxLength={18}
-              onChange={(e) => setManualRealName(e.target.value)}
+              onChange={(e) => {
+                setManualRealName(e.target.value);
+                if (familyManualError) setFamilyManualError(null);
+              }}
               placeholder="가족·지인 실제 이름 입력 (예: 홍길동)"
               className={`flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white border outline-none text-[13px] text-slate-900 placeholder:text-slate-400 ${
-                manualRealName.trim() && isRelationTagOnly(manualRealName.trim())
+                familyManualError
+                  ? 'border-rose-500 ring-2 ring-rose-200 focus:border-rose-500'
+                  : manualRealName.trim() && isRelationTagOnly(manualRealName.trim())
                   ? 'border-amber-400 focus:border-amber-500'
                   : 'border-slate-300 focus:border-slate-600'
               }`}
@@ -692,20 +700,37 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
               onClick={() => {
                 const cleanManual = manualRealName.trim();
                 if (!cleanManual) {
-                  setInlineNotice('⚠️ 등록할 분의 실제 이름(실명, 예: 홍길동)을 먼저 입력해 주세요!');
+                  const msg = '⚠️ 먼저 왼쪽 입력칸에 등록할 분의 실제 이름(예: 홍길동)을 입력한 뒤 버튼을 눌러주세요!';
+                  setFamilyManualError(msg);
+                  setInlineNotice(msg);
+                  familyNameInputRef.current?.focus();
                   return;
                 }
                 if (isRelationTagOnly(cleanManual)) {
-                  setInlineNotice(`⚠️ '${cleanManual}' 같은 관계·호칭 대신 실제 이름(실명, 예: 홍길동)으로 입력해 주세요!`);
+                  const msg = `⚠️ '${cleanManual}' 같은 관계·호칭 대신 실제 이름(실명, 예: 홍길동)으로 입력해 주세요!`;
+                  setFamilyManualError(msg);
+                  setInlineNotice(msg);
+                  familyNameInputRef.current?.focus();
                   return;
                 }
-                triggerGlobalPassportFileInputClick(cleanManual, 'family');
+                setFamilyManualError(null);
+                const opened = triggerGlobalPassportFileInputClick(cleanManual, 'family');
+                if (!opened) {
+                  const msg = '⚠️ 파일 선택 창을 열지 못했습니다. 브라우저 팝업 차단 설정을 확인한 뒤 다시 눌러주세요.';
+                  setFamilyManualError(msg);
+                  setInlineNotice(msg);
+                }
               }}
               className="h-9 px-3.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-50"
             >
               {manualUploading ? '얼굴 확인 중...' : '📁 사진 1장 직접 골라 가족·지인 등록'}
             </button>
           </div>
+          {familyManualError && (
+            <span className="text-[12px] font-semibold text-rose-600 break-keep">
+              {familyManualError}
+            </span>
+          )}
           {manualRealName.trim() && isRelationTagOnly(manualRealName.trim()) && (
             <span className="text-[11.5px] font-semibold text-amber-700 break-keep">
               ⚠️ &apos;{manualRealName.trim()}&apos; 같은 관계·호칭 대신 실제 이름(실명, 예: 홍길동)으로 입력해 주세요!
