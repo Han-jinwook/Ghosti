@@ -1,12 +1,22 @@
-# 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 1PC 1업무방 · 직통 터널)
+# 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 구독 총괄 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-02 15:53 (KST · 중간 정리 및 문서 동기화 완료)
-- **담당 역할**: `[4귀신]` (`5. 업무 공유 Team (S:)` 전담 + 귀신비서 제미니 에이전트 PC 자가케어 1·2차 고도화)
+- **최종 갱신 일시**: 2026-12-03 00:21 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **담당 역할**: `[4귀신]` (`5. 업무 공유 Team (S:)` 전담 + **Ghosti 구독·권한 총괄(`MerlinHub` 중앙 원장 연동)** + 귀신비서 제미니 에이전트 PC 자가케어)
 - **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.16.83`** (MS 공인 코드서명 `CN=썬드림주식회사` · 1~5호컴 수동 헤더 1초 교체 / 6호컴·일반 유저 무소음 유휴 교체) · Netlify 웹 배포 실시간 최신 번들 반영 완료 · 양대 모바일 스토어 **`v1.0.165 (165)`** · **`4대 모드 전환기 v2.0.0`**
+- **최신 배포 버전**: **`Merlin Z-Core v2.16.88+`** (MS 공인 코드서명 `CN=썬드림주식회사` · WebRTC 2단 직통 복구 & 추방 키회전 양단 동기화) · Netlify 웹 배포 최신(`9d61ff5c`, `merlin-hub-sdk v2.27.2`) · 양대 모바일 스토어 **`v1.0.180`** · **`4대 모드 전환기 v2.0.6`**
 - **세션 창 제목**: `4귀신`
 
-## 1. 금일(2026-12-02) 주요 확정 정책 및 해결 내역
+## 1. 금일(2026-12-02 ~ 2026-12-03 새벽) 주요 확정 정책 및 해결 내역
+0-0A. **Ghosti 구독·권한 총괄 `[4귀신]` 이관 · `MerlinHub` 중앙 원장 단일화 및 유저 생애주기 7대 경계 완결 (`97e0a8a7`, `1fe28cae`, `022413f3`, `9d61ff5c`, `MerlinHub 79b8982`, `Z-Core v2.16.88`)**
+   - **서버 문지기 2곳 허브 중앙 원장 단일화 (`workAndDeviceBridgeOps.mjs`)**: `assertDeviceSyncUnlocked`(11곳)·`assertWorkOwnerUnlocked`(16곳) 및 기기 페어링(`device_register`·`device_consume_pairing_code`)에서 폐기된 `entitlement_v1.json`과 `ghosti_product_subscriptions`를 100% 제거(`잔존 0건`), `MerlinHub` `/api/subscriptions/me`(이메일 단독 서버간 조회 포함)·`/trial/start`(`snake_case` 정합화)·`/purchase`(`subscription || summary` 양방향 수용)·`/team-seat`(합류·승인·추방 실시간 부여/회수)로 단일화 완료.
+   - **우상단 프로필 배지 실시간 갱신 & 계정 전환 잔상 `0ms` 차단 (`useHubSubscription.ts` `v2.27.2`, `deviceIntegrationService.ts`, `workRoomSyncService.ts`)**: 체험 시작·유료 결제·팀 합류/추방 직후 `ghosti:subscription-updated` 즉시 발행, `focus`/`visibilitychange`(5초 쓰로틀) 및 `user.id`/`user.email` 기준 스코프 동기 초기화로 계정 전환 잔상 0% 및 동일 유저 토큰 롤링 깜빡임 방지 적용.
+   - **MerlinHub 공동 완결 (`79b8982`)**: 무료체험 중 조기 유료 전환 시 잔여 체험일 합산 연장(`30+30=60일`), 본체(`ghosti`) `ghostkey` 배지 비노출 유지·자매 앱(`ghostkey`) 전용 배지 산출, `withdrawApp` 탈퇴 시 구독 해지·팀좌석 회수·`trial_started_at` 영구 보존(재가입 체험 리셋 차단).
+   - **노션 QA 카드 정리 및 신규 등록**: `[4귀신]` 남은 10개 카드 우선순위 번호(`1`~`10`) 재세팅(`100`번대 미변경·`.멀린` 보존), `[4귀신-8]` 1번(5버전 타임머신) 실물 검증 PASS 후 해당 항목만 삭제, 신규 **`[4귀신-11]`**(보안·권한) 및 **`[4귀신-12]`**(팀 구독·배지) 등록 완료 + `[3귀신]`에 `Pro` 중앙 구독 공유 및 `[3귀신-12]`, `[3귀신-13]` 등록 회신 수신 완료.
+0-0B. **무인 QA & `[2귀신]` 상호 교차 감사 — 0-Day 보안·WebRTC 1급 버그 전수 박멸 (`6d1bdb36`, `34d0ac14`, `8077e6db`, `Z-Core v2.16.86`~`v2.16.88`)**
+   - **`Merlin_Z_Core` 2단 WebRTC 직통(`/__webrtc/offer`) 1급 버그 근본 수정 (`Z-Core v2.16.86`)**: PyInstaller `--exclude-module av --exclude-module pylibsrtp` 환경에서 `_DummySrtp` 스텁의 `SRTP_PROFILE_AEAD_AES_256_GCM` `AttributeError` 크래시 수정(실물 `.exe` `HANDLE_WEBRTC_OFFER_OK: True` 실측 확인).
+   - **치명적 0-Day `/w/________` SQL `LIKE` 인젝션 차단 & 만료/오타 초대 링크 한글 안내 화면 (`work-short-invite.mjs`, `8077e6db`)**: 순수 영숫자(`^[a-zA-Z0-9]{8,64}$`) 강제 + `startsWith(code)` + `lounge_type=eq.work` + `max_uses` 차단 + 무효(`404`)/만료(`410`) 한글 안내 화면 반영(실서버 `GET /w/________` `HTTP 404` 실측 확인).
+   - **권한·추방 보안 3건 완결 (`workAndDeviceBridgeOps.mjs`, `plugin_paid_work_sdrive.py`, `workRoomSyncService.ts`)**: `pending` 승인 대기·`viewer`·구독 만료 시 `hostAccessKey` 유출 차단, `verifyInviteTokenForWorkRoom` `max_uses` 소진 차단, 팀원 추방 시 `hostAccessKey` 256-bit 회전 + PC 웹 즉시 주입(`rotate-key`) + 모바일 추방 시 `previousHostAccessKey` 무인 인계 양단 동기화.
+   - **타 귀신 협업 완료**: `[1귀신]` `zCoreBridge.ts` loopback CORS 백오프 반영 완료, `[2귀신]` 교차 감사 버그 3건(`Z-Core v2.16.87`) + `superpowers` 미해금 캐시 5초 단축(`v2.16.89`) 반영 완료, `z_core_watcher.py` `Ghosti1_`~`Ghosti4_` 접두사 감지 보강 완료.
 0-0. **금일(2026-12-02 오후) `[4귀신]` 실전 QA 핵심 버그 7건 완결 & 4대 모드 전환기 `v2.0.0` 전 클러스터 배포 (`Z-Core v2.16.83`)**
    - **4대 모드 전환기 `v2.0.0` (`2890a1d7`)**: `1. 백지 / 2. 개인 / 3. 프로 / 4. 팀` 4모드 업그레이드 · `--selftest` 통과 · 1~6호컴 전 클러스터(`6/6 ALL PASS`) 배포 완료.
    - **신규 QA 운영 규칙 4종 문서화 & 1~3귀신 전파 (`26baced7`, `98fd13bc`, `a4eb3fc4`)**: ① 채팅창 노션 UUID 노출 금지(일일 번호 `[4귀신-N]`만 표기), ② 일일 우선순위 번호 부여(`[4귀신-1]`~`[4귀신-14]`), ③ `101`번대 카드(테스터 신규 발견 버그) 번호 보존, ④ `[,멀린]`/`[.멀린N]` 태그 시 코드 임의 수정 금지·읽기 전용 조사 후 멀린님 사전 상의.
@@ -59,5 +69,6 @@
 1. **백업 PC(예비 서버 1·2호) 5버전 타임머신 & 1클릭 수동 방장 승격 · 용량 무관 100% 실물 Undo · 우측 미리보기 라벨링/OCR 직결 · 최근 검색어 5개 FIFO (`v2.13.50`)**
 2. **구글 드라이브 ➔ PC 로컬 폴더 원클릭 이전 및 가상 스텁 정리 (`0e87bbc`) · 소호/무료체험 정원(5인) 초과 미검증 선해금 차단 (`cac4792`)**
 
-## 3. 노션 QA 현황 및 대기 항목 (2026-12-02 15:53 실측)
-- **`[4귀신]` 전체 19건**: **`완료` 9건** · **`재테스트 대기` 2건** (`[4귀신-4.멀린]`, `[4귀신-7]`) · **`테스트 미션` 8건** (`[4귀신-6]`, `[4귀신-8]`~`[4귀신-14]`) · **`발견된 버그` 0건**
+## 3. 노션 QA 현황 및 대기 항목 (2026-12-03 00:21 체크아웃 기준)
+- **`[4귀신]` 전체 미완료 12건 (`발견된 버그` 0건)**: **`재테스트 대기` 2건** (`[4귀신-1.멀린]`, `[4귀신-2]`) · **`테스트 미션` 10건** (`[4귀신-3]`~`[4귀신-12]`, `100`번대 완료 보존)
+- **다음 체크인 1순위**: `python z_core_watcher.py --watch --role 4` 기동 후 내일 달나라님 `1번 → 12번` 순차 QA 피드백 실시간 대응.
