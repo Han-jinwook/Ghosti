@@ -45,6 +45,74 @@ _UI2_RECENT_SEARCH_PATH = (
     / "Merlin"
     / "ui2_recent_searches_v1.json"
 )
+_UI2_PEOPLE_TAGS_PATH = (
+    Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+    / "Merlin"
+    / "ghosti_people_tags.json"
+)
+_UI2_FACE_CLUSTERS_PATH = (
+    Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+    / "Merlin"
+    / "ghosti_face_clusters.json"
+)
+_UI2_PEOPLE_TAGS_CACHE: dict[str, Any] = {"mtime": (-1, -1), "map": {}}
+
+
+def _load_ui2_people_tags_map() -> dict[str, str]:
+    """웹 얼굴 인식키에서 동기화된 사진별 인물 이름(실명·별명·관계호칭) 맵을 0.1ms 내 mtime 캐싱으로 로드."""
+    try:
+        m1 = _UI2_PEOPLE_TAGS_PATH.stat().st_mtime_ns if _UI2_PEOPLE_TAGS_PATH.exists() else 0
+        m2 = _UI2_FACE_CLUSTERS_PATH.stat().st_mtime_ns if _UI2_FACE_CLUSTERS_PATH.exists() else 0
+        sig = (m1, m2)
+        if _UI2_PEOPLE_TAGS_CACHE["mtime"] == sig:
+            return _UI2_PEOPLE_TAGS_CACHE["map"]
+        merged: dict[str, list[str]] = {}
+        if m1:
+            raw1 = json.loads(_UI2_PEOPLE_TAGS_PATH.read_text(encoding="utf-8"))
+            tags1 = raw1.get("tags") if isinstance(raw1, dict) else None
+            if isinstance(tags1, dict):
+                for fk, nlist in tags1.items():
+                    fk_l = str(fk or "").strip().lower()
+                    if fk_l and isinstance(nlist, list):
+                        bucket = merged.setdefault(fk_l, [])
+                        for nm in nlist:
+                            s = str(nm or "").strip()
+                            if s and s not in bucket:
+                                bucket.append(s)
+        if m2:
+            raw2 = json.loads(_UI2_FACE_CLUSTERS_PATH.read_text(encoding="utf-8"))
+            clusters = raw2.get("clusters") if isinstance(raw2, dict) else None
+            if isinstance(clusters, list):
+                for cl in clusters:
+                    if not isinstance(cl, dict) or cl.get("excludedAsPasserby"):
+                        continue
+                    names_c: list[str] = []
+                    for k_nm in ("registeredName", "relationshipTag"):
+                        v_nm = str(cl.get(k_nm) or "").strip()
+                        if v_nm and v_nm not in names_c:
+                            names_c.append(v_nm)
+                    rp = cl.get("roomPersonas")
+                    if isinstance(rp, dict):
+                        for v_rp in rp.values():
+                            s_rp = str(v_rp or "").strip()
+                            if s_rp and s_rp not in names_c:
+                                names_c.append(s_rp)
+                    if not names_c:
+                        continue
+                    for fn_raw in (cl.get("fileNames") or []):
+                        fn_l = str(fn_raw or "").strip().lower()
+                        if not fn_l:
+                            continue
+                        bucket = merged.setdefault(fn_l, [])
+                        for nm in names_c:
+                            if nm not in bucket:
+                                bucket.append(nm)
+        out_map = {k: " ".join(v) for k, v in merged.items() if v}
+        _UI2_PEOPLE_TAGS_CACHE["mtime"] = sig
+        _UI2_PEOPLE_TAGS_CACHE["map"] = out_map
+        return out_map
+    except Exception:
+        return _UI2_PEOPLE_TAGS_CACHE.get("map") or {}
 
 
 def _load_ui2_recent_searches() -> list[str]:
@@ -72,6 +140,26 @@ def _push_ui2_recent_search(query: str) -> list[str]:
     except Exception:
         pass
     return nxt
+
+
+def _remove_ui2_recent_search(query: str) -> list[str]:
+    clean = str(query or "").strip().lower()
+    nxt = [x for x in _load_ui2_recent_searches() if x.lower() != clean]
+    try:
+        _UI2_RECENT_SEARCH_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _UI2_RECENT_SEARCH_PATH.write_text(json.dumps(nxt, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return nxt
+
+
+def _clear_ui2_recent_searches() -> list[str]:
+    try:
+        _UI2_RECENT_SEARCH_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _UI2_RECENT_SEARCH_PATH.write_text("[]", encoding="utf-8")
+    except Exception:
+        pass
+    return []
 
 
 def _copy_video_frame_to_win32_clipboard(video_path: str) -> bool:
@@ -205,6 +293,27 @@ def _push_recent_search_query(q: str) -> None:
     try:
         _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
         _RECENT_SEARCH_QUERIES_FILE.write_text(json.dumps(_RECENT_SEARCH_QUERIES, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _remove_recent_search_query(q: str) -> None:
+    global _RECENT_SEARCH_QUERIES
+    clean = str(q or "").strip().lower()
+    _RECENT_SEARCH_QUERIES = [x for x in _load_recent_search_queries() if x.lower() != clean]
+    try:
+        _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _RECENT_SEARCH_QUERIES_FILE.write_text(json.dumps(_RECENT_SEARCH_QUERIES, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _clear_recent_search_queries() -> None:
+    global _RECENT_SEARCH_QUERIES
+    _RECENT_SEARCH_QUERIES = []
+    try:
+        _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _RECENT_SEARCH_QUERIES_FILE.write_text("[]", encoding="utf-8")
     except Exception:
         pass
 
@@ -1096,83 +1205,133 @@ def build_ui2_search_window(
             dwm_local.DwmSetWindowAttribute.restype = ctypes.c_long
             pref = ctypes.c_int(2)
             dwm_local.DwmSetWindowAttribute(wintypes.HWND(hwnd_r), 33, ctypes.byref(pref), ctypes.sizeof(pref))
-            bcol = ctypes.c_uint32(0x004C3A1E)
+            bcol = ctypes.c_uint32(0x00E1D5CB)
             dwm_local.DwmSetWindowAttribute(wintypes.HWND(hwnd_r), 34, ctypes.byref(bcol), ctypes.sizeof(bcol))
         except Exception:
             pass
 
-    outer = tk.Frame(win, bg="#0D1424", highlightbackground="#1E3A4C", highlightthickness=1, padx=10, pady=8)
+    # [2026-12-02 멀린님 확정]: 웹 실제 검색창과 동일한 화이트(#FFFFFF) + 틸그린(#0D9488) UI 통일
+    try:
+        win.configure(bg="#FFFFFF")
+    except Exception:
+        pass
+
+    outer = tk.Frame(win, bg="#FFFFFF", highlightbackground="#CBD5E1", highlightthickness=1, padx=12, pady=8)
     outer.place(x=0, y=0, relwidth=1.0, relheight=1.0)
     outer.pack_propagate(False)
     outer.grid_propagate(False)
 
-    # 1단 헤더: 일체형 모던 1줄 검색바 ([애기귀신] [귀검창/귀신검색창] + [넓은 검색 입력창] + [↗↙] [✕])
-    hdr = tk.Frame(outer, bg="#0D1424", padx=2, pady=2)
-    hdr.pack(fill="x", pady=(0, 2))
+    # 1단 헤더: 일체형 모던 1줄 검색바 ([애기귀신] [귀검창/귀신검색창] + [화이트 검색 입력창 + 틸그린 검색] + [작게/크게] [✕])
+    hdr = tk.Frame(outer, bg="#FFFFFF", padx=2, pady=2)
+    hdr.pack(fill="x", pady=(0, 4))
 
     if ghost_symbol_photo is not None:
-        ic_lbl = tk.Label(hdr, image=ghost_symbol_photo, bg="#0D1424", bd=0, cursor="fleur")
+        ic_lbl = tk.Label(hdr, image=ghost_symbol_photo, bg="#FFFFFF", bd=0, cursor="fleur")
         ic_lbl.image = ghost_symbol_photo
-        ic_lbl.pack(side="left", padx=(2, 5))
+        ic_lbl.pack(side="left", padx=(2, 6))
     else:
-        ic_lbl = tk.Label(hdr, text="●", fg="#2DD4BF", bg="#0D1424", font=("Malgun Gothic", 10, "bold"), cursor="fleur")
-        ic_lbl.pack(side="left", padx=(2, 5))
+        ic_lbl = tk.Label(hdr, text="●", fg="#0D9488", bg="#FFFFFF", font=("Malgun Gothic", 10, "bold"), cursor="fleur")
+        ic_lbl.pack(side="left", padx=(2, 6))
 
     title_badge = tk.Label(
         hdr,
         text="귀신검색창" if st_state["stage"] in ("medium", "large") else "귀검창",
-        fg="#E2E8F0",
-        bg="#0D1424",
+        fg="#0F172A",
+        bg="#FFFFFF",
         padx=2,
         pady=2,
-        font=("Malgun Gothic", 9, "bold"),
+        font=("Malgun Gothic", 10, "bold"),
         cursor="fleur",
     )
     title_badge.pack(side="left", padx=(0, 8))
 
-    # 우측 최소 제어 버튼 ([✕], [↗↙ 벡터 화살표])
     close_btn = tk.Label(
         hdr,
         text="✕",
-        fg="#94A3B8",
-        bg="#152036",
+        fg="#64748B",
+        bg="#F1F5F9",
         padx=8,
         pady=4,
         font=("Malgun Gothic", 9, "bold"),
         cursor="hand2",
     )
-    close_btn.pack(side="right", padx=(4, 0))
-    close_btn.bind("<Enter>", lambda _e: close_btn.config(fg="#F8FAFC", bg="#334155"))
-    close_btn.bind("<Leave>", lambda _e: close_btn.config(fg="#94A3B8", bg="#152036"))
+    close_btn.pack(side="right", padx=(6, 0))
+    close_btn.bind("<Enter>", lambda _e: close_btn.config(fg="#0F172A", bg="#E2E8F0"))
+    close_btn.bind("<Leave>", lambda _e: close_btn.config(fg="#64748B", bg="#F1F5F9"))
 
-    # 체험방과 동일한 선명한 대각선 양방향 화살표 벡터 버튼 (Windows 폰트 글리프 깨짐 0%)
+    large_mode_btn = tk.Label(
+        hdr,
+        text="⤢ 크게(갤러리)",
+        fg="#334155",
+        bg="#FFFFFF",
+        highlightbackground="#CBD5E1",
+        highlightthickness=1,
+        padx=8,
+        pady=3,
+        font=("Malgun Gothic", 8, "bold"),
+        cursor="hand2",
+    )
+    small_mode_btn = tk.Label(
+        hdr,
+        text="⤡ 작게",
+        fg="#FFFFFF",
+        bg="#F8FAFC",
+        highlightbackground="#0F172A",
+        highlightthickness=1,
+        padx=8,
+        pady=3,
+        font=("Malgun Gothic", 8, "bold"),
+        cursor="hand2",
+    )
+    large_mode_btn.bind("<Button-1>", lambda _e: _set_explicit_stage("large"))
+    small_mode_btn.bind("<Button-1>", lambda _e: _set_explicit_stage("small"))
+
     toggle_mode_btn = tk.Canvas(
         hdr,
         width=28,
         height=26,
-        bg="#152036",
-        highlightthickness=0,
+        bg="#F1F5F9",
+        highlightthickness=1,
+        highlightbackground="#CBD5E1",
         cursor="hand2",
     )
     toggle_mode_btn.pack(side="right", padx=(6, 0))
 
     def _draw_toggle_arrow(is_large_flag: bool, hovered: bool = False) -> None:
         try:
-            bg_c = "#2DD4BF" if is_large_flag else ("#233554" if hovered else "#152036")
-            fg_c = "#0B1120" if is_large_flag else ("#F8FAFC" if hovered else "#CBD5E1")
+            is_idle_now = _is_idle_bar_now()
+            if is_idle_now:
+                if large_mode_btn.winfo_manager():
+                    large_mode_btn.pack_forget()
+                if small_mode_btn.winfo_manager():
+                    small_mode_btn.pack_forget()
+                if not toggle_mode_btn.winfo_manager():
+                    toggle_mode_btn.pack(side="right", padx=(6, 0), before=search_box)
+            else:
+                if toggle_mode_btn.winfo_manager():
+                    toggle_mode_btn.pack_forget()
+                if not large_mode_btn.winfo_manager():
+                    large_mode_btn.pack(side="right", padx=(4, 0), before=search_box)
+                if not small_mode_btn.winfo_manager():
+                    small_mode_btn.pack(side="right", padx=(6, 0), before=search_box)
+                if is_large_flag:
+                    large_mode_btn.config(fg="#FFFFFF", bg="#F8FAFC", highlightbackground="#0F172A")
+                    small_mode_btn.config(fg="#334155", bg="#FFFFFF", highlightbackground="#CBD5E1")
+                else:
+                    small_mode_btn.config(fg="#FFFFFF", bg="#F8FAFC", highlightbackground="#0F172A")
+                    large_mode_btn.config(fg="#334155", bg="#FFFFFF", highlightbackground="#CBD5E1")
+
+            bg_c = "#0D9488" if is_large_flag else ("#E2E8F0" if hovered else "#F1F5F9")
+            fg_c = "#FFFFFF" if is_large_flag else ("#0F172A" if hovered else "#475569")
             toggle_mode_btn.config(bg=bg_c)
             toggle_mode_btn.delete("all")
             if not is_large_flag:
-                # 확대 아이콘 (↗↙ 바깥쪽 양방향 대각선 화살표 — 체험방 동일)
                 toggle_mode_btn.create_line(9, 17, 19, 7, fill=fg_c, width=1.8)
-                # 우상단 화살촉 (↗)
                 toggle_mode_btn.create_line(14, 7, 19, 7, fill=fg_c, width=1.8)
                 toggle_mode_btn.create_line(19, 7, 19, 12, fill=fg_c, width=1.8)
-                # 좌하단 화살촉 (↙)
                 toggle_mode_btn.create_line(9, 12, 9, 17, fill=fg_c, width=1.8)
                 toggle_mode_btn.create_line(9, 17, 14, 17, fill=fg_c, width=1.8)
             else:
-                # 축소 아이콘 (안쪽으로 모이는 양방향 대각선 화살표)
                 toggle_mode_btn.create_line(7, 19, 12, 14, fill=fg_c, width=1.8)
                 toggle_mode_btn.create_line(8, 14, 12, 14, fill=fg_c, width=1.8)
                 toggle_mode_btn.create_line(12, 14, 12, 18, fill=fg_c, width=1.8)
@@ -1182,33 +1341,45 @@ def build_ui2_search_window(
         except Exception:
             pass
 
-    _draw_toggle_arrow(st_state["mode"] == "large", False)
-    toggle_mode_btn.bind("<Enter>", lambda _e: _draw_toggle_arrow(st_state["mode"] == "large", True))
-    toggle_mode_btn.bind("<Leave>", lambda _e: _draw_toggle_arrow(st_state["mode"] == "large", False))
-    toggle_mode_btn.bind("<Button-1>", lambda _e: _toggle_window_mode())
-
-    # 둥근 느낌의 슬림 검색 입력 박스 (s_entry 위를 덮는 위젯 0개 · focus_force 데드락 0% 순정 구조)
-    search_box = tk.Frame(hdr, bg="#152036", highlightbackground="#233554", highlightthickness=1, padx=8, pady=4)
+    search_box = tk.Frame(hdr, bg="#FFFFFF", highlightbackground="#CBD5E1", highlightthickness=1, padx=8, pady=3)
     search_box.pack(side="left", fill="x", expand=True)
 
-    # s_entry 위를 절대 가리지 않도록 우측 끝에 보조 힌트로 배치 (글자 입력 시 즉시 숨김)
+    search_go_btn = tk.Label(
+        search_box,
+        text="검색",
+        fg="#FFFFFF",
+        bg="#0D9488",
+        padx=10,
+        pady=2,
+        font=("Malgun Gothic", 9, "bold"),
+        cursor="hand2",
+    )
+    search_go_btn.pack(side="right", padx=(6, 0))
+    search_go_btn.bind("<Enter>", lambda _e: search_go_btn.config(bg="#0F766E"))
+    search_go_btn.bind("<Leave>", lambda _e: search_go_btn.config(bg="#0D9488"))
+    search_go_btn.bind("<Button-1>", lambda _e: (_schedule_query_render(_get_live_entry_query()), _render_search_results(force=True)))
+
     search_hint_lbl = tk.Label(
         search_box,
         text="파일명 · 내용 · 사진 검색",
-        fg="#475569",
-        bg="#152036",
+        fg="#94A3B8",
+        bg="#FFFFFF",
         font=("Malgun Gothic", 8),
         cursor="xterm",
     )
     search_hint_lbl.pack(side="right", padx=(6, 0))
     search_hint_lbl.bind("<Button-1>", lambda _e: s_entry.focus_set())
 
+    search_icon_lbl = tk.Label(search_box, text="🔍", fg="#64748B", bg="#FFFFFF", font=("Malgun Gothic", 9))
+    search_icon_lbl.pack(side="left", padx=(0, 4))
+    search_icon_lbl.bind("<Button-1>", lambda _e: s_entry.focus_set())
+
     s_entry = tk.Entry(
         search_box,
         width=18,
-        fg="#F8FAFC",
-        bg="#152036",
-        insertbackground="#2DD4BF",
+        fg="#0F172A",
+        bg="#FFFFFF",
+        insertbackground="#0D9488",
         insertwidth=2,
         relief="flat",
         font=("Malgun Gothic", 10),
@@ -1216,6 +1387,11 @@ def build_ui2_search_window(
     s_entry.pack(side="left", fill="x", expand=True)
     if init_query:
         s_entry.insert(0, init_query)
+
+    _draw_toggle_arrow(st_state["mode"] == "large", False)
+    toggle_mode_btn.bind("<Enter>", lambda _e: _draw_toggle_arrow(st_state["mode"] == "large", True))
+    toggle_mode_btn.bind("<Leave>", lambda _e: _draw_toggle_arrow(st_state["mode"] == "large", False))
+    toggle_mode_btn.bind("<Button-1>", lambda _e: _toggle_window_mode())
 
     def _sync_search_placeholder(cur_txt: str | None = None) -> None:
         try:
@@ -1312,73 +1488,80 @@ def build_ui2_search_window(
                     except Exception:
                         lbl_ok = False
                 if fpath:
-                    menu_items.append(("▶   원본 파일 열기", "Enter", lambda p=fpath: _open_file_in_os(p), "#F8FAFC", False))
-                    menu_items.append(("📁  폴더에서 위치 보기", "", lambda p=fpath: _open_folder_in_explorer(p), "#E2E8F0", False))
-                    menu_items.append(("📋  파일 복사 (카톡·메일 붙여넣기)", "", lambda r=rec, p=fpath: _copy_item_to_clipboard(r.get("text", ""), p), "#E2E8F0", False))
-                    menu_items.append(("🔗  파일 경로 복사", "", lambda p=fpath: _copy_item_to_clipboard(p, ""), "#CBD5E1", False))
+                    menu_items.append(("▶   원본 파일 열기", "Enter", lambda p=fpath: _open_file_in_os(p), "#0F172A", False))
+                    menu_items.append(("📁  폴더에서 위치 보기", "", lambda p=fpath: _open_folder_in_explorer(p), "#334155", False))
+                    menu_items.append(("📋  파일 복사 (카톡·메일 붙여넣기)", "", lambda r=rec, p=fpath: _copy_item_to_clipboard(r.get("text", ""), p), "#334155", False))
+                    menu_items.append(("🔗  파일 경로 복사", "", lambda p=fpath: _copy_item_to_clipboard(p, ""), "#475569", False))
                     menu_items.append(("---", "", None, "", False))
                     if r_kind == "image":
                         if ocr_ok:
-                            menu_items.append(("📝  사진·표 글자 뽑기 (OCR)", "", lambda p=fpath: toast_queue.put((f"__UI3_OCR__|{p}", 8000)), "#FDE047", False))
+                            menu_items.append(("📝  사진·표 글자 뽑기 (OCR)", "", lambda p=fpath: toast_queue.put((f"__UI3_OCR__|{p}", 8000)), "#0D9488", False))
                         else:
-                            menu_items.append(("📝  사진·표 글자 뽑기 (OCR)", "(Pro)", lambda: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)), "#475569", True))
+                            menu_items.append(("📝  사진·표 글자 뽑기 (OCR)", "(Pro)", lambda: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)), "#94A3B8", True))
                     elif r_kind == "video":
-                        menu_items.append(("✨  영상 속 화면 글자 뽑기", "", lambda r=rec: _open_video_ocr_extractor(r), "#FDE047", False))
+                        menu_items.append(("✨  영상 속 화면 글자 뽑기", "", lambda r=rec: _open_video_ocr_extractor(r), "#0D9488", False))
                     if is_arch:
-                        menu_items.append(("📦  1초 안전 압축 풀기", "", lambda p=fpath: _trigger_ui2_smart_unzip(p), "#FBBF24", False))
+                        menu_items.append(("📦  1초 안전 압축 풀기", "", lambda p=fpath: _trigger_ui2_smart_unzip(p), "#D97706", False))
                     if lbl_ok:
-                        menu_items.append(("🏷️  AI 파일명 정리 (귀신라벨링)", "", lambda p=fpath: (_close_win_with_menu(), clicked_superpower_queue.put(("labeler", p))), "#5EEAD4", False))
+                        menu_items.append(("🏷️  AI 파일명 정리 (귀신라벨링)", "", lambda p=fpath: (_close_win_with_menu(), clicked_superpower_queue.put(("labeler", p))), "#0F766E", False))
                     else:
-                        menu_items.append(("🏷️  AI 파일명 정리 (귀신라벨링)", "(Pro)", lambda: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)), "#475569", True))
+                        menu_items.append(("🏷️  AI 파일명 정리 (귀신라벨링)", "(Pro)", lambda: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)), "#94A3B8", True))
                     menu_items.append(("---", "", None, "", False))
             else:
-                menu_items.append(("문서만 모아보기", "", lambda: _switch_filter("doc"), "#E2E8F0", False))
-                menu_items.append(("사진만 모아보기", "", lambda: _switch_filter("image"), "#E2E8F0", False))
-                menu_items.append(("영상만 모아보기", "", lambda: _switch_filter("video"), "#E2E8F0", False))
+                menu_items.append(("문서만 모아보기", "", lambda: _switch_filter("doc"), "#334155", False))
+                menu_items.append(("사진만 모아보기", "", lambda: _switch_filter("image"), "#334155", False))
+                menu_items.append(("영상만 모아보기", "", lambda: _switch_filter("video"), "#334155", False))
                 menu_items.append(("---", "", None, "", False))
 
             is_lg = st_state["mode"] == "large"
-            menu_items.append(("⤡   작게 보기" if is_lg else "⤢   갤러리 크게 보기", "", _toggle_window_mode, "#CBD5E1", False))
+            menu_items.append(("⤡   작게 보기" if is_lg else "⤢   갤러리 크게 보기", "", _toggle_window_mode, "#334155", False))
+            if callable(decide_external_drive):
+                menu_items.append((
+                    "🔌  제외된 USB·외장드라이브 초기화",
+                    "",
+                    lambda: (decide_external_drive("", "reset_excluded"), _render_search_results(force=True)),
+                    "#475569",
+                    False,
+                ))
             cur_snd = bool(get_superpower_settings().get("sound_enabled", True))
-            menu_items.append(("🔇  효과음 끄기" if cur_snd else "🔊  효과음 켜기", "", _toggle_sound_setting, "#94A3B8", False))
+            menu_items.append(("🔇  효과음 끄기" if cur_snd else "🔊  효과음 켜기", "", _toggle_sound_setting, "#64748B", False))
             if rec is None:
                 menu_items.append(("---", "", None, "", False))
-                menu_items.append(("✕   귀신검색창 닫기", "Esc", _close_win_with_menu, "#94A3B8", False))
+                menu_items.append(("✕   귀신검색창 닫기", "Esc", _close_win_with_menu, "#64748B", False))
 
-            # 본창(win) 내부 최상위 오버레이 프레임으로 렌더링 (데몬 Z-Order lift에 절대 가려지지 않음)
-            cm = tk.Frame(win, bg="#111827", highlightbackground="#2DD4BF", highlightthickness=1, padx=4, pady=4)
+            cm = tk.Frame(win, bg="#FFFFFF", highlightbackground="#0D9488", highlightthickness=1, padx=4, pady=4)
             _ctx_menu_ref[0] = cm
             m_outer = cm
 
             for lbl_txt, bdg_txt, cb_fn, fg_c, is_dis in menu_items:
                 if lbl_txt == "---":
-                    tk.Frame(m_outer, bg="#1E293B", height=1).pack(fill="x", padx=6, pady=4)
+                    tk.Frame(m_outer, bg="#E2E8F0", height=1).pack(fill="x", padx=6, pady=4)
                     continue
-                row_f = tk.Frame(m_outer, bg="#111827", padx=10, pady=5, cursor="arrow" if is_dis else "hand2")
+                row_f = tk.Frame(m_outer, bg="#FFFFFF", padx=10, pady=5, cursor="arrow" if is_dis else "hand2")
                 row_f.pack(fill="x")
-                l_main = tk.Label(row_f, text=lbl_txt, fg=fg_c, bg="#111827", font=("Malgun Gothic", 9), anchor="w")
+                l_main = tk.Label(row_f, text=lbl_txt, fg=fg_c, bg="#FFFFFF", font=("Malgun Gothic", 9), anchor="w")
                 l_main.pack(side="left", fill="x", expand=True)
                 l_bdg = None
                 if bdg_txt:
-                    bdg_fg = "#64748B"
-                    l_bdg = tk.Label(row_f, text=bdg_txt, fg=bdg_fg, bg="#111827", font=("Malgun Gothic", 8))
+                    bdg_fg = "#94A3B8"
+                    l_bdg = tk.Label(row_f, text=bdg_txt, fg=bdg_fg, bg="#FFFFFF", font=("Malgun Gothic", 8))
                     l_bdg.pack(side="right", padx=(12, 0))
 
                 def _hover_in(_e, rf=row_f, lm=l_main, lb=l_bdg, dis=is_dis):
                     if dis:
                         return
-                    rf.config(bg="#1E293B")
-                    lm.config(bg="#1E293B")
+                    rf.config(bg="#F0FDFA")
+                    lm.config(bg="#F0FDFA")
                     if lb is not None:
-                        lb.config(bg="#1E293B")
+                        lb.config(bg="#F0FDFA")
 
                 def _hover_out(_e, rf=row_f, lm=l_main, lb=l_bdg, dis=is_dis):
                     if dis:
                         return
-                    rf.config(bg="#111827")
-                    lm.config(bg="#111827")
+                    rf.config(bg="#FFFFFF")
+                    lm.config(bg="#FFFFFF")
                     if lb is not None:
-                        lb.config(bg="#111827")
+                        lb.config(bg="#FFFFFF")
 
                 def _exec_item(_e, fn=cb_fn):
                     _close_context_menu()
@@ -1561,56 +1744,37 @@ def build_ui2_search_window(
             pass
         return base_txt
 
-    # 2단 필터 바: [전체] [문서] [사진] [영상] + 우측 검색 결과 카운트 (초심플 1줄 모드에서는 숨김)
-    fbar = tk.Frame(outer, bg="#0D1424")
-    fbar.pack(fill="x", pady=(4, 4))
+    # 2단 필터 바: 웹 실제 검색창과 동일한 틸그린 알약 [전체] [사진] [동영상] [문서]
+    fbar = tk.Frame(outer, bg="#FFFFFF")
+    fbar.pack(fill="x", pady=(4, 6))
 
     filter_btns: dict[str, tk.Label] = {}
-    for f_key, f_txt in (("all", "전체"), ("doc", "문서"), ("image", "사진"), ("video", "영상")):
+    for f_key, f_txt in (("all", "전체"), ("image", "사진"), ("video", "동영상"), ("doc", "문서")):
         fb = tk.Label(
             fbar,
             text=f_txt,
-            fg="#E2E8F0",
-            bg="#152036",
-            padx=9,
-            pady=2,
+            fg="#334155",
+            bg="#FFFFFF",
+            highlightbackground="#CBD5E1",
+            highlightthickness=1,
+            padx=11,
+            pady=3,
             font=("Malgun Gothic", 8, "bold"),
             cursor="hand2",
         )
-        fb.pack(side="left", padx=(0, 4))
+        fb.pack(side="left", padx=(0, 6))
         fb.bind("<Button-1>", lambda _e, fk=f_key: _switch_filter(fk))
         filter_btns[f_key] = fb
 
     def _resolve_ui2_trial_text(stage_name: str = "small") -> str:
-        # [2026-12-01 멀린님 확정]: 무료/체험 안내는 웹 화면에서 설명하므로 귀신검색창에서는 비노출
         return ""
 
-    trial_lbl = tk.Label(
-        fbar,
-        text="",
-        fg="#94A3B8",
-        bg="#0D1424",
-        font=("Malgun Gothic", 8, "bold"),
-    )
+    trial_lbl = tk.Label(fbar, text="", fg="#64748B", bg="#FFFFFF", font=("Malgun Gothic", 8, "bold"))
     trial_lbl.pack(side="right")
 
-    # 2.4단 백그라운드 인덱싱 1줄 진행 바 (전체 위젯 파괴·재생성 없이 라벨 텍스트만 제자리 갱신하여 창 떨림 0% 보장)
-    idx_prog_bar = tk.Frame(
-        outer,
-        bg="#132A2E",
-        highlightbackground="#2DD4BF",
-        highlightthickness=1,
-        padx=6,
-        pady=3,
-    )
+    idx_prog_bar = tk.Frame(outer, bg="#F0FDFA", highlightbackground="#99F6E4", highlightthickness=1, padx=8, pady=3)
     idx_prog_lbl = tk.Label(
-        idx_prog_bar,
-        text="",
-        fg="#5EEAD4",
-        bg="#132A2E",
-        font=("Malgun Gothic", 8, "bold"),
-        anchor="w",
-        justify="left",
+        idx_prog_bar, text="", fg="#0F766E", bg="#F0FDFA", font=("Malgun Gothic", 8, "bold"), anchor="w", justify="left"
     )
     idx_prog_lbl.pack(side="left", fill="x", expand=True)
     for _ip_w in (idx_prog_bar, idx_prog_lbl):
@@ -1619,8 +1783,7 @@ def build_ui2_search_window(
 
     _ext_indexing_lbl_ref: list[Any] = [None]
 
-    # 2.5단 스마트 알림 슬롯 (글자 많은 영상 감지 시 👻 아기귀신 1줄 메시지 자동 노출)
-    smart_tip_frame = tk.Frame(outer, bg="#0D1424")
+    smart_tip_frame = tk.Frame(outer, bg="#FFFFFF")
     smart_tip_frame.pack(fill="x")
 
     def _sync_indexing_progress_bar(cur_w_hint: int | None = None) -> tuple[bool, int]:
@@ -1660,7 +1823,7 @@ def build_ui2_search_window(
         return active_p, pct_p
 
     # [확정 ②] 2.7단 슬림 최근 검색어 5개 바 (1줄 검색바 모드에서는 숨김)
-    recent_q_frame = tk.Frame(outer, bg="#0D1424", padx=6, pady=2)
+    recent_q_frame = tk.Frame(outer, bg="#FFFFFF", padx=4, pady=2)
     # 초기에는 검색창이 비어있으면 노출
     recent_q_chips: list[tk.Widget] = []
 
@@ -1685,8 +1848,8 @@ def build_ui2_search_window(
         title_l = tk.Label(
             recent_q_frame,
             text="⏱️ 최근:",
-            fg="#94A3B8",
-            bg="#0B1120",
+            fg="#64748B",
+            bg="#FFFFFF",
             font=("Malgun Gothic", 8, "bold"),
         )
         title_l.pack(side="left", padx=(0, 4))
@@ -1698,23 +1861,74 @@ def build_ui2_search_window(
             _schedule_query_render(target_word)
 
         for q_item in qs[:5]:
-            chip = tk.Label(
+            chip_wrap = tk.Frame(
                 recent_q_frame,
+                bg="#F1F5F9",
+                highlightbackground="#E2E8F0",
+                highlightthickness=1,
+            )
+            chip_wrap.pack(side="left", padx=(0, 4))
+            chip = tk.Label(
+                chip_wrap,
                 text=q_item[:12],
-                fg="#E2E8F0",
-                bg="#1E293B",
+                fg="#334155",
+                bg="#F1F5F9",
                 padx=6,
                 pady=1,
                 font=("Malgun Gothic", 8),
                 cursor="hand2",
             )
-            chip.pack(side="left", padx=(0, 4))
+            chip.pack(side="left")
             chip.bind("<Button-1>", lambda _e, tw=q_item: _apply_recent_q(tw))
-            recent_q_chips.append(chip)
+            del_x = tk.Label(
+                chip_wrap,
+                text="×",
+                fg="#94A3B8",
+                bg="#F1F5F9",
+                padx=4,
+                pady=1,
+                font=("Malgun Gothic", 8, "bold"),
+                cursor="hand2",
+            )
+            del_x.pack(side="left")
+            del_x.bind("<Enter>", lambda _e, w=del_x: w.config(fg="#EF4444"))
+            del_x.bind("<Leave>", lambda _e, w=del_x: w.config(fg="#94A3B8"))
+            del_x.bind(
+                "<Button-1>",
+                lambda _e, tw=q_item: (
+                    _remove_recent_search_query(tw),
+                    _remove_ui2_recent_search(tw),
+                    _render_search_results(force=True),
+                ),
+            )
+            recent_q_chips.append(chip_wrap)
+
+        clear_all_b = tk.Label(
+            recent_q_frame,
+            text="전체 지우기",
+            fg="#64748B",
+            bg="#FFFFFF",
+            padx=5,
+            pady=1,
+            font=("Malgun Gothic", 8),
+            cursor="hand2",
+        )
+        clear_all_b.pack(side="right")
+        clear_all_b.bind("<Enter>", lambda _e: clear_all_b.config(fg="#0F172A"))
+        clear_all_b.bind("<Leave>", lambda _e: clear_all_b.config(fg="#64748B"))
+        clear_all_b.bind(
+            "<Button-1>",
+            lambda _e: (
+                _clear_recent_search_queries(),
+                _clear_ui2_recent_searches(),
+                _render_search_results(force=True),
+            ),
+        )
+        recent_q_chips.append(clear_all_b)
 
 
     # 3단 결과 영역 (빈 영역 우클릭도 메뉴 오픈 + 좌클릭 시 열린 메뉴 닫기)
-    body_frame = tk.Frame(outer, bg="#0D1424")
+    body_frame = tk.Frame(outer, bg="#FFFFFF")
     body_frame.pack(fill="both", expand=True)
     body_frame.pack_propagate(False)
     body_frame.grid_propagate(False)
@@ -2049,16 +2263,16 @@ def build_ui2_search_window(
         return "break"
 
     # 8방향 탐색기형 자유 리사이즈 핸들 (4변: n/s/w/e + 4모서리 대각선: nw/ne/sw/se)
-    rsz_top = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
-    rsz_bottom = tk.Frame(win, bg="#0D1424", height=6, cursor="size_ns")
-    rsz_left = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
-    rsz_right = tk.Frame(win, bg="#0D1424", width=6, cursor="size_we")
-    rsz_nw = tk.Frame(win, bg="#0D1424", width=14, height=14, cursor="size_nw_se")
-    rsz_ne = tk.Frame(win, bg="#0D1424", width=9, height=9, cursor="size_ne_sw")
-    rsz_sw = tk.Frame(win, bg="#0D1424", width=14, height=14, cursor="size_ne_sw")
-    rsz_grip = tk.Canvas(win, width=16, height=16, bg="#0D1424", highlightthickness=0, cursor="size_nw_se")
-    rsz_grip.create_line(5, 14, 14, 5, fill="#475569", width=1.5)
-    rsz_grip.create_line(9, 14, 14, 9, fill="#64748B", width=1.5)
+    rsz_top = tk.Frame(win, bg="#FFFFFF", height=6, cursor="size_ns")
+    rsz_bottom = tk.Frame(win, bg="#FFFFFF", height=6, cursor="size_ns")
+    rsz_left = tk.Frame(win, bg="#FFFFFF", width=6, cursor="size_we")
+    rsz_right = tk.Frame(win, bg="#FFFFFF", width=6, cursor="size_we")
+    rsz_nw = tk.Frame(win, bg="#FFFFFF", width=14, height=14, cursor="size_nw_se")
+    rsz_ne = tk.Frame(win, bg="#FFFFFF", width=9, height=9, cursor="size_ne_sw")
+    rsz_sw = tk.Frame(win, bg="#FFFFFF", width=14, height=14, cursor="size_ne_sw")
+    rsz_grip = tk.Canvas(win, width=16, height=16, bg="#FFFFFF", highlightthickness=0, cursor="size_nw_se")
+    rsz_grip.create_line(5, 14, 14, 5, fill="#CBD5E1", width=1.5)
+    rsz_grip.create_line(9, 14, 14, 9, fill="#94A3B8", width=1.5)
 
     _all_rsz_handles = (
         (rsz_top, "n", {"relx": 0.0, "rely": 0.0, "relwidth": 1.0, "anchor": "nw"}),
@@ -2482,7 +2696,7 @@ def build_ui2_search_window(
             ch.destroy()
         thumb_refs.clear()
 
-        content_wrap = tk.Frame(body_frame, bg="#0D1424")
+        content_wrap = tk.Frame(body_frame, bg="#FFFFFF")
         content_wrap.place(x=0, y=0, relwidth=1.0, relheight=1.0)
         content_wrap.pack_propagate(False)
         content_wrap.grid_propagate(False)
@@ -2491,27 +2705,32 @@ def build_ui2_search_window(
 
         flt_now = st_state["filter"]
         for k, b in filter_btns.items():
-            b.config(fg="#0B1120" if k == flt_now else "#E2E8F0", bg="#5EEAD4" if k == flt_now else "#152036")
+            if k == flt_now:
+                b.config(fg="#FFFFFF", bg="#0D9488", highlightbackground="#0D9488")
+            else:
+                b.config(fg="#334155", bg="#FFFFFF", highlightbackground="#CBD5E1")
 
         # 동영상 OCR 추출 결과 전용 뷰가 열려 있는 경우
         active_vid_rec = st_state.get("video_ocr_modal_rec")
         if active_vid_rec is not None:
             v_title = Path(str(active_vid_rec.get("file_path") or "동영상")).name
-            hdr_box = tk.Frame(content_wrap, bg="#0F172A", highlightbackground="#2DD4BF", highlightthickness=1, padx=8, pady=6)
+            hdr_box = tk.Frame(content_wrap, bg="#F8FAFC", highlightbackground="#2DD4BF", highlightthickness=1, padx=8, pady=6)
             hdr_box.pack(fill="x", pady=(2, 6))
             tk.Label(
                 hdr_box,
                 text=f"📝 영상 속 글자 뽑기: {v_title[:42]}",
-                fg="#5EEAD4",
-                bg="#0F172A",
+                fg="#0F766E",
+                bg="#F8FAFC",
                 font=("Malgun Gothic", 9, "bold"),
             ).pack(side="left")
             back_b = tk.Label(
                 hdr_box,
                 text="← 검색 목록으로",
-                fg="#E2E8F0",
-                bg="#1E293B",
-                padx=6,
+                fg="#334155",
+                bg="#FFFFFF",
+                highlightbackground="#CBD5E1",
+                highlightthickness=1,
+                padx=8,
                 pady=2,
                 font=("Malgun Gothic", 8, "bold"),
                 cursor="hand2",
@@ -2526,7 +2745,7 @@ def build_ui2_search_window(
                 content_wrap,
                 height=11,
                 fg="#F8FAFC",
-                bg="#0F172A",
+                bg="#F8FAFC",
                 insertbackground="#5EEAD4",
                 relief="flat",
                 padx=8,
@@ -2538,7 +2757,7 @@ def build_ui2_search_window(
             txt_box.insert("1.0", st_state.get("video_ocr_result_text") or "")
             txt_box.config(state="disabled")
 
-            act_row = tk.Frame(content_wrap, bg="#0D1424")
+            act_row = tk.Frame(content_wrap, bg="#FFFFFF")
             act_row.pack(fill="x")
             res_str = str(st_state.get("video_ocr_result_text") or "")
             can_copy = (
@@ -2579,27 +2798,34 @@ def build_ui2_search_window(
         if not q:
             recent_terms = _load_ui2_recent_searches()
             if recent_terms:
-                recent_bar = tk.Frame(content_wrap, bg="#0F172A")
+                recent_bar = tk.Frame(content_wrap, bg="#FFFFFF")
                 recent_bar.pack(fill="x", padx=2, pady=(0, 4))
                 tk.Label(
                     recent_bar,
                     text="⏱️",
-                    fg="#94A3B8",
-                    bg="#0F172A",
+                    fg="#64748B",
+                    bg="#FFFFFF",
                     font=("Malgun Gothic", 8),
-                ).pack(side="left", padx=(4, 4), pady=2)
+                ).pack(side="left", padx=(2, 4), pady=2)
                 for r_term in recent_terms:
-                    r_chip = tk.Label(
+                    r_wrap = tk.Frame(
                         recent_bar,
+                        bg="#F1F5F9",
+                        highlightbackground="#E2E8F0",
+                        highlightthickness=1,
+                    )
+                    r_wrap.pack(side="left", padx=(0, 4), pady=2)
+                    r_chip = tk.Label(
+                        r_wrap,
                         text=r_term[:16],
-                        fg="#E2E8F0",
-                        bg="#1E293B",
-                        padx=7,
+                        fg="#334155",
+                        bg="#F1F5F9",
+                        padx=6,
                         pady=1,
                         font=("Malgun Gothic", 8),
                         cursor="hand2",
                     )
-                    r_chip.pack(side="left", padx=(0, 4), pady=2)
+                    r_chip.pack(side="left")
 
                     def _apply_recent(_e=None, term=r_term):
                         _push_ui2_recent_search(term)
@@ -2610,6 +2836,50 @@ def build_ui2_search_window(
                         _resize_for_stage(activate=True)
 
                     r_chip.bind("<Button-1>", _apply_recent)
+
+                    r_del = tk.Label(
+                        r_wrap,
+                        text="×",
+                        fg="#94A3B8",
+                        bg="#F1F5F9",
+                        padx=4,
+                        pady=1,
+                        font=("Malgun Gothic", 8, "bold"),
+                        cursor="hand2",
+                    )
+                    r_del.pack(side="left")
+                    r_del.bind("<Enter>", lambda _e, w=r_del: w.config(fg="#EF4444"))
+                    r_del.bind("<Leave>", lambda _e, w=r_del: w.config(fg="#94A3B8"))
+                    r_del.bind(
+                        "<Button-1>",
+                        lambda _e, term=r_term: (
+                            _remove_ui2_recent_search(term),
+                            _remove_recent_search_query(term),
+                            _render_search_results(force=True),
+                        ),
+                    )
+
+                r_clear_all = tk.Label(
+                    recent_bar,
+                    text="전체 지우기",
+                    fg="#64748B",
+                    bg="#FFFFFF",
+                    padx=5,
+                    pady=1,
+                    font=("Malgun Gothic", 8),
+                    cursor="hand2",
+                )
+                r_clear_all.pack(side="right", pady=2)
+                r_clear_all.bind("<Enter>", lambda _e: r_clear_all.config(fg="#0F172A"))
+                r_clear_all.bind("<Leave>", lambda _e: r_clear_all.config(fg="#64748B"))
+                r_clear_all.bind(
+                    "<Button-1>",
+                    lambda _e: (
+                        _clear_ui2_recent_searches(),
+                        _clear_recent_search_queries(),
+                        _render_search_results(force=True),
+                    ),
+                )
 
         vid_ocr_map = _load_local_video_ocr_by_name(
             on_async_updated=lambda: st_state.update({"bg_ui_dirty": True})
@@ -2831,15 +3101,21 @@ def build_ui2_search_window(
             q_eng_alt = kor_to_eng(q) if re.search(r"[가-힣ㄱ-ㅎㅏ-ㅣ]", q) else ""
             q_kor_alt_low = q_kor_alt.lower() if q_kor_alt else ""
             q_eng_alt_low = q_eng_alt.lower() if (q_eng_alt and len(q_eng_alt) >= 2) else ""
+            people_tags_map = _load_ui2_people_tags_map()
             for idx_p, r in enumerate(pool):
                 raw_t = r.get("text", "")
+                _fp_pt = str(r.get("img_path") or r.get("file_path") or "").strip()
+                _bn_pt = os.path.basename(_fp_pt).lower() if _fp_pt else ""
+                _person_str = people_tags_map.get(_bn_pt, "") if (_bn_pt and people_tags_map) else ""
+                _src_sig = (len(raw_t), _person_str)
                 cached_low = r.get("_search_low")
-                if cached_low is None or r.get("_search_src_len") != len(raw_t):
+                if cached_low is None or r.get("_search_src_len") != _src_sig:
                     clean_t = clean_ocr_noise(raw_t) if r.get("kind") == "image" else raw_t
-                    cached_low = clean_t.lower()
+                    combined_t = f"{clean_t} {_person_str}".strip() if _person_str else clean_t
+                    cached_low = combined_t.lower()
                     r["_search_low"] = cached_low
-                    r["_search_exp"] = _expand_camel_search_text(clean_t)
-                    r["_search_src_len"] = len(raw_t)
+                    r["_search_exp"] = _expand_camel_search_text(combined_t)
+                    r["_search_src_len"] = _src_sig
                     r.pop("_search_cho", None)
                 t_low = cached_low
                 t_exp = r.get("_search_exp") or t_low
@@ -2996,7 +3272,7 @@ def build_ui2_search_window(
             candidates = [m[1] for m in matched[:max_cnt]]
             trial_lbl.config(
                 text=f"'{q[:8]}' {len(matched)}건" + (" · 상세미리보기" if st_now == "medium" else ""),
-                fg="#5EEAD4",
+                fg="#0F766E",
             )
         else:
             # [무관한 파일 오노출 원천 차단]: 검색어(q)와 일치하는 파일이 0건일 때 최근 파일 목록(pool[:max_cnt])을
@@ -3015,7 +3291,7 @@ def build_ui2_search_window(
             if ext_st == "indexing":
                 ext_pct = int(ext_banner.get("pct") or 10)
                 ext_min = int(ext_banner.get("est_min") or 1)
-                ext_bar = tk.Frame(smart_tip_frame, bg="#2A1C08", highlightbackground="#F59E0B", highlightthickness=1, padx=6, pady=4)
+                ext_bar = tk.Frame(smart_tip_frame, bg="#FFFBEB", highlightbackground="#F59E0B", highlightthickness=1, padx=6, pady=4)
                 ext_bar.pack(fill="x", pady=(0, 4))
                 ext_idx_txt = (
                     f"⏳ 외장({ext_drv}) 인덱싱 {ext_pct}% (약 {ext_min}분) — 완료 전 USB 분리 금지"
@@ -3026,7 +3302,7 @@ def build_ui2_search_window(
                     ext_bar,
                     text=ext_idx_txt,
                     fg="#FDE047",
-                    bg="#2A1C08",
+                    bg="#FFFBEB",
                     font=("Malgun Gothic", 8, "bold"),
                     anchor="w",
                     justify="left",
@@ -3035,13 +3311,13 @@ def build_ui2_search_window(
                 _ext_indexing_lbl_ref[0] = ext_idx_lbl
             elif ext_st == "completed":
                 ext_cnt = int(ext_banner.get("count") or 0)
-                ext_bar = tk.Frame(smart_tip_frame, bg="#0D2824", highlightbackground="#10B981", highlightthickness=1, padx=6, pady=4)
+                ext_bar = tk.Frame(smart_tip_frame, bg="#F0FDFA", highlightbackground="#10B981", highlightthickness=1, padx=6, pady=4)
                 ext_bar.pack(fill="x", pady=(0, 4))
                 tk.Label(
                     ext_bar,
                     text=f"✅ 외장({ext_drv} · {ext_cnt}건) 인덱싱 완료! 이제 안전하게 뽑으셔도 됩니다.",
-                    fg="#5EEAD4",
-                    bg="#0D2824",
+                    fg="#0F766E",
+                    bg="#F0FDFA",
                     font=("Malgun Gothic", 8, "bold"),
                     anchor="w",
                     justify="left",
@@ -3050,7 +3326,7 @@ def build_ui2_search_window(
                 ext_vid = str(ext_banner.get("vol_id") or "")
                 ext_files = int(ext_banner.get("est_files") or 0)
                 ext_min = int(ext_banner.get("est_min") or 1)
-                ext_bar = tk.Frame(smart_tip_frame, bg="#132A2E", highlightbackground="#2DD4BF", highlightthickness=1, padx=6, pady=4)
+                ext_bar = tk.Frame(smart_tip_frame, bg="#F0FDFA", highlightbackground="#2DD4BF", highlightthickness=1, padx=6, pady=4)
                 ext_bar.pack(fill="x", pady=(0, 4))
 
                 def _on_ext_decide(dec_val: str, vid_target: str = ext_vid) -> None:
@@ -3063,8 +3339,10 @@ def build_ui2_search_window(
                 btn_no = tk.Label(
                     ext_bar,
                     text="제외",
-                    fg="#CBD5E1",
-                    bg="#1E293B",
+                    fg="#475569",
+                    bg="#FFFFFF",
+                    highlightbackground="#CBD5E1",
+                    highlightthickness=1,
                     padx=8,
                     pady=1,
                     font=("Malgun Gothic", 8, "bold"),
@@ -3089,8 +3367,8 @@ def build_ui2_search_window(
                 tk.Label(
                     ext_bar,
                     text=f"외장 {ext_drv} (약 {ext_files:,}건 · 약 {ext_min}분) 검색에 포함할까요?",
-                    fg="#5EEAD4",
-                    bg="#132A2E",
+                    fg="#0F766E",
+                    bg="#F0FDFA",
                     font=("Malgun Gothic", 8, "bold"),
                     anchor="w",
                     justify="left",
@@ -3103,24 +3381,24 @@ def build_ui2_search_window(
         )
         any_vid = next((c for c in candidates if c.get("kind") == "video"), None)
         if rich_ocr_vid is not None:
-            tip_bar = tk.Frame(smart_tip_frame, bg="#132A2E", highlightbackground="#2DD4BF", highlightthickness=1, padx=6, pady=3)
+            tip_bar = tk.Frame(smart_tip_frame, bg="#F0FDFA", highlightbackground="#99F6E4", highlightthickness=1, padx=8, pady=3)
             tip_bar.pack(fill="x", pady=(0, 4))
             tk.Label(
                 tip_bar,
                 text="👻 영상 속 화면 글자 발견! 영상을 클릭하면 하단에 추출된 글자가 바로 표시됩니다!",
-                fg="#5EEAD4",
-                bg="#132A2E",
+                fg="#0F766E",
+                bg="#F0FDFA",
                 font=("Malgun Gothic", 8, "bold"),
                 anchor="w",
             ).pack(side="left", fill="x", expand=True)
         elif flt_now == "video" and any_vid is not None:
-            tip_bar = tk.Frame(smart_tip_frame, bg="#132A2E", highlightbackground="#334155", highlightthickness=1, padx=6, pady=3)
+            tip_bar = tk.Frame(smart_tip_frame, bg="#F8FAFC", highlightbackground="#E2E8F0", highlightthickness=1, padx=8, pady=3)
             tip_bar.pack(fill="x", pady=(0, 4))
             tk.Label(
                 tip_bar,
                 text="👻 강의·회의·자막 영상은 클릭하면 화면 속 글자가 하단에 바로 표시되어 즉시 복사할 수 있어요!",
-                fg="#5EEAD4",
-                bg="#132A2E",
+                fg="#0F766E",
+                bg="#F8FAFC",
                 font=("Malgun Gothic", 8, "bold"),
                 anchor="w",
             ).pack(side="left", fill="x", expand=True)
@@ -3160,8 +3438,8 @@ def build_ui2_search_window(
             empty_lbl = tk.Label(
                 content_wrap,
                 text=empty_msg,
-                fg="#5EEAD4" if (not local_files_ready or idx_prog_active) else "#94A3B8",
-                bg="#0D1424",
+                fg="#0F766E" if (not local_files_ready or idx_prog_active) else "#64748B",
+                bg="#FFFFFF",
                 font=("Malgun Gothic", 9),
                 justify="center",
             )
@@ -3172,146 +3450,53 @@ def build_ui2_search_window(
 
         list_parent = content_wrap
         preview_pane = None
+        use_media_grid = bool(st_now == "large" and flt_now in ("image", "video"))
+        grid_cols = 4
         if st_now == "medium":
-            # [우측 상세 미리보기 고정 배치]: 우측 상세 미리보기 패널(width=380)을 먼저 side="right"로 고정 배치하고
-            # 좌측에는 검색 결과 목록만 깔끔하게 배치하여 960x640 확장 시 우측에 큰 이미지·문서 상세 미리보기가 즉시 펼쳐지게 함
             preview_pane = tk.Frame(
                 content_wrap,
-                bg="#0F172A",
-                highlightbackground="#2DD4BF",
+                bg="#F8FAFC",
+                highlightbackground="#0D9488",
                 highlightthickness=1,
                 padx=10,
                 pady=8,
                 width=380,
             )
-            preview_pane.pack(side="right", fill="y", padx=(6, 0))
+            preview_pane.pack(side="right", fill="y", padx=(8, 0))
             preview_pane.pack_propagate(False)
 
-            list_parent = tk.Frame(content_wrap, bg="#0D1424")
+            list_parent = tk.Frame(content_wrap, bg="#FFFFFF")
             list_parent.pack(side="left", fill="both", expand=True)
             list_parent.pack_propagate(False)
             list_parent.grid_propagate(False)
             list_parent.bind("<Button-3>", lambda e: _show_context_menu(e, None))
             list_parent.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
+        elif use_media_grid:
+            cur_w_grid = int(st_state.get("custom_w") or win.winfo_width() or 900)
+            grid_cols = max(3, min(5, cur_w_grid // 210))
+            for _gc in range(grid_cols):
+                list_parent.grid_columnconfigure(_gc, weight=1, uniform="ui2grid")
         elif use_two_cols:
             list_parent.grid_columnconfigure(0, weight=1, uniform="ui2lg")
             list_parent.grid_columnconfigure(1, weight=1, uniform="ui2lg")
 
         pending_thumb_paths: list[str] = []
+        _grid_ocr_ok = True
+        _grid_lbl_ok = True
+        if use_media_grid and callable(check_feature_quota_allowed):
+            try:
+                _grid_ocr_ok = bool(check_feature_quota_allowed("ui3_photo_ocr", interactive_opt_in=False)[0])
+            except Exception:
+                _grid_ocr_ok = False
+            try:
+                _grid_lbl_ok = bool(check_feature_quota_allowed("feat_ghost_labeler", interactive_opt_in=False)[0])
+            except Exception:
+                _grid_lbl_ok = False
+
         for idx_c, rec in enumerate(candidates):
             is_sel = idx_c == st_state["sel_idx"]
-            c_bg = "#1E293B" if is_sel else "#0F172A"
-            b_col = "#2DD4BF" if is_sel else "#334155"
-            card = tk.Frame(
-                list_parent,
-                bg=c_bg,
-                highlightbackground=b_col,
-                highlightthickness=1,
-                padx=6,
-                pady=4,
-                cursor="hand2",
-            )
-            if use_two_cols:
-                card.grid(row=idx_c // 2, column=idx_c % 2, padx=3, pady=2, sticky="ew")
-            else:
-                card.pack(fill="x", pady=2)
-
             kind = rec.get("kind", "text")
-            row_fp_early = str(rec.get("img_path") or rec.get("file_path") or "").strip()
-            is_arch_row = bool(row_fp_early and row_fp_early.lower().endswith(_UI2_ARCHIVE_EXTS))
-            icon_ch = (
-                "ZIP"
-                if is_arch_row
-                else ("사진" if kind == "image" else ("영상" if kind == "video" else "문서"))
-            )
-            rel_t = format_rel_time(rec.get("ts", time.time()))
-            raw_txt = rec.get("text", "")
-            disp_txt = _mask_sensitive_doc_text(clean_ocr_noise(raw_txt) if kind == "image" else raw_txt)
-            snip = make_context_snippet(disp_txt, q, max_len=snip_len)
-
-            num_l = tk.Label(
-                card,
-                text=f"[{idx_c + 1}]",
-                fg="#5EEAD4" if is_sel else "#94A3B8",
-                bg=c_bg,
-                font=("Malgun Gothic", 8, "bold"),
-            )
-            num_l.pack(side="left", padx=(0, 3))
-
-            kind_tag_fg = "#38BDF8" if kind == "image" else ("#C084FC" if kind == "video" else ("#FBBF24" if is_arch_row else "#94A3B8"))
-            kind_l = tk.Label(
-                card,
-                text=icon_ch,
-                fg=kind_tag_fg,
-                bg="#1E293B" if not is_sel else "#0F172A",
-                padx=4,
-                pady=0,
-                font=("Malgun Gothic", 7, "bold"),
-            )
-            kind_l.pack(side="left", padx=(0, 6))
-
-            if st_now != "medium" and kind in ("image", "video") and Image is not None and ImageTk is not None:
-                try:
-                    img_cand_p = str(rec.get("img_path") or rec.get("file_path") or "").strip()
-                    tb_raw = rec.get("thumb_bytes")
-                    if not tb_raw and img_cand_p:
-                        tb_raw = _peek_cached_small_thumb_bytes(img_cand_p)
-                        if tb_raw is None:
-                            with _UI2_CACHE_LOCK:
-                                if img_cand_p not in _UI2_THUMB_INFLIGHT and img_cand_p not in pending_thumb_paths:
-                                    pending_thumb_paths.append(img_cand_p)
-                    if tb_raw:
-                        im_p = Image.open(io.BytesIO(tb_raw))
-                        th_p = ImageTk.PhotoImage(im_p, master=root)
-                        thumb_refs.append(th_p)
-                        tl = tk.Label(card, image=th_p, bg=c_bg, bd=0)
-                        tl.pack(side="left", padx=(0, 5))
-                except Exception:
-                    pass
-
             row_fp = str(rec.get("img_path") or rec.get("file_path") or "").strip()
-            # 행 우측은 은은한 [⋯] 메뉴 버튼만 남겨 파일명 가독성 극대화 (OCR·라벨링·압축풀기·복사는 우클릭/⋯ 메뉴로 통합)
-            if row_fp:
-                more_b = tk.Label(
-                    card,
-                    text="⋯",
-                    fg="#64748B",
-                    bg=c_bg,
-                    padx=5,
-                    pady=0,
-                    font=("Malgun Gothic", 9, "bold"),
-                    cursor="hand2",
-                )
-                more_b.pack(side="right", padx=(4, 0))
-                more_b.bind("<Enter>", lambda _e, mb=more_b: mb.config(fg="#5EEAD4"))
-                more_b.bind("<Leave>", lambda _e, mb=more_b: mb.config(fg="#64748B"))
-                more_b.bind("<Button-1>", lambda e, r=rec: _show_context_menu(e, r))
-                more_b.bind("<Button-3>", lambda e, r=rec: _show_context_menu(e, r))
-
-            if kind == "video" and bool(rec.get("video_ocr_full")):
-                vocr_b = tk.Label(
-                    card,
-                    text="글자감지",
-                    fg="#0B1120",
-                    bg="#FDE047",
-                    padx=5,
-                    pady=0,
-                    font=("Malgun Gothic", 7, "bold"),
-                )
-                vocr_b.pack(side="right", padx=(4, 0))
-
-            time_l = tk.Label(card, text=rel_t, fg="#64748B", bg=c_bg, font=("Malgun Gothic", 8))
-            time_l.pack(side="right", padx=(4, 0))
-
-            body_l = tk.Label(
-                card,
-                text=snip,
-                fg="#F8FAFC" if is_sel else "#CBD5E1",
-                bg=c_bg,
-                font=("Malgun Gothic", 9),
-                anchor="w",
-            )
-            body_l.pack(side="left", fill="x", expand=True)
 
             def _on_pick(_e=None, r=rec, i_row=idx_c):
                 _close_context_menu()
@@ -3347,6 +3532,232 @@ def build_ui2_search_window(
                 else:
                     _copy_item_to_clipboard(text_val=r.get("text", ""), file_path="")
 
+            if use_media_grid:
+                g_border = "#0D9488" if is_sel else "#E2E8F0"
+                g_thick = 2 if is_sel else 1
+                g_card = tk.Frame(
+                    list_parent,
+                    bg="#F8FAFC",
+                    highlightbackground=g_border,
+                    highlightthickness=g_thick,
+                    cursor="hand2",
+                )
+                g_card.grid(row=idx_c // grid_cols, column=idx_c % grid_cols, padx=5, pady=5, sticky="nsew")
+
+                thumb_box = tk.Frame(g_card, bg="#F1F5F9", height=116)
+                thumb_box.pack(fill="x")
+                thumb_box.pack_propagate(False)
+                t_lbl = None
+                if Image is not None and ImageTk is not None:
+                    try:
+                        tb_raw = rec.get("thumb_bytes")
+                        if not tb_raw and row_fp:
+                            tb_raw = _peek_cached_small_thumb_bytes(row_fp)
+                            if tb_raw is None:
+                                with _UI2_CACHE_LOCK:
+                                    if row_fp not in _UI2_THUMB_INFLIGHT and row_fp not in pending_thumb_paths:
+                                        pending_thumb_paths.append(row_fp)
+                        if tb_raw:
+                            im_g = Image.open(io.BytesIO(tb_raw)).convert("RGB")
+                            im_g.thumbnail((196, 114))
+                            th_g = ImageTk.PhotoImage(im_g, master=root)
+                            thumb_refs.append(th_g)
+                            t_lbl = tk.Label(thumb_box, image=th_g, bg="#F1F5F9", bd=0)
+                            t_lbl.pack(expand=True)
+                    except Exception:
+                        t_lbl = None
+                if t_lbl is None:
+                    t_lbl = tk.Label(
+                        thumb_box,
+                        text="🎬" if kind == "video" else "🖼️",
+                        fg="#94A3B8",
+                        bg="#F1F5F9",
+                        font=("Malgun Gothic", 18),
+                    )
+                    t_lbl.pack(expand=True)
+
+                cap_bar = tk.Frame(g_card, bg="#0F172A", padx=6, pady=4)
+                cap_bar.pack(fill="x")
+                chip_row = tk.Frame(cap_bar, bg="#0F172A")
+                chip_row.pack(fill="x", pady=(0, 2))
+                norm_g_fp = row_fp.replace("\\", "/").lower()
+                is_s_g = (len(row_fp) >= 2 and row_fp[0].upper() == "S" and row_fp[1] == ":") or ("/s:/" in norm_g_fp)
+                lbl_allow_g = True if is_s_g else _grid_lbl_ok
+                if row_fp:
+                    lbl_chip = tk.Label(
+                        chip_row,
+                        text="🏷 귀신라벨링" if lbl_allow_g else "🏷 라벨링(Pro)",
+                        fg="#FDE047" if lbl_allow_g else "#64748B",
+                        bg="#1E293B",
+                        padx=5,
+                        pady=1,
+                        font=("Malgun Gothic", 7, "bold"),
+                        cursor="hand2" if lbl_allow_g else "arrow",
+                    )
+                    lbl_chip.pack(side="left", padx=(0, 4))
+                    if lbl_allow_g:
+                        lbl_chip.bind("<Button-1>", lambda _e, fp=row_fp: (_close_win_with_menu(), clicked_superpower_queue.put(("labeler", fp))))
+                    else:
+                        lbl_chip.bind("<Button-1>", lambda _e: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)))
+
+                    if kind == "image":
+                        ocr_chip = tk.Label(
+                            chip_row,
+                            text="OCR" if _grid_ocr_ok else "OCR(Pro)",
+                            fg="#FFFFFF" if _grid_ocr_ok else "#64748B",
+                            bg="#334155" if _grid_ocr_ok else "#1E293B",
+                            padx=5,
+                            pady=1,
+                            font=("Malgun Gothic", 7, "bold"),
+                            cursor="hand2" if _grid_ocr_ok else "arrow",
+                        )
+                        ocr_chip.pack(side="left")
+                        if _grid_ocr_ok:
+                            ocr_chip.bind("<Button-1>", lambda _e, fp=row_fp: toast_queue.put((f"__UI3_OCR__|{fp}", 8000)))
+                        else:
+                            ocr_chip.bind("<Button-1>", lambda _e: toast_queue.put(("내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.", 2400)))
+                    elif kind == "video":
+                        v_chip = tk.Label(
+                            chip_row,
+                            text="글자뽑기" if rec.get("video_ocr_full") else "영상",
+                            fg="#0F172A" if rec.get("video_ocr_full") else "#CBD5E1",
+                            bg="#FDE047" if rec.get("video_ocr_full") else "#334155",
+                            padx=5,
+                            pady=1,
+                            font=("Malgun Gothic", 7, "bold"),
+                            cursor="hand2",
+                        )
+                        v_chip.pack(side="left")
+                        v_chip.bind("<Button-1>", lambda _e, r=rec: _open_video_ocr_extractor(r))
+
+                fname_g = Path(row_fp).name if row_fp else str(rec.get("text") or "")[:20]
+                fn_lbl = tk.Label(
+                    cap_bar,
+                    text=fname_g[:20],
+                    fg="#F8FAFC",
+                    bg="#0F172A",
+                    font=("Malgun Gothic", 8, "bold"),
+                    anchor="w",
+                )
+                fn_lbl.pack(fill="x")
+
+                for _gw in (g_card, thumb_box, t_lbl, cap_bar, fn_lbl):
+                    _gw.bind("<Button-1>", _on_pick)
+                    _gw.bind("<Double-Button-1>", _on_dbl_pick)
+                    _gw.bind("<Button-3>", lambda e, r=rec: _show_context_menu(e, r))
+                continue
+
+            c_bg = "#F0FDFA" if is_sel else "#FFFFFF"
+            b_col = "#0D9488" if is_sel else "#E2E8F0"
+            card = tk.Frame(
+                list_parent,
+                bg=c_bg,
+                highlightbackground=b_col,
+                highlightthickness=1,
+                padx=8,
+                pady=5,
+                cursor="hand2",
+            )
+            if use_two_cols:
+                card.grid(row=idx_c // 2, column=idx_c % 2, padx=4, pady=3, sticky="ew")
+            else:
+                card.pack(fill="x", pady=2)
+
+            row_fp_early = row_fp
+            is_arch_row = bool(row_fp_early and row_fp_early.lower().endswith(_UI2_ARCHIVE_EXTS))
+            icon_ch = (
+                "ZIP"
+                if is_arch_row
+                else ("사진" if kind == "image" else ("영상" if kind == "video" else "문서"))
+            )
+            rel_t = format_rel_time(rec.get("ts", time.time()))
+            raw_txt = rec.get("text", "")
+            disp_txt = _mask_sensitive_doc_text(clean_ocr_noise(raw_txt) if kind == "image" else raw_txt)
+            snip = make_context_snippet(disp_txt, q, max_len=snip_len)
+
+            num_l = tk.Label(
+                card,
+                text=f"[{idx_c + 1}]",
+                fg="#0D9488" if is_sel else "#94A3B8",
+                bg=c_bg,
+                font=("Malgun Gothic", 8, "bold"),
+            )
+            num_l.pack(side="left", padx=(0, 4))
+
+            kind_tag_fg = "#0284C7" if kind == "image" else ("#7C3AED" if kind == "video" else ("#D97706" if is_arch_row else "#475569"))
+            kind_tag_bg = "#E0F2FE" if kind == "image" else ("#F3E8FF" if kind == "video" else ("#FEF3C7" if is_arch_row else "#F1F5F9"))
+            kind_l = tk.Label(
+                card,
+                text=icon_ch,
+                fg=kind_tag_fg,
+                bg=kind_tag_bg,
+                padx=5,
+                pady=0,
+                font=("Malgun Gothic", 7, "bold"),
+            )
+            kind_l.pack(side="left", padx=(0, 6))
+
+            if st_now != "medium" and kind in ("image", "video") and Image is not None and ImageTk is not None:
+                try:
+                    img_cand_p = row_fp
+                    tb_raw = rec.get("thumb_bytes")
+                    if not tb_raw and img_cand_p:
+                        tb_raw = _peek_cached_small_thumb_bytes(img_cand_p)
+                        if tb_raw is None:
+                            with _UI2_CACHE_LOCK:
+                                if img_cand_p not in _UI2_THUMB_INFLIGHT and img_cand_p not in pending_thumb_paths:
+                                    pending_thumb_paths.append(img_cand_p)
+                    if tb_raw:
+                        im_p = Image.open(io.BytesIO(tb_raw))
+                        th_p = ImageTk.PhotoImage(im_p, master=root)
+                        thumb_refs.append(th_p)
+                        tl = tk.Label(card, image=th_p, bg=c_bg, bd=0)
+                        tl.pack(side="left", padx=(0, 5))
+                except Exception:
+                    pass
+
+            if row_fp:
+                more_b = tk.Label(
+                    card,
+                    text="⋯",
+                    fg="#64748B",
+                    bg=c_bg,
+                    padx=5,
+                    pady=0,
+                    font=("Malgun Gothic", 9, "bold"),
+                    cursor="hand2",
+                )
+                more_b.pack(side="right", padx=(4, 0))
+                more_b.bind("<Enter>", lambda _e, mb=more_b: mb.config(fg="#0D9488"))
+                more_b.bind("<Leave>", lambda _e, mb=more_b: mb.config(fg="#64748B"))
+                more_b.bind("<Button-1>", lambda e, r=rec: _show_context_menu(e, r))
+                more_b.bind("<Button-3>", lambda e, r=rec: _show_context_menu(e, r))
+
+            if kind == "video" and bool(rec.get("video_ocr_full")):
+                vocr_b = tk.Label(
+                    card,
+                    text="글자감지",
+                    fg="#0F172A",
+                    bg="#FEF08A",
+                    padx=5,
+                    pady=0,
+                    font=("Malgun Gothic", 7, "bold"),
+                )
+                vocr_b.pack(side="right", padx=(4, 0))
+
+            time_l = tk.Label(card, text=rel_t, fg="#94A3B8", bg=c_bg, font=("Malgun Gothic", 8))
+            time_l.pack(side="right", padx=(4, 0))
+
+            body_l = tk.Label(
+                card,
+                text=snip,
+                fg="#0F172A" if is_sel else "#334155",
+                bg=c_bg,
+                font=("Malgun Gothic", 9, "bold" if is_sel else "normal"),
+                anchor="w",
+            )
+            body_l.pack(side="left", fill="x", expand=True)
+
             for w_it in (card, num_l, kind_l, body_l, time_l):
                 w_it.bind("<Button-1>", _on_pick)
                 w_it.bind("<Double-Button-1>", _on_dbl_pick)
@@ -3366,8 +3777,8 @@ def build_ui2_search_window(
             tk.Label(
                 preview_pane,
                 text="👻 선택 항목 상세 미리보기",
-                fg="#5EEAD4",
-                bg="#0F172A",
+                fg="#0F766E",
+                bg="#F8FAFC",
                 font=("Malgun Gothic", 9, "bold"),
                 anchor="w",
             ).pack(fill="x", pady=(0, 6))
@@ -3421,14 +3832,14 @@ def build_ui2_search_window(
                     thumb_refs.append(big_photo)
                     img_holder = tk.Frame(
                         preview_pane,
-                        bg="#020617",
-                        highlightbackground="#334155",
+                        bg="#F1F5F9",
+                        highlightbackground="#E2E8F0",
                         highlightthickness=1,
                         height=228,
                     )
                     img_holder.pack(fill="x", pady=(0, 6))
                     img_holder.pack_propagate(False)
-                    tk.Label(img_holder, image=big_photo, bg="#020617", bd=0).pack(expand=True)
+                    tk.Label(img_holder, image=big_photo, bg="#F1F5F9", bd=0).pack(expand=True)
 
                 if s_fpath:
                     fname_only = Path(s_fpath).name
@@ -3437,8 +3848,8 @@ def build_ui2_search_window(
                     tk.Label(
                         preview_pane,
                         text=meta_line[:48],
-                        fg="#94A3B8",
-                        bg="#0F172A",
+                        fg="#64748B",
+                        bg="#F8FAFC",
                         font=("Malgun Gothic", 8),
                         anchor="w",
                     ).pack(fill="x", pady=(0, 4))
@@ -3446,8 +3857,8 @@ def build_ui2_search_window(
                 tk.Label(
                     preview_pane,
                     text=f"📂 {Path(s_fpath).name}"[:48],
-                    fg="#94A3B8",
-                    bg="#0F172A",
+                    fg="#475569",
+                    bg="#F8FAFC",
                     font=("Malgun Gothic", 8, "bold"),
                     anchor="w",
                 ).pack(fill="x", pady=(0, 4))
@@ -3455,8 +3866,8 @@ def build_ui2_search_window(
                 tk.Label(
                     preview_pane,
                     text="📋 클립보드에 복사해 둔 이름(글자)입니다 — 실제 사진 파일이 아님",
-                    fg="#FBBF24",
-                    bg="#0F172A",
+                    fg="#B45309",
+                    bg="#F8FAFC",
                     font=("Malgun Gothic", 8, "bold"),
                     anchor="w",
                     wraplength=350,
@@ -3469,8 +3880,8 @@ def build_ui2_search_window(
             tk.Label(
                 preview_pane,
                 text=disp_preview_txt[:220],
-                fg="#F8FAFC",
-                bg="#0F172A",
+                fg="#0F172A",
+                bg="#F8FAFC",
                 font=("Malgun Gothic", 9),
                 justify="left",
                 wraplength=350,
@@ -3483,7 +3894,7 @@ def build_ui2_search_window(
                 str(s_txt),
             )
             if cred_matches:
-                cred_box = tk.Frame(preview_pane, bg="#0F172A")
+                cred_box = tk.Frame(preview_pane, bg="#F8FAFC")
                 cred_box.pack(fill="x", pady=(0, 6))
                 seen_creds: set[tuple[str, str]] = set()
                 for raw_k, raw_v in cred_matches[:4]:
@@ -3496,21 +3907,21 @@ def build_ui2_search_window(
                     if dedup_k in seen_creds:
                         continue
                     seen_creds.add(dedup_k)
-                    c_row = tk.Frame(cred_box, bg="#1E293B", padx=6, pady=3)
+                    c_row = tk.Frame(cred_box, bg="#FFFFFF", highlightbackground="#E2E8F0", highlightthickness=1, padx=6, pady=3)
                     c_row.pack(fill="x", pady=1)
                     tk.Label(
                         c_row,
                         text=f"{lbl_ko_c}: {val_c[:28]}",
-                        fg="#E2E8F0",
-                        bg="#1E293B",
+                        fg="#0F172A",
+                        bg="#FFFFFF",
                         font=("Malgun Gothic", 8, "bold"),
                         anchor="w",
                     ).pack(side="left")
                     cp_icon_b = tk.Label(
                         c_row,
                         text="📋",
-                        fg="#38BDF8",
-                        bg="#0F172A",
+                        fg="#0D9488",
+                        bg="#F0FDFA",
                         padx=5,
                         pady=1,
                         font=("Malgun Gothic", 8, "bold"),
@@ -3529,8 +3940,10 @@ def build_ui2_search_window(
                     unz_prev_b = tk.Label(
                         preview_pane,
                         text="📦 1초 압축 풀기 (한글깨짐·폭탄 방지 · 즉시 검색)",
-                        fg="#0B1120",
-                        bg="#FBBF24",
+                        fg="#0F172A",
+                        bg="#FEF08A",
+                        highlightbackground="#EAB308",
+                        highlightthickness=1,
                         padx=8,
                         pady=5,
                         font=("Malgun Gothic", 9, "bold"),
@@ -3557,15 +3970,15 @@ def build_ui2_search_window(
                         "<Button-1>",
                         lambda _e, fp=s_fpath, t=str(s_txt): _open_google_workspace_web(fp, t),
                     )
-                exp_row = tk.Frame(preview_pane, bg="#0F172A")
+                exp_row = tk.Frame(preview_pane, bg="#F8FAFC")
                 exp_row.pack(fill="x", pady=2)
                 exp_row.grid_columnconfigure(0, weight=1, uniform="actbtn")
                 exp_row.grid_columnconfigure(1, weight=1, uniform="actbtn")
                 open_b = tk.Label(
                     exp_row,
                     text="📂 원본 열기",
-                    fg="#0B1120",
-                    bg="#38BDF8",
+                    fg="#FFFFFF",
+                    bg="#0D9488",
                     padx=6,
                     pady=4,
                     font=("Malgun Gothic", 9, "bold"),
@@ -3576,8 +3989,10 @@ def build_ui2_search_window(
                 copy_b = tk.Label(
                     exp_row,
                     text="📋 복사하기",
-                    fg="#F8FAFC",
-                    bg="#1E293B",
+                    fg="#334155",
+                    bg="#FFFFFF",
+                    highlightbackground="#CBD5E1",
+                    highlightthickness=1,
                     padx=6,
                     pady=4,
                     font=("Malgun Gothic", 9, "bold"),
@@ -3589,8 +4004,10 @@ def build_ui2_search_window(
                 copy_b = tk.Label(
                     preview_pane,
                     text="📋 클립보드에 복사하기",
-                    fg="#F8FAFC",
-                    bg="#1E293B",
+                    fg="#334155",
+                    bg="#FFFFFF",
+                    highlightbackground="#CBD5E1",
+                    highlightthickness=1,
                     padx=8,
                     pady=4,
                     font=("Malgun Gothic", 9, "bold"),
@@ -3603,8 +4020,8 @@ def build_ui2_search_window(
                 act_b = tk.Label(
                     preview_pane,
                     text="📎 현재 커서에 바로 꽂기 (Enter)" if is_input_context else "📎 바로 붙여넣기",
-                    fg="#0B1120",
-                    bg="#2DD4BF",
+                    fg="#FFFFFF",
+                    bg="#0D9488",
                     padx=8,
                     pady=4,
                     font=("Malgun Gothic", 9, "bold"),
@@ -3637,8 +4054,10 @@ def build_ui2_search_window(
                     ocr_jump = tk.Label(
                         preview_pane,
                         text="📝 사진·표 글자 뽑기 (OCR)",
-                        fg="#FDE047",
-                        bg="#1E293B",
+                        fg="#0F172A",
+                        bg="#FFFFFF",
+                        highlightbackground="#CBD5E1",
+                        highlightthickness=1,
                         padx=8,
                         pady=4,
                         font=("Malgun Gothic", 9, "bold"),
@@ -3653,8 +4072,10 @@ def build_ui2_search_window(
                     ocr_jump = tk.Label(
                         preview_pane,
                         text="📝 사진·표 글자 뽑기 (OCR)  (Pro)",
-                        fg="#475569",
-                        bg="#162032",
+                        fg="#94A3B8",
+                        bg="#F1F5F9",
+                        highlightbackground="#E2E8F0",
+                        highlightthickness=1,
                         padx=8,
                         pady=4,
                         font=("Malgun Gothic", 9),
@@ -3670,8 +4091,8 @@ def build_ui2_search_window(
                     vcap_b = tk.Label(
                         preview_pane,
                         text="📸 이 장면 캡처 이미지 복사",
-                        fg="#0B1120",
-                        bg="#5EEAD4",
+                        fg="#FFFFFF",
+                        bg="#0D9488",
                         padx=8,
                         pady=4,
                         font=("Malgun Gothic", 9, "bold"),
@@ -3689,8 +4110,10 @@ def build_ui2_search_window(
                 vocr_extract_b = tk.Label(
                     preview_pane,
                     text="📝 영상 속 글자 뽑기" if not sel_rec.get("video_ocr_full") else "📝 추출된 영상 글자 보기",
-                    fg="#FDE047",
-                    bg="#1E293B",
+                    fg="#0F172A",
+                    bg="#FFFFFF",
+                    highlightbackground="#CBD5E1",
+                    highlightthickness=1,
                     padx=8,
                     pady=4,
                     font=("Malgun Gothic", 9, "bold"),
@@ -3702,8 +4125,10 @@ def build_ui2_search_window(
                     vocr_copy_b = tk.Label(
                         preview_pane,
                         text="📋 추출된 영상 글자 전체 복사하기",
-                        fg="#0B1120",
-                        bg="#FDE047",
+                        fg="#0F172A",
+                        bg="#FEF08A",
+                        highlightbackground="#EAB308",
+                        highlightthickness=1,
                         padx=8,
                         pady=4,
                         font=("Malgun Gothic", 9, "bold"),
@@ -3719,8 +4144,10 @@ def build_ui2_search_window(
                     lbl_jump = tk.Label(
                         preview_pane,
                         text="🏷️ AI 파일명 정리 (귀신라벨링)",
-                        fg="#0B1120",
-                        bg="#5EEAD4",
+                        fg="#0F766E",
+                        bg="#F0FDFA",
+                        highlightbackground="#99F6E4",
+                        highlightthickness=1,
                         padx=8,
                         pady=4,
                         font=("Malgun Gothic", 9, "bold"),
@@ -3735,8 +4162,10 @@ def build_ui2_search_window(
                     lbl_jump = tk.Label(
                         preview_pane,
                         text="🏷️ AI 파일명 정리 (귀신라벨링)  (Pro)",
-                        fg="#475569",
-                        bg="#162032",
+                        fg="#94A3B8",
+                        bg="#F1F5F9",
+                        highlightbackground="#E2E8F0",
+                        highlightthickness=1,
                         padx=8,
                         pady=4,
                         font=("Malgun Gothic", 9),

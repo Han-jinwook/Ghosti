@@ -2336,6 +2336,11 @@ def check_feature_quota_allowed(raw_feature_key: str, interactive_opt_in: bool =
         _, _, _, m_info = _read_unified_machine_trial_info()
         if m_info.get("isSubscribed"):
             return True, "SUBSCRIBED"
+        if str(m_info.get("trialOptInStatus") or "").strip().upper() == "FREE_LOCKED":
+            return (
+                False,
+                "내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.",
+            )
         start_ts = float(m_info.get("trialOptInTs") or m_info.get("startedAtTs") or 0.0)
         if start_ts > 0.0:
             elapsed_days = (time.time() - start_ts) / 86400.0
