@@ -3329,24 +3329,39 @@ def _download_and_verify_peer_work_file(
     Content-Length 및 SHA-256 해시 무결성을 100% 검증한 뒤에만 원자적으로 S:\\에 기록합니다 (손상 이미지 저장 0% 보장)."""
     tmp_p = target.with_name(f".{target.name}.{secrets.token_hex(4)}.ghosti_sync_tmp")
     try:
-        dl_req = urllib.request.Request(
-            f"{peer_url}/__work/download?relPath={urllib.parse.quote(rel_p)}",
-            method="GET",
-            headers={
-                "Origin": "https://ghosti.sundreamer.app",
-                **({"X-Ghosti-Work-Key": peer_key} if peer_key else {}),
-            },
-        )
-        with urllib.request.urlopen(dl_req, timeout=25.0) as dl_resp:
-            if dl_resp.status != 200:
+        raw_b: Optional[bytes] = None
+        expected_cl = 0
+        for dl_try in range(2):
+            try:
+                dl_req = urllib.request.Request(
+                    f"{peer_url}/__work/download?relPath={urllib.parse.quote(rel_p)}",
+                    method="GET",
+                    headers={
+                        "Origin": "https://ghosti.sundreamer.app",
+                        **({"X-Ghosti-Work-Key": peer_key} if peer_key else {}),
+                    },
+                )
+                with urllib.request.urlopen(dl_req, timeout=20.0) as dl_resp:
+                    if dl_resp.status != 200:
+                        if dl_try == 0:
+                            time.sleep(1.0)
+                            continue
+                        return False
+                    cl_hdr = str(dl_resp.headers.get("Content-Length") or "").strip()
+                    expected_cl = int(cl_hdr) if cl_hdr.isdigit() else 0
+                    if expected_cl > WORK_MAX_FILE_BYTES:
+                        return False
+                    # 중요: .read(amt) 인자 호출은 조기 연결 종료 시 IncompleteRead 예외를 발생시키지 않고 잘린 바이트를 반환하므로
+                    # 반드시 인자 없는 .read()로 전체 스트림 완결을 보장하고 바이트 길이와 SHA-256을 2중 검증합니다!
+                    raw_b = dl_resp.read()
+                break
+            except Exception:
+                if dl_try == 0:
+                    time.sleep(1.2)
+                    continue
                 return False
-            cl_hdr = str(dl_resp.headers.get("Content-Length") or "").strip()
-            expected_cl = int(cl_hdr) if cl_hdr.isdigit() else 0
-            if expected_cl > WORK_MAX_FILE_BYTES:
-                return False
-            # 중요: .read(amt) 인자 호출은 조기 연결 종료 시 IncompleteRead 예외를 발생시키지 않고 잘린 바이트를 반환하므로
-            # 반드시 인자 없는 .read()로 전체 스트림 완결을 보장하고 바이트 길이와 SHA-256을 2중 검증합니다!
-            raw_b = dl_resp.read()
+        if raw_b is None:
+            return False
         if len(raw_b) > WORK_MAX_FILE_BYTES:
             return False
         if expected_cl > 0 and len(raw_b) != expected_cl:
@@ -3444,6 +3459,7 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
     added_rel_set: set = set()
     revived_rel_set: set = set()
 
+    is_member_without_host_catalog = (not bool(cfg.get("isWorkHost"))) and (not host_live_low)
     merged_tombstones: Dict[str, Any] = {}
     for lk, lv in (cfg.get("deletedTombstones") or {}).items():
         clean_lk = str(lk or "").strip().replace("\\", "/").lstrip("/")
@@ -3459,7 +3475,7 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
             revived_rel_set.add(clean_lk)
             continue
         merged_tombstones[clean_lk] = lv
-    if isinstance(tombstones, dict):
+    if isinstance(tombstones, dict) and not is_member_without_host_catalog:
         for tk, tv in tombstones.items():
             clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
             if not clean_tk:
@@ -3474,15 +3490,17 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
                 revived_rel_set.add(clean_tk)
                 continue
             merged_tombstones[clean_tk] = tv
-    for t_rel, t_info in merged_tombstones.items():
-        clean_t = str(t_rel or "").strip().replace("\\", "/").lstrip("/")
-        target_t = _safe_resolve_inside_vault(vault_dir, clean_t)
-        if target_t and target_t.is_file() and not detect_file_lock_owner(target_t):
-            del_ts = _parse_iso_mtime_sec(t_info.get("deletedAt") if isinstance(t_info, dict) else "")
-            if del_ts <= 0 or target_t.stat().st_mtime <= del_ts + 5.0:
-                if _move_to_recycle_bin_safe(target_t):
-                    removed_rel_set.add(clean_t)
-                    removed_by_tombstone += 1
+    # 팀원 PC에서는 방장 정본 목록 없이 과거 Tombstone만으로 로컬 S:\ 파일을 역삭제하는 행위를 원천 차단합니다!
+    if not is_member_without_host_catalog:
+        for t_rel, t_info in merged_tombstones.items():
+            clean_t = str(t_rel or "").strip().replace("\\", "/").lstrip("/")
+            target_t = _safe_resolve_inside_vault(vault_dir, clean_t)
+            if target_t and target_t.is_file() and not detect_file_lock_owner(target_t):
+                del_ts = _parse_iso_mtime_sec(t_info.get("deletedAt") if isinstance(t_info, dict) else "")
+                if del_ts <= 0 or target_t.stat().st_mtime <= del_ts + 5.0:
+                    if _move_to_recycle_bin_safe(target_t):
+                        removed_rel_set.add(clean_t)
+                        removed_by_tombstone += 1
 
     # [초대 팀원 PC 탐색기 S:\ 정본 미러링 정합화]:
     # 방장이 [업무 폴더 변경]으로 공유 폴더를 바꿨을 때, 초대 팀원 PC의 기본 미러 폴더(%LOCALAPPDATA%\Merlin\업무공유폴더_S)에
@@ -7031,13 +7049,26 @@ def _autonomous_peer_mirror_sync_tick(
             return
 
         r_tombs = remote_data.get("localDeletedTombstones") if isinstance(remote_data.get("localDeletedTombstones"), dict) else {}
-        if remote_data.get("unchanged") is True and not r_tombs:
-            return
-        if remote_data.get("unchanged") is True and r_tombs:
-            cur_tombs_chk = cfg.get("deletedTombstones") or {}
-            if all(k in cur_tombs_chk for k in r_tombs.keys()):
+        if remote_data.get("unchanged") is True:
+            # [로컬 누락 자가 치유]: 방장 listSig가 변하지 않았더라도(unchanged=True),
+            # 팀원 PC 로컬 S:\의 실제 파일 수와 방장 fileCount가 다르면 즉시 전체 목록을 다시 받아 100% 복구합니다!
+            need_full_resync = False
+            try:
+                remote_fc = int(remote_data.get("fileCount") or -1)
+                if remote_fc >= 0:
+                    loc_entries_chk, _, loc_ok_chk = _scan_work_vault(vault_dir, set(), include_hidden=True)
+                    if loc_ok_chk and len(loc_entries_chk) != remote_fc:
+                        need_full_resync = True
+            except Exception:
+                pass
+            if not need_full_resync and r_tombs:
+                cur_tombs_chk = cfg.get("deletedTombstones") or {}
+                if not all(k in cur_tombs_chk for k in r_tombs.keys()):
+                    need_full_resync = True
+            if not need_full_resync:
                 return
-            # 신규 삭제 Tombstone이 감지되면 전체 목록으로 1회 재조회
+            # 파일 수 불일치 또는 신규 삭제 Tombstone 감지 시 전체 목록으로 1회 재조회
+            last_synced_sig_box[0] = ""
             try:
                 req_full = urllib.request.Request(
                     f"{p_url}/__work/files?lite=1",
@@ -7047,7 +7078,7 @@ def _autonomous_peer_mirror_sync_tick(
                         **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
                     },
                 )
-                with urllib.request.urlopen(req_full, timeout=4.5) as resp_full:
+                with urllib.request.urlopen(req_full, timeout=6.0) as resp_full:
                     remote_data = json.loads(resp_full.read().decode("utf-8", errors="ignore") or "{}")
             except Exception:
                 return
