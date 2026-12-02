@@ -354,22 +354,47 @@ const GhostiHubGlobalModals: React.FC = () => {
       clearStoredInviteSession();
     }
     useSaySeeStore.setState((state) => {
+      const isMobileNativeLogout =
+        state.layout === 'mobile' ||
+        (typeof window !== 'undefined' &&
+          Boolean(
+            (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+          ));
       const isInSharedLounge =
         state.activeLoungeType === 'family' ||
         state.activeLoungeType === 'club' ||
         state.activeLoungeType === 'student';
-      const cleanedSearchResults = isInSharedLounge
-        ? []
+      const preservedMobilePhotos = isMobileNativeLogout
+        ? state.photos.filter((p) => p && !p.sharedRoomId)
+        : [];
+      const cleanedSearchResults = isMobileNativeLogout
+        ? isInSharedLounge
+          ? preservedMobilePhotos
+              .filter((p) => !p.quarantined && !p.isVaultDocument)
+              .map((photo) => ({
+                photo,
+                score: 0.95,
+                matchPercentage: 97,
+                matchedBy: 'text-direct' as const,
+              }))
+          : state.searchResults.filter((r) => r?.photo && !r.photo.sharedRoomId)
         : [];
       return {
-        photos: [],
-        duplicateGroups: [],
-        faceClusters: [],
-        localDocuments: [],
-        matchedLocalDocs: [],
-        videoSceneItems: [],
-        matchedVideoScenes: [],
-        matchedVaultPhotos: [],
+        ...(isMobileNativeLogout
+          ? {
+              photos: preservedMobilePhotos,
+              activeLoungeType: isInSharedLounge ? ('personal' as const) : state.activeLoungeType,
+            }
+          : {
+              photos: [],
+              duplicateGroups: [],
+              faceClusters: [],
+              localDocuments: [],
+              matchedLocalDocs: [],
+              videoSceneItems: [],
+              matchedVideoScenes: [],
+              matchedVaultPhotos: [],
+            }),
         pcAgentPairedMobile: false,
         thisDeviceRevoked: false,
         lastPhoneBackupFolderPath: null,
@@ -685,6 +710,53 @@ const GhostiHubGlobalModals: React.FC = () => {
     }
     wasLoggedInRef.current = isLoggedIn;
   }, [isLoggedIn, user?.id, user?.email, user?.nickname]);
+
+  const faceClustersForZCore = useSaySeeStore((s) => s.faceClusters);
+  const lastPeopleTagsSyncSigRef = useRef<string>('');
+  useEffect(() => {
+    if (!zCoreBridge.isConnected || !Array.isArray(faceClustersForZCore) || faceClustersForZCore.length === 0) {
+      return;
+    }
+    const tagsMap: Record<string, string[]> = {};
+    for (const c of faceClustersForZCore) {
+      if (!c || c.excludedAsPasserby) continue;
+      const names: string[] = [];
+      const reg = String(c.registeredName || '').trim();
+      const rel = String(c.relationshipTag || '').trim();
+      if (reg) names.push(reg);
+      if (rel && !names.includes(rel)) names.push(rel);
+      if (c.roomPersonas && typeof c.roomPersonas === 'object') {
+        for (const pv of Object.values(c.roomPersonas)) {
+          const ps = String(pv || '').trim();
+          if (ps && !names.includes(ps)) names.push(ps);
+        }
+      }
+      if (names.length === 0) continue;
+      const photoFileList = [
+        ...(c.matchedPhotoFiles || []),
+        ...(c.representativePhoto ? [c.representativePhoto] : []),
+      ];
+      for (const fn of photoFileList) {
+        const key = String(fn || '').trim().toLowerCase();
+        if (!key) continue;
+        const cur = tagsMap[key] || [];
+        for (const n of names) {
+          if (!cur.includes(n)) cur.push(n);
+        }
+        tagsMap[key] = cur;
+      }
+    }
+    const keys = Object.keys(tagsMap);
+    if (keys.length === 0) return;
+    const sig = `${keys.length}:${keys.slice(0, 8).map((k) => `${k}=${tagsMap[k].join(',')}`).join('|')}`;
+    if (sig === lastPeopleTagsSyncSigRef.current) return;
+    lastPeopleTagsSyncSigRef.current = sig;
+    void fetch('http://127.0.0.1:5199/__photos/sync-people-tags', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tags: tagsMap }),
+    }).catch(() => {});
+  }, [faceClustersForZCore]);
 
   useEffect(() => {
     if (!isLoggedIn || typeof balance !== 'number') return;

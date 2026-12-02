@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.48"
+CORE_VERSION = "2.16.50"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1700,6 +1700,29 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         if path in ("/__videos/ocr-frames", "/api/ghosti/videos/ocr-frames"):
             self._send_json(plugin_ghosti_os.ingest_browser_video_ocr_frames(body))
+            return
+
+        if path in ("/__photos/sync-people-tags", "/api/ghosti/photos/sync-people-tags"):
+            try:
+                raw_tags = body.get("tags") if isinstance(body, dict) else {}
+                norm_tags: dict[str, list[str]] = {}
+                if isinstance(raw_tags, dict):
+                    for fk, nlist in raw_tags.items():
+                        fk_s = str(fk or "").strip().lower()
+                        if not fk_s:
+                            continue
+                        if isinstance(nlist, list):
+                            cleaned = [str(x).strip() for x in nlist if str(x).strip()]
+                            if cleaned:
+                                norm_tags[fk_s] = list(dict.fromkeys(cleaned))[:16]
+                pt_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Merlin" / "ghosti_people_tags.json"
+                pt_file.parent.mkdir(parents=True, exist_ok=True)
+                tmp_pt = pt_file.with_name(f"{pt_file.name}.tmp.{os.getpid()}")
+                tmp_pt.write_text(json.dumps({"updatedAt": time.time(), "tags": norm_tags}, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp_pt, pt_file)
+                self._send_json({"ok": True, "count": len(norm_tags)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
             return
 
         if path in ("/__photos/ocr", "/api/ghosti/photos/ocr"):
