@@ -559,8 +559,12 @@ class _PpOcrRuntimeSession:
         self.char_dict = [""] + raw_dict + [" "]
 
         sess_opts = ort.SessionOptions()
-        sess_opts.intra_op_num_threads = min(8, max(4, (os.cpu_count() or 4) // 2))
+        # [8GB RAM·저사양 PC 체감 버벅임 0% 정공법]:
+        # 스레드 상한 4 제한 + CPU 메모리 아레나/패턴 캐시 비활성화로 고해상도 표·사진 OCR 직후 피크 RAM을 OS에 즉시 반납
+        sess_opts.intra_op_num_threads = min(4, max(2, (os.cpu_count() or 4) // 2))
         sess_opts.inter_op_num_threads = 1
+        sess_opts.enable_cpu_mem_arena = False
+        sess_opts.enable_mem_pattern = False
         sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
         self.det_sess = ort.InferenceSession(str(mpaths["det"]), sess_options=sess_opts, providers=["CPUExecutionProvider"])
@@ -1132,6 +1136,8 @@ def run_worker_stdio_loop(idle_ttl_sec: float = IDLE_WORKER_TTL_SEC) -> int:
 
     sess: _PpOcrRuntimeSession | None = None
     out_stream = sys.stdout
+    jobs_done = 0
+    max_jobs_before_recycle = 80
     for raw_line in sys.stdin:
         line = raw_line.strip()
         if not line:
@@ -1161,6 +1167,10 @@ def run_worker_stdio_loop(idle_ttl_sec: float = IDLE_WORKER_TTL_SEC) -> int:
             )
             out_stream.write(_STDIO_RES_PREFIX + json.dumps({"ok": True}) + "\n")
             out_stream.flush()
+            jobs_done += 1
+            if jobs_done >= max_jobs_before_recycle:
+                # 장시간 연속 배치 인덱싱 중 네이티브 힙 파편화 누적을 방지하기 위해 응답 직후 깔끔히 OS 메모리 반납
+                os._exit(0)
         except Exception as err:
             try:
                 out_stream.write(_STDIO_RES_PREFIX + json.dumps({"ok": False, "error": str(err)}) + "\n")
@@ -1191,7 +1201,8 @@ def _ensure_stdio_worker_locked() -> subprocess.Popen | None:
     if _STDIO_WORKER_PROC is not None and _STDIO_WORKER_PROC.poll() is None:
         return _STDIO_WORKER_PROC
     cmd, child_env = _build_worker_cmd_and_env(["--daemon-stdio"])
-    creationflags = 0x08000000 if os.name == "nt" else 0
+    # CREATE_NO_WINDOW(0x08000000) | BELOW_NORMAL_PRIORITY_CLASS(0x00004000): 장시간 OCR 중에도 사용자 UI/브라우저 체감 우선 보장
+    creationflags = (0x08000000 | 0x00004000) if os.name == "nt" else 0
     try:
         _STDIO_WORKER_PROC = subprocess.Popen(
             cmd,

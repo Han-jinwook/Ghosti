@@ -38,6 +38,7 @@ export const VideoScenePreviewModal: React.FC = () => {
   const [isAutoMuted, setIsAutoMuted] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [seekHudText, setSeekHudText] = useState<string>('');
+  const [livePlaySec, setLivePlaySec] = useState<number>(0);
   const [isOcrExtracting, setIsOcrExtracting] = useState<boolean>(false);
   const [ocrLines, setOcrLines] = useState<VideoOcrLineItem[]>([]);
   const [ocrFullText, setOcrFullText] = useState<string>('');
@@ -170,6 +171,7 @@ export const VideoScenePreviewModal: React.FC = () => {
     setIsAutoMuted(false);
     autoPlayStartedRef.current = false;
     setSeekHudText('');
+    setLivePlaySec(Math.max(0, Math.floor(selectedVideoModal.matchedSeekSec || 0)));
     setOcrCopied(false);
 
     const instant = buildInstantPreindexedOcr(selectedVideoModal);
@@ -720,6 +722,14 @@ export const VideoScenePreviewModal: React.FC = () => {
                   onCanPlay={(e) => {
                     applyPendingSeekOnce(e.currentTarget);
                   }}
+                  onTimeUpdate={(e) => {
+                    const sec = Math.max(0, Math.floor(pipeBaseSecRef.current + (e.currentTarget.currentTime || 0)));
+                    setLivePlaySec((prev) => (prev === sec ? prev : sec));
+                  }}
+                  onSeeked={(e) => {
+                    const sec = Math.max(0, Math.floor(pipeBaseSecRef.current + (e.currentTarget.currentTime || 0)));
+                    setLivePlaySec((prev) => (prev === sec ? prev : sec));
+                  }}
                   className="w-full h-full object-contain"
                 />
                 {!isVideoPlaying && (
@@ -990,8 +1000,8 @@ export const VideoScenePreviewModal: React.FC = () => {
             onClick={async () => {
               const curSec =
                 videoRef.current && Number.isFinite(videoRef.current.currentTime)
-                  ? Math.floor(videoRef.current.currentTime)
-                  : Math.max(0, Math.floor(selectedVideoModal.matchedSeekSec || 0));
+                  ? Math.max(0, Math.floor(pipeBaseSecRef.current + videoRef.current.currentTime))
+                  : livePlaySec;
               const tsLabel = `${String(Math.floor(curSec / 60)).padStart(2, '0')}:${String(curSec % 60).padStart(2, '0')}`;
               try {
                 const canvas = document.createElement('canvas');
@@ -1100,7 +1110,11 @@ export const VideoScenePreviewModal: React.FC = () => {
             }}
             className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
           >
-            <span>📸 이 장면({cleanTs}) 캡처 복사</span>
+            <span>
+              📸 이 장면(
+              {`${String(Math.floor(livePlaySec / 60)).padStart(2, '0')}:${String(livePlaySec % 60).padStart(2, '0')}`}
+              ) 캡처 복사
+            </span>
           </button>
           <button
             type="button"
