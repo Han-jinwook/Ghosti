@@ -6836,8 +6836,14 @@ export async function processUnifiedMonsterChatQuery(params: {
     }
   }
 
+  const isAppMenuNavigateAsk =
+    /(?:사진\s*공유|가족\s*사진방|동호회방|동창회방|내\s*기기\s*통합|기기\s*통합|업무\s*공유|s\s*드라이브|귀신\s*검색|귀신\s*비서)\s*(?:화면|메뉴|탭|방|창)?.*?(?:열어|보여|가자|이동|켜\s*줘)/i.test(
+      clean
+    );
+
   if (
     !isCareOrSystemCommandNotSimpleSearch &&
+    !isAppMenuNavigateAsk &&
     (earlySearchIntent.isSimpleSearchIntent || matchedCorpusPhotoOrDocNames.length > 0)
   ) {
     const kw = earlySearchIntent.extractedKeyword || normalizedCorpusQuery || clean;

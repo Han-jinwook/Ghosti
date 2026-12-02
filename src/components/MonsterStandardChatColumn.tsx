@@ -1978,7 +1978,13 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       }
     }
 
-    if (sourceTab === 'trash' && !shouldBypassSecretaryPlaybook) {
+    // [합일안 2단 라우팅]: 버튼·스틱 클릭(overrideQuery) 또는 초기 별명 등록 대기 중일 때만 0토큰 플레이북을 타며,
+    // 유저가 직접 타이핑한 자유 자연어는 구 플레이북 키워드('저녁', '가격' 등)에 가로채이지 않고 Gemini 라우터로 직행!
+    if (
+      sourceTab === 'trash' &&
+      !shouldBypassSecretaryPlaybook &&
+      (Boolean(overrideQuery) || isAnsweringInitialNickname)
+    ) {
       const secretaryState = loadGhostSecretaryState();
       const turn = resolveGhostSecretaryTurn(raw, secretaryState, {
         passportClusterCount: (useSaySeeStore.getState().faceClusters || []).filter((c) => !c.excludedAsPasserby).length,
