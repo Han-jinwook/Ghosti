@@ -64,7 +64,7 @@ def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
         cached = _HUB_SUB_CACHE.get(tok_hash)
         if cached and (now_m - cached[0]) < 300.0 and isinstance(cached[1], dict):
             return dict(cached[1])
-    res_map = {"proPaid": False, "proUnlocked": False, "ghostkeyUnlocked": False}
+    res_map = {"proPaid": False, "proUnlocked": False, "ghostkeyUnlocked": False, "verified": False}
     try:
         import urllib.request
 
@@ -85,7 +85,7 @@ def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
             pro_paid = bool(ent.get("isPaidUnlimited"))
             pro_unl = bool(pro_paid or ent.get("trialActive") or ent.get("ocrAndLabelerUnlocked"))
             gk_unl = bool(ent.get("ghostkeySubscriptionUnlocked") or pro_unl)
-            res_map = {"proPaid": pro_paid, "proUnlocked": pro_unl, "ghostkeyUnlocked": gk_unl}
+            res_map = {"proPaid": pro_paid, "proUnlocked": pro_unl, "ghostkeyUnlocked": gk_unl, "verified": True}
     except Exception:
         return res_map
     with _HUB_SUB_CACHE_LOCK:
@@ -454,11 +454,40 @@ def get_superpower_status(params: Dict[str, Any] | None = None) -> Dict[str, Any
     prev_verified = bool(m_entry.get("isSubscribedVerified"))
     prev_sub = bool(m_entry.get("isSubscribed", False))
 
-    # [누수 봉쇄] 웹 서버 원장(entitlement)에서 isSubscribed=false가 명시 전달되면 즉시 해제 동기화하고,
-    # 무료 계정/개인 무료 모드 전환 시 구버전/타 계정의 30일 체험 타임스탬프(trialOptInTs)로 Pro 기능(OCR·라벨링)이
-    # 계속 열려 있는 누수를 차단합니다. (명시적 trialActive=true 전달 시에만 체험 유지)
+    # [서버 단일 원장 최우선 검증 + 무료 모드 누수 0% 봉쇄]:
+    # 1) hubToken이 전달된 로그인 세션(프로/팀 모드 등)은 호출자가 isSubscribed=false를 넘겼더라도
+    #    반드시 먼저 서버(device_get_state)의 proPaid/proUnlocked(trialActive·ocrAndLabelerUnlocked)를 검증해
+    #    프로 체험·구독 계정이 오잠금(FREE_LOCKED)되는 사고를 100% 원천 차단합니다.
+    # 2) 비로그인(개인 무료 모드, hubToken 없음) 또는 서버 검증 결과 proPaid=false & proUnlocked=false인
+    #    진짜 무료 계정일 때만 isSubscribed=false + FREE_LOCKED로 즉시 잠급니다.
     explicit_trial_active = _parse_bool(data.get("trialActive"), False) or _parse_bool(data.get("isTrialActive"), False)
-    if has_explicit_sub_flag and not explicit_sub_val and not explicit_trial_active:
+    hub_tok_raw = str(data.get("hubToken") or data.get("accessToken") or "").strip()
+    server_verified_pro = False
+    server_checked_free = False
+    if len(hub_tok_raw) >= 16:
+        ents_live = _verify_hub_entitlements(hub_tok_raw)
+        if ents_live.get("verified"):
+            m_entry["isGhostkeyUnlocked"] = bool(ents_live.get("ghostkeyUnlocked"))
+            if ents_live.get("proPaid") or ents_live.get("proUnlocked"):
+                server_verified_pro = True
+            else:
+                server_checked_free = True
+
+    if server_verified_pro:
+        is_subscribed = True
+        if (
+            not prev_verified
+            or not prev_sub
+            or m_entry.get("accountId") != account_id
+            or str(m_entry.get("trialOptInStatus") or "").upper() == "FREE_LOCKED"
+        ):
+            m_entry["accountId"] = account_id
+            m_entry["isSubscribed"] = True
+            m_entry["isSubscribedVerified"] = True
+            m_entry["trialOptInStatus"] = "SUBSCRIBED"
+            m_entry["updatedAt"] = datetime.datetime.now().isoformat()
+            _save_trial_ledger(ledger)
+    elif (has_explicit_sub_flag and not explicit_sub_val and not explicit_trial_active) or server_checked_free:
         is_subscribed = False
         need_save_free = (
             prev_sub
