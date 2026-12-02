@@ -9,6 +9,8 @@ export interface WorkLoungeBillingGateBannerProps {
   hasUsedWorkTrial: boolean;
   hasWorkInvite: boolean;
   startingWorkTrial: boolean;
+  roomTitleInput: string;
+  onChangeRoomTitleInput: (val: string) => void;
   onStart30DayWorkTrial: () => Promise<void>;
   onActivatePricingPlan: (planId: PricingPlanId) => void;
 }
@@ -21,6 +23,8 @@ export const WorkLoungeBillingGateBanner: React.FC<WorkLoungeBillingGateBannerPr
   hasUsedWorkTrial,
   hasWorkInvite,
   startingWorkTrial,
+  roomTitleInput,
+  onChangeRoomTitleInput,
   onStart30DayWorkTrial: handleStart30DayWorkTrial,
   onActivatePricingPlan: activatePricingPlan,
 }) => {
@@ -48,6 +52,27 @@ export const WorkLoungeBillingGateBanner: React.FC<WorkLoungeBillingGateBannerPr
             : '사내 메인 PC의 폴더를 팀 공용 드라이브(S:)로 연결하여 계약서·견적서·도면 본문을 함께 검색하고 공유합니다.'}
         </p>
       </div>
+
+      {!isExpired && !hasWorkInvite && (
+        <div className="flex flex-col gap-1.5 pt-0.5">
+          <label
+            htmlFor="work-room-initial-title-input"
+            className="text-[12px] font-bold text-slate-700"
+          >
+            우리 팀 · 업무 공유방 이름 <span className="text-slate-400 font-normal">(팀원 초대 화면에 표시됩니다)</span>
+          </label>
+          <input
+            id="work-room-initial-title-input"
+            data-testid="work-room-initial-title-input"
+            type="text"
+            maxLength={40}
+            value={roomTitleInput}
+            onChange={(e) => onChangeRoomTitleInput(e.target.value)}
+            placeholder="예: 썬드림 디자인팀, 영업1팀 (미입력 시 '우리팀 업무 공유방 (S:)')"
+            className="w-full max-w-[440px] px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500 focus:bg-white"
+          />
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
         {!hasUsedWorkTrial && !hasWorkInvite && (

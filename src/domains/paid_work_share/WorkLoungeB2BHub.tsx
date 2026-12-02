@@ -77,6 +77,7 @@ import {
   syncCachedMyWorkRoomMetaFromServer,
   syncPeerWorkLocksToLocalEngine,
   updateWorkRoomMemberProfileOnServer,
+  updateWorkRoomTitleOnServer,
   updateWorkRoomMemberRoleOnServer,
   updateWorkRoomSettingsOnServer,
   uploadWorkFileToNativeSDrive,
@@ -558,6 +559,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const [existingRealNameInput, setExistingRealNameInput] = useState<string>('');
   const [existingJobTitleInput, setExistingJobTitleInput] = useState<string>('');
   const [savingExistingProfile, setSavingExistingProfile] = useState<boolean>(false);
+  const [hostRoomTitle, setHostRoomTitle] = useState<string>(
+    () => readCachedMyWorkRoomMeta(merlinAuth?.email || undefined)?.roomTitle || '우리팀 업무 공유방 (S:)'
+  );
+  const [roomTitleDraft, setRoomTitleDraft] = useState<string>('');
+  const [isEditingRoomTitle, setIsEditingRoomTitle] = useState<boolean>(false);
+  const [savingRoomTitle, setSavingRoomTitle] = useState<boolean>(false);
   const [hostJoinAlert, setHostJoinAlert] = useState<{
     email: string;
     name: string;
@@ -1033,6 +1040,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
             },
             resolvedEmail
           );
+          if (hostedRoom.roomTitle) {
+            setHostRoomTitle(hostedRoom.roomTitle);
+          }
           if (curRoomId !== hostedRoom.roomId) {
             setActiveWorkRoomId(hostedRoom.roomId);
             const cachedPreview = loadCachedWorkRoomPreviewSync(hostedRoom.roomId, resolvedEmail);
@@ -1229,6 +1239,47 @@ export const WorkLoungeB2BHub: React.FC = () => {
       }
     },
     [activeWorkRoomId, showToast, togglingHostApproval]
+  );
+
+  const handleSaveHostRoomTitle = useCallback(
+    async (rawTitle: string): Promise<boolean> => {
+      const cleanTitle = rawTitle.trim().slice(0, 40);
+      if (!activeWorkRoomId || !cleanTitle) {
+        showToast('팀 이름을 입력해 주세요.');
+        return false;
+      }
+      setSavingRoomTitle(true);
+      try {
+        const res = await updateWorkRoomTitleOnServer({
+          roomId: activeWorkRoomId,
+          roomTitle: cleanTitle,
+        });
+        if (!res.ok) {
+          showToast('팀 이름 변경에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+          return false;
+        }
+        const finalTitle = res.roomTitle || cleanTitle;
+        setHostRoomTitle(finalTitle);
+        setRoomTitleDraft(finalTitle);
+        setIsEditingRoomTitle(false);
+        const prevMeta = readCachedMyWorkRoomMeta(merlinAuth?.email || undefined);
+        if (prevMeta && prevMeta.roomId === activeWorkRoomId) {
+          syncCachedMyWorkRoomMetaFromServer(
+            {
+              roomId: prevMeta.roomId,
+              roomTitle: finalTitle,
+              hostNickname: prevMeta.hostNickname,
+            },
+            merlinAuth?.email || undefined
+          );
+        }
+        showToast(`✅ 업무 공유방 팀 이름이 '${finalTitle}'(으)로 변경되었습니다.`);
+        return true;
+      } finally {
+        setSavingRoomTitle(false);
+      }
+    },
+    [activeWorkRoomId, merlinAuth?.email, showToast]
   );
 
   const handleSaveWorkMemberProfile = useCallback(
@@ -2035,7 +2086,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return;
     }
     void ensureMyWorkRoomAndInvite({
-      roomTitle: '우리팀 업무 공유방 (S:)',
+      roomTitle: (roomTitleDraft.trim() || hostRoomTitle.trim() || '우리팀 업무 공유방 (S:)'),
       hostNickname: actorNickname,
       accountEmail: merlinAuth?.email || undefined,
     }).then((ensured) => {
@@ -3357,7 +3408,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     const cleanEmail = (merlinAuth?.email || '').trim().toLowerCase();
     let cancelled = false;
     void ensureMyWorkRoomAndInvite({
-      roomTitle: '우리팀 업무 공유방 (S:)',
+      roomTitle: (roomTitleDraft.trim() || hostRoomTitle.trim() || '우리팀 업무 공유방 (S:)'),
       hostNickname: actorNickname,
       accountEmail: merlinAuth?.email || undefined,
     }).then((ensured) => {
@@ -3438,7 +3489,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       }
       // 백그라운드에서 최신 초대 메타·스냅샷 정합화 (UI 차단 0ms)
       void ensureMyWorkRoomAndInvite({
-        roomTitle: '우리팀 업무 공유방 (S:)',
+        roomTitle: (roomTitleDraft.trim() || hostRoomTitle.trim() || '우리팀 업무 공유방 (S:)'),
         hostNickname: actorNickname,
         accountEmail: merlinAuth?.email || undefined,
       }).then((ensured) => {
@@ -3471,7 +3522,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     // 2순위 (첫 진입 직후 프리페치 완료 전 클릭):
     // 클릭 동기 시점에 ClipboardItem(Promise<Blob>)로 클립보드 쓰기를 즉시 예약하여 1~2초 뒤 응답이 와도 User Gesture 만료 없이 100% 복사!
     const ensurePromise = ensureMyWorkRoomAndInvite({
-      roomTitle: '우리팀 업무 공유방 (S:)',
+      roomTitle: (roomTitleDraft.trim() || hostRoomTitle.trim() || '우리팀 업무 공유방 (S:)'),
       hostNickname: actorNickname,
       accountEmail: merlinAuth?.email || undefined,
     });
@@ -4583,6 +4634,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
         hasUsedWorkTrial={hasUsedWorkTrial}
         hasWorkInvite={isJoinedInvitedMember}
         startingWorkTrial={startingWorkTrial}
+        roomTitleInput={roomTitleDraft}
+        onChangeRoomTitleInput={setRoomTitleDraft}
         onStart30DayWorkTrial={handleStart30DayWorkTrial}
         onActivatePricingPlan={activatePricingPlan}
       />
@@ -4718,10 +4771,62 @@ export const WorkLoungeB2BHub: React.FC = () => {
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5 text-[12px] text-slate-600 leading-relaxed">
-                <div className="font-semibold text-slate-800 break-keep">
-                  {isJoinedInvitedMember
-                    ? `${joinedInvitedRoom?.hostNickname || inviteMeta.hostNickname}님이 초대한 [${joinedInvitedRoom?.roomTitle || inviteMeta.roomTitle}]`
-                    : masterWorkPcName}
+                <div className="font-semibold text-slate-800 break-keep flex flex-wrap items-center justify-between gap-2">
+                  {isJoinedInvitedMember ? (
+                    <span>
+                      {`${joinedInvitedRoom?.hostNickname || inviteMeta.hostNickname}님이 초대한 [${joinedInvitedRoom?.roomTitle || inviteMeta.roomTitle}]`}
+                    </span>
+                  ) : isEditingRoomTitle ? (
+                    <div className="flex flex-wrap items-center gap-1.5 w-full">
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={roomTitleDraft}
+                        onChange={(e) => setRoomTitleDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !savingRoomTitle) {
+                            void handleSaveHostRoomTitle(roomTitleDraft);
+                          } else if (e.key === 'Escape') {
+                            setIsEditingRoomTitle(false);
+                          }
+                        }}
+                        placeholder="예: 썬드림 디자인팀"
+                        className="flex-1 min-w-[160px] px-2.5 py-1 rounded-md bg-white border border-teal-400 text-[12.5px] text-slate-900 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingRoomTitle || !roomTitleDraft.trim()}
+                        onClick={() => void handleSaveHostRoomTitle(roomTitleDraft)}
+                        className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 disabled:opacity-45 text-white text-[11.5px] font-bold cursor-pointer"
+                      >
+                        {savingRoomTitle ? '저장 중' : '저장'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingRoomTitle(false)}
+                        className="px-2 py-1 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-600 text-[11.5px] font-semibold cursor-pointer"
+                      >
+                        취소
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <span>{hostRoomTitle || masterWorkPcName}</span>
+                      {myRoomRole === 'host' && Boolean(activeWorkRoomId) && (
+                        <button
+                          type="button"
+                          data-testid="edit-work-room-title-btn"
+                          onClick={() => {
+                            setRoomTitleDraft(hostRoomTitle || '우리팀 업무 공유방 (S:)');
+                            setIsEditingRoomTitle(true);
+                          }}
+                          className="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-semibold cursor-pointer shrink-0"
+                        >
+                          ✏️ 팀 이름 변경
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                   {workPlan && PLAN_BADGE_LABELS[workPlan] ? (

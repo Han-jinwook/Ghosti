@@ -2549,6 +2549,36 @@ export async function handleAuthedWorkAndDeviceAction({
     };
   }
 
+  if (action === 'work_update_room_title') {
+    const roomId = String(body.roomId || '').trim();
+    const roomTitle = String(body.roomTitle || '').trim().slice(0, 40);
+    if (!roomId || !roomTitle) {
+      return { status: 400, body: { ok: false, reason: 'ROOM_TITLE_REQUIRED' } };
+    }
+    const ctx = await getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email);
+    if (!ctx || !ctx.isMaster) {
+      return { status: 403, body: { ok: false, reason: 'WORK_HOST_ONLY' } };
+    }
+    const patchRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(roomId)}&lounge_type=eq.work`,
+      {
+        method: 'PATCH',
+        headers: srvHeaders(serviceKey, {
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        }),
+        body: JSON.stringify({ room_title: roomTitle }),
+      }
+    ).catch(() => null);
+    if (!patchRes || !patchRes.ok) {
+      return { status: 502, body: { ok: false, reason: 'WORK_ROOM_TITLE_UPDATE_FAILED' } };
+    }
+    return {
+      status: 200,
+      body: { ok: true, roomId, roomTitle },
+    };
+  }
+
   if (action === 'work_update_member_profile') {
     const roomId = String(body.roomId || '').trim();
     const realName = String(body.realName || '').trim().slice(0, 20);

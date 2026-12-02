@@ -3427,6 +3427,30 @@ export async function updateWorkRoomSettingsOnServer(opts: {
   };
 }
 
+export async function updateWorkRoomTitleOnServer(opts: {
+  roomId: string;
+  roomTitle: string;
+}): Promise<{ ok: boolean; roomId?: string; roomTitle?: string; reason?: string }> {
+  const roomTitle = (opts.roomTitle || '').trim().slice(0, 40);
+  if (!opts.roomId || !roomTitle || !hasAuthenticatedHubAccountSession()) {
+    return { ok: false, reason: 'ROOM_TITLE_REQUIRED' };
+  }
+  const res = await callGhostiServerBridge<{
+    roomId?: string;
+    roomTitle?: string;
+    reason?: string;
+  }>('work_update_room_title', {
+    roomId: opts.roomId,
+    roomTitle,
+  });
+  return {
+    ok: Boolean(res.ok),
+    roomId: res.roomId || opts.roomId,
+    roomTitle: res.roomTitle || roomTitle,
+    reason: res.reason,
+  };
+}
+
 export async function updateWorkRoomMemberProfileOnServer(opts: {
   roomId: string;
   realName: string;
