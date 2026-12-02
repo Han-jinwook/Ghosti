@@ -612,6 +612,24 @@ class _PpOcrRuntimeSession:
         sx = src_w / float(det_w)
         sy = src_h / float(det_h)
 
+        # [표 수직 격자선 Det 마스킹]: 표 본문 내부에서 인접 열 셀들이 하나의 박스로 합쳐지거나
+        # 겹침 클리핑으로 첫 글자('1' 등)가 잘리는 현상을 Det 연결요소 단계에서 원천 차단합니다.
+        early_grid: Dict[str, Any] = {"vlines": [], "topY": 0, "bottomY": src_h}
+        if not filter_video_ui and src_w >= 80 and src_h >= 60:
+            try:
+                early_grid = _detect_table_grid_geometry(im_rgb)
+                vlines_e = early_grid.get("vlines") or []
+                if len(vlines_e) >= 3:
+                    gy0 = max(0, int(round(float(early_grid.get("topY") or 0) / sy)))
+                    gy1 = min(det_h, int(round(float(early_grid.get("bottomY") or src_h) / sy)))
+                    if gy1 > gy0 + 8:
+                        for vx_orig in vlines_e:
+                            vx_det = int(round(float(vx_orig) / sx))
+                            if 0 <= vx_det < det_w:
+                                mask[gy0:gy1, max(0, vx_det - 1) : min(det_w, vx_det + 2)] = False
+            except Exception:
+                early_grid = {"vlines": [], "topY": 0, "bottomY": src_h}
+
         cand_items: List[Dict[str, Any]] = []
         det_min_sc = 0.52 if filter_video_ui else 0.45
         for px_raw, py_raw, _min_x, _max_x, _min_y, _max_y, _score_sum, cnt in _extract_connected_components_rle(mask, prob, min_score=det_min_sc):
@@ -672,6 +690,25 @@ class _PpOcrRuntimeSession:
             x1 = min(src_w, int(math.ceil(max(corners_x))))
             y0 = max(0, int(math.floor(min(corners_y))))
             y1 = min(src_h, int(math.ceil(max(corners_y))))
+            # [표 셀 세로선 침범 원천 차단]: 수직 격자선이 있는 표 본문 내부에서는 크롭이 좌우 세로선을 넘지 않도록
+            # 셀 내부로 정확히 클리핑하여 검은 세로선이 '1'/'['로 오인식되거나 첫 글자 '1'을 가리는 현상을 제거합니다.
+            vlines_clip = early_grid.get("vlines") or []
+            if len(vlines_clip) >= 3 and abs(angle_rad) < 0.05:
+                gy0_c = float(early_grid.get("topY") or 0)
+                gy1_c = float(early_grid.get("bottomY") or src_h)
+                if gy0_c <= cy_m <= gy1_c:
+                    left_vs = [v for v in vlines_clip if v <= cx_m]
+                    right_vs = [v for v in vlines_clip if v >= cx_m]
+                    if left_vs:
+                        lv = int(left_vs[-1]) + 2
+                        if lv > x0 and lv < x1 - 4:
+                            u0 = max(u0, (lv - cx_m) / max(0.5, cos_a))
+                            x0 = lv
+                    if right_vs:
+                        rv = int(right_vs[0]) - 2
+                        if rv < x1 and rv > x0 + 4:
+                            u1 = min(u1, (rv - cx_m) / max(0.5, cos_a))
+                            x1 = rv
             if (x1 - x0) >= 6 and (y1 - y0) >= 4:
                 cand_items.append({
                     "x0": x0, "y0": y0, "x1": x1, "y1": y1,
@@ -863,7 +900,7 @@ class _PpOcrRuntimeSession:
             if filter_video_ui:
                 min_box_conf = 0.78
             elif re.fullmatch(r"[가-힣0-9]{1,2}", txt):
-                min_box_conf = 0.62
+                min_box_conf = 0.54 if len(early_grid.get("vlines") or []) >= 3 else 0.62
             else:
                 min_box_conf = 0.70
             if not txt or avg_conf < min_box_conf:
@@ -895,12 +932,7 @@ class _PpOcrRuntimeSession:
 
             lines_out.append({"text": txt, "words": words_list})
 
-        table_grid: Dict[str, Any] = {"vlines": [], "topY": 0, "bottomY": src_h}
-        if _allow_roi_zoom and not filter_video_ui and len(cand_items) >= 4:
-            try:
-                table_grid = _detect_table_grid_geometry(im_rgb)
-            except Exception:
-                table_grid = {"vlines": [], "topY": 0, "bottomY": src_h}
+        table_grid: Dict[str, Any] = early_grid if (len(early_grid.get("vlines") or []) >= 1) else {"vlines": [], "topY": 0, "bottomY": src_h}
 
         if _allow_roi_zoom and len(cand_items) >= 2:
             heights = sorted(float(c.get("true_h") or 40.0) for c in cand_items)
