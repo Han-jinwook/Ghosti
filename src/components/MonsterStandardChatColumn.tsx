@@ -1635,6 +1635,89 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
 
       if (!isNickOrStoreSpecial) {
         const nickLabel = preSt.nickname ? `${preSt.nickname}님` : '회원님';
+        const isExplicitEngineTarget = /(엔진|제트\s*코어|z[\s-]*core|멀린\s*코어|내\s*컴퓨터\s*연결)/i.test(raw);
+        const isEngineOffCommand =
+          isExplicitEngineTarget &&
+          /(꺼\s*줘|꺼\s*주세요|끄\s*기|끄\s*고|연결\s*해제|연결\s*끊|종료\s*해|중단\s*해|\boff\b)/i.test(raw);
+        const isEngineOnCommand =
+          /(엔진|제트\s*코어|z[\s-]*core|멀린\s*코어)/i.test(raw) &&
+          /(켜\s*줘|켜\s*주세요|키\s*기|켜\s*기|실행\s*해|\bon\b)/i.test(raw);
+
+        if (isEngineOffCommand) {
+          if (zCoreBridge.isConnected) {
+            try {
+              void fetch(getZCoreUrl('/api/shutdown'), { method: 'POST' }).catch(() => {});
+            } catch {
+              /* ignore */
+            }
+            zCoreBridge.isConnected = false;
+            try {
+              window.dispatchEvent(new CustomEvent('zCoreDisconnected'));
+            } catch {
+              /* ignore */
+            }
+            setSharedMonsterMessages((prev) => [
+              ...prev,
+              {
+                id: `secretary_engine_off_${Date.now()}`,
+                role: 'assistant',
+                timestamp: nowTimeKo(),
+                sourceTab,
+                text: `🔌 ${nickLabel}, 내 컴퓨터 연결(멀린 Z-코어)을 껐습니다.\n다시 켜시려면 **"엔진 켜줘"**라고 말씀해 주세요.`,
+                followUpSuggestions: ['엔진 켜줘'],
+              },
+            ]);
+          } else {
+            setSharedMonsterMessages((prev) => [
+              ...prev,
+              {
+                id: `secretary_engine_already_off_${Date.now()}`,
+                role: 'assistant',
+                timestamp: nowTimeKo(),
+                sourceTab,
+                text: `이미 내 컴퓨터 연결(멀린 Z-코어)이 꺼져 있습니다, ${nickLabel}.`,
+                followUpSuggestions: ['엔진 켜줘'],
+              },
+            ]);
+          }
+          setSharedMonsterBusy(false);
+          return;
+        }
+
+        if (isEngineOnCommand) {
+          const ok = zCoreBridge.isConnected ? true : await zCoreBridge.checkHealth(true);
+          if (ok || zCoreBridge.isConnected) {
+            setSharedMonsterMessages((prev) => [
+              ...prev,
+              {
+                id: `secretary_engine_on_${Date.now()}`,
+                role: 'assistant',
+                timestamp: nowTimeKo(),
+                sourceTab,
+                text: `✅ ${nickLabel}, 내 컴퓨터 연결(멀린 Z-코어)이 켜져 있습니다!\n이제 PC 점검이나 사진 정리를 바로 말씀해 주세요.`,
+              },
+            ]);
+          } else {
+            setSharedMonsterMessages((prev) => [
+              ...prev,
+              {
+                id: `secretary_engine_on_need_install_${Date.now()}`,
+                role: 'assistant',
+                timestamp: nowTimeKo(),
+                sourceTab,
+                text:
+                  `${nickLabel}, 현재 PC에서 멀린 Z-코어가 실행되어 있지 않아 바로 연결되지 않았습니다.\n` +
+                  `아래 **PC 엔진(Merlin_Z_Core.zip) 내려받기**를 눌러 설치·실행하신 뒤 **내 컴퓨터 연결 다시 확인**을 눌러주세요.`,
+                followUpSuggestions: [
+                  'PC 엔진(Merlin_Z_Core.zip) 내려받기',
+                  '내 컴퓨터 연결 다시 확인',
+                ],
+              },
+            ]);
+          }
+          setSharedMonsterBusy(false);
+          return;
+        }
         const awaitingRite =
           typeof sessionStorage !== 'undefined' &&
           sessionStorage.getItem('ghosti_awaiting_engine_rite') === '1';
