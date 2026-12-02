@@ -238,7 +238,15 @@ export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
   );
 
   useEffect(() => {
-    const sync = () => setSlots(loadCustomSharedRoomSlots(loungeKey));
+    const sync = () => {
+      const next = loadCustomSharedRoomSlots(loungeKey);
+      setSlots((prev) =>
+        prev.length === next.length &&
+        prev.every((s, idx) => s.id === next[idx].id && s.label === next[idx].label)
+          ? prev
+          : next
+      );
+    };
     sync();
     window.addEventListener(CUSTOM_FAMILY_ROOM_EVENT, sync);
     window.addEventListener('storage', sync);

@@ -2830,23 +2830,38 @@ async function deletePendingTunnelOriginal(queueKey: string): Promise<void> {
 }
 
 function collectActiveRoomTunnelTargets(
-  info: SharedPhotoRoomTunnelInfo
+  info: SharedPhotoRoomTunnelInfo,
+  excludeEmail?: string
 ): Array<{ tunnelUrl: string; photoTunnelKey: string }> {
+  const cleanExclude = String(excludeEmail || '').trim().toLowerCase();
+  const selfTunnelUrls = new Set<string>();
+  if (cleanExclude) {
+    for (const peer of info.peers || []) {
+      if (String(peer.email || '').trim().toLowerCase() === cleanExclude && peer.tunnelUrl) {
+        selfTunnelUrls.add(String(peer.tunnelUrl).trim().replace(/\/+$/, ''));
+      }
+    }
+  }
+
   const targets: Array<{ tunnelUrl: string; photoTunnelKey: string }> = [];
   const seenUrls = new Set<string>();
   const addTarget = (rawUrl?: string, rawKey?: string) => {
     const cleanUrl = String(rawUrl || '').trim().replace(/\/+$/, '');
     const cleanKey = String(rawKey || '').trim();
     if (!cleanUrl || !cleanKey || !/^https?:\/\//i.test(cleanUrl)) return;
+    if (cleanExclude && selfTunnelUrls.has(cleanUrl)) return;
     if (seenUrls.has(cleanUrl)) return;
     seenUrls.add(cleanUrl);
     targets.push({ tunnelUrl: cleanUrl, photoTunnelKey: cleanKey });
   };
+  for (const peer of info.peers || []) {
+    if (cleanExclude && String(peer.email || '').trim().toLowerCase() === cleanExclude) {
+      continue;
+    }
+    addTarget(peer.tunnelUrl, peer.photoTunnelKey);
+  }
   if (info.hostOnline && info.tunnelUrl && info.photoTunnelKey) {
     addTarget(info.tunnelUrl, info.photoTunnelKey);
-  }
-  for (const peer of info.peers || []) {
-    addTarget(peer.tunnelUrl, peer.photoTunnelKey);
   }
   if (targets.length === 0 && info.tunnelUrl && info.photoTunnelKey) {
     addTarget(info.tunnelUrl, info.photoTunnelKey);
@@ -2865,7 +2880,8 @@ async function postOriginalToRoomTunnelTargets(opts: {
   if (!opts.base64Data) return false;
   let deliveredRemoteCount = 0;
 
-  // 업로더 본인 PC에 Z-Core가 켜져 있으면 로컬 캐시(room_originals_cache) 및 본인 동기화 폴더에 즉시 보관
+  // 업로더 본인 PC에 Z-Core가 켜져 있으면 cacheOnly=true로 로컬 중계 캐시(room_originals_cache)에만 보관
+  // (타 멤버가 GET /__club/original-file 요청 시 100% 서빙 보장 + 업로더 본인 동기화 폴더 중복 저장 원천 차단!)
   if (zCoreBridge.isConnected) {
     try {
       await fetch(getZCoreUrl('/__club/upload-original'), {
@@ -2878,6 +2894,7 @@ async function postOriginalToRoomTunnelTargets(opts: {
           photoId: opts.sharedPhotoId,
           fileName: opts.fileName,
           base64Data: opts.base64Data,
+          cacheOnly: true,
         }),
       });
     } catch {
@@ -2929,8 +2946,9 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
   const cleanRoomId = (opts.roomId || '').trim();
   if (!cleanRoomId || opts.pairs.length === 0) return;
 
+  const myEmail = resolveCurrentAuthedEmail();
   const tunnelInfo = await fetchSharedPhotoRoomTunnel(cleanRoomId);
-  const targets = collectActiveRoomTunnelTargets(tunnelInfo);
+  const targets = collectActiveRoomTunnelTargets(tunnelInfo, myEmail);
 
   for (const pair of opts.pairs) {
     const sharedId = (pair.sharedPhotoId || '').replace(/^shared_sb_/, '').trim();
@@ -2997,9 +3015,10 @@ export async function flushPendingRoomTunnelOriginals(targetRoomId?: string): Pr
       byRoom.set(item.roomId, bucket);
     }
 
+    const myEmail = resolveCurrentAuthedEmail();
     for (const [rId, items] of byRoom.entries()) {
       const tunnelInfo = await fetchSharedPhotoRoomTunnel(rId);
-      const targets = collectActiveRoomTunnelTargets(tunnelInfo);
+      const targets = collectActiveRoomTunnelTargets(tunnelInfo, myEmail);
       if (targets.length === 0) continue;
 
       for (const item of items) {
@@ -3021,4 +3040,64 @@ export async function flushPendingRoomTunnelOriginals(targetRoomId?: string): Pr
   } finally {
     isFlushingPendingOriginals = false;
   }
+}
+
+const backfilledRoomPhotoKeys = new Set<string>();
+
+/**
+ * [기존 업로드 타 멤버 사진 1회 자동 보충 직송(Backfill)]
+ * - 과거에 이미 올렸던 내 사진 중 로컬 기기(PC/스마트폰)에 원본이 남아 있으면,
+ *   공유방 열람 시 다른 멤버의 온라인 PC 터널로 조용히 보충 전송해 누락을 0%로 맞춥니다.
+ */
+export async function backfillMyUploadedRoomOriginalsToPeerTunnels(opts: {
+  roomId: string;
+  roomLabel: string;
+  myUploadedRoomPhotos: PhotoItem[];
+  localPhotos: PhotoItem[];
+}): Promise<number> {
+  const cleanRoomId = (opts.roomId || '').trim();
+  if (!cleanRoomId || !hasAuthenticatedHubAccountSession() || opts.myUploadedRoomPhotos.length === 0) {
+    return 0;
+  }
+  const myEmail = resolveCurrentAuthedEmail();
+  const tunnelInfo = await fetchSharedPhotoRoomTunnel(cleanRoomId);
+  const targets = collectActiveRoomTunnelTargets(tunnelInfo, myEmail);
+  if (targets.length === 0) return 0;
+
+  const localByDhash = new Map<string, PhotoItem>();
+  const localBySize = new Map<number, PhotoItem>();
+  for (const lp of opts.localPhotos) {
+    if (lp.dhash) localByDhash.set(lp.dhash, lp);
+    if (lp.size && lp.size >= 512) localBySize.set(lp.size, lp);
+  }
+
+  let sent = 0;
+  for (const sp of opts.myUploadedRoomPhotos.slice(0, 30)) {
+    const sharedId = (sp.id || '').replace(/^shared_sb_/, '').trim();
+    if (!sharedId) continue;
+    const doneKey = `${cleanRoomId}::${sharedId}::${targets.map((t) => t.tunnelUrl).join(',')}`;
+    if (backfilledRoomPhotoKeys.has(doneKey)) continue;
+
+    const matchedLocal =
+      (sp.dhash ? localByDhash.get(sp.dhash) : undefined) ||
+      (sp.size && sp.size >= 512 ? localBySize.get(sp.size) : undefined);
+    if (!matchedLocal) continue;
+
+    const extracted = await extractOriginalPhotoBase64ForRoomTunnel(matchedLocal);
+    if (!extracted?.base64Data) continue;
+
+    const ok = await postOriginalToRoomTunnelTargets({
+      targets,
+      roomId: cleanRoomId,
+      roomLabel: opts.roomLabel,
+      sharedPhotoId: sharedId,
+      fileName: extracted.fileName,
+      base64Data: extracted.base64Data,
+    });
+    if (ok) {
+      backfilledRoomPhotoKeys.add(doneKey);
+      sent += 1;
+    }
+  }
+  return sent;
 }

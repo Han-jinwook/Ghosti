@@ -502,11 +502,11 @@ def detect_most_recent_ai_and_baton_touch(
                     except Exception:
                         pass
 
-    # [손보기] PC/폰 수리·스펙 상담 시 실측 하드웨어 스펙 자동 첨부
+    # [손보기] PC/폰 수리·스펙 상담 시에만 실측 하드웨어 스펙 첨부 (일반 법률·전세·생활 질문에는 절대 미첨부)
     spec_block = (device_spec_summary or "").strip()
     is_device_repair_or_spec = bool(
         spec_block
-        or _re.search(r"(PC|사양|스펙|수리|진단|메인보드|전원|그래픽|메모리|부팅|질문 내용)", doc_title or "", _re.I)
+        or _re.search(r"(PC|사양|스펙|수리|진단|메인보드|전원|그래픽|메모리|부팅)", doc_title or "", _re.I)
     )
     if is_device_repair_or_spec and not spec_block:
         try:
@@ -522,7 +522,10 @@ def detect_most_recent_ai_and_baton_touch(
         except Exception:
             pass
 
-    if spec_block and (not doc_text or doc_text.strip() == user_question.strip()):
+    has_distinct_doc_text = bool(doc_text and doc_text.strip() and doc_text.strip() != user_question.strip())
+    if not has_distinct_doc_text and not spec_block:
+        combined_prompt = (user_question or "").strip()
+    elif spec_block and not has_distinct_doc_text:
         combined_prompt = (
             f"[진단 기기 사양 및 상태: {doc_title or '내 PC/기기 실시간 진단 데이터'}]\n"
             f"{spec_block}\n\n"
@@ -7515,37 +7518,39 @@ def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) ->
     if raw_file_name:
         _PHOTO_PATH_INDEX[raw_file_name] = cache_dest
 
-    # 2단계: 이 PC에서 해당 공유방의 [원본 동기화]가 ON으로 켜져 있으면 사용자가 지정한 정확한 폴더(targetDir)에 즉시 저장!
+    # 2단계: 업로더 본인의 로컬 중계 캐시 요청(cacheOnly=True)이 아닌 '타 멤버 업로드'일 때만
+    # 이 PC의 [원본 동기화] ON 지정 폴더(targetDir)에 즉시 저장합니다! (본인 사진 중복 저장 원천 차단)
+    cache_only = bool(payload.get("cacheOnly"))
     synced_dest: Optional[Path] = None
     target_sync_dirs: list[Path] = []
-    with _ROOM_SYNC_REG_LOCK:
-        reg = _load_room_sync_registry_unlocked()
-        matched_entry = reg.get(room_id) if room_id else None
-        if matched_entry is None:
-            norm_lbl = _sanitize_shared_room_folder_name(room_label)
-            for entry_val in reg.values():
-                if (
-                    isinstance(entry_val, dict)
-                    and entry_val.get("enabled")
-                    and _sanitize_shared_room_folder_name(str(entry_val.get("roomLabel") or "")) == norm_lbl
-                ):
-                    matched_entry = entry_val
-                    break
-        if isinstance(matched_entry, dict) and bool(matched_entry.get("enabled")):
-            reg_dir_str = str(matched_entry.get("targetDir") or "").strip()
-            if reg_dir_str:
-                target_sync_dirs.append(
-                    _resolve_shared_room_sync_dir(room_label, reg_dir_str, room_id, create_if_missing=True)
-                )
-
-    if custom_dir and not target_sync_dirs:
-        # 로컬 업로더가 직접 customDir과 함께 호출한 경우(하위 호환)
+    if not cache_only:
         with _ROOM_SYNC_REG_LOCK:
-            reg_chk = _load_room_sync_registry_unlocked()
-            if not room_id or bool((reg_chk.get(room_id) or {}).get("enabled")):
-                target_sync_dirs.append(
-                    _resolve_shared_room_sync_dir(room_label, custom_dir, room_id, create_if_missing=True)
-                )
+            reg = _load_room_sync_registry_unlocked()
+            matched_entry = reg.get(room_id) if room_id else None
+            if matched_entry is None:
+                norm_lbl = _sanitize_shared_room_folder_name(room_label)
+                for entry_val in reg.values():
+                    if (
+                        isinstance(entry_val, dict)
+                        and entry_val.get("enabled")
+                        and _sanitize_shared_room_folder_name(str(entry_val.get("roomLabel") or "")) == norm_lbl
+                    ):
+                        matched_entry = entry_val
+                        break
+            if isinstance(matched_entry, dict) and bool(matched_entry.get("enabled")):
+                reg_dir_str = str(matched_entry.get("targetDir") or "").strip()
+                if reg_dir_str:
+                    target_sync_dirs.append(
+                        _resolve_shared_room_sync_dir(room_label, reg_dir_str, room_id, create_if_missing=True)
+                    )
+
+        if custom_dir and not target_sync_dirs:
+            with _ROOM_SYNC_REG_LOCK:
+                reg_chk = _load_room_sync_registry_unlocked()
+                if not room_id or bool((reg_chk.get(room_id) or {}).get("enabled")):
+                    target_sync_dirs.append(
+                        _resolve_shared_room_sync_dir(room_label, custom_dir, room_id, create_if_missing=True)
+                    )
 
     for t_dir in target_sync_dirs:
         try:

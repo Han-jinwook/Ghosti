@@ -31,6 +31,7 @@ import {
   resolveDefaultRoomTitle,
 } from '../../services/shareInviteDeepLinkBridge';
 import {
+  backfillMyUploadedRoomOriginalsToPeerTunnels,
   ensureMyRoomAndInviteToken,
   fetchSharedPhotoRoomTunnel,
   flushPendingRoomTunnelOriginals,
@@ -220,6 +221,14 @@ export const LoungeFeedContextBanner: React.FC = () => {
     setTimeout(() => setClubInviteCopied(false), 2600);
   };
 
+  const merlinAuthEmail = useSaySeeStore((s) => s.merlinAuth?.email || '');
+  const currentUserEmailLower = (
+    merlinAuthEmail ||
+    (typeof window !== 'undefined' ? localStorage.getItem('ghosti_hub_user_email') || '' : '')
+  )
+    .trim()
+    .toLowerCase();
+
   const visibleRoomPhotos = filterPhotosByClubFeedTrack(
     filterVisibleGalleryPhotos(
       resolveLoungePhotoCorpus({
@@ -234,7 +243,19 @@ export const LoungeFeedContextBanner: React.FC = () => {
     activeLoungeType,
     clubFeedTrack
   );
-  const activeRoomPhotoCount = visibleRoomPhotos.length;
+  // [원본 동기화 대상 범위 — 타 멤버 사진 전용]:
+  // 내가 올린 사진(본인 계정)은 제외하고, 다른 멤버가 올린 사진만 내 지정 폴더에 원본 동기화합니다.
+  const otherMembersRoomPhotos = visibleRoomPhotos.filter((p) => {
+    const upEmail = (p.sharedUploaderEmail || '').trim().toLowerCase();
+    if (!currentUserEmailLower) return true;
+    return Boolean(upEmail) && upEmail !== currentUserEmailLower;
+  });
+  const myUploadedRoomPhotos = visibleRoomPhotos.filter((p) => {
+    const upEmail = (p.sharedUploaderEmail || '').trim().toLowerCase();
+    return Boolean(currentUserEmailLower && upEmail && upEmail === currentUserEmailLower);
+  });
+  const activeRoomPhotoCount = otherMembersRoomPhotos.length;
+  const firstOtherMemberPhotoId = otherMembersRoomPhotos[0]?.id || '';
   const estimatedOriginalSizeLabel =
     activeRoomPhotoCount === 0
       ? '0장 (0MB)'
@@ -325,30 +346,16 @@ export const LoungeFeedContextBanner: React.FC = () => {
     const rawDir = (opts.customDirOverride ?? downloadDirPath).trim();
     const effectiveCustomDir = rawDir.startsWith('내 PC [사진]') ? '' : rawDir;
 
-    const localByDhash = new Map<string, string>();
-    const localBySize = new Map<number, string>();
-    for (const lp of photos) {
-      if (!lp.fullPath) continue;
-      if (lp.dhash) localByDhash.set(lp.dhash, lp.fullPath);
-      if (lp.size && lp.size >= 512) localBySize.set(lp.size, lp.fullPath);
-    }
-
-    const itemsPayload = visibleRoomPhotos.slice(0, 300).map((p) => {
-      const matchedLocalPath =
-        p.fullPath ||
-        (p.dhash ? localByDhash.get(p.dhash) : undefined) ||
-        (p.size && p.size >= 512 ? localBySize.get(p.size) : undefined) ||
-        '';
-      return {
-        id: p.id,
-        name: p.name,
-        originalName: p.name,
-        originalByteSize: p.size || 0,
-        fullPath: matchedLocalPath,
-        fullUrl: p.fullUrl || '',
-        thumbUrl: p.thumbUrl || '',
-      };
-    });
+    // [타 멤버 사진 전용 동기화]: 내가 올린 사진(본인 계정)은 제외하고, 다른 멤버가 올린 사진만 지정 폴더에 동기화
+    const itemsPayload = otherMembersRoomPhotos.slice(0, 300).map((p) => ({
+      id: p.id,
+      name: p.name,
+      originalName: p.name,
+      originalByteSize: p.size || 0,
+      fullPath: '',
+      fullUrl: p.fullUrl || '',
+      thumbUrl: p.thumbUrl || '',
+    }));
 
     // 서버에서 방장/업로더 PC의 활성 듀얼 엔진 직통 HTTPS 터널 정보 조회 (정식 멤버 인증 통과 시에만 반환)
     const tunnelInfo =
@@ -517,19 +524,28 @@ export const LoungeFeedContextBanner: React.FC = () => {
     }
   };
 
-  // 공유방 진입 시 내 기기에 대기 중인 업로드 원본이 있으면 즉시 터널 직송 플러시
+  // 공유방 진입 시 ① 대기 중인 업로드 원본 직송 플러시 + ② 내가 올린 기존 사진 원본을 타 멤버 온라인 PC 터널로 1회 자동 보충
+  const myUploadedCount = myUploadedRoomPhotos.length;
   useEffect(() => {
     if (!activeTargetRoomId || isGuestPreviewMode || !hasAuthenticatedHubAccountSession()) return;
     void flushPendingRoomTunnelOriginals(activeTargetRoomId).catch(() => {});
-  }, [activeTargetRoomId, isGuestPreviewMode]);
+    if (myUploadedCount > 0 && photos.length > 0 && !isLoadingSharedRoomPhotos) {
+      void backfillMyUploadedRoomOriginalsToPeerTunnels({
+        roomId: activeTargetRoomId,
+        roomLabel: defaultRoomFolderLabel,
+        myUploadedRoomPhotos,
+        localPhotos: photos,
+      }).catch(() => {});
+    }
+  }, [activeTargetRoomId, isGuestPreviewMode, myUploadedCount, isLoadingSharedRoomPhotos]);
 
-  // [원본 동기화 ON 상태 자동 실행 — Z-Core 연결 시점·방 전환·사진 목록 변경 즉시 반영]:
+  // [원본 동기화 ON 상태 자동 실행 — 매 렌더 새 배열(visibleRoomPhotos) 대신 원시값 의존성으로 타이머 재생성/프리징 0% 차단]:
   const lastAutoSyncedSigRef = React.useRef('');
   useEffect(() => {
     if (!p2pOriginalSummoned || !activeTargetRoomId || !zCoreConnected || isLoadingSharedRoomPhotos) {
       return;
     }
-    const sig = `${activeTargetRoomId}|${activeRoomPhotoCount}|${visibleRoomPhotos[0]?.id || ''}|${downloadDirPath}`;
+    const sig = `${activeTargetRoomId}|${activeRoomPhotoCount}|${firstOtherMemberPhotoId}|${downloadDirPath}`;
     if (lastAutoSyncedSigRef.current !== sig) {
       lastAutoSyncedSigRef.current = sig;
       void callZCoreSharedRoomOriginals({ openExplorer: false, syncEnabledOverride: true });
@@ -547,7 +563,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
     waitingForHostPcNotice,
     activeTargetRoomId,
     activeRoomPhotoCount,
-    visibleRoomPhotos,
+    firstOtherMemberPhotoId,
     downloadDirPath,
   ]);
 
@@ -650,7 +666,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
               {p2pOriginalSummoned ? '● 현재 상태: 켜짐 (ON)' : '○ 현재 상태: 꺼짐 (OFF)'}
             </span>
             <span className="text-slate-700 font-bold">
-              현재 공유방 사진 <strong className="text-teal-700">{estimatedOriginalSizeLabel}</strong>
+              다른 멤버가 올린 사진 <strong className="text-teal-700">{estimatedOriginalSizeLabel}</strong>
               {estimatedFreeStorageGb ? (
                 <>
                   {' '}· 여유 공간 <strong className="text-teal-700">{estimatedFreeStorageGb}</strong>
@@ -658,14 +674,14 @@ export const LoungeFeedContextBanner: React.FC = () => {
               ) : null}{' '}
               —{' '}
               {!p2pOriginalSummoned
-                ? '우측 전원 스위치를 켜면 방장·초대 멤버가 올린 원본 사진이 아래 지정 폴더에 자동으로 저장됩니다.'
+                ? '우측 전원 스위치를 켜면 내가 올린 사진은 제외하고, 다른 멤버가 올린 원본 사진만 아래 지정 폴더에 자동으로 저장됩니다.'
                 : waitingForHostPcNotice && pendingHostOriginalCount > 0
                 ? hostTunnelOnlineState
-                  ? `업로더 기기에서 전송 대기 중인 원본 ${pendingHostOriginalCount}장이 연결 시 자동으로 이어 저장됩니다.`
-                  : `방장·업로더 기기가 현재 오프라인입니다. 연결 시 원본 ${pendingHostOriginalCount}장을 자동으로 이어받습니다.`
+                  ? `다른 멤버 기기에서 전송 대기 중인 원본 ${pendingHostOriginalCount}장이 연결 시 자동으로 이어 저장됩니다. (내가 올린 사진은 제외)`
+                  : `업로더 기기가 현재 오프라인입니다. 연결 시 다른 멤버 원본 ${pendingHostOriginalCount}장을 자동으로 이어받습니다. (내가 올린 사진은 제외)`
                 : activeRoomPhotoCount === 0
-                ? '방장이나 초대 멤버가 사진을 올리면 아래 저장 폴더에 원본이 자동 저장됩니다.'
-                : '방장·초대 멤버가 올린 원본 사진을 아래 지정 폴더와 1:1 일치하도록 자동 보관합니다.'}
+                ? '내가 올린 사진은 제외하고, 다른 멤버가 사진을 올리면 아래 지정 폴더에 원본이 자동 저장됩니다.'
+                : '내가 올린 사진은 제외하고, 다른 멤버가 올린 원본 사진만 아래 지정 폴더에 자동 보관합니다.'}
             </span>
           </div>
 
