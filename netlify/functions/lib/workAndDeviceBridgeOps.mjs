@@ -2847,6 +2847,22 @@ export async function handleAuthedWorkAndDeviceAction({
     return clean;
   };
 
+  if (action === 'device_get_state') {
+    const entRaw = await loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHash);
+    const listRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_devices?owner_email=eq.${encodeURIComponent(email)}&revoked_at=is.null&select=device_id`,
+      { headers: srvHeaders(serviceKey) }
+    ).catch(() => null);
+    const devRows = listRes && listRes.ok ? await listRes.json().catch(() => []) : [];
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        entitlement: computeEntitlementView(entRaw, Array.isArray(devRows) ? devRows.length : 1),
+      },
+    };
+  }
+
   if (action === 'device_heartbeat_and_list') {
     const deviceId = await resolveOwnedDeviceId(body.deviceId);
     const deviceKind = body.deviceKind === 'mobile' ? 'mobile' : 'pc_master';
