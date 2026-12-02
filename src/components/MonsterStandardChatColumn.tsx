@@ -1966,12 +1966,29 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       }
     }
 
+    // [귀신 순간이동]: 2~5번 도킹 패널이나 온보딩에서 얼굴 인식키·PC 손보기·사진 정리·복원 명령을 받으면
+    // 유저를 데리고 1. 귀신비서 해당 탭으로 자동 점프해 대화를 그대로 이어감!
+    const teleportToSecretaryIfDocked = () => {
+      try {
+        const st = useSaySeeStore.getState();
+        if (st.activeLoungeType !== 'personal' || st.desktopTab !== 'trash') {
+          window.dispatchEvent(new CustomEvent('ghosti:teleport-to-workspace'));
+          st.setActiveLoungeType('personal');
+          st.setDesktopTab('trash');
+          st.setMobileTab('trash');
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+
     if (sourceTab === 'trash') {
       routeSecretarySubTabByUtterance(raw, isMobileOrStore);
       // [D-35] 얼굴 인식키 등록·슬롯 확인 명령("얼굴 인식키 등록", "등록된 얼굴 슬롯 보여줘", "가족 얼굴 등록하자" 등)·카드 선택지는
       // shouldBypassSecretaryPlaybook 여부와 무관하게 최우선 가로채어 귀신검색으로 튕기지 않고 왼쪽 [나와 가족·지인 얼굴 인식키] 탭을 즉시 오픈!
       const passportReply = resolvePassportCommandReply(raw, sourceTab, lastAssistantBubble?.text || '');
       if (passportReply) {
+        teleportToSecretaryIfDocked();
         setSharedMonsterMessages((prev) => [...prev, passportReply]);
         setSharedMonsterBusy(false);
         return;

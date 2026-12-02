@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Maximize2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import { useDashboardNavStore } from '../domains/shared/dashboardNavState';
 import { MonsterStandardChatColumn } from './MonsterStandardChatColumn';
@@ -76,17 +76,6 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
     restoreSidebarIfAutoCollapsed();
   };
 
-  const handleExpandToSecretary = () => {
-    setIsOpen(false);
-    restoreSidebarIfAutoCollapsed();
-    if (isShowroom && onEnterWorkspace) {
-      onEnterWorkspace();
-      return;
-    }
-    setActiveLoungeType('personal');
-    setDesktopTab('trash');
-  };
-
   // 귀신비서 메인 탭으로 이동 시 도킹 패널 자동 닫기 & 사이드바 원복
   useEffect(() => {
     if (shouldHideCompletely && isOpen) {
@@ -95,6 +84,17 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shouldHideCompletely]);
+
+  // 고스티가 대화를 통해 유저를 본 앱(귀신비서 등)으로 순간이동시킬 때 온보딩에서 자동 입장
+  useEffect(() => {
+    if (!isShowroom || !onEnterWorkspace) return;
+    const onTeleport = () => {
+      setIsOpen(false);
+      onEnterWorkspace();
+    };
+    window.addEventListener('ghosti:teleport-to-workspace', onTeleport);
+    return () => window.removeEventListener('ghosti:teleport-to-workspace', onTeleport);
+  }, [isShowroom, onEnterWorkspace]);
 
   // ESC 키로 슬림 도킹 패널 빠르게 닫기
   useEffect(() => {
@@ -159,15 +159,6 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={handleExpandToSecretary}
-            title="귀신비서 전체 화면으로 열기"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
-          >
-            <Maximize2 className="w-3 h-3" />
-            <span>크게</span>
-          </button>
           <button
             type="button"
             onClick={handleClose}

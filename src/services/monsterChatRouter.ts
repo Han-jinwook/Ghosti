@@ -1117,7 +1117,8 @@ const STATIC_SYSTEM_PROMPT_PREFIX = [
   '   - PC 손보기, 사진 정리, 얼굴 인식키, 복원, 검색, 앱 사용 가이드, 요금제/환불, 별명 변경, 프로필 확인, 짧은 인사("안녕")·감사("고마워")는 고스티 애교 해요체로 친절히 답변하고 반드시 해당 intent와 appAction/zCoreCommand를 채워 실제로 실행되게 하세요.',
   '   - 별명 변경 요청("내 별명 OO로 바꿔줘")이면 intent="NICKNAME_CHANGE", appAction={type:"renameNickname", nickname:"OO"}을 반환하고, 새 별명 없이 "프로필에서 별명 바꿔줘"라고 하면 intent="OPEN_PROFILE", appAction={type:"openProfile"}을 반환하며 어떤 별명으로 바꿀지 안내하세요.',
   '   - 요금제/구독 창을 원하면 intent="OPEN_PRICING", appAction={type:"openPricing"}을 반환하세요.',
-  '   - 특정 메뉴("사진 공유 가자", "기기 통합 화면 열어줘", "업무 공유 S드라이브 보여줘") 이동을 원하면 appAction={type:"navigateMenu", menu:"PHOTO_SHARE"|"DEVICE_SYNC"|"WORK_DRIVE"|"SEARCH"|"SECRETARY"}를 반환하세요.',
+  '   - 특정 메뉴("사진 공유 가자", "기기 통합 화면 열어줘", "업무 공유 S드라이브 보여줘") 이동을 원하면 appAction={type:"navigateMenu", menu:"PHOTO_SHARE"|"DEVICE_SYNC"|"WORK_DRIVE"|"SEARCH"|"SECRETARY"}를 반환하며, "그럼 OO 화면으로 저 따라오세요!"처럼 유저를 데리고 순간이동하는 느낌으로 친근하게 안내하세요.',
+  '   - 다른 페이지(사진 공유·귀신검색·기기 통합·업무 공유·온보딩)에서 PC 손보기·사진 정리·얼굴 인식키 등록·복원 기록 얘기가 나오면, "그럼 얼굴 인식키 등록하러 저 따라오세요!"처럼 말하고 appAction={type:"switchTab", tab:"pc"|"photo"|"passport"|"restore"}를 반환해 유저를 귀신비서 해당 탭으로 바로 데리고 이동하세요.',
   '   - 파일·문서·사진 검색어를 직접 찾고 싶어 하면 intent="SEARCH_ROUTING", appAction={type:"handoffToSearch", searchQuery:"핵심검색어"}를 반환해 귀신검색 결과 화면으로 즉시 연결하세요.',
   '   - [마케터 후킹 룰]: 하단 [CURRENT_CONTEXT]의 allowUpsell=true일 때만, 유저 발화에 멀티 기기 결핍("폰 사진은?", "집 컴도 돼?", "카톡 나에게 보내기")이 보이면 내 기기 통합 Pro(30일 무료체험)를, 협업/공유 결핍("거래처 계약서", "직원 폴더", "NAS")이 보이면 업무 공유 S:(사장님 1인 구독·직원 0원)를 1줄로 젠틀하게 제안하고 appAction.upsellTriggered=true로 표시하세요. allowUpsell=false이면 요금제 후킹을 절대 넣지 마세요.',
   '2. [② PC·모바일 관련이지만 범위 초과 (최신 게임/프로그램 요구사양, 상세 부품 견적·병목, 심화 OS 트러블슈팅)]:',
@@ -7046,8 +7047,37 @@ export async function processUnifiedMonsterChatQuery(params: {
         llmActionJson: llmDecision,
       });
     }
+    if (act.type === 'switchTab' && act.tab) {
+      try {
+        const st = useSaySeeStore.getState();
+        // 온보딩 체험관에 있었다면 본 앱 워크스페이스로 자동 순간이동
+        window.dispatchEvent(new CustomEvent('ghosti:teleport-to-workspace'));
+        st.setActiveLoungeType('personal');
+        st.setDesktopTab('trash');
+        st.setMobileTab('trash');
+        const subTabUtteranceMap: Record<string, string> = {
+          pc: 'PC 손보기',
+          photo: '사진 정리',
+          passport: '얼굴 인식키 등록',
+          restore: '복원 기록',
+        };
+        window.dispatchEvent(
+          new CustomEvent('ghosti:secretary-switch-subtab', {
+            detail: { tab: act.tab, utterance: subTabUtteranceMap[act.tab] || '' },
+          })
+        );
+      } catch {
+        /* ignore */
+      }
+      speak(llmDecision.replyKo);
+      return reply(sourceTab, llmDecision.replyKo, {
+        followUpSuggestions: defaultFollowUps,
+        llmActionJson: llmDecision,
+      });
+    }
     if (act.type === 'navigateMenu' && act.menu) {
       try {
+        window.dispatchEvent(new CustomEvent('ghosti:teleport-to-workspace'));
         const st = useSaySeeStore.getState();
         if (act.menu === 'PHOTO_SHARE') {
           st.setActiveLoungeType('family');
