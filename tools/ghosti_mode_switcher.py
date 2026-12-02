@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-👻 귀신같이 (Ghosti) — 사내 실무 도그푸딩 & 순수 QA 겸용 『3대 모드 원클릭 전환기』
-- 버전: v1.6.1
+👻 귀신같이 (Ghosti) — 사내 실무 도그푸딩 & 순수 QA 겸용 『4대 모드 원클릭 전환기』
+- 버전: v2.0.0
 - 핵심 설계 원칙:
   1. 프로덕션 웹 코드(src/*, https://ghosti.sundreamer.app) 무간섭 0.00% 원칙:
      테스트용 URL 파라미터(?factoryReset 등)를 실서버 웹 코드에 일절 넣지 않고,
@@ -12,10 +12,11 @@
      Chromium(Chrome / Edge / Whale) LevelDB WAL(Write-Ahead Log) 및 IndexedDB에서
      오직 `https://ghosti.sundreamer.app` 오리진만 백업·복원·로그아웃(merlin_logged_out='1')하며,
      센스톡(senstalk.sundreamer.app)·스튜디오·노션·구글·네이버·카톡(.sundreamer.app 공용 쿠키 포함) 로그인은 절대 건드리지 않습니다.
-  3. 3대 모드 무손실 왕복 (3 ➔ 2 ➔ 3 및 3 ➔ 1 ➔ 3 완전 복귀 & 2에서 신규 초대 합류 지원):
-     - [1. 완전 백지 모드]: 엔진 종료·삭제 + 전체 로컬/웹 인덱싱 DB 삭제 + S: 해제 + 귀신같이 웹 로그아웃 (첫 방문자 상태)
-     - [2. 순수 개인 모드]: 엔진·개인 인덱싱 DB 100% 보존 + S: 드라이브만 해제 + 귀신같이 웹 로그아웃 (순수 단독 사용자 상태)
-     - [3. 사무실 업무공유 모드]: Z코어 가동 + S: 드라이브 마운트·파일 복원 + 귀신같이 웹 로그인 세션·업무방 URL 100% 완전 복귀
+  3. 4대 모드 무손실 왕복 (4 ➔ 3 ➔ 2 ➔ 1 ➔ 3 ➔ 4 완전 복귀):
+     - [1. 백지 모드]: 엔진 종료·삭제 + 전체 로컬/웹 인덱싱 DB 삭제 + S: 해제 + 귀신같이 웹 로그아웃 (첫 방문자 상태)
+     - [2. 개인 모드 (무료)]: 엔진·개인 인덱싱 DB 100% 보존 + S: 해제 + 귀신같이 웹 로그아웃 (무료 단독 사용자 상태)
+     - [3. 프로 모드 (Pro)]: 엔진·개인 DB·로그인·내 기기 통합(Pro) 유지 + S: 드라이브 및 업무방 세션만 분리
+     - [4. 팀 모드 (Team)]: Z코어 가동 + S: 드라이브 마운트·파일 복원 + 귀신같이 웹 로그인 세션·업무방 URL 100% 완전 복귀
 """
 
 from __future__ import annotations
@@ -42,8 +43,8 @@ import urllib.request
 import webbrowser
 import zipfile
 
-SWITCHER_VERSION = "1.6.1"
-WINDOW_TITLE = f"귀신같이 3대 모드 전환기 v{SWITCHER_VERSION}"
+SWITCHER_VERSION = "2.0.0"
+WINDOW_TITLE = f"귀신같이 4대 모드 전환기 v{SWITCHER_VERSION}"
 
 GHOSTI_ORIGIN = "https://ghosti.sundreamer.app"
 GHOSTI_HOST = "ghosti.sundreamer.app"
@@ -52,11 +53,22 @@ LEVELDB_MAX_SEQ = (1 << 56) - 1
 
 URL_MODE1_CLEAN_SHOWROOM = "https://ghosti.sundreamer.app/"
 URL_MODE2_PERSONAL = "https://ghosti.sundreamer.app/?dev=true&lounge=personal&tab=trash"
-URL_MODE3_WORK_DEFAULT = "https://ghosti.sundreamer.app/?dev=true&lounge=work&tab=work"
+URL_MODE3_PRO_DEVICES = "https://ghosti.sundreamer.app/?dev=true&lounge=personal&tab=sync"
+URL_MODE4_TEAM_DEFAULT = "https://ghosti.sundreamer.app/?dev=true&lounge=work&tab=work"
+URL_MODE3_WORK_DEFAULT = URL_MODE4_TEAM_DEFAULT  # 하위 호환 별칭
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 DETACHED_PROCESS = 0x00000008 if os.name == "nt" else 0
 CREATE_NEW_PROCESS_GROUP = 0x00000200 if os.name == "nt" else 0
+
+# LocalStorage keys treated as work-room-only keys (stripped in Mode 3 Pro while keeping login & device-sync keys)
+WORK_ONLY_KEY_EXACT = {
+    "ghosti_my_work_room_meta_v1",
+    "ghosti_active_work_room_invite_v1",
+    "ghosti_joined_invite_room_v1",
+    "ghosti_invited_member_email",
+    "ghosti_invited_member_nickname",
+}
 
 # LocalStorage keys treated as login/work-room session keys when switching to Mode 2 (Pure Personal)
 AUTH_AND_WORK_KEY_EXACT = {
@@ -73,12 +85,17 @@ AUTH_AND_WORK_KEY_EXACT = {
     "ghosti_hub_user_nickname",
     "ghosti_supabase_access_token",
     "ghosti_supabase_access_token_exp",
-    "ghosti_my_work_room_meta_v1",
-    "ghosti_active_work_room_invite_v1",
-    "ghosti_joined_invite_room_v1",
-    "ghosti_invited_member_email",
-    "ghosti_invited_member_nickname",
+    *WORK_ONLY_KEY_EXACT,
 }
+
+
+def _is_work_only_js_key(jk: str) -> bool:
+    jkl = jk.lower()
+    return (
+        jk in WORK_ONLY_KEY_EXACT
+        or "work_room" in jkl
+        or "workroom" in jkl
+    )
 
 
 # =====================================================================
@@ -117,6 +134,31 @@ def get_mode3_vault_dir() -> Path:
     d = get_snapshots_dir() / "mode3_work_vault"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def get_active_mode_marker_path() -> Path:
+    return get_vault_root() / "active_mode.json"
+
+
+def save_active_mode_marker(mode_num: int) -> None:
+    try:
+        get_active_mode_marker_path().write_text(
+            json.dumps({"mode": int(mode_num), "updatedAt": datetime.now().isoformat()}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def load_active_mode_marker() -> Optional[int]:
+    p = get_active_mode_marker_path()
+    if not p.is_file():
+        return None
+    try:
+        m = int(json.loads(p.read_text(encoding="utf-8")).get("mode") or 0)
+        return m if m in (1, 2, 3, 4) else None
+    except Exception:
+        return None
 
 
 def get_merlin_data_dir() -> Path:
@@ -1155,8 +1197,77 @@ def apply_browser_mode2_pure_personal(custom_roots: Optional[List[Tuple[str, Pat
     return {"profilesTotal": total, "verifiedLoggedOut": verified, "errors": errors}
 
 
-def apply_browser_mode3_work_restore(custom_roots: Optional[List[Tuple[str, Path]]] = None) -> str:
-    """Mode 3: 금고에 백업된 귀신같이 로그인 세션·업무방 상태를 100% 바이트 단위로 원복하고 목표 URL을 반환합니다."""
+def apply_browser_mode3_pro_devices(custom_roots: Optional[List[Tuple[str, Path]]] = None) -> Dict[str, int]:
+    """Mode 3 (프로 모드): 개인 IndexedDB·로그인 세션·내 기기 통합(Pro) 키는 복원/유지하고, 업무방(S:) 전용 키만 분리합니다."""
+    restore_personal_indexeddb_if_missing(custom_roots)
+    vault = get_mode3_vault_dir()
+    snap_file = vault / "browser_localstorage_mode3.json"
+    saved_profiles: Dict[str, List[Dict[str, str]]] = {}
+    if snap_file.is_file():
+        try:
+            saved_profiles = json.loads(snap_file.read_text(encoding="utf-8")).get("profiles") or {}
+        except Exception:
+            saved_profiles = {}
+
+    profiles = iter_chromium_profiles(custom_roots)
+    has_exact_match = any(f"{bid}::{pname}" in saved_profiles for bid, pname, _ in profiles)
+    fallback_entries: Optional[List[Dict[str, str]]] = None
+    if not has_exact_match:
+        for entries in saved_profiles.values():
+            if entries:
+                fallback_entries = entries
+                break
+
+    total = 0
+    applied = 0
+    errors = 0
+    for bid, pname, pdir in profiles:
+        ls_dir = pdir / "Local Storage" / "leveldb"
+        if not ls_dir.is_dir():
+            continue
+        total += 1
+        try:
+            st = read_leveldb_state(ls_dir)
+            if not st:
+                continue
+            kv, active_log, max_seq = st
+            ops: List[Tuple[int, bytes, bytes]] = []
+            target_entries = saved_profiles.get(f"{bid}::{pname}") or fallback_entries
+
+            if target_entries:
+                for ukey in kv:
+                    if ukey.startswith(GHOSTI_LDB_PREFIX):
+                        ops.append((0, ukey, b""))
+                for item in target_entries:
+                    uk = bytes.fromhex(item["k"])
+                    uv = bytes.fromhex(item["v"])
+                    jk = parse_ghosti_js_key(uk)
+                    if jk is None:
+                        continue
+                    if jk == "merlin_logged_out" or _is_work_only_js_key(jk):
+                        continue
+                    ops.append((1, uk, uv))
+            else:
+                for ukey in kv:
+                    jk = parse_ghosti_js_key(ukey)
+                    if jk is None:
+                        continue
+                    if jk == "merlin_logged_out" or _is_work_only_js_key(jk):
+                        ops.append((0, ukey, b""))
+
+            ops.append((1, make_ghosti_ls_key("ghosti_onboarding_completed"), encode_blink_ls_str("true")))
+            ops.append((1, make_ghosti_ls_key("ghosti_secretary_engine_agreed"), encode_blink_ls_str("1")))
+            if ops:
+                wal_p = ls_dir / f"{active_log:06d}.log"
+                append_wal_write_batch(wal_p, max_seq + 1, ops)
+                applied += 1
+        except Exception:
+            errors += 1
+    return {"profilesTotal": total, "profilesApplied": applied, "errors": errors}
+
+
+def apply_browser_mode4_team_restore(custom_roots: Optional[List[Tuple[str, Path]]] = None) -> str:
+    """Mode 4 (팀 모드): 금고에 백업된 귀신같이 로그인 세션·업무방 상태를 100% 바이트 단위로 원복하고 목표 URL을 반환합니다."""
     restore_personal_indexeddb_if_missing(custom_roots)
     vault = get_mode3_vault_dir()
     snap_file = vault / "browser_localstorage_mode3.json"
@@ -1223,7 +1334,10 @@ def apply_browser_mode3_work_restore(custom_roots: Optional[List[Tuple[str, Path
                 return u
         except Exception:
             pass
-    return URL_MODE3_WORK_DEFAULT
+    return URL_MODE4_TEAM_DEFAULT
+
+
+apply_browser_mode3_work_restore = apply_browser_mode4_team_restore  # 하위 호환 별칭
 
 
 # =====================================================================
@@ -1809,7 +1923,7 @@ if ($me) {{
 
 
 # =====================================================================
-# 5. 3대 모드 오케스트레이터
+# 5. 4대 모드 오케스트레이터 (1: 백지 / 2: 개인 / 3: 프로 / 4: 팀)
 # =====================================================================
 def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
     def step(msg: str) -> None:
@@ -1843,6 +1957,7 @@ def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Option
         if _list_running_chromium_browsers():
             close_running_chromium_browsers_gracefully()
             b_stats = apply_browser_mode1_clean_slate()
+        save_active_mode_marker(1)
 
         opened = False
         if open_browser:
@@ -1866,16 +1981,17 @@ def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Option
         restore_personal_merlin_dir_if_missing(move_mode=True)
         ensure_zcore_installed_and_running()
 
-        step("3/4 · 브라우저에서 귀신같이 웹만 로그아웃(순수 개인 모드) 전환 중...")
+        step("3/4 · 브라우저에서 귀신같이 웹만 로그아웃(무료 개인 모드) 전환 중...")
         closed_browsers = close_running_chromium_browsers_gracefully()
         backup_mode3_browser_session_if_active()
         if _list_running_chromium_browsers():
             close_running_chromium_browsers_gracefully()
         b_stats = apply_browser_mode2_pure_personal()
+        save_active_mode_marker(2)
 
         opened = False
         if open_browser:
-            step("4/4 · 순수 개인 모드 워크스페이스 여는 중...")
+            step("4/4 · 개인 모드 워크스페이스 여는 중...")
             opened = launch_url_in_visible_browser(URL_MODE2_PERSONAL, closed_browsers)
         return {
             "ok": True,
@@ -1886,6 +2002,35 @@ def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Option
         }
 
     if mode_num == 3:
+        step("1/4 · 업무 드라이브(S:) 안전 금고 백업 및 분리 중...")
+        cache_installer_exe_if_available()
+        backup_and_detach_work_sdrive(move_out_of_merlin=True)
+
+        step("2/4 · 개인 DB 복원 확인 및 Z코어 엔진 가동 중...")
+        restore_personal_merlin_dir_if_missing(move_mode=True)
+        ensure_zcore_installed_and_running()
+
+        step("3/4 · 로그인·내 기기 통합(Pro) 유지 및 업무방 세션만 분리 중...")
+        closed_browsers = close_running_chromium_browsers_gracefully()
+        backup_mode3_browser_session_if_active()
+        if _list_running_chromium_browsers():
+            close_running_chromium_browsers_gracefully()
+        b_stats = apply_browser_mode3_pro_devices()
+        save_active_mode_marker(3)
+
+        opened = False
+        if open_browser:
+            step("4/4 · 프로 모드(4. 내 기기 통합) 화면 여는 중...")
+            opened = launch_url_in_visible_browser(URL_MODE3_PRO_DEVICES, closed_browsers)
+        return {
+            "ok": True,
+            "mode": 3,
+            "url": URL_MODE3_PRO_DEVICES,
+            "browserStats": b_stats,
+            "browserOpened": opened,
+        }
+
+    if mode_num == 4:
         step("1/4 · 개인 DB 복원 · Z코어 가동 및 S:\\ 업무 드라이브 마운트 중...")
         cache_installer_exe_if_available()
         restore_personal_merlin_dir_if_missing(move_mode=True)
@@ -1898,15 +2043,16 @@ def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Option
         step("3/4 · 금고에서 귀신같이 로그인 세션·업무방 상태 100% 복원 중...")
         if _list_running_chromium_browsers():
             close_running_chromium_browsers_gracefully()
-        target_url = apply_browser_mode3_work_restore()
+        target_url = apply_browser_mode4_team_restore()
+        save_active_mode_marker(4)
 
         opened = False
         if open_browser:
-            step("4/4 · 사무실 업무공유방(S:) 화면 여는 중...")
+            step("4/4 · 팀 모드(5. 업무 공유 S:) 화면 여는 중...")
             opened = launch_url_in_visible_browser(target_url, closed_browsers)
         return {
             "ok": True,
-            "mode": 3,
+            "mode": 4,
             "url": target_url,
             "sDriveTarget": s_target,
             "browserOpened": opened,
@@ -1930,15 +2076,19 @@ def collect_live_diagnostics() -> Dict[str, Any]:
         except Exception:
             pass
 
+    saved_marker = load_active_mode_marker()
     if not z_alive and not installed_exe and personal_cnt == 0 and not s_mounted:
         current_mode = 1
-        mode_label = "1. 완전 백지 상태 (첫 방문자)"
+        mode_label = "1. 백지 모드 (첫 방문자)"
     elif s_mounted:
+        current_mode = 4
+        mode_label = "4. 팀 모드 (Team · S:\\ 활성)"
+    elif saved_marker == 3:
         current_mode = 3
-        mode_label = "3. 사무실 업무공유 모드 (S:\\ 활성)"
+        mode_label = "3. 프로 모드 (Pro · 내 기기 통합)"
     else:
         current_mode = 2
-        mode_label = "2. 순수 개인 단독 모드 (S: 없음)"
+        mode_label = "2. 개인 모드 (무료 · 단독 사용)"
 
     return {
         "currentMode": current_mode,
@@ -1974,12 +2124,13 @@ def run_isolated_selftest() -> int:
         (ls_dir / "MANIFEST-000001").write_bytes(struct.pack("<IHB", crc, len(manifest_edit), 1) + manifest_edit)
         (ls_dir / "CURRENT").write_bytes(b"MANIFEST-000001\n")
 
-        # 초기 상태: 센스톡 + 노션 + 귀신같이(업무공유 로그인됨) 공존
+        # 초기 상태: 센스톡 + 노션 + 귀신같이(팀모드 로그인됨 + 기기연동) 공존
         senstalk_k = b"_https://senstalk.sundreamer.app\x00\x01merlin_session_token"
         notion_k = b"_https://www.notion.so\x00\x01token_v2"
         ghosti_tok_k = make_ghosti_ls_key("merlin_session_token")
         ghosti_email_k = make_ghosti_ls_key("userEmail")
         ghosti_room_k = make_ghosti_ls_key("ghosti_my_work_room_meta_v1")
+        ghosti_pair_k = make_ghosti_ls_key("ghosti_mobile_paired_device_1")
         ghosti_snip_k = make_ghosti_ls_key("ghosti_personal_snippets_v1")
 
         wal_p = ls_dir / "000001.log"
@@ -1992,6 +2143,7 @@ def run_isolated_selftest() -> int:
                 (1, ghosti_tok_k, encode_blink_ls_str("GHOSTI_WORK_JWT")),
                 (1, ghosti_email_k, encode_blink_ls_str("merlin@sundreamer.app")),
                 (1, ghosti_room_k, encode_blink_ls_str('{"roomId":"r1","roomTitle":"썬드림 실무방"}')),
+                (1, ghosti_pair_k, encode_blink_ls_str("IPHONE_15_PRO")),
                 (1, ghosti_snip_k, encode_blink_ls_str("내 개인 상용구 F1")),
             ],
         )
@@ -2001,12 +2153,22 @@ def run_isolated_selftest() -> int:
         old_la = os.environ.get("LOCALAPPDATA")
         os.environ["LOCALAPPDATA"] = str(tmp / "LocalAppData")
         try:
-            # [검증 1] Mode 3 -> Mode 2 (백업 후 개인모드 전환)
+            # [검증 1] Mode 4(팀) -> Mode 3(프로): 로그인·기기연동 유지, 업무방만 분리
             backed = backup_mode3_browser_session_if_active(roots)
-            assert backed is True, "Mode 3 active session must be backed up"
+            assert backed is True, "Mode 4 active session must be backed up"
             backup_personal_indexeddb(roots)
-            apply_browser_mode2_pure_personal(roots)
+            apply_browser_mode3_pro_devices(roots)
 
+            s3_pro = inspect_browser_ghosti_session(roots)
+            assert s3_pro["loggedIn"] is True, f"Mode 3 Pro must keep Ghosti login: {s3_pro}"
+            assert s3_pro["userEmail"] == "merlin@sundreamer.app", f"Mode 3 Pro must keep userEmail: {s3_pro}"
+            assert s3_pro["workRoomTitle"] == "", f"Mode 3 Pro must detach work room: {s3_pro}"
+            kv3, _, _ = read_leveldb_state(ls_dir)  # type: ignore[misc]
+            assert kv3.get(ghosti_pair_k) == encode_blink_ls_str("IPHONE_15_PRO"), "Mode 3 Pro must keep paired device!"
+            assert ghosti_room_k not in kv3, "Mode 3 Pro must strip work room meta key!"
+
+            # [검증 2] Mode 3(프로) -> Mode 2(개인): 비로그인 전환 + 개인 상용구/IDB 보존
+            apply_browser_mode2_pure_personal(roots)
             s2 = inspect_browser_ghosti_session(roots)
             assert s2["loggedIn"] is False and s2["loggedOutFlag"] is True, f"Mode 2 must log out Ghosti: {s2}"
             assert s2["hasIndexedDb"] is True, "Mode 2 must preserve Ghosti IndexedDB"
@@ -2015,7 +2177,7 @@ def run_isolated_selftest() -> int:
             assert kv2.get(notion_k) == encode_blink_ls_str("NOTION_KEEP_ALIVE"), "Notion session must stay intact!"
             assert kv2.get(ghosti_snip_k) == encode_blink_ls_str("내 개인 상용구 F1"), "Personal snippets must stay intact in Mode 2!"
 
-            # [검증 2] Mode 2 -> Mode 1 (완전 백지 모드 전환 시 Mode 3 금고가 덮어써지지 않고 보존되는지 검증)
+            # [검증 3] Mode 2 -> Mode 1 (완전 백지 모드 전환 시 팀 금고가 덮어써지지 않고 보존되는지 검증)
             backup_mode3_browser_session_if_active(roots)  # Mode 2 로그아웃 상태이므로 덮어쓰지 않아야 함!
             apply_browser_mode1_clean_slate(roots)
             s1 = inspect_browser_ghosti_session(roots)
@@ -2023,16 +2185,16 @@ def run_isolated_selftest() -> int:
             kv1, _, _ = read_leveldb_state(ls_dir)  # type: ignore[misc]
             assert kv1.get(senstalk_k) == encode_blink_ls_str("SENSTALK_KEEP_ALIVE"), "SenseTalk must survive Mode 1!"
 
-            # [검증 3] Mode 1 -> Mode 3 (100% 완전 복귀 검증!)
-            url3 = apply_browser_mode3_work_restore(roots)
-            s3 = inspect_browser_ghosti_session(roots)
-            assert s3["loggedIn"] is True, f"Mode 3 must restore Ghosti login: {s3}"
-            assert s3["userEmail"] == "merlin@sundreamer.app", f"Mode 3 must restore Korean/email: {s3}"
-            assert s3["workRoomTitle"] == "썬드림 실무방", f"Mode 3 must restore Korean room title: {s3}"
-            assert s3["hasIndexedDb"] is True, "Mode 3 must restore IndexedDB backup"
-            assert url3 == URL_MODE3_WORK_DEFAULT
+            # [검증 4] Mode 1 -> Mode 4 (팀 모드 100% 완전 복귀 검증!)
+            url4 = apply_browser_mode4_team_restore(roots)
+            s4 = inspect_browser_ghosti_session(roots)
+            assert s4["loggedIn"] is True, f"Mode 4 must restore Ghosti login: {s4}"
+            assert s4["userEmail"] == "merlin@sundreamer.app", f"Mode 4 must restore Korean/email: {s4}"
+            assert s4["workRoomTitle"] == "썬드림 실무방", f"Mode 4 must restore Korean room title: {s4}"
+            assert s4["hasIndexedDb"] is True, "Mode 4 must restore IndexedDB backup"
+            assert url4 == URL_MODE4_TEAM_DEFAULT
 
-            # [검증 4] 손상된 WAL 꼬리(Profile 11 실사례) + 비정상 대용량 seq 방어 + 로그아웃 복구 검증
+            # [검증 5] 손상된 WAL 꼬리(Profile 11 실사례) + 비정상 대용량 seq 방어 + 로그아웃 복구 검증
             with open(wal_p, "ab") as f:
                 f.write(b"\xde\xad\xbe\xef\x10\x00\x01" + b"\xff" * 40)  # bad CRC & truncated/corrupt tail
             st_dirty = read_leveldb_state(ls_dir)
@@ -2042,7 +2204,7 @@ def run_isolated_selftest() -> int:
             s1_after = inspect_browser_ghosti_session(roots)
             assert s1_after["loggedIn"] is False and s1_after["loggedOutFlag"] is True, f"Mode 1 after corrupt WAL must log out: {s1_after}"
 
-            # [검증 5] 다운로드 폴더 Merlin_Z_Core* 정리 검증 (타 파일 100% 보존)
+            # [검증 6] 다운로드 폴더 Merlin_Z_Core* 정리 검증 (타 파일 100% 보존)
             fake_dl = tmp / "Downloads"
             fake_dl.mkdir(parents=True, exist_ok=True)
             (fake_dl / "Merlin_Z_Core").mkdir()
@@ -2056,7 +2218,7 @@ def run_isolated_selftest() -> int:
         finally:
             if old_la is not None:
                 os.environ["LOCALAPPDATA"] = old_la
-        print("SELFTEST_OK: 3->2->1->3 roundtrip, corrupt WAL recovery, Downloads cleanup & SenseTalk/Notion isolation 100% verified")
+        print("SELFTEST_OK: 4->3->2->1->4 roundtrip, corrupt WAL recovery, Downloads cleanup & SenseTalk/Notion isolation 100% verified")
         return 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -2103,7 +2265,7 @@ def launch_gui() -> None:
         except Exception:
             pass
 
-    win_w, win_h = 540, 610
+    win_w, win_h = 540, 680
     sw = root.winfo_screenwidth()
     sh = root.winfo_screenheight()
     pos_x = max(20, (sw - win_w) // 2)
@@ -2115,13 +2277,13 @@ def launch_gui() -> None:
     # 0) 최상단 타이틀 헤더 (인디고 블루 틴트 배경 + 하단 블루 보더로 영역 분리)
     # -----------------------------------------------------------------
     hdr_border = tk.Frame(root, bg="#93C5FD", height=2)
-    hdr = tk.Frame(root, bg="#EFF6FF", padx=22, pady=14)
+    hdr = tk.Frame(root, bg="#EFF6FF", padx=22, pady=12)
     hdr.pack(fill="x")
     hdr_border.pack(fill="x")
 
     tk.Label(
         hdr,
-        text="👻 귀신같이 PC 상태 & 3대 모드 전환기",
+        text="👻 귀신같이 PC 상태 & 4대 모드 전환기",
         font=("Malgun Gothic", 13, "bold"),
         fg="#1E3A8A",
         bg="#EFF6FF",
@@ -2219,17 +2381,22 @@ def launch_gui() -> None:
     btn_specs = [
         (
             1,
-            "1. 완전 백지 모드  (첫 방문자 · 엔진 + 전체 데이터 초기화)",
+            "1. 백지 모드  (첫 방문자 · 엔진 + 전체 데이터 초기화)",
             "엔진 미설치 · 내 파일 검색 데이터 0건 · 귀신같이 로그아웃 (타 사이트 로그인 유지)",
         ),
         (
             2,
-            "2. 순수 개인 모드  (엔진 + 내 파일 유지 · S: 드라이브만 해제)",
-            "내 파일 빠른검색은 그대로 유지하고 S: 드라이브와 업무방 로그인만 분리",
+            "2. 개인 모드  (무료 · 엔진 + 내 파일 유지 · 비로그인)",
+            "내 파일 빠른검색·귀신비서는 유지하고 로그인·기기연동·S: 드라이브 분리",
         ),
         (
             3,
-            "3. 사무실 업무공유 모드  (S:\\ 드라이브 · 업무방 완전 복귀)",
+            "3. 프로 모드  (Pro · 로그인 + 내 기기 통합 · S: 해제)",
+            "로그인·내 PC·폰 기기 통합은 유지하고 S: 드라이브와 업무방만 분리",
+        ),
+        (
+            4,
+            "4. 팀 모드  (Team · S:\\ 드라이브 · 업무방 완전 복귀)",
             "Z코어 가동 · 탐색기 S:\\ 자동 연결 · 원래 업무방 및 로그인 세션 즉시 복원",
         ),
     ]
@@ -2320,12 +2487,12 @@ def launch_gui() -> None:
                 lbl_db.config(text="· 내 파일 빠른검색  :  초기 백지 상태", fg="#64748B")
 
             if d["sDriveMounted"]:
-                lbl_sdrive.config(text="· 업무 드라이브 (S:) :  S:\\ 연결됨 (사무실 업무공유 활성)", fg="#1D4ED8")
+                lbl_sdrive.config(text="· 업무 드라이브 (S:) :  S:\\ 연결됨 (팀 모드 업무공유 활성)", fg="#1D4ED8")
             else:
-                lbl_sdrive.config(text="· 업무 드라이브 (S:) :  연결 안 됨 (개인 / 백지 상태)", fg="#64748B")
+                lbl_sdrive.config(text="· 업무 드라이브 (S:) :  연결 안 됨 (백지 / 개인 / 프로 상태)", fg="#64748B")
 
             if d["hasMode3Snapshot"]:
-                lbl_vault.config(text="· 업무방 복귀 금고  :  안전 보관됨 (3번 클릭 시 즉시 복귀)", fg="#475569")
+                lbl_vault.config(text="· 업무방 복귀 금고  :  안전 보관됨 (4번 클릭 시 즉시 복귀)", fg="#475569")
             else:
                 lbl_vault.config(text="· 업무방 복귀 금고  :  저장된 업무방 기록 없음", fg="#94A3B8")
 
@@ -2338,9 +2505,10 @@ def launch_gui() -> None:
         if is_busy["flag"] or mode_num == is_busy["active_mode"]:
             return
         prompts = {
-            1: "[1. 완전 백지 모드]로 전환할까요?",
-            2: "[2. 순수 개인 모드]로 전환할까요?",
-            3: "[3. 사무실 업무공유 모드]로 전환할까요?",
+            1: "[1. 백지 모드]로 전환할까요?",
+            2: "[2. 개인 모드 (무료)]로 전환할까요?",
+            3: "[3. 프로 모드 (Pro · 내 기기 통합)]로 전환할까요?",
+            4: "[4. 팀 모드 (Team · S:\\ 업무공유)]로 전환할까요?",
         }
         if not messagebox.askyesno("귀신같이 모드 전환 확인", prompts[mode_num], parent=root):
             return
@@ -2363,9 +2531,10 @@ def launch_gui() -> None:
                 v_cnt = b_stats.get("verifiedLoggedOut")
                 v_suffix = f" (브라우저 {v_cnt}개 프로필 검증)" if isinstance(v_cnt, int) and v_cnt > 0 else ""
                 done_names = {
-                    1: f"[1. 완전 백지 모드] 전환 완료{v_suffix}",
-                    2: f"[2. 순수 개인 모드] 전환 완료{v_suffix}",
-                    3: "[3. 사무실 업무공유 모드] S:\\ 및 로그인 복귀 완료",
+                    1: f"[1. 백지 모드] 전환 완료{v_suffix}",
+                    2: f"[2. 개인 모드] 전환 완료{v_suffix}",
+                    3: "[3. 프로 모드] 내 기기 통합(Pro) 전환 완료",
+                    4: "[4. 팀 모드] S:\\ 및 업무방 로그인 복귀 완료",
                 }
                 root.after(0, lambda: status_bar.config(text=done_names[mode_num], fg="#047857"))
             except Exception as exc:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-👻 귀신같이 3대 모드 전환기 (ghosti_mode_switcher.py) — 1~6호컴 전 클러스터 수동 일괄 설치 & 구버전 클린업 배포기
+👻 귀신같이 4대 모드 전환기 (ghosti_mode_switcher.py) — 1~6호컴 전 클러스터 수동 일괄 설치 & 구버전 클린업 배포기
 - 대상: 1호컴(사무실 멀린님), 2호컴(통합테스트), 3호컴(달나라 QA), 4호컴(해나라 QA), 5호컴(자택 멀린님), 6호컴(로컬 본진)
 - 원칙: 전환기가 버전업될 때마다 1~6호컴 전체에 수동 설치하며, 기존에 떠 있던 구버전 전환기 프로세스·구형 캐시·구형 단축아이콘은 깨끗이 정리한 뒤 최신 버전으로 교체합니다.
 """
@@ -77,7 +77,7 @@ def deploy_to_node(label: str, host: str | None, remote_user: str, key_path: str
     ssh_target = "LOCAL" if is_local else f"{remote_user}@{host}"
     app_dir_scp = f"C:/Users/{remote_user}/AppData/Local/Merlin_Mode_Vault/app"
 
-    print(f"\n=== [{label} ({ssh_target})] 3대 모드 전환기 구버전 정리 및 최신본 수동 설치 시작 ===", flush=True)
+    print(f"\n=== [{label} ({ssh_target})] 4대 모드 전환기 구버전 정리 및 최신본 수동 설치 시작 ===", flush=True)
 
     # 1) 구버전 전환기 실행 창 종료 + 구버전 스크립트/캐시(__pycache__)/구형 단독 exe 잔재 완전 청소 + 최신 --onedir 금고 동기화
     prep_ps = r"""
@@ -207,7 +207,7 @@ $sc.WorkingDirectory = $appDir
 if (Test-Path $iconPath) {{
     $sc.IconLocation = "$iconPath,0"
 }}
-$sc.Description = "귀신같이 3대 모드 원클릭 전환기 (완전백지 / 순수개인 / 사무실업무공유)"
+$sc.Description = "귀신같이 4대 모드 원클릭 전환기 (백지 / 개인 / 프로 / 팀)"
 $sc.Save()
 
 $lnkExists = Test-Path $lnkPath
@@ -261,7 +261,7 @@ def main() -> int:
             ok_all = False
     if ok_all:
         scope = ", ".join(n[0] for n in selected_nodes) if only_filter else "1~6호컴 전체"
-        print(f"\n🎉 {scope} 3대 모드 전환기 구버전 정리 및 최신본 수동 설치·검증 완료!")
+        print(f"\n🎉 {scope} 4대 모드 전환기 구버전 정리 및 최신본 수동 설치·검증 완료!")
         return 0
     print("\n⚠️ 일부 PC 배포 중 경고가 발생했습니다.")
     return 1
