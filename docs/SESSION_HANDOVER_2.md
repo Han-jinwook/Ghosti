@@ -1,33 +1,36 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-02 16:28 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **최종 갱신 일시**: 2026-12-03 00:21 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
 - **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
 - **세션 창 제목**: `2귀신` *(고정 — 다른 문구 없이 `2귀신`만 표기)*
 - **배포 버전 현황**:
-  - **데스크톱 Z-코어**: **`v2.16.85`** (화이트·틸그린 `Ctrl+0` 귀신검색창 · 최근 검색어 개별 `×`/`전체 지우기` · 초경량 틸그린 외곽선 가이드 8방향 무진동 리사이즈 + 인메모리/`Ghosti\data` 크기 기억 이중화 · 표 OCR 세로 격자선/셀 정렬 · 트레이 `[종료]` 소켓·Mutex·자식 워커 완전 해제 · OCR 워커 `BELOW_NORMAL` + 메모리 아레나 해제 + 80건 자가 리사이클 · MerlinHub `GET /api/subscriptions/me?app_id=ghosti` 1-hop 직결 검증)
-  - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 반영 (`merlin-hub-sdk v2.27.0` 공식 `showTierBadge` 일원화 · MerlinHub `public.family_subscriptions` 중앙 원장 단일화 · 동영상 캡처 버튼 실시간 재생시간 연동 · 체험박스 마우스존 가드·이중 카운트 제거 · Z-Core 연결 구독 기반 인물 태그 자동 동기화)
-  - **4대 모드 전환기**: **`v2.0.6`** (`POST https://os.sundreamer.app/api/subscriptions/qa-sync` 직결로 2/3/4모드 전환 시 QA 테스터 DB 자동 전환 · 1·3·4호컴 배포 완료)
+  - **데스크톱 Z-코어**: **`v2.16.89`** (Pro 해지·만료 시 양방향 회수 & 오프라인 GhostKey 캐시 보호 · 미해금 구독 캐시 TTL `5초` 단축 · `Ctrl+0` 최근 검색어 단일 SSOT 통합 + `Enter`/파일열기/`1.8초` 유휴 1회 기록 + `.lower()` 중복 제거 · 자동업데이트 기본 URL `https://ghosti.sundreamer.app/Merlin_Z_Core.zip` 복구 · 화이트·틸그린 무진동 리사이즈/크기 기억 이중화 · 표 OCR 세로 격자선/셀 정렬 · OCR 워커 `BELOW_NORMAL`/80건 자가 리사이클)
+  - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 반영 (`Z_CORE_ZIP_URL` 404 해소 `241924f2` · `merlin-hub-sdk v2.27.0` 공식 `showTierBadge` 일원화 · MerlinHub `public.family_subscriptions` 중앙 원장 단일화 · 실서버 Playwright E2E 콘솔/페이지/HTTP 에러 `0건` 통과)
+  - **4대 모드 전환기**: **`v2.0.6`** (`POST https://os.sundreamer.app/api/subscriptions/qa-sync` 직결)
 
-## 최근 완료 내역 (2026-12-02 · 핵심 요약)
-1. **MerlinHub 중앙 구독 원장(`public.family_subscriptions`) & `SDK v2.27.0` 완전 통합 (`f84f59c4`, `af5572c3`)**
-   - `useHubSubscription.ts`, `HubProfileWidget.tsx`, `react.ts`를 Ghosti SDK로 이식하고 `GhostiHubInfraBridge.tsx` 자체 배지 제거 → SDK 공식 `showTierBadge={true}`, `subscriptionAppId="ghosti"`(무료 미표시 · `Pro 체험 D-N` / `Pro` / `팀장` / `팀원`) 일원화.
-   - `workAndDeviceBridgeOps.mjs`에서 중복 로컬 구독 원장·분산 결제 코드(~340줄) 제거 후 허브 `/api/subscriptions/*` 단일 연동, `plugin_ghosti_superpowers.py`(`v2.16.85`) 및 `tools/ghosti_mode_switcher.py`(`v2.0.6`) 허브 API 직결, Ghosti Supabase 구 `public.ghosti_product_subscriptions` 테이블 `DROP` 완료 및 멀린허브 완료 회신(`8371ac9`).
-2. **네이티브 `Ctrl+0` 귀신검색창 화이트·틸그린 UI 전면 통일 & 무진동 리사이즈/크기 기억 완결 (`Z-Core v2.16.41`~`v2.16.82`)**
-   - 웹 실제 검색창과 동일한 화이트(`#FFFFFF`)·틸그린(`#0D9488`) UI 개편 + 최근 검색어 개별 `×`/`[전체 지우기]` 추가 + 루트 정본 3단 통일(`1139d497`)로 빌드 롤백 영구 차단.
-   - 8방향 크기 조절 드드득 진동을 초경량 틸그린 외곽선 가이드(83Hz) → 드롭 시 1회 원자 적용으로 교체하고, 크기 기억을 인메모리 + `%LOCALAPPDATA%\Ghosti\data\ui2_window_state.json` 이중 저장으로 보강.
-3. **표 사진 OCR 격자 정렬 · 동영상 캡처 실시간 시간 · USB 초기화/인물 검색 · 엔진 안정성 보강**
-   - `ppocr_v5_worker.py`·`plugin_ghosti_os.py` 표 세로 격자선 감지·셀 정렬 + `BELOW_NORMAL_PRIORITY_CLASS`·스레드 상한 4·메모리 아레나 해제·80건 자가 리사이클 적용 (비서 점검 공문 완료 회신).
-   - `VideoScenePreviewModal.tsx` `crossOrigin="anonymous"` + `/__videos/thumb` 폴백 + 캡처 버튼 실시간 재생시간(`onTimeUpdate`/`onSeeked`) 연동.
-   - `merlin_z_core_daemon.py` 트레이 `[종료]` 시 `5199` 소켓·Mutex·자식 워커 명시 해제로 커널 좀비 재발 영구 차단.
-   - `GhostSuperpowerDojo.tsx` 1단계 체험박스 마우스존 한정 및 이중 카운트 제거.
+## 최근 완료 내역 (2026-12-02 ~ 12-03 · 핵심 요약)
+1. **노션 QA 보드 정리 및 우선순위 번호 재세팅**
+   - `완료` 컬럼 카드 **37/37건** 전체 삭제(아카이브) 완료.
+   - `[2귀신]` 활성 카드 우선순위 재번호(`100`번대 번호 유지 원칙 반영): `[테스트 중]` `[2귀신-1]`, `[2귀신-2]` / `[재테스트 대기]` `[2귀신-3]`, `[2귀신-100]` / `[테스트 미션]` 신규 `[2귀신-4]`.
+2. **저녁 무인 자동 QA & 일반유저 무음 자동업데이트 `404` 장애 근본 해결 (`241924f2`, [EVENING_QA_REPORT_20261202_2GHOSTI.md](file:///d:/Ghosti/docs/EVENING_QA_REPORT_20261202_2GHOSTI.md))**
+   - 실서버 Playwright E2E(`pageerror 0`, `console.error 0`, `HTTP 4xx/5xx 0`, 탭 5회 왕복 DOM `202` 고정) 및 로컬 Z-Core `/__merlin/query` 엣지케이스 4종(`14~15ms`) `ALL PASS`.
+   - 6호컴 일반유저 자동업데이트(`v2.16.76` ➔ `v2.16.85`)가 `github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip` `404`로 실패하던 원인을 블랙박스 로그로 규명하고, `zCoreBridge.ts` 및 `merlin_z_core_daemon.py`를 정상 서빙 중인 `https://ghosti.sundreamer.app/Merlin_Z_Core.zip` (`200 OK`)으로 수정·배포.
+   - `os.sundreamer.app/api/subscriptions/me` 404 발견 ➔ `MerlinHub` 우체국 공문 발송 ➔ 허브 Render 재배포(`3e16d3a`) 및 실서버 정상 가동(`401 인증 필요` 라우트 복구) 확인.
+3. **`[4귀신]` 교차 감사 숨은 버그 3건 & `[즉시실행]` 미해금 캐시 5초 단축 완결 (`0a5b15ba`, `57a07826`, `Z-Core v2.16.87`~`v2.16.89`)**
+   - `plugin_ghosti_superpowers.py` (`os_agent` · `core_power_agent` 동기화): `verified=True` 양방향 갱신(Pro 해지·만료 즉시 회수) + `verified=False` 오프라인 GhostKey 캐시 보존 + 동적 `CORE_VERSION` User-Agent + 미해금 상태 `_HUB_SUB_CACHE` TTL `120초 ➔ 5초` 단축 + `_verify_hub_subscription` 정합화 (`TTL_5S_AND_120S_UNIT_PASS`).
+   - `ghost_search_window_ui2.py` (3단 정본 동기화): `75ms` 타이핑 중 최근 검색어 도배 제거(`Enter`/파일열기/`1.8초` 유휴 시만 저장) + `%LOCALAPPDATA%\Ghosti\data\ui2_recent_searches_v1.json` 단일 SSOT 통합 + `.lower()` 대소문자 중복 제거.
+   - 수정 검증용 노션 `[테스트 미션]` 카드 **`🟢 [2귀신-4]`** 등록 및 `[4귀신]` 답변 회신 완료.
+4. **`[4귀신]` 영역 교차 감사(Cross-QA) 1급 보안·권한 버그 4건 발굴 및 수정 확인**
+   - 실서버 `/w/________` SQL `LIKE` 와일드카드(`_`) 0-Day 토큰 탈취(실측 302 재현), `work_notify_room_sync` `pending`/`viewer`/구독 만료 시 `hostAccessKey` 유출, `work_remove_member` 추방 시 `hostAccessKey` 미회전·`promotedMasterEmail` 미해제, `verifyInviteTokenForWorkRoom` `max_uses` 미검증 4건 발굴 ➔ `[4귀신]` 앞 우체국 리포트 발송 ➔ `[4귀신]` 4건 긴급 수정·배포 완료 답변 수신.
 
-## 노션 QA & 작업판 현황 (2026-12-02 16:28 체크아웃 기준)
+## 노션 QA & 작업판 현황 (2026-12-03 00:21 체크아웃 기준)
 - **`발견된 버그` / `버그 수정중`**: **`0건`**
-- **`완료`**: **5장** (`[2귀신-1]`, `[2귀신-2]`, `[2귀신-3]` ×2, `[2귀신]`)
-- **`테스트 중`**: **2장** (`[2귀신-4]`, `[2귀신-5]`)
-- **`재테스트 대기`**: **2장** (`[2귀신-6]`, `[2귀신-100]`)
+- **`테스트 중`**: **2장** (`[2귀신-1]`, `[2귀신-2]`)
+- **`재테스트 대기`**: **2장** (`[2귀신-3]`, `[2귀신-100]`)
+- **`테스트 미션`**: **1장** (`[2귀신-4]`)
 - **백그라운드 감시병**: 체크아웃에 따라 완전 종료 (`0 task running`)
 
 ## 다음 체크인 Todo
 - [ ] 체크인 시 `python z_core_watcher.py --role 2 --watch` 기동 및 우체국·노션 QA(`[발견된 버그]`) 실시간 확인
-- [ ] MerlinHub 중앙 구독 API + `SDK v2.27.0` + `Z-Core v2.16.85` + 전환기 `v2.0.6` 실환경 QA 재테스트 결과(`[2귀신-6]`, `[2귀신-100]`, `[2귀신-4]`, `[2귀신-5]`) 대응
+- [ ] `Z-Core v2.16.89` 패키징·배포 반영 및 6호컴 일반유저 무음 자동업데이트(`2.16.76` ➔ 최신) 정상 교체 확인
+- [ ] 노션 QA `[2귀신-1]`~`[2귀신-4]`, `[2귀신-100]` 테스터 실기기 검증 결과 대응 (통과 확인된 개별 체크박스 항목만 정리)
