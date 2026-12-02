@@ -2214,7 +2214,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       hydratedRemotePhotos,
       stNow.sharedRoomSoftDeletedMap,
       stNow.sharedRoomStickOverlayMap
-    );
+    ).filter((p) => !finalRoomId || p.sharedRoomId === finalRoomId);
     const nextAdded = [
       ...overlaidRemotePhotos,
       ...stNow.sharedRoomAddedPhotos.filter((p) =>

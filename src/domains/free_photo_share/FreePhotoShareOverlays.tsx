@@ -579,7 +579,11 @@ export const FreePhotoShareOverlays: React.FC = () => {
         (!hasAuthenticatedHubAccountSession() && params.has('invite'));
       // 초기 URL 초대 진입 시에는 위 applyShareInviteDeepLink가 단일 검증 RPC를 수행하므로 중복 호출·경합 방지
       if (!hasUrlInvite || !useSaySeeStore.getState().isLoadingSharedRoomPhotos) {
-        void syncActiveSharedRoomFromSupabase();
+        void syncActiveSharedRoomFromSupabase(
+          hasAuthenticatedHubAccountSession() && !hasUrlInvite
+            ? { forceInviteToken: '' }
+            : undefined
+        );
       }
       if (!zCoreBridge.isConnected) {
         void flushPendingRoomTunnelOriginals(activeSharedRoomId || undefined);

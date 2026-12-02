@@ -1,10 +1,12 @@
 import type { PhotoItem } from '../types/saysee';
 import { hasAuthenticatedHubAccountSession } from './supabaseClient';
 
-const VAULT_DB_NAME = 'ghosti_shared_room_local_vault_v1';
+const VAULT_DB_NAME = 'ghosti_shared_room_local_vault_v2';
+const LEGACY_VAULT_DB_NAME = 'ghosti_shared_room_local_vault_v1';
 const VAULT_DB_VERSION = 1;
 const PHOTO_STORE_NAME = 'photo_rooms';
 const WORK_STORE_NAME = 'work_rooms';
+let legacyVaultPurgeAttempted = false;
 
 interface StoredPhotoRoomVaultRecord {
   vaultKey: string;
@@ -29,6 +31,14 @@ function openSharedRoomLocalVaultDb(): Promise<IDBDatabase | null> {
   }
   if (dbOpenPromise) {
     return dbOpenPromise;
+  }
+  if (!legacyVaultPurgeAttempted) {
+    legacyVaultPurgeAttempted = true;
+    try {
+      indexedDB.deleteDatabase(LEGACY_VAULT_DB_NAME);
+    } catch {
+      /* ignore */
+    }
   }
   dbOpenPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
