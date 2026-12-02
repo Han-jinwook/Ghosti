@@ -2938,16 +2938,15 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
             locally_deleted.append(rel)
 
     local_tombs: Dict[str, Any] = dict(cfg.get("deletedTombstones") or {})
-    now_resurrect_sec = time.time()
+    cur_rel_low_set = {rel.lower() for rel in cur_rel_set}
+    # [방장 PC 실물 정본 100% 최우선 원칙]:
+    # 방장 S:\ 폴더에 실물 파일이 실제로 존재한다면, 과거 삭제 기록(deletedTombstones)의
+    # deletedAt이나 원본 파일의 옛날 mtime과 무관하게 즉시 소거(복원 인정)하여
+    # 팀원 PC에서 기존 문서가 잠깐 보였다가 다시 지워지는 충돌을 원천 차단합니다.
     resurrected = [
-        rel_p
-        for _, rel_p, st in entries
-        if isinstance(local_tombs.get(rel_p), dict)
-        and (
-            _parse_iso_mtime_sec(local_tombs[rel_p].get("deletedAt")) <= 0
-            or st.st_mtime > _parse_iso_mtime_sec(local_tombs[rel_p].get("deletedAt")) + 5.0
-            or (now_resurrect_sec - _parse_iso_mtime_sec(local_tombs[rel_p].get("deletedAt"))) > 5.0
-        )
+        tk
+        for tk in list(local_tombs.keys())
+        if str(tk or "").strip().replace("\\", "/").lstrip("/").lower() in cur_rel_low_set
     ]
     next_known = sorted(cur_rel_set | (prev_known_set & hidden_rel_set)) if scan_complete else None
     known_changed = next_known is not None and (next_known != sorted(prev_known_set) or known_vault != vault_key)
@@ -2960,7 +2959,7 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
             for del_rel in locally_deleted:
                 if del_rel not in tombs:
                     tombs[del_rel] = {"deletedAt": now_iso, "deletedBy": default_author}
-            for rel_p in resurrected:  # 실제 사용자가 새로 저장한 파일(mtime > deletedAt + 5초)은 tombstone 자동 해제
+            for rel_p in resurrected:  # 방장 S:\에 실물이 살아있는 파일은 과거 tombstone 즉시 소거
                 tombs.pop(rel_p, None)
             cur["deletedTombstones"] = tombs
             cur["pendingExplorerDeletedRelPaths"] = []
@@ -3450,11 +3449,10 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
         clean_lk = str(lk or "").strip().replace("\\", "/").lstrip("/")
         if not clean_lk:
             continue
-        # 팀원 PC 로컬에 과거 찌꺼기 Tombstone이 남아있더라도, 방장 정본 목록에 살아있고 방장 Tombstone에도 없으면 즉시 자가 치유(소거)
+        # [방장 PC 실물 정본 100% 최우선 원칙]: 방장 정본 목록에 살아있는 파일은 과거 로컬 Tombstone 즉시 소거
         if (
             host_live_low
             and clean_lk.lower() in host_live_low
-            and clean_lk.lower() not in remote_tomb_low
             and clean_lk.lower() not in pending_del_low
         ):
             revived_rel_set.add(lk)
@@ -3464,8 +3462,18 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
     if isinstance(tombstones, dict):
         for tk, tv in tombstones.items():
             clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
-            if clean_tk:
-                merged_tombstones[clean_tk] = tv
+            if not clean_tk:
+                continue
+            # 서버/웹에 남아있는 과거 Tombstone이더라도 방장 실물 정본에 살아있으면 무시하고 복원 인정
+            if (
+                host_live_low
+                and clean_tk.lower() in host_live_low
+                and clean_tk.lower() not in pending_del_low
+            ):
+                revived_rel_set.add(tk)
+                revived_rel_set.add(clean_tk)
+                continue
+            merged_tombstones[clean_tk] = tv
     for t_rel, t_info in merged_tombstones.items():
         clean_t = str(t_rel or "").strip().replace("\\", "/").lstrip("/")
         target_t = _safe_resolve_inside_vault(vault_dir, clean_t)
@@ -7078,11 +7086,9 @@ def _autonomous_peer_mirror_sync_tick(
             clean_lk = str(lk or "").strip().replace("\\", "/").lstrip("/")
             if not clean_lk:
                 continue
-            # 방장 정본(r_files)에 실제로 살아 있고 방장 삭제 기록(r_tombs)에도 없는 파일은
-            # 팀원 PC 로컬의 낡은 Tombstone 찌꺼기를 즉시 소거(자가 치유)하여 100% 정상 미러링합니다!
+            # [방장 PC 실물 정본 100% 최우선 원칙]: 방장 정본(r_files)에 실물이 살아있으면 과거 Tombstone 즉시 소거
             if (
                 clean_lk.lower() in host_live_low
-                and clean_lk.lower() not in host_tomb_low
                 and clean_lk.lower() not in pending_del_low
             ):
                 revived_rels.add(lk)
@@ -7091,8 +7097,17 @@ def _autonomous_peer_mirror_sync_tick(
             merged_tombs[clean_lk] = lv
         for tk, tv in r_tombs.items():
             clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
-            if clean_tk:
-                merged_tombs[clean_tk] = tv
+            if not clean_tk:
+                continue
+            # 방장 정본(r_files)에 실물이 살아있는데 과거 Tombstone이 함께 왔더라도 실물을 100% 우선
+            if (
+                clean_tk.lower() in host_live_low
+                and clean_tk.lower() not in pending_del_low
+            ):
+                revived_rels.add(tk)
+                revived_rels.add(clean_tk)
+                continue
+            merged_tombs[clean_tk] = tv
 
         vault_dir.mkdir(parents=True, exist_ok=True)
         mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
