@@ -1736,7 +1736,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         const isAgreeOrCareOrImpatient =
           !zCoreBridge.isConnected &&
           !isAnsweringInitialNickname &&
-          (/(내\s*컴퓨터\s*연결|pc\s*연결|엔진\s*연결|연결\s*해|연결하고|누가\s*속도\s*잡아먹는지|분석\s*해\s*(?:줘|주세요)|설치\s*해|깔아|깔래|마음\s*바꿨)/i.test(
+          (/(?:내\s*)?컴퓨터\s*연결|pc\s*연결|엔진\s*(?:연결|설치|다운|내려받)|제트\s*코어|z[\s-]*core|연결\s*해|연결하고|누가\s*속도\s*잡아먹는지|분석\s*해\s*(?:줘|주세요)|설치\s*해|깔아|깔래|마음\s*바꿨/i.test(
             raw
           ) ||
             isDirectCareOrStatusCommand ||
@@ -2933,7 +2933,10 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                   !isZCoreLive &&
                   (msg.id.startsWith('secretary_open_engine_') ||
                     msg.id.startsWith('secretary_engine_on_need_install_') ||
-                    msg.id.startsWith('secretary_download_zcore_')) && (
+                    msg.id.startsWith('secretary_download_zcore_') ||
+                    /내\s*컴퓨터\s*연결\s*\(PC\s*엔진\)|PC\s*엔진.*필요합니다|컴퓨터\s*엔진\s*연결을\s*바로\s*시작|Merlin_Z_Core/i.test(
+                      msg.text || ''
+                    )) && (
                     <div className="mt-2.5 pt-2 border-t border-white/15 flex flex-wrap gap-1.5">
                       <a
                         href={Z_CORE_ZIP_URL}
