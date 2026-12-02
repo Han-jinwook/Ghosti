@@ -318,7 +318,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
     return initRoom ? loadCachedWorkTombstones(initRoom, merlinAuth?.email || undefined) : {};
   });
   const [hasAuthoritativeRemoteState, setHasAuthoritativeRemoteState] = useState<boolean>(false);
-  const [hasLiveTunnelSnapshot, setHasLiveTunnelSnapshot] = useState<boolean>(false);
+  const [hasLiveTunnelSnapshot, setHasLiveTunnelSnapshotRaw] = useState<boolean>(false);
+  const [localDocsUpdatedAt, setLocalDocsUpdatedAt] = useState<number>(0);
+  const [remoteDocsUpdatedAt, setRemoteDocsUpdatedAt] = useState<number>(0);
+  const setHasLiveTunnelSnapshot = useCallback((live: boolean) => {
+    setHasLiveTunnelSnapshotRaw(live);
+    setRemoteDocsUpdatedAt(live ? Date.now() : 0);
+  }, []);
   const [docActionNotice, setDocActionNotice] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState<boolean>(false);
   const [uploadingFiles, setUploadingFiles] = useState<boolean>(false);
@@ -1628,7 +1634,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
     const activeLocalDocs = res.docs.filter((d) => !inFlightDeletesRef.current.has(d.relPath));
     localDocsRef.current = activeLocalDocs;
-    setLocalDocs((prev) => (areWorkDocsEqual(prev, activeLocalDocs) ? prev : activeLocalDocs));
+    setLocalDocs((prev) => {
+      if (areWorkDocsEqual(prev, activeLocalDocs)) return prev;
+      setLocalDocsUpdatedAt(Date.now());
+      return activeLocalDocs;
+    });
 
     // 방장 PC에서 윈도우 [휴지통] 복원 등으로 실제 파일이 S:\에 돌아왔는데 낡은 삭제 기록(Tombstone)이 남아 있는 경우
     // (휴지통 복원은 파일의 예전 수정 시각 mtime을 유지하므로 mtime 비교 없이 실물 존재만으로 즉시 부활 처리)
@@ -1795,7 +1805,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       if (!fast.ok) return;
 
       if (fast.fileCount !== localDocsRef.current.length) {
-        await syncRealWorkFiles();
+        await syncRealWorkFiles(true);
         return;
       }
 
@@ -2910,6 +2920,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
   useEffect(() => {
     setHasLiveTunnelSnapshot(false);
+    setLocalDocsUpdatedAt(0);
     setHasCompletedFirstDocsFetch(false);
     lastPullSyncSigRef.current = '';
     const t = window.setTimeout(() => {
@@ -3062,7 +3073,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return [];
     }
     const liveRemoteRelSet =
-      isJoinedInvitedMember && hasLiveTunnelSnapshot
+      isJoinedInvitedMember &&
+      hasLiveTunnelSnapshot &&
+      (!isZCoreConnected || remoteDocsUpdatedAt > localDocsUpdatedAt)
         ? new Set(remoteDocs.map((r) => r.relPath.toLowerCase()))
         : null;
     const byRel = new Map<string, WorkLoungeDocDto>();
@@ -3119,7 +3132,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
     hasOwnExpiredHostVault,
     isJoinedInvitedMember,
     myRoomRole,
+    isZCoreConnected,
     hasLiveTunnelSnapshot,
+    localDocsUpdatedAt,
+    remoteDocsUpdatedAt,
     localDocs,
     remoteDocs,
     deletedTombstones,

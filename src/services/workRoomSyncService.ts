@@ -2249,7 +2249,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
 export async function fetchWorkFilesFromHostTunnel(
   tunnelUrl?: string,
   accessKey?: string,
-  timeoutMs = 3200
+  timeoutMs = 8000
 ): Promise<{
   ok: boolean;
   docs: WorkLoungeDocDto[];
@@ -2264,8 +2264,9 @@ export async function fetchWorkFilesFromHostTunnel(
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
     // ?lite=1: 첫 진입 목록 JSON에서 무거운 인라인 이미지 Base64를 제외해 터널 응답을 5초 -> 0.15초로 단축 (우측 미리보기 클릭 시 직통 스트리밍)
-    const res = await fetch(`${cleanUrl}/__work/files?lite=1`, {
+    const res = await fetch(`${cleanUrl}/__work/files?lite=1&_ts=${Date.now()}`, {
       method: 'GET',
+      cache: 'no-store',
       headers: cleanKey ? { 'X-Ghosti-Work-Key': cleanKey } : {},
       ...(ctrl ? { signal: ctrl.signal } : {}),
     });
