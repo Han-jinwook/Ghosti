@@ -43,7 +43,7 @@ import urllib.request
 import webbrowser
 import zipfile
 
-SWITCHER_VERSION = "2.0.2"
+SWITCHER_VERSION = "2.0.3"
 WINDOW_TITLE = f"귀신같이 4대 모드 전환기 v{SWITCHER_VERSION}"
 
 GHOSTI_ORIGIN = "https://ghosti.sundreamer.app"
@@ -800,11 +800,35 @@ def find_browser_executable(preferred_exes: Optional[List[str]] = None) -> Optio
     return None
 
 
+def mark_chromium_profiles_clean_exit(custom_roots: Optional[List[Tuple[str, Path]]] = None) -> None:
+    """모드 전환 중 브라우저 강제 종료로 인한 Chrome '페이지 복구' 버블 및 구버전 깨진 탭 복원을 원천 차단합니다."""
+    for _, _, pdir in iter_chromium_profiles(custom_roots):
+        pref_path = pdir / "Preferences"
+        if not pref_path.is_file():
+            continue
+        try:
+            raw = pref_path.read_text(encoding="utf-8", errors="ignore")
+            if '"exit_type":"Crashed"' not in raw and '"exit_type": "Crashed"' not in raw and '"exited_cleanly":false' not in raw:
+                continue
+            obj = json.loads(raw)
+            prof = obj.get("profile")
+            if isinstance(prof, dict):
+                prof["exit_type"] = "Normal"
+                prof["exited_cleanly"] = True
+                pref_path.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+
 def launch_url_in_visible_browser(url: str, preferred_exes: Optional[List[str]] = None) -> bool:
     """pythonw.exe 백그라운드 스레드에서도 100% 확실하게 실제 브라우저 새 창으로 URL을 엽니다."""
+    mark_chromium_profiles_clean_exit()
+    # 배포 직후 구형 HTML/CSS 캐시 재사용으로 인한 무스타일 깨짐 방지를 위해 캐시 버스터 쿼리 부착
+    sep = "&" if "?" in url else "?"
+    fresh_url = f"{url}{sep}_mt={int(time.time())}"
     if os.name != "nt":
         try:
-            return bool(webbrowser.open(url))
+            return bool(webbrowser.open(fresh_url))
         except Exception:
             return False
 
@@ -819,7 +843,7 @@ def launch_url_in_visible_browser(url: str, preferred_exes: Optional[List[str]] 
             si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             si.wShowWindow = 1  # SW_SHOWNORMAL
             subprocess.Popen(
-                [exe_path, "--new-window", url],
+                [exe_path, "--hide-crash-restore-bubble", "--new-window", fresh_url],
                 env=env_clean,
                 startupinfo=si,
                 creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,

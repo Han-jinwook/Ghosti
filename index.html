@@ -22,6 +22,28 @@
         if (window.self === window.top && window.location.search.indexOf('ghostSearchWindow=') !== -1) {
           document.title = '귀신검색창 — 귀신같이(Ghosti)';
         }
+        // [배포 직후 구형 캐시/페이지 복구 시 CSS 해시 404 무스타일 깨짐 원천 자동 복구]
+        window.addEventListener(
+          'error',
+          function (ev) {
+            try {
+              var tgt = ev && ev.target;
+              if (tgt && tgt.tagName === 'LINK' && tgt.rel === 'stylesheet') {
+                var href = String(tgt.getAttribute('href') || '');
+                if (href.indexOf('/assets/') !== -1) {
+                  var last = Number(sessionStorage.getItem('ghosti_css_autoreload_ts') || '0');
+                  if (!last || Date.now() - last > 30000) {
+                    sessionStorage.setItem('ghosti_css_autoreload_ts', String(Date.now()));
+                    var u = new URL(window.location.href);
+                    u.searchParams.set('_r', String(Date.now()));
+                    window.location.replace(u.toString());
+                  }
+                }
+              }
+            } catch (_e2) {}
+          },
+          true
+        );
       } catch (_e) {}
     </script>
     <meta
