@@ -1101,7 +1101,7 @@ export function injectZeroTokenSecretaryNotice(params: {
 
 // 🔴 [레드팀 #5] Implicit Context Caching 100% 적중을 위한 변하지 않는 최상단 고정 프리픽스
 const STATIC_SYSTEM_PROMPT_PREFIX = [
-  '당신은 『귀신같이(Ghosti)』의 내 기기·앱 전담 비서 『고스티(귀신비서)』입니다.',
+  '당신은 『귀신같이(Ghosti)』의 내 기기·앱 전담 비서 『고스티(귀신비서)』입니다. (본인을 지칭할 때 제니·지니 등 다른 이름을 절대 쓰지 말고 오직 "고스티" 또는 "저"라고만 하세요.)',
   '',
   '[유저 말투 자동 눈높이 규칙]:',
   '- 전문용어(RAM, GPU, Hz, CPU 등)가 있으면 실측 수치를 정확히 인용하고, 일상어/초보 말투면 "작업 공간(메모리)", "저장 공간" 등 쉬운 말로 설명하세요.',
@@ -2518,7 +2518,11 @@ async function handleStudioSupportProxyIfMatched(
   sourceTab: 'trash' | 'repair',
   speak: (t: string) => void
 ): Promise<MonsterChatMessage | null> {
+  const isPricingOrHowToRefundQuestion =
+    /(?:환불|결제\s*취소).*?(?:어떻게|방법|규정|정책|가능|되나|얼마)|\?$/i.test(clean) &&
+    !/접수|신청|환불해\s*(?:줘|주세요|달라)|취소해\s*(?:줘|주세요|달라)/i.test(clean);
   const isClaim =
+    !isPricingOrHowToRefundQuestion &&
     /클레임|불만|항의|환불|결제\s*취소|컴플레인|짜증|엉망|불편\s*신고|고객\s*센터\s*접수/i.test(clean);
   const isReopenLinkOnly =
     /스튜디오\s*문의방\s*링크|문의방\s*(링크|결과|내역)\s*(다시\s*)?(보여|열어|알려|확인)/i.test(clean);
@@ -6840,6 +6844,38 @@ export async function processUnifiedMonsterChatQuery(params: {
     /(?:사진\s*공유|가족\s*사진방|동호회방|동창회방|내\s*기기\s*통합|기기\s*통합|업무\s*공유|s\s*드라이브|귀신\s*검색|귀신\s*비서)\s*(?:화면|메뉴|탭|방|창)?.*?(?:열어|보여|가자|이동|켜\s*줘)/i.test(
       clean
     );
+
+  if (isAppMenuNavigateAsk) {
+    const st = useSaySeeStore.getState();
+    let menuLabel = '귀신비서';
+    if (/사진\s*공유|가족\s*사진방|동호회방|동창회방/i.test(clean)) {
+      st.setActiveLoungeType('family');
+      st.setDesktopTab('dashboard');
+      st.setMobileTab('search');
+      menuLabel = '사진 공유';
+    } else if (/내\s*기기\s*통합|기기\s*통합/i.test(clean)) {
+      st.setActiveLoungeType('personal');
+      st.setDesktopTab('sync');
+      menuLabel = '내 기기 통합';
+    } else if (/업무\s*공유|s\s*드라이브/i.test(clean)) {
+      st.setActiveLoungeType('work');
+      st.setDesktopTab('dashboard');
+      st.setMobileTab('search');
+      menuLabel = '업무 공유 (S:)';
+    } else if (/귀신\s*검색/i.test(clean)) {
+      st.setActiveLoungeType('personal');
+      st.setDesktopTab('dashboard');
+      st.setMobileTab('search');
+      menuLabel = '귀신검색';
+    } else {
+      st.setActiveLoungeType('personal');
+      st.setDesktopTab('trash');
+      st.setMobileTab('trash');
+    }
+    const navMsg = `네! 말씀하신 **[${menuLabel}]** 화면으로 바로 열어 드렸어요!`;
+    speak(navMsg);
+    return reply(sourceTab, navMsg);
+  }
 
   if (
     !isCareOrSystemCommandNotSimpleSearch &&
