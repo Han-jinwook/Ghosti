@@ -1770,6 +1770,7 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
   mirrorBackupReadyCount?: number;
   mobileSyncCompletedAtMs?: number;
   mobileSyncUploadedCount?: number;
+  pcSyncCompletedAtMs?: number;
   p2pSyncTunnelReady?: boolean;
   requestedStrategy?: PrivateSyncStrategy;
   triggerRemoteBackupAtMs?: number;
@@ -1788,6 +1789,9 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
       : {}),
     ...(typeof payload.mobileSyncUploadedCount === 'number'
       ? { mobileSyncUploadedCount: payload.mobileSyncUploadedCount }
+      : {}),
+    ...(typeof payload.pcSyncCompletedAtMs === 'number'
+      ? { pcSyncCompletedAtMs: payload.pcSyncCompletedAtMs }
       : {}),
     ...(payload.p2pSyncTunnelReady ? { p2pSyncTunnelReady: true } : {}),
     ...(payload.requestedStrategy ? { requestedStrategy: payload.requestedStrategy } : {}),
@@ -3586,7 +3590,7 @@ export async function executeRealDeviceSyncNow(opts: {
         }
         directDone += 1;
         emitMonotonic(
-          52 + (directDone / pendingDirectOriginals.length) * 46,
+          52 + (directDone / pendingDirectOriginals.length) * 42,
           `내 PC 백업 폴더로 원본 직통 전송 중 (${directDone}/${pendingDirectOriginals.length})`
         );
       });
@@ -3594,12 +3598,39 @@ export async function executeRealDeviceSyncNow(opts: {
         persistUploadedMirrorHashes(opts.email);
       }
     }
-    // [PC ↔ 모바일 완료 시점 일치]: 신규 업로드가 0장이든 N장이든 모바일 동기화 종료 즉시 완료 ACK 브로드캐스트
+    // [PC ↔ 모바일 완료 시점 100% 동시 일치]:
+    // 모바일이 업로드를 마친 뒤 PC가 백업 폴더 최종 반영·카탈로그 정리를 끝내고 보내는 pcSyncCompletedAtMs ACK를 대기하여,
+    // PC 진행 바가 아직 끝나지 않았는데 완료 안내가 먼저 뜨는 현상을 원천 차단합니다.
+    const mobileAckSentAt = Date.now();
+    const waitPcFinalizePromise =
+      typeof window !== 'undefined'
+        ? new Promise<boolean>((resolve) => {
+            let settled = false;
+            const done = (ok: boolean) => {
+              if (settled) return;
+              settled = true;
+              window.removeEventListener('ghosti_pc_sync_completed', onPcDone);
+              window.clearTimeout(timeoutId);
+              resolve(ok);
+            };
+            const onPcDone = (ev: Event) => {
+              const detail = (ev as CustomEvent<{ completedAtMs?: number }>).detail;
+              if (!detail?.completedAtMs || detail.completedAtMs >= mobileAckSentAt - 2000) {
+                done(true);
+              }
+            };
+            const timeoutId = window.setTimeout(() => done(false), 18_000);
+            window.addEventListener('ghosti_pc_sync_completed', onPcDone);
+          })
+        : Promise.resolve(true);
+
+    emitMonotonic(95, 'PC 백업 폴더 최종 반영 확인 중');
     broadcastDeviceIntegrationStateUpdate({
       mirrorBackupReadyCount: mirroredUploadCount,
-      mobileSyncCompletedAtMs: Date.now(),
+      mobileSyncCompletedAtMs: mobileAckSentAt,
       mobileSyncUploadedCount: mirroredUploadCount,
     });
+    await waitPcFinalizePromise;
   }
 
   let mobileSyncAcked = false;
@@ -3612,7 +3643,7 @@ export async function executeRealDeviceSyncNow(opts: {
         ? window.setInterval(() => {
             waitTick += 1;
             emitMonotonic(
-              Math.min(95, 78 + waitTick * 2),
+              Math.min(93, 78 + waitTick * 2),
               '스마트폰 사진 백업 완료 대기 중'
             );
           }, 2500)
@@ -3622,6 +3653,7 @@ export async function executeRealDeviceSyncNow(opts: {
       mobileSyncAcked = ackRes.acked;
       mobileSyncedCount = ackRes.uploadedCount;
       if (ackRes.acked && ackRes.uploadedCount > 0) {
+        emitMonotonic(95, 'PC 백업 폴더 최종 저장 반영 중');
         await pullPendingMirrorOriginalsToPcBackupFolder().catch(() => {});
       }
     } finally {
@@ -3631,7 +3663,7 @@ export async function executeRealDeviceSyncNow(opts: {
     }
   }
 
-  emitMonotonic(99, '동기화 마무리 중');
+  emitMonotonic(98, '동기화 마무리 중');
   const mergedCatalog = syncAttempt.items;
   const existingPhotoIds = new Set(opts.photos.map((p) => p.id));
   const existingDocIds = new Set(opts.localDocuments.map((d) => d.id));
@@ -3752,6 +3784,14 @@ export async function executeRealDeviceSyncNow(opts: {
     activeLocalPhotos.length + activeLocalDocs.length
   );
   const packSizeMB = Number(Math.max(0.1, (totalCatalogCount * 13) / 1024).toFixed(2));
+  emitMonotonic(100, '일치화 완료');
+  if (ident.deviceKind === 'pc_master') {
+    broadcastDeviceIntegrationStateUpdate({
+      pcSyncCompletedAtMs: Date.now(),
+      mirrorBackupReadyCount: mobileSyncedCount,
+    });
+  }
+  await new Promise((r) => setTimeout(r, 180));
   return {
     ok: true,
     mergedCatalog,
@@ -4053,6 +4093,19 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
               })
             );
           }
+        }
+        const pcCompletedAtMs = Number(payload.pcSyncCompletedAtMs || 0);
+        if (
+          pcCompletedAtMs > 0 &&
+          payload.senderDeviceId !== ident.deviceId &&
+          ident.deviceKind === 'mobile' &&
+          typeof window !== 'undefined'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('ghosti_pc_sync_completed', {
+              detail: { completedAtMs: pcCompletedAtMs },
+            })
+          );
         }
         if (
           payload.p2pSyncTunnelReady &&
