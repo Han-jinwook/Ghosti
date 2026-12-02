@@ -2927,6 +2927,32 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                   </div>
                 )}
 
+                {!isUser &&
+                  !isMobileOrStore &&
+                  !isZCoreLive &&
+                  (msg.id.startsWith('secretary_open_engine_') ||
+                    msg.id.startsWith('secretary_engine_on_need_install_') ||
+                    msg.id.startsWith('secretary_download_zcore_')) && (
+                    <div className="mt-2.5 pt-2 border-t border-white/15 flex flex-wrap gap-1.5">
+                      <a
+                        href={Z_CORE_ZIP_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 text-[12px] font-bold transition cursor-pointer no-underline"
+                      >
+                        ⬇️ PC 엔진(Merlin_Z_Core.zip) 내려받기
+                      </a>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSend('내 컴퓨터 연결 다시 확인', 'text')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[12px] font-semibold transition cursor-pointer"
+                      >
+                        🔄 내 컴퓨터 연결 다시 확인
+                      </button>
+                    </div>
+                  )}
+
                 {!isUser && msg.showMobileToPcBridgeButton && (
                   <div className="mt-2.5 pt-2 border-t border-white/15 flex flex-wrap gap-1.5">
                     <button
@@ -2976,13 +3002,11 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                     sticks.push({ label: s, query: s });
                   }
                 } else if (
-                  showWelcomeQuickCareActions &&
-                  !welcomeChipsDismissed &&
                   !isMobileOrStore &&
                   !awaitingNickname &&
                   messages.length === 1 &&
                   !/별명\(닉네임\)/.test(msg.text) &&
-                  msg.id === 'monster_welcome_init' &&
+                  (msg.id === 'monster_welcome_init' || msg.id.startsWith('secretary_welcome_')) &&
                   !isZCoreLive
                 ) {
                   // PC 엔진 미연결 시에만 대화형 단답 선택지 제공 (엔진 연결 후엔 왼쪽 본문 스틱으로 통합)

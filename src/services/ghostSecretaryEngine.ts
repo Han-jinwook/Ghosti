@@ -1162,8 +1162,9 @@ export function isSuggestionRedundantWithRecentTurn(
   const c = (chip || '').trim();
   const q = (recentUserQuery || '').trim();
   if (!c || !q) return false;
-  // 파일 선택창 재호출 버튼('내 기기에서 사진 1장 고르기')은 브라우저 팝업 차단 대비용이므로 유지
+  // 파일 선택창 재호출 버튼 및 PC 엔진 설치·연결 재확인 버튼은 미연결 상태에서 반복 클릭이 필요하므로 절대 필터링하지 않음
   if (/사진\s*1장.*?(?:고르기|선택)/.test(c)) return false;
+  if (/(?:PC\s*엔진|Merlin_Z_Core|내\s*컴퓨터\s*연결|엔진\s*켜)/i.test(c)) return false;
 
   const compactC = c.replace(/[\s!.~?'"`[\]()]/g, '').toLowerCase();
   const compactQ = q.replace(/[\s!.~?'"`[\]()]/g, '').toLowerCase();
