@@ -4950,11 +4950,66 @@ export const WorkLoungeB2BHub: React.FC = () => {
         <>
       {/* 1. 헤더 + 읽기 전용 평면 상태 바 + 명확한 직사각 액션 버튼 + 검색창 + 폴더 필터 */}
       <div className="p-3.5 sm:p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-3">
-        {/* Zone 1: 제목 + 평면 상태 정보 바 (클릭 버튼과 절대 혼동되지 않는 텍스트 바) */}
+        {/* Zone 1: 제목(팀 이름 + 방장 인라인 팀 이름 변경) + 평면 상태 정보 바 */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-          <h2 className="text-[17px] sm:text-[20px] md:text-[21px] text-slate-900 font-extrabold tracking-tight">
-            사무실 업무 문서·현장사진함 (S:\)
-          </h2>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {!isJoinedInvitedMember && isEditingRoomTitle ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={roomTitleDraft}
+                  onChange={(e) => setRoomTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !savingRoomTitle) {
+                      void handleSaveHostRoomTitle(roomTitleDraft);
+                    } else if (e.key === 'Escape') {
+                      setIsEditingRoomTitle(false);
+                    }
+                  }}
+                  placeholder="예: 썬드림 디자인팀"
+                  autoFocus
+                  className="min-w-[200px] sm:min-w-[240px] px-3 py-1.5 rounded-lg bg-white border border-teal-500 text-[14px] font-bold text-slate-900 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={savingRoomTitle || !roomTitleDraft.trim()}
+                  onClick={() => void handleSaveHostRoomTitle(roomTitleDraft)}
+                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-45 text-white text-[12px] font-bold cursor-pointer"
+                >
+                  {savingRoomTitle ? '저장 중' : '저장'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingRoomTitle(false)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-600 text-[12px] font-semibold cursor-pointer"
+                >
+                  취소
+                </button>
+              </div>
+            ) : (
+              <>
+                <h2 className="text-[17px] sm:text-[20px] md:text-[21px] text-slate-900 font-extrabold tracking-tight break-keep">
+                  {isJoinedInvitedMember
+                    ? joinedInvitedRoom?.roomTitle || inviteMeta.roomTitle || '사무실 업무 문서·현장사진함 (S:\\)'
+                    : hostRoomTitle || '우리팀 업무 공유방 (S:)'}
+                </h2>
+                {!isJoinedInvitedMember && myRoomRole === 'host' && Boolean(activeWorkRoomId) && (
+                  <button
+                    type="button"
+                    data-testid="pc-edit-work-room-title-btn"
+                    onClick={() => {
+                      setRoomTitleDraft(hostRoomTitle || '우리팀 업무 공유방 (S:)');
+                      setIsEditingRoomTitle(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11.5px] font-semibold cursor-pointer shrink-0"
+                  >
+                    ✏️ 팀 이름 변경
+                  </button>
+                )}
+              </>
+            )}
+          </div>
 
           <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/90 text-[11.5px] sm:text-[12px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-snug">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
