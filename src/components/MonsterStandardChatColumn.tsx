@@ -482,7 +482,21 @@ function resolvePassportCommandReply(
 
   const unavailable = passportUnavailableReason(mode, nickname, zCoreBridge.isConnected);
   if (unavailable) {
-    return { ...base, id: `secretary_passport_unavailable_${Date.now()}`, text: unavailable };
+    const needsPcEngineAction =
+      !zCoreBridge.isConnected && /PC\s*엔진|Z-코어|멀린\s*Z-코어/i.test(unavailable);
+    return {
+      ...base,
+      id: `secretary_passport_unavailable_${Date.now()}`,
+      text: unavailable,
+      ...(needsPcEngineAction
+        ? {
+            followUpSuggestions: [
+              'PC 엔진(Merlin_Z_Core.zip) 내려받기',
+              '내 컴퓨터 연결 다시 확인',
+            ],
+          }
+        : {}),
+    };
   }
 
   useSaySeeStore.getState().setDesktopTab('trash');
@@ -2985,6 +2999,10 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 {!isUser &&
                   !isMobileOrStore &&
                   !isZCoreLive &&
+                  !(
+                    msg.followUpSuggestions &&
+                    msg.followUpSuggestions.some((s) => /PC\s*엔진\(Merlin_Z_Core\.zip\)\s*내려받기/i.test(s))
+                  ) &&
                   (msg.id.startsWith('secretary_open_engine_') ||
                     msg.id.startsWith('secretary_engine_on_need_install_') ||
                     msg.id.startsWith('secretary_download_zcore_') ||

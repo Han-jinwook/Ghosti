@@ -3303,10 +3303,20 @@ function handleGhostiInfoDeskIfMatched(
       clean
     )
   ) {
+    const hasRefundOrCancelAsk = /환불|결제\s*취소|해지|청약\s*철회/i.test(clean);
     const infoPayload: MonsterInfoDeskPayload = {
-      topicBadge: '귀신같이 가격 사다리 & 이메일 자동 기기 통합 안내',
-      title: '내 기기 기본 기능(귀신비서 · 귀신검색)과 사진 공유는 기본 무료, 내 기기 통합 Pro는 월 3,900원입니다',
+      topicBadge: hasRefundOrCancelAsk
+        ? '귀신같이 요금제 & 환불·해지 안내'
+        : '귀신같이 가격 사다리 & 이메일 자동 기기 통합 안내',
+      title: hasRefundOrCancelAsk
+        ? '내 기기 통합 Pro는 월 3,900원이며, 언제든 1클릭 해지 및 7일 이내 미사용 전액 환불이 가능합니다'
+        : '내 기기 기본 기능(귀신비서 · 귀신검색)과 사진 공유는 기본 무료, 내 기기 통합 Pro는 월 3,900원입니다',
       bulletPoints: [
+        ...(hasRefundOrCancelAsk
+          ? [
+              '환불 · 구독 해지 안내: 유료 결제 후 7일 이내 미사용 시 전액 환불(고객센터/스튜디오 문의방 접수)이 가능하며, 우측 상단 [내 프로필 > 구독 관리]에서 위약금 없이 언제든 1클릭으로 다음 결제 자동 해지가 가능합니다(해지 후에도 내 PC·폰 원본 파일과 무료 기본 기능은 100% 그대로 유지).',
+            ]
+          : []),
         '내 기기 1대 (기본 무료): 사진·서류·영상 내용검색(귀신검색 · Ctrl+0) 및 PC 보안·속도·용량 점검(귀신비서) 무료 이용 + 유료 확장 선택 시 카드 등록 없이 30일 무료체험(만료 시 자동결제 없음 · 로컬 파일 보존)',
         '내 기기 통합 (월 3,900원 / 연간 39,000원): 이메일 로그인 하나로 스마트폰·집 PC·회사 PC를 연동하고 사진·표 텍스트 추출과 파일명 자동 정리를 함께 사용합니다.',
         '기기 간 클립보드 연동: 스마트폰이나 다른 PC에서 복사(Ctrl+C)·캡처한 내역이 연결된 기기로 자동 전달됩니다(iOS는 앱 진입 시 동기화).',
@@ -3386,6 +3396,46 @@ export async function processUnifiedMonsterChatQuery(params: {
   const speak = (text: string) => {
     if (ttsEnabled) void speakWithHyunsuOrSunhi(text, 'hyunsu_briefing');
   };
+
+  // [0-00-L] 400자 초과 장문 전문 질문 최상단 외부 AI 바통터치 게이트
+  // (질문 본문 속 '디스크·복구·지연·정리' 등 일반 IT 용어가 앞단 파일복구/PC손보기 분기에 오인 납치되는 현상을 원천 차단)
+  if (clean.length > 400) {
+    const store = useSaySeeStore.getState();
+    const hw = store.telemetry;
+    const hwSummary = hw
+      ? `CPU 스레드: ${hw.cpuThreads}코어 | 메모리(RAM): ${hw.deviceMemoryGB ?? '자동감지'}GB | GPU: ${
+          hw.gpuDescription || hw.gpuVendor || '내장 그래픽'
+        } (WebGPU ${hw.webgpu ? '지원' : '미지원'})`
+      : '내 PC/기기 실시간 진단 스펙 (Z-코어 자동 측정)';
+    const isHardwareOrPcSpecQuery =
+      /(?:내\s*(?:pc|피씨|컴퓨터|노트북)|배그|배틀그라운드|사이버펑크|업그레이드|병목|견적|블루스크린|언더볼팅)/i.test(clean);
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        const preCopyText = isHardwareOrPcSpecQuery
+          ? `[진단 기기 사양 및 상태]\n${hwSummary}\n\n[질문 요청]\n${clean}`
+          : clean;
+        void navigator.clipboard.writeText(preCopyText).catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
+    return reply(
+      sourceTab,
+      `전문적인 분석이 필요한 긴 질문이라 ${
+        isHardwareOrPcSpecQuery ? '내 PC 실측 사양과 질문 내용을' : '말씀하신 질문 원문을'
+      } 클립보드에 미리 복사해 두었어요! 아래 버튼을 누르시면 평소 쓰시는 **단골 AI(기본: Google Gemini)**로 바로 점프해서 답변받으실 수 있어요.`,
+      {
+        cardKind: 'BATON_TOUCH_CUTOFF',
+        batonTouchPayload: {
+          docTitle: isHardwareOrPcSpecQuery ? '내 PC 실측 사양' : '',
+          docText: '',
+          userQuestion: clean,
+          deviceSpecSummary: isHardwareOrPcSpecQuery ? hwSummary : '',
+        },
+        followUpSuggestions: [],
+      }
+    );
+  }
 
   // 0-00-N) [귀신비서 ↔ 내 프로필 닉네임 단일 SSOT 실시간 동기화 가드 (LLM 할루시네이션 원천 차단)]
   {
@@ -6200,6 +6250,25 @@ export async function processUnifiedMonsterChatQuery(params: {
 
   if (!isCareOrSystemCommandNotSimpleSearch && earlyTemporalFilter && hasDateFileSearchIntent) {
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
+    const allVideosPreCheck = useSaySeeStore.getState().videoSceneItems || [];
+    if (
+      !isMobileRuntimeForChat() &&
+      !zCoreBridge.isConnected &&
+      allSearchableDocs.length === 0 &&
+      allVideosPreCheck.length === 0
+    ) {
+      speak('PC 엔진을 연결해 주시면 요청하신 날짜의 내 PC 사진과 파일을 바로 찾아드릴 수 있습니다.');
+      return reply(
+        sourceTab,
+        `📅 **PC 엔진(멀린 Z-코어)**이 아직 연결되지 않아 내 PC의 **${earlyTemporalFilter.labelKo}** 사진·파일을 조회할 수 없습니다.\n\n아래 **1번(내려받기)**으로 PC 엔진을 실행하시거나, 이미 켜 두셨다면 **2번(연결 다시 확인)**을 눌러주시면 바로 찾아드릴게요!`,
+        {
+          followUpSuggestions: [
+            'PC 엔진(Merlin_Z_Core.zip) 내려받기',
+            '내 컴퓨터 연결 다시 확인',
+          ],
+        }
+      );
+    }
     const wantsDownloadsOnly =
       /(?:다운로드|downloads)/i.test(clean) && !/바탕\s*화면/i.test(clean);
     const wantsDesktopOnly =
