@@ -53,6 +53,17 @@ def _is_s_drive_path(raw_path: str) -> bool:
     return "/s:/" in norm or norm.startswith("s:/")
 
 
+def _get_core_version_tag() -> str:
+    try:
+        import merlin_z_core_daemon as _dz  # type: ignore
+        ver = str(getattr(_dz, "CORE_VERSION", "") or "").strip()
+        if ver:
+            return ver
+    except Exception:
+        pass
+    return "2.16.87"
+
+
 def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
     """Merlin Hub 중앙 구독 원장(GET /api/subscriptions/me?app_id=ghosti)으로 본체 Pro 구독·30일 체험 및 귀신키 권한을 단일 검증합니다."""
     tok = str(hub_token or "").strip()
@@ -72,7 +83,7 @@ def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
             "https://os.sundreamer.app/api/subscriptions/me?app_id=ghosti",
             headers={
                 "Authorization": f"Bearer {tok}",
-                "User-Agent": "MerlinZCore/2.16.83",
+                "User-Agent": f"MerlinZCore/{_get_core_version_tag()}",
             },
             method="GET",
         )
@@ -99,16 +110,25 @@ def _verify_hub_subscription(hub_token: str) -> bool:
 
 def _resolve_verified_subscription(data: Dict[str, Any], m_entry: Dict[str, Any]) -> bool:
     """클라이언트의 단순 isSubscribed=True 위변조를 차단하고 검증된 원장/Hub 토큰만 신뢰합니다.
-    GhostKey(1,900원) 권한은 m_entry['isGhostkeyUnlocked']에만 따로 저장하며, 본체 Pro(isSubscribed)는 절대 켜지 않습니다."""
+    - 서버 검증 성공(verified=True) 시 Pro 및 GhostKey 권한을 양방향(True/False 모두) 진실값으로 즉시 동기화합니다.
+    - 일시 네트워크 장애/타임아웃(verified=False) 시에는 기존 로컬 검증 캐시(isSubscribedVerified / isGhostkeyUnlocked)를 유지합니다.
+    - GhostKey(1,900원) 권한은 m_entry['isGhostkeyUnlocked']에만 따로 저장하며, 본체 Pro(isSubscribed)는 절대 켜지 않습니다."""
     hub_tok = str(data.get("hubToken") or data.get("accessToken") or "").strip()
     if hub_tok:
         ents = _verify_hub_entitlements(hub_tok)
-        m_entry["isGhostkeyUnlocked"] = bool(ents.get("ghostkeyUnlocked"))
-        if ents.get("proPaid") or ents.get("proUnlocked"):
-            m_entry["isSubscribedVerified"] = True
-            m_entry["isSubscribed"] = True
-            m_entry["trialOptInStatus"] = "SUBSCRIBED"
-            return True
+        if ents.get("verified") is True:
+            m_entry["isGhostkeyUnlocked"] = bool(ents.get("ghostkeyUnlocked"))
+            if ents.get("proPaid") or ents.get("proUnlocked"):
+                m_entry["isSubscribedVerified"] = True
+                m_entry["isSubscribed"] = True
+                m_entry["trialOptInStatus"] = "SUBSCRIBED"
+                return True
+            # 서버가 무료/해지/체험 만료를 확인한 경우 기존 Pro 캐시 즉시 회수
+            m_entry["isSubscribedVerified"] = False
+            m_entry["isSubscribed"] = False
+            if m_entry.get("trialOptInStatus") == "SUBSCRIBED":
+                m_entry["trialOptInStatus"] = "NOT_STARTED"
+            return False
     if m_entry.get("isSubscribedVerified") is True:
         return True
     return False

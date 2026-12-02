@@ -116,14 +116,49 @@ def _load_ui2_people_tags_map() -> dict[str, str]:
         return _UI2_PEOPLE_TAGS_CACHE.get("map") or {}
 
 
+_LEGACY_RECENT_SEARCH_QUERIES_FILE = (
+    Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+    / "Merlin"
+    / "ghosti_recent_search_queries_v1.json"
+)
+_UI2_RECENT_MIGRATED = False
+
+
 def _load_ui2_recent_searches() -> list[str]:
+    """[단일 SSOT] %LOCALAPPDATA%\\Ghosti\\data\\ui2_recent_searches_v1.json에서 최근 검색어 최대 5개 로드.
+    구 파일(Merlin/ghosti_recent_search_queries_v1.json)만 존재할 경우 1회 자동 이관 + 대소문자 중복 제거."""
+    global _UI2_RECENT_MIGRATED
     try:
+        if not _UI2_RECENT_SEARCH_PATH.exists() and not _UI2_RECENT_MIGRATED:
+            _UI2_RECENT_MIGRATED = True
+            if _LEGACY_RECENT_SEARCH_QUERIES_FILE.exists():
+                legacy_data = json.loads(_LEGACY_RECENT_SEARCH_QUERIES_FILE.read_text(encoding="utf-8"))
+                if isinstance(legacy_data, list):
+                    dedup: list[str] = []
+                    seen: set[str] = set()
+                    for item in legacy_data:
+                        s = str(item or "").strip()
+                        if s and s.lower() not in seen:
+                            seen.add(s.lower())
+                            dedup.append(s)
+                    dedup = dedup[:5]
+                    if dedup:
+                        _UI2_RECENT_SEARCH_PATH.parent.mkdir(parents=True, exist_ok=True)
+                        _UI2_RECENT_SEARCH_PATH.write_text(json.dumps(dedup, ensure_ascii=False), encoding="utf-8")
+                        return dedup
         if not _UI2_RECENT_SEARCH_PATH.exists():
             return []
         data = json.loads(_UI2_RECENT_SEARCH_PATH.read_text(encoding="utf-8"))
         if not isinstance(data, list):
             return []
-        return [str(x).strip() for x in data if str(x).strip()][:5]
+        out: list[str] = []
+        seen_low: set[str] = set()
+        for x in data:
+            s = str(x or "").strip()
+            if s and s.lower() not in seen_low:
+                seen_low.add(s.lower())
+                out.append(s)
+        return out[:5]
     except Exception:
         return []
 
@@ -265,58 +300,24 @@ _IID_UI2_ShellItemImageFactory = _UI2_GUID(
     (ctypes.c_ubyte * 8)(0x80, 0xC4, 0x8A, 0x59, 0xC3, 0x0C, 0x46, 0x3B),
 )
 
-_RECENT_SEARCH_QUERIES_FILE = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "Merlin" / "ghosti_recent_search_queries_v1.json"
-_RECENT_SEARCH_QUERIES: list[str] = []
-_RECENT_QUERIES_LOADED = False
-
+# [단일 SSOT 위임] 상단 바·빈 화면 바 모두 _UI2_RECENT_SEARCH_PATH 단일 저장소 & .lower() 대소문자 무시 비교로 통일
 def _load_recent_search_queries() -> list[str]:
-    global _RECENT_SEARCH_QUERIES, _RECENT_QUERIES_LOADED
-    if _RECENT_QUERIES_LOADED:
-        return _RECENT_SEARCH_QUERIES
-    try:
-        if _RECENT_SEARCH_QUERIES_FILE.exists():
-            data = json.loads(_RECENT_SEARCH_QUERIES_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                _RECENT_SEARCH_QUERIES = [str(x).strip() for x in data if str(x).strip()][:5]
-    except Exception:
-        pass
-    _RECENT_QUERIES_LOADED = True
-    return _RECENT_SEARCH_QUERIES
+    return _load_ui2_recent_searches()
+
 
 def _push_recent_search_query(q: str) -> None:
-    global _RECENT_SEARCH_QUERIES
     clean = str(q or "").strip()
     if not clean or len(clean) < 2:
         return
-    cur = [x for x in _load_recent_search_queries() if x != clean]
-    cur.insert(0, clean)
-    _RECENT_SEARCH_QUERIES = cur[:5]
-    try:
-        _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _RECENT_SEARCH_QUERIES_FILE.write_text(json.dumps(_RECENT_SEARCH_QUERIES, ensure_ascii=False), encoding="utf-8")
-    except Exception:
-        pass
+    _push_ui2_recent_search(clean)
 
 
 def _remove_recent_search_query(q: str) -> None:
-    global _RECENT_SEARCH_QUERIES
-    clean = str(q or "").strip().lower()
-    _RECENT_SEARCH_QUERIES = [x for x in _load_recent_search_queries() if x.lower() != clean]
-    try:
-        _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _RECENT_SEARCH_QUERIES_FILE.write_text(json.dumps(_RECENT_SEARCH_QUERIES, ensure_ascii=False), encoding="utf-8")
-    except Exception:
-        pass
+    _remove_ui2_recent_search(q)
 
 
 def _clear_recent_search_queries() -> None:
-    global _RECENT_SEARCH_QUERIES
-    _RECENT_SEARCH_QUERIES = []
-    try:
-        _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _RECENT_SEARCH_QUERIES_FILE.write_text("[]", encoding="utf-8")
-    except Exception:
-        pass
+    _clear_ui2_recent_searches()
 
 
 
@@ -930,6 +931,12 @@ def build_ui2_search_window(
         return "break"
 
     def _open_file_in_os(fpath: str) -> str:
+        try:
+            _cur_open_q = _get_live_entry_query().strip()
+            if _cur_open_q and len(_cur_open_q) >= 2:
+                _push_ui2_recent_search(_cur_open_q)
+        except Exception:
+            pass
         abs_fp = os.path.abspath(fpath) if fpath else ""
         if not abs_fp or not os.path.exists(abs_fp):
             _UI2_LIVE_EXISTS_CACHE[fpath] = (time.monotonic(), False)
@@ -4242,13 +4249,30 @@ def build_ui2_search_window(
             except Exception:
                 pass
 
+        prev_idle_job = st_state.get("idle_recent_job")
+        if prev_idle_job is not None:
+            try:
+                win.after_cancel(prev_idle_job)
+            except Exception:
+                pass
+            st_state["idle_recent_job"] = None
+
+        def _commit_idle_recent_query() -> None:
+            st_state["idle_recent_job"] = None
+            if current_win[0] is not win:
+                return
+            live_q = _get_live_entry_query().strip()
+            if live_q and len(live_q) >= 2 and live_q == cur_q.strip() and st_state.get("items"):
+                _push_ui2_recent_search(live_q)
+                _render_recent_queries_bar(live_q)
+
         def _apply_debounced() -> None:
             st_state["debounce_job"] = None
             if current_win[0] is win:
                 _render_recent_queries_bar(cur_q)
-                if cur_q and len(cur_q.strip()) >= 2:
-                    _push_recent_search_query(cur_q)
                 _render_search_results()
+                if cur_q and len(cur_q.strip()) >= 2:
+                    st_state["idle_recent_job"] = win.after(1800, _commit_idle_recent_query)
 
         st_state["debounce_job"] = win.after(75, _apply_debounced)
 
