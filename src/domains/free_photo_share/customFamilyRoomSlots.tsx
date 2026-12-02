@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { FamilyRoomId } from '../../types/saysee';
+import type { FamilyRoomId, LoungeType } from '../../types/saysee';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 
 export interface CustomFamilyRoomSlot {
@@ -11,12 +11,73 @@ const CUSTOM_FAMILY_ROOM_SLOTS_KEY = 'ghosti_custom_family_room_slots_v1';
 const CUSTOM_FAMILY_ROOM_EVENT = 'ghosti_custom_family_rooms_changed';
 
 export const FAMILY_ROOM_NAME_TEMPLATES: string[] = [
+  '우리집',
   '본가(친가)',
   '처가(친정)',
   '부모님댁',
   '우리 남매·형제방',
   '반려견 가족방',
 ];
+
+export const ROOM_NAME_TEMPLATES_BY_LOUNGE: Record<'family' | 'club' | 'student', string[]> = {
+  family: FAMILY_ROOM_NAME_TEMPLATES,
+  club: [
+    '주말 산악·골프 모임',
+    '러닝·테니스 크루',
+    '여행·취미 모임방',
+    '캠핑·낚시 동호회',
+    '우리 동네 모임방',
+  ],
+  student: [
+    '성동고 1989 동창회',
+    '우리 반 동창방',
+    '대학 동기 모임방',
+    '초등 동창 추억방',
+    '학창시절 친구방',
+  ],
+};
+
+export function getRoomDoorplateAccent(loungeType: LoungeType): {
+  modeLabel: string;
+  badgeClass: string;
+  dotClass: string;
+  doorplateClass: string;
+  chipSelectedClass: string;
+  inputFocusClass: string;
+  submitBtnClass: string;
+} {
+  if (loungeType === 'club') {
+    return {
+      modeLabel: '동호회·모임 공유방',
+      badgeClass: 'bg-blue-50 border-blue-200 text-blue-800',
+      dotClass: 'bg-blue-600 ring-2 ring-blue-600/20',
+      doorplateClass: 'bg-white text-blue-700 border-[1.5px] border-blue-500 font-extrabold shadow-2xs',
+      chipSelectedClass: 'bg-blue-600 border-blue-600 text-white',
+      inputFocusClass: 'focus:border-blue-600',
+      submitBtnClass: 'bg-blue-600 hover:bg-blue-700 text-white',
+    };
+  }
+  if (loungeType === 'student') {
+    return {
+      modeLabel: '동창회 공유방',
+      badgeClass: 'bg-violet-50 border-violet-200 text-violet-800',
+      dotClass: 'bg-violet-600 ring-2 ring-violet-600/20',
+      doorplateClass: 'bg-white text-violet-700 border-[1.5px] border-violet-500 font-extrabold shadow-2xs',
+      chipSelectedClass: 'bg-violet-600 border-violet-600 text-white',
+      inputFocusClass: 'focus:border-violet-600',
+      submitBtnClass: 'bg-violet-600 hover:bg-violet-700 text-white',
+    };
+  }
+  return {
+    modeLabel: '가족 공유방',
+    badgeClass: 'bg-teal-50 border-teal-200 text-teal-800',
+    dotClass: 'bg-teal-600 ring-2 ring-teal-600/20',
+    doorplateClass: 'bg-white text-teal-700 border-[1.5px] border-teal-500 font-extrabold shadow-2xs',
+    chipSelectedClass: 'bg-teal-600 border-teal-600 text-white',
+    inputFocusClass: 'focus:border-teal-600',
+    submitBtnClass: 'bg-teal-600 hover:bg-teal-700 text-white',
+  };
+}
 
 const ALL_FAMILY_SLOT_IDS: FamilyRoomId[] = ['우리집', '본가(친가)', '처가(친정)'];
 
@@ -39,7 +100,7 @@ export function loadCustomFamilyRoomSlots(): CustomFamilyRoomSlot[] {
         item.label.trim().length > 0
       ) {
         seenIds.add(item.id);
-        cleaned.push({ id: item.id, label: item.label.trim().slice(0, 18) });
+        cleaned.push({ id: item.id, label: item.label.trim().slice(0, 24) });
       }
     }
     if (!seenIds.has('우리집')) {
@@ -87,6 +148,30 @@ export function getFamilyRoomDisplayName(roomId: FamilyRoomId): string {
   const slots = loadCustomFamilyRoomSlots();
   const found = slots.find((s) => s.id === roomId);
   return found?.label || roomId;
+}
+
+export function renameFamilyRoomSlot(
+  roomId: FamilyRoomId,
+  rawNewLabel: string
+): string | null {
+  const cleanLabel = (rawNewLabel || '').trim().slice(0, 24);
+  if (!cleanLabel) return null;
+  const current = loadCustomFamilyRoomSlots();
+  let updated = false;
+  const nextSlots: CustomFamilyRoomSlot[] = current.map((s) => {
+    if (s.id === roomId) {
+      updated = true;
+      return { ...s, label: cleanLabel };
+    }
+    return s;
+  });
+  if (!updated && ALL_FAMILY_SLOT_IDS.includes(roomId) && nextSlots.length < 3) {
+    nextSlots.push({ id: roomId, label: cleanLabel });
+    updated = true;
+  }
+  if (!updated) return null;
+  saveCustomFamilyRoomSlots(nextSlots);
+  return cleanLabel;
 }
 
 export function useCustomFamilyRoomSlots() {
@@ -159,10 +244,19 @@ export function useCustomFamilyRoomSlots() {
     return nextId;
   };
 
+  const renameRoom = (roomId: FamilyRoomId, rawNewLabel: string): string | null => {
+    const applied = renameFamilyRoomSlot(roomId, rawNewLabel);
+    if (applied) {
+      setSlots(loadCustomFamilyRoomSlots());
+    }
+    return applied;
+  };
+
   return {
     slots,
     canAddMore: slots.length < 3,
     addFamilyRoomWithCustomLabel,
+    renameRoom,
     getDisplayName: (roomId: FamilyRoomId) =>
       slots.find((s) => s.id === roomId)?.label || roomId,
   };
@@ -265,8 +359,8 @@ export const AddFamilyRoomModal: React.FC<{
               type="text"
               value={roomNameDraft}
               onChange={(e) => setRoomNameDraft(e.target.value)}
-              maxLength={18}
-              placeholder="예: 본가(친가), 처가(친정), 부모님댁, 우리 남매방"
+              maxLength={24}
+              placeholder="추천 외에 원하는 방 이름을 자유롭게 입력하세요"
               className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
               autoFocus
             />
@@ -286,6 +380,144 @@ export const AddFamilyRoomModal: React.FC<{
               className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-[12.5px] font-bold cursor-pointer shadow-xs"
             >
               이 이름으로 가족방 만들기
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export const RenameSharedRoomModal: React.FC<{
+  open: boolean;
+  loungeType: LoungeType;
+  currentName: string;
+  onClose: () => void;
+  onSaveName: (newName: string) => void;
+}> = ({ open, loungeType, currentName, onClose, onSaveName }) => {
+  const safeLounge: 'family' | 'club' | 'student' =
+    loungeType === 'club' ? 'club' : loungeType === 'student' ? 'student' : 'family';
+  const accent = getRoomDoorplateAccent(safeLounge);
+  const templates = ROOM_NAME_TEMPLATES_BY_LOUNGE[safeLounge];
+  const [nameDraft, setNameDraft] = useState<string>(currentName);
+
+  useEffect(() => {
+    if (open) {
+      setNameDraft(currentName);
+    }
+  }, [open, currentName]);
+
+  if (!open) return null;
+
+  const trimmedPreview = nameDraft.trim() || currentName;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = nameDraft.trim().slice(0, 28);
+    if (!clean) return;
+    onSaveName(clean);
+    onClose();
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[135] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl bg-white border border-slate-300 p-5 sm:p-6 shadow-2xl flex flex-col gap-4"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <span
+              className={`inline-flex self-start px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${accent.badgeClass}`}
+            >
+              {accent.modeLabel} · 문패 이름 변경
+            </span>
+            <h3 className="text-[17px] font-extrabold text-slate-900">
+              공유방 이름을 자유롭게 지정해 주세요
+            </h3>
+            <p className="text-[12.5px] text-slate-500 break-keep">
+              추천 이름 외에 어떤 이름이든 직접 지을 수 있으며, {accent.modeLabel} 속성과 고유 문패 색상은 그대로 유지됩니다.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+          <span className="text-[11.5px] font-semibold text-slate-500 shrink-0">
+            문패 미리보기
+          </span>
+          <span
+            className={`px-3 py-1 rounded-lg text-[12.5px] inline-flex items-center gap-1.5 truncate max-w-[70%] ${accent.doorplateClass}`}
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${accent.dotClass}`} />
+            <span className="truncate">{trimmedPreview}</span>
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-[12px] font-semibold text-slate-600">
+            추천 이름 빠른 선택
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {templates.map((tpl) => {
+              const isSelected = nameDraft.trim() === tpl;
+              return (
+                <button
+                  key={tpl}
+                  type="button"
+                  onClick={() => setNameDraft(tpl)}
+                  className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-colors cursor-pointer ${
+                    isSelected
+                      ? accent.chipSelectedClass
+                      : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-700'
+                  }`}
+                >
+                  {tpl}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3 pt-1">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-semibold text-slate-700">
+              원하는 방 이름 직접 입력
+            </span>
+            <input
+              type="text"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              maxLength={28}
+              placeholder="추천 외에 어떤 이름이든 자유롭게 입력하세요"
+              className={`px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none ${accent.inputFocusClass}`}
+              autoFocus
+            />
+          </label>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-[12.5px] font-semibold cursor-pointer"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              disabled={!nameDraft.trim()}
+              className={`px-4 py-2 rounded-xl disabled:opacity-40 text-[12.5px] font-bold cursor-pointer shadow-xs ${accent.submitBtnClass}`}
+            >
+              문패 이름 저장
             </button>
           </div>
         </form>

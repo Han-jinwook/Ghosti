@@ -194,20 +194,24 @@ export function parseShareInviteInput(rawInput: string | null | undefined): Pars
   const inviteToken = extractSafeRoomInviteToken(params);
   if (!inviteRaw && !inviteToken) return null;
 
-  const lowerInvite = (inviteRaw || 'family_home').toLowerCase();
-  const loungeType: LoungeType = lowerInvite.startsWith('club')
-    ? 'club'
-    : lowerInvite.startsWith('student') || lowerInvite.startsWith('alumni')
-    ? 'student'
-    : 'family';
+  const verified = inviteToken ? readVerifiedInviteRoomMeta(inviteToken) : null;
+  const lowerInvite = inviteRaw.toLowerCase();
+  const loungeType: LoungeType = lowerInvite
+    ? lowerInvite.startsWith('club')
+      ? 'club'
+      : lowerInvite.startsWith('student') || lowerInvite.startsWith('alumni')
+      ? 'student'
+      : 'family'
+    : verified?.loungeType || 'family';
 
   const familyRoom: FamilyRoomId =
     loungeType === 'family'
-      ? normalizeInviteFamilyRoom(params.get('room') || inviteRaw)
+      ? params.get('room') || inviteRaw
+        ? normalizeInviteFamilyRoom(params.get('room') || inviteRaw)
+        : verified?.familyRoom || '우리집'
       : '우리집';
 
   const inviteCode = buildInviteCodeForRoom(loungeType, familyRoom);
-  const verified = inviteToken ? readVerifiedInviteRoomMeta(inviteToken) : null;
   // 초대 토큰이 있는 정식 초대 링크는 서버 DB 검증값(verified)만 신뢰하고 미검증 URL ?host= 파라미터(과거 타 계정 혼입값 등)는 배제
   const hostName = inviteToken
     ? verified?.hostName || '방장'
@@ -393,7 +397,7 @@ export function readActiveInviteToken(): string {
     const isNative = isCapacitorNativeMobileRuntime();
     if (!isNative) {
       const hasUrlInviteContext =
-        params.has('invite') || params.get('preview') === 'guest';
+        params.has('invite') || params.has('inviteToken') || params.get('preview') === 'guest';
       if (!hasUrlInviteContext) {
         // 웹에서 ?invite / ?inviteToken이 전혀 없는 일반 주소(?lounge=family&room=처가, ?lounge=club 등)로 접속했을 때
         // 이전 세션의 본가 초대 토큰(sessionStorage)이 현재 방을 납치하지 못하도록 즉시 정리
@@ -528,22 +532,24 @@ export function buildShareRoomInviteHttpsUrl(opts: {
   roomTitle?: string;
 }): string {
   const inviteCode = buildInviteCodeForRoom(opts.loungeType, opts.familyRoom);
+  const cleanToken = (opts.inviteToken || '').trim();
   const params = new URLSearchParams();
+  if (cleanToken) {
+    // 초대 토큰이 있는 정식 링크는 서버 DB(ghosti_lounge_rooms)에서 방 제목·방장명·유형을 100% 검증 조회하므로
+    // 긴 한글 쿼리(room, title, host)와 중복 파라미터(token, preview)를 전수 제거해 짧은 영문 1줄 URL로 압축합니다.
+    if (inviteCode !== 'family_home') {
+      params.set('invite', inviteCode);
+    }
+    params.set('inviteToken', cleanToken);
+    return `https://ghosti.sundreamer.app/?${params.toString()}`;
+  }
   params.set('invite', inviteCode);
   if (opts.loungeType === 'family') {
     params.set('room', opts.familyRoom);
   }
-  const cleanToken = (opts.inviteToken || '').trim();
-  if (cleanToken) {
-    // 웹에서는 main.tsx 마운트 전 가드가 ?token=을 즉시 정리해 HubProvider SSO 충돌을 원천 차단하고,
-    // App Links / Universal Links로 직행하는 기설치 구버전 모바일 앱(v1.0.41 이하)도 ?token=으로 100% 정확히 해당 방을 열도록 동시 표기
-    params.set('inviteToken', cleanToken);
-    params.set('token', cleanToken);
-  } else {
-    const cleanHost = (opts.hostName || '').trim();
-    if (cleanHost && cleanHost !== '방장') {
-      params.set('host', cleanHost);
-    }
+  const cleanHost = (opts.hostName || '').trim();
+  if (cleanHost && cleanHost !== '방장') {
+    params.set('host', cleanHost);
   }
   const cleanTitle = (opts.roomTitle || '').trim();
   if (cleanTitle) {

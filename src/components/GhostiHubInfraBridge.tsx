@@ -308,6 +308,7 @@ const GhostiHubGlobalModals: React.FC = () => {
             Boolean(curParams.get('tab')) ||
             curParams.get('dev') === 'true' ||
             curParams.has('invite') ||
+            curParams.has('inviteToken') ||
             curParams.has('workRoom') ||
             Boolean(
               (window as unknown as { __GHOSTI_ACTIVE_ROUTE__?: { viewMode?: string } })

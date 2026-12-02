@@ -15,6 +15,7 @@ import {
   getCachedSharedPhotoRoomMembersSync,
   getPrewarmedRoomInviteTokenSync,
   kickMemberFromSupabaseSharedPhotoRoom,
+  updateMySharedPhotoRoomTitle,
   type SharedPhotoRoomMemberInfo,
 } from '../../services/sharedPhotoRoomSupabase';
 
@@ -27,8 +28,10 @@ import {
 } from './loungeRoomPermissions';
 import {
   AddFamilyRoomModal,
+  RenameSharedRoomModal,
   useCustomFamilyRoomSlots,
 } from './customFamilyRoomSlots';
+import { getPhotoShareTheme } from './photoShareTheme';
 
 export const LoungeCustomSettingsHeader: React.FC = () => {
   const {
@@ -69,9 +72,17 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
     slots: familyRoomSlots,
     canAddMore: canAddMoreFamilyRooms,
     addFamilyRoomWithCustomLabel,
+    renameRoom: renameFamilyRoom,
     getDisplayName: getFamilyRoomDisplayName,
   } = useCustomFamilyRoomSlots();
+  const clubBannerTitle = useSaySeeStore((s) => s.clubBannerTitle);
+  const setClubBannerTitle = useSaySeeStore((s) => s.setClubBannerTitle);
+  const alumniBannerTitle = useSaySeeStore((s) => s.alumniBannerTitle);
+  const alumniSchoolName = useSaySeeStore((s) => s.alumniSchoolName);
+  const alumniGradYear = useSaySeeStore((s) => s.alumniGradYear);
+  const setAlumniBannerInfo = useSaySeeStore((s) => s.setAlumniBannerInfo);
   const [showAddFamilyRoomModal, setShowAddFamilyRoomModal] = useState(false);
+  const [showRenameRoomModal, setShowRenameRoomModal] = useState(false);
   const [hostRetainsHidePermission, setHostRetainsHidePermissionState] = useState<boolean>(() =>
     readHostRetainsHidePermission()
   );
@@ -503,18 +514,26 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
   const copyInviteLink = async () => {
     const targetLounge: LoungeType =
       activeLoungeType === 'club' || activeLoungeType === 'student' ? activeLoungeType : 'family';
+    const currentRoomTitle = activeJoinedRoomMeta
+      ? activeJoinedRoomMeta.roomTitle
+      : targetLounge === 'club'
+      ? clubBannerTitle
+      : targetLounge === 'student'
+      ? alumniBannerTitle
+      : getFamilyRoomDisplayName(activeFamilyRoom || '우리집');
     const ok = await copyAuthenticatedRoomInviteFlow({
       loungeType: targetLounge,
       familyRoom: activeFamilyRoom,
       defaultHostLabel: targetLounge === 'family' ? '가족방장' : '모임방장',
-      promptLabel: '초대 링크를 복사해 공유하세요:',
+      roomTitle: currentRoomTitle,
+      promptLabel: `『${currentRoomTitle}』 초대 링크를 복사해 공유하세요:`,
       formatCopyText: (inviteUrl) =>
-        `[귀신같이 사진 공유방 초대]\n아래 링크에서 공유 사진을 바로 확인할 수 있습니다. (발급 후 14일간 유효)\n${inviteUrl}`,
+        `[${currentRoomTitle}] 공유 사진방 초대 링크입니다. (발급 후 14일간 유효)\n${inviteUrl}`,
     });
     if (!ok) return;
     useSaySeeStore
       .getState()
-      .showToast('초대 링크가 복사되었습니다! (발급 후 14일간 유효)');
+      .showToast(`『${currentRoomTitle}』 초대 링크가 복사되었습니다! (발급 후 14일간 유효)`);
     setInviteCopied(true);
     setTimeout(() => setInviteCopied(false), 2500);
   };
@@ -1150,7 +1169,16 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                   </button>
                 );
               })}
-              {canAddMoreFamilyRooms && (
+              {!activeJoinedRoomMeta && (
+                <button
+                  type="button"
+                  onClick={() => setShowRenameRoomModal(true)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-600 hover:text-teal-700 text-[12px] font-semibold cursor-pointer transition-colors"
+                >
+                  이름 변경
+                </button>
+              )}
+              {canAddMoreFamilyRooms && !activeJoinedRoomMeta && (
                 <button
                   type="button"
                   onClick={() => setShowAddFamilyRoomModal(true)}
@@ -1171,10 +1199,33 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
               const createdId = addFamilyRoomWithCustomLabel(customLabel);
               if (createdId) {
                 setActiveFamilyRoom(createdId);
+                void updateMySharedPhotoRoomTitle({
+                  loungeType: 'family',
+                  familyRoom: createdId,
+                  roomTitle: customLabel,
+                });
                 useSaySeeStore
                   .getState()
                   .showToast(`『${customLabel}』 가족방이 추가되었습니다.`);
               }
+            }}
+          />
+          <RenameSharedRoomModal
+            open={showRenameRoomModal}
+            loungeType="family"
+            currentName={getFamilyRoomDisplayName(activeFamilyRoom || '우리집')}
+            onClose={() => setShowRenameRoomModal(false)}
+            onSaveName={(newName) => {
+              const targetFam = activeFamilyRoom || '우리집';
+              renameFamilyRoom(targetFam, newName);
+              void updateMySharedPhotoRoomTitle({
+                loungeType: 'family',
+                familyRoom: targetFam,
+                roomTitle: newName,
+              });
+              useSaySeeStore
+                .getState()
+                .showToast(`가족 공유방 문패가 『${newName}』으로 저장되었습니다.`);
             }}
           />
 
@@ -1228,16 +1279,32 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
 
   if (activeLoungeType === 'club' || activeLoungeType === 'student') {
     const isAlumniRoom = activeLoungeType === 'student';
+    const currentClubOrAlumniName = isAlumniRoom ? alumniBannerTitle : clubBannerTitle;
+    const modeTheme = getPhotoShareTheme(activeLoungeType);
     return (
       <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="flex flex-col gap-1">
             <h2 className="text-[17px] text-slate-900 font-bold">
               {isAlumniRoom ? '동창회 공유방 관리' : '동호회·모임 공유방 관리'}
             </h2>
-            <p className="text-[12.5px] text-slate-500 mt-0.5">
-              초대 링크를 공유하고 참여 회원을 관리합니다.
-            </p>
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+              <span
+                className={`px-2.5 py-1 rounded-lg text-[12px] inline-flex items-center gap-1.5 ${modeTheme.activeTab}`}
+              >
+                <span className={`w-2 h-2 rounded-full shrink-0 ${modeTheme.sidebarActiveDot}`} />
+                <span>{currentClubOrAlumniName}</span>
+              </span>
+              {!activeJoinedRoomMeta && (
+                <button
+                  type="button"
+                  onClick={() => setShowRenameRoomModal(true)}
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-600 hover:text-slate-900 text-[11.5px] font-semibold cursor-pointer"
+                >
+                  이름 변경
+                </button>
+              )}
+            </div>
           </div>
 
           <button
@@ -1248,6 +1315,19 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
             {inviteCopied ? '초대 링크 복사됨' : '초대 링크 복사'}
           </button>
         </div>
+        <RenameSharedRoomModal
+          open={showRenameRoomModal}
+          loungeType={activeLoungeType}
+          currentName={currentClubOrAlumniName}
+          onClose={() => setShowRenameRoomModal(false)}
+          onSaveName={(newName) => {
+            if (isAlumniRoom) {
+              setAlumniBannerInfo(alumniSchoolName, alumniGradYear, undefined, newName);
+            } else {
+              setClubBannerTitle(newName);
+            }
+          }}
+        />
 
         <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
           <span className="text-[12.5px] text-slate-700 font-semibold mr-1">

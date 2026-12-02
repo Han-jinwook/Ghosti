@@ -33,10 +33,15 @@ import {
   resolveMyRegisteredRealName,
   saveMyRegisteredRealName,
   syncAllMyHostPhotoTunnels,
+  updateMySharedPhotoRoomTitle,
 } from '../../services/sharedPhotoRoomSupabase';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { parseWorkInviteInput } from '../../services/workRoomSyncService';
-import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
+import {
+  ROOM_NAME_TEMPLATES_BY_LOUNGE,
+  getRoomDoorplateAccent,
+  useCustomFamilyRoomSlots,
+} from './customFamilyRoomSlots';
 
 const PERSISTENT_BATCH_THUMB_CACHE = new Map<string, string>();
 const INFLIGHT_BATCH_THUMB_IDS = new Set<string>();
@@ -108,14 +113,83 @@ export const FreePhotoShareOverlays: React.FC = () => {
     [selectedSharedUploadIds]
   );
 
-  const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
+  const clubBannerTitle = useSaySeeStore((s) => s.clubBannerTitle);
+  const setClubBannerTitle = useSaySeeStore((s) => s.setClubBannerTitle);
+  const alumniBannerTitle = useSaySeeStore((s) => s.alumniBannerTitle);
+  const alumniSchoolName = useSaySeeStore((s) => s.alumniSchoolName);
+  const alumniGradYear = useSaySeeStore((s) => s.alumniGradYear);
+  const setAlumniBannerInfo = useSaySeeStore((s) => s.setAlumniBannerInfo);
+
+  const {
+    renameRoom: renameFamilyRoom,
+    getDisplayName: getFamilyRoomDisplayName,
+  } = useCustomFamilyRoomSlots();
+
+  const currentOwnRoomName =
+    activeLoungeType === 'club'
+      ? clubBannerTitle
+      : activeLoungeType === 'student'
+      ? alumniBannerTitle
+      : getFamilyRoomDisplayName(activeFamilyRoom || '우리집');
+
   const activeSharedRoomTitle = activeJoinedRoomMeta
     ? `${activeJoinedRoomMeta.masterNickname} · ${activeJoinedRoomMeta.roomTitle}`
-    : activeLoungeType === 'club'
-    ? '동호회·모임 앨범'
-    : activeLoungeType === 'student'
-    ? '동창회 앨범'
-    : `${getFamilyRoomDisplayName(activeFamilyRoom)} 패밀리 앨범`;
+    : currentOwnRoomName;
+
+  const [modalRoomNameDraft, setModalRoomNameDraft] = useState<string>(currentOwnRoomName);
+  useEffect(() => {
+    if (showSharedPhotoUploadModal) {
+      setModalRoomNameDraft(currentOwnRoomName);
+    }
+  }, [showSharedPhotoUploadModal, currentOwnRoomName, activeLoungeType, activeFamilyRoom]);
+
+  const currentRoomExistingCount = useMemo(() => {
+    return resolveLoungePhotoCorpus({
+      activeLoungeType,
+      activeFamilyRoom,
+      activeSharedRoomId,
+      photos,
+      sharedRoomHostPhotos,
+      sharedRoomAddedPhotos,
+    }).filter((p) => !p.quarantined).length;
+  }, [
+    activeLoungeType,
+    activeFamilyRoom,
+    activeSharedRoomId,
+    photos,
+    sharedRoomHostPhotos,
+    sharedRoomAddedPhotos,
+  ]);
+
+  const applyCustomOwnRoomName = (rawName: string): string => {
+    const clean = (rawName || '').trim().slice(0, 28);
+    if (!clean || activeJoinedRoomMeta) return currentOwnRoomName;
+    if (activeLoungeType === 'club') {
+      if (clean !== clubBannerTitle) {
+        setClubBannerTitle(clean);
+      }
+      return clean;
+    }
+    if (activeLoungeType === 'student') {
+      if (clean !== alumniBannerTitle) {
+        setAlumniBannerInfo(alumniSchoolName, alumniGradYear, undefined, clean);
+      }
+      return clean;
+    }
+    const targetFam = activeFamilyRoom || '우리집';
+    if (clean !== getFamilyRoomDisplayName(targetFam)) {
+      renameFamilyRoom(targetFam, clean);
+      void updateMySharedPhotoRoomTitle({
+        loungeType: 'family',
+        familyRoom: targetFam,
+        roomTitle: clean,
+      });
+      useSaySeeStore
+        .getState()
+        .showToast(`가족 공유방 문패가 『${clean}』으로 저장되었습니다.`);
+    }
+    return clean;
+  };
 
   const uploadableLocalPhotos = useMemo(() => {
     const currentRoomCorpus = resolveLoungePhotoCorpus({
@@ -624,13 +698,25 @@ export const FreePhotoShareOverlays: React.FC = () => {
       useSaySeeStore.setState({ isGuestPreviewMode: false, guestJoinWallReason: null });
       void useSaySeeStore.getState().syncActiveSharedRoomFromSupabase();
     };
+    const onServerRoomTitleSynced = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ loungeType?: string; roomTitle?: string }>).detail;
+      const clean = String(detail?.roomTitle || '').trim();
+      if (!clean) return;
+      if (detail?.loungeType === 'club') {
+        useSaySeeStore.setState({ clubBannerTitle: clean });
+      } else if (detail?.loungeType === 'student') {
+        useSaySeeStore.setState({ alumniBannerTitle: clean });
+      }
+    };
     window.addEventListener('ghostiSupabaseUserSynced', onUserSynced);
+    window.addEventListener('ghostiServerRoomTitleSynced', onServerRoomTitleSynced);
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       if (pendingFlushTimer !== null) window.clearInterval(pendingFlushTimer);
       if (liveRoomPollTimer !== null) window.clearInterval(liveRoomPollTimer);
       window.removeEventListener('ghostiSupabaseUserSynced', onUserSynced);
+      window.removeEventListener('ghostiServerRoomTitleSynced', onServerRoomTitleSynced);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
@@ -1125,15 +1211,29 @@ export const FreePhotoShareOverlays: React.FC = () => {
             <div className="flex items-start justify-between gap-3">
               <div className="flex flex-col gap-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-700 font-label-sm text-[11px] font-semibold">
-                    AI 자동 분류 · 함께 찍은 풍경 포함
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full border font-label-sm text-[11px] font-bold ${
+                      getRoomDoorplateAccent(activeLoungeType).badgeClass
+                    }`}
+                  >
+                    {activeJoinedRoomMeta
+                      ? '초대받은 공유방 사진 추가'
+                      : `${getRoomDoorplateAccent(activeLoungeType).modeLabel} · ${
+                          currentRoomExistingCount === 0 ? '첫 공유방 만들기' : '사진 추가'
+                        }`}
                   </span>
                 </div>
                 <h3 className="font-headline-sm text-[16px] sm:text-[18px] text-slate-900 font-bold break-keep">
-                  『{activeSharedRoomTitle}』으로 모아둘 자동 분류 사진을 확인해 주세요
+                  {!activeJoinedRoomMeta && currentRoomExistingCount === 0
+                    ? '공유방 문패 이름을 정하고 첫 사진을 골라 올려주세요'
+                    : `『${
+                        !activeJoinedRoomMeta
+                          ? modalRoomNameDraft.trim() || activeSharedRoomTitle
+                          : activeSharedRoomTitle
+                      }』에 올릴 사진을 확인해 주세요`}
                 </h3>
                 <p className="text-[12px] text-slate-500 break-keep">
-                  수천 장 사진첩을 직접 뒤질 필요 없이 가족·인물 사진과 같은 날 함께 찍은 풍경·여행 사진만 골라냈습니다. (중복·흔들린 사진·서류 제외, 총{' '}
+                  수천 장 사진첩을 직접 뒤질 필요 없이 인물 사진과 같은 날 함께 찍은 풍경·여행 사진만 골라냈습니다. (중복·흔들린 사진·서류 제외, 총{' '}
                   <strong className="text-slate-800">{uploadableLocalPhotos.length}장</strong>)
                 </p>
               </div>
@@ -1145,6 +1245,85 @@ export const FreePhotoShareOverlays: React.FC = () => {
                 ✕
               </button>
             </div>
+
+            {!activeJoinedRoomMeta && (() => {
+              const safeLounge: 'family' | 'club' | 'student' =
+                activeLoungeType === 'club'
+                  ? 'club'
+                  : activeLoungeType === 'student'
+                  ? 'student'
+                  : 'family';
+              const accent = getRoomDoorplateAccent(safeLounge);
+              const templates = ROOM_NAME_TEMPLATES_BY_LOUNGE[safeLounge];
+              const previewName = modalRoomNameDraft.trim() || currentOwnRoomName;
+              const isNameModified =
+                Boolean(modalRoomNameDraft.trim()) &&
+                modalRoomNameDraft.trim() !== currentOwnRoomName;
+              return (
+                <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[12px] font-bold text-slate-800">
+                        공유방 이름 (문패)
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        추천 이름 외에 아무 이름이나 자유롭게 지을 수 있습니다
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-[11.5px] inline-flex items-center gap-1.5 max-w-full ${accent.doorplateClass}`}
+                    >
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${accent.dotClass}`} />
+                      <span className="truncate max-w-[200px]">{previewName}</span>
+                    </span>
+                  </div>
+
+                  {currentRoomExistingCount === 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {templates.map((tpl) => {
+                        const selected = modalRoomNameDraft.trim() === tpl;
+                        return (
+                          <button
+                            key={tpl}
+                            type="button"
+                            onClick={() => setModalRoomNameDraft(tpl)}
+                            className={`px-2.5 py-1 rounded-lg text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                              selected
+                                ? accent.chipSelectedClass
+                                : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
+                            }`}
+                          >
+                            {tpl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={modalRoomNameDraft}
+                      onChange={(e) => setModalRoomNameDraft(e.target.value)}
+                      maxLength={28}
+                      placeholder="원하는 공유방 이름을 자유롭게 입력하세요"
+                      className={`flex-1 min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900 text-[13px] font-semibold outline-none ${accent.inputFocusClass}`}
+                    />
+                    {isNameModified && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          applyCustomOwnRoomName(modalRoomNameDraft);
+                        }}
+                        className={`px-3 py-2 rounded-lg text-[12px] font-bold shrink-0 cursor-pointer ${accent.submitBtnClass}`}
+                      >
+                        문패 저장
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex flex-col gap-2.5 pb-3 border-b border-slate-200">
               {/* [Step 1 — 여권·인물 + 동반 풍경 자동 추출 추천 필터 탭] */}
@@ -1373,7 +1552,12 @@ export const FreePhotoShareOverlays: React.FC = () => {
                 <button
                   type="button"
                   disabled={selectedSharedUploadIds.length === 0}
-                  onClick={() => addLocalPhotosToSharedRoom(selectedSharedUploadIds)}
+                  onClick={() => {
+                    if (!activeJoinedRoomMeta && modalRoomNameDraft.trim()) {
+                      applyCustomOwnRoomName(modalRoomNameDraft);
+                    }
+                    addLocalPhotosToSharedRoom(selectedSharedUploadIds);
+                  }}
                   className="px-4 sm:px-5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white font-label-md text-[12.5px] sm:text-[13px] font-semibold shadow-xs cursor-pointer"
                 >
                   {selectedSharedUploadIds.length > 0

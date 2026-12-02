@@ -80,6 +80,8 @@ export const LoungeFeedContextBanner: React.FC = () => {
     setMobileTab,
     clubFeedTrack,
     setClubFeedTrack,
+    clubBannerTitle,
+    setClubBannerTitle,
     alumniBannerTitle,
     isGuestPreviewMode,
     setIsGuestPreviewMode,
@@ -121,9 +123,8 @@ export const LoungeFeedContextBanner: React.FC = () => {
   activeRoomSyncKeyRef.current = roomSyncStorageKey;
   const [showClubCover, setShowClubCover] = useState(false);
   const [clubBannerBgTheme, setClubBannerBgTheme] = useState<'forest' | 'sunset'>('forest');
-  const [clubBannerTitle, setClubBannerTitle] = useState('주말 산악 · 골프 · 취미 동호회 모임방');
   const [editingClubTitle, setEditingClubTitle] = useState(false);
-  const [clubTitleDraft, setClubTitleDraft] = useState('주말 산악 · 골프 · 취미 동호회 모임방');
+  const [clubTitleDraft, setClubTitleDraft] = useState(clubBannerTitle);
   const [clubInviteCopied, setClubInviteCopied] = useState(false);
 
   useEffect(() => {

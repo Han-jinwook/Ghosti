@@ -38,6 +38,7 @@ import {
   leaveSupabaseSharedPhotoRoom,
   readInstantLocalVaultSharedPhotos,
   setSupabaseSharedRoomPhotoHidden,
+  updateMySharedPhotoRoomTitle,
   uploadPhotosToSupabaseSharedRoom,
   type JoinedSharedPhotoRoomInfo,
 } from '../../services/sharedPhotoRoomSupabase';
@@ -413,6 +414,8 @@ export interface FreePhotoShareSlice {
   verifyStudentOcr: () => void;
 
   // [⛳ 4050 동창회 락인(Lock-in) 특화 UX: 입력 문구 그대로 간판명 적용 + 투트랙 탭 + 스틱(Chip) 연쇄 태깅 + [❓ 언제/어디인가요?] 방장 일괄 승인]
+  clubBannerTitle: string;
+  setClubBannerTitle: (customTitle: string) => void;
   alumniBannerTitle: string;
   alumniSchoolName: string;
   alumniGradYear: number;
@@ -1279,13 +1282,36 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       return;
     }
 
+    const resolveCustomOwnRoomLabel = (): string => {
+      if (targetLounge === 'club') {
+        return (state.clubBannerTitle || '').trim() || '주말 산악 · 골프 · 취미 동호회 모임방';
+      }
+      if (targetLounge === 'student') {
+        return (state.alumniBannerTitle || '').trim() || '성동고 1989 동창회';
+      }
+      if (typeof window !== 'undefined') {
+        try {
+          const rawSlots = localStorage.getItem('ghosti_custom_family_room_slots_v1');
+          if (rawSlots) {
+            const parsedSlots = JSON.parse(rawSlots) as Array<{ id?: string; label?: string }>;
+            const found = Array.isArray(parsedSlots)
+              ? parsedSlots.find((s) => s?.id === targetFamilyRoom)
+              : undefined;
+            if (found?.label?.trim()) {
+              return found.label.trim();
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      return targetFamilyRoom;
+    };
+
+    const customOwnTitle = resolveCustomOwnRoomLabel();
     const roomLabel = activeJoinedMeta
       ? `${activeJoinedMeta.masterNickname} · ${activeJoinedMeta.roomTitle}`
-      : targetLounge === 'family'
-      ? `${targetFamilyRoom} 패밀리 앨범`
-      : targetLounge === 'club'
-      ? '동호회·모임 앨범'
-      : '동창회 앨범';
+      : customOwnTitle;
 
     set({
       showSharedPhotoUploadModal: false,
@@ -1313,8 +1339,9 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         const ensured = await ensureMyRoomAndInviteToken({
           loungeType: targetLounge,
           familyRoom: targetFamilyRoom,
-          roomTitle: resolveDefaultRoomTitle(targetLounge, targetFamilyRoom),
+          roomTitle: resolveDefaultRoomTitle(targetLounge, targetFamilyRoom, customOwnTitle),
           masterNickname: uploaderNick,
+          updateRoomTitle: true,
         });
         if (!ensured.ok || !ensured.roomId) {
           set({
@@ -2556,7 +2583,46 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
     }),
 
   // ─────────────── [⛳ 4050 동창회 락인(Lock-in) 특화 UX 상태 & 액션] ───────────────
-  alumniBannerTitle: '성동고 1989 동창회',
+  clubBannerTitle:
+    (typeof window !== 'undefined' &&
+      (() => {
+        try {
+          return (localStorage.getItem('ghosti_club_banner_title_v1') || '').trim();
+        } catch {
+          return '';
+        }
+      })()) ||
+    '주말 산악 · 골프 · 취미 동호회 모임방',
+  setClubBannerTitle: (customTitle) => {
+    const clean = (customTitle || '').trim().slice(0, 28);
+    if (!clean) return;
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('ghosti_club_banner_title_v1', clean);
+      } catch {
+        /* ignore */
+      }
+    }
+    set({
+      clubBannerTitle: clean,
+      lastQuarantineToast: `동호회·모임 공유방 문패가 『${clean}』으로 저장되었습니다.`,
+    });
+    void updateMySharedPhotoRoomTitle({
+      loungeType: 'club',
+      familyRoom: '우리집',
+      roomTitle: clean,
+    });
+  },
+  alumniBannerTitle:
+    (typeof window !== 'undefined' &&
+      (() => {
+        try {
+          return (localStorage.getItem('ghosti_alumni_banner_title_v1') || '').trim();
+        } catch {
+          return '';
+        }
+      })()) ||
+    '성동고 1989 동창회',
   alumniSchoolName: '성동고',
   alumniGradYear: 1989,
   alumniGradCohortNumber: 89,
@@ -2643,9 +2709,23 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
           ? gradYear
           : state.alumniGradYear || 1989;
       const cohort = validYear % 100;
-      const trimmedCustomTitle = (customBannerTitle ?? '').trim();
+      const trimmedCustomTitle = (customBannerTitle ?? '').trim().slice(0, 28);
       const nextBannerTitle =
         trimmedCustomTitle || state.alumniBannerTitle || `${cleanSchool} ${validYear}`;
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem('ghosti_alumni_banner_title_v1', nextBannerTitle);
+        } catch {
+          /* ignore */
+        }
+      }
+      if (trimmedCustomTitle) {
+        void updateMySharedPhotoRoomTitle({
+          loungeType: 'student',
+          familyRoom: '우리집',
+          roomTitle: nextBannerTitle,
+        });
+      }
       const inheritedTokens = deriveLoungeProperNounTokens(cleanSchool);
       const inheritedLabel = inheritedTokens.length > 0 ? inheritedTokens.join('/') : cleanSchool;
       const updatedAnalogPhotos = state.analogScannedPhotos.map((item) => ({

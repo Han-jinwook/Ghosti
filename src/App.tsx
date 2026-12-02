@@ -473,6 +473,7 @@ export const App: React.FC = () => {
         params.get('preview') === 'legacy' ||
         params.get('preview') === 'guest' ||
         params.has('invite') ||
+        params.has('inviteToken') ||
         params.has('workRoom') ||
         params.has('pairCode')
       ) {

@@ -1113,6 +1113,12 @@ begin
       coalesce(auth.uid()::text, v_email), v_email
     )
     on conflict (room_id) do nothing;
+  elsif nullif(trim(coalesce(p_room_title, '')), '') is not null
+    and trim(p_room_title) not in ('사진 공유방', '🏠 우리집 가족 사진방', '🏡 본가(친가) 가족 사진방', '🌸 처가(친정) 가족 사진방', '⛰️ 동호회·모임 사진방', '🎓 동창회 사진방') then
+    update public.ghosti_lounge_rooms
+       set room_title = trim(p_room_title)
+     where room_id = v_room_id
+       and lower(master_email) = v_email;
   end if;
 
   insert into public.ghosti_lounge_members (room_id, member_email, role, room_persona_nickname)

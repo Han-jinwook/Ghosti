@@ -20,6 +20,7 @@ import {
   stripConsumedInviteParamsFromLoggedInUrl,
 } from './shareInviteDeepLinkBridge';
 import { extractOriginalPhotoBase64ForRoomTunnel } from './mobilePhotoPicker';
+import { resolveAccountScopedNickname } from './ghostSecretaryEngine';
 import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
 
 /**
@@ -748,6 +749,7 @@ export async function ensureMyRoomAndInviteToken(opts: {
   roomTitle: string;
   masterNickname: string;
   forceRefresh?: boolean;
+  updateRoomTitle?: boolean;
 }): Promise<{
   ok: boolean;
   roomId?: string;
@@ -760,7 +762,7 @@ export async function ensureMyRoomAndInviteToken(opts: {
     return { ok: false, error: 'AUTH_REQUIRED' };
   }
   const fastEmail = resolveCurrentAuthedEmail();
-  if (fastEmail && !opts.forceRefresh) {
+  if (fastEmail && !opts.forceRefresh && !opts.updateRoomTitle) {
     const { dbLoungeType, dbSubType } = mapUiLoungeToDbRoom(opts.loungeType, opts.familyRoom);
     const fastCached = readCachedRoomTokenEntry(`${fastEmail}:${dbLoungeType}:${dbSubType}`);
     const hydratedJoinedList = getCachedJoinedSharedRoomsSync();
@@ -792,7 +794,7 @@ export async function ensureMyRoomAndInviteToken(opts: {
   const cleanMasterNick = (opts.masterNickname || '').trim() || '방장';
   const { dbLoungeType, dbSubType } = mapUiLoungeToDbRoom(opts.loungeType, opts.familyRoom);
   const cacheKey = `${email}:${dbLoungeType}:${dbSubType}`;
-  if (!opts.forceRefresh) {
+  if (!opts.forceRefresh && !opts.updateRoomTitle) {
     const cached = readCachedRoomTokenEntry(cacheKey);
     const cachedJoined = joinedRoomsMemoryCache.get(email);
     if (cached?.roomId && cached?.inviteToken && cachedJoined) {
@@ -806,7 +808,7 @@ export async function ensureMyRoomAndInviteToken(opts: {
     }
   }
 
-  const inflight = inflightEnsureRoomMap.get(cacheKey);
+  const inflight = !opts.updateRoomTitle ? inflightEnsureRoomMap.get(cacheKey) : undefined;
   if (inflight) {
     return inflight;
   }
@@ -822,6 +824,7 @@ export async function ensureMyRoomAndInviteToken(opts: {
           string,
           { roomId: string; inviteToken: string }
         >;
+        roomTitlesByKey?: Record<string, string>;
         joinedRooms?: Array<{
           roomId: string;
           dbLoungeType?: string;
@@ -836,6 +839,7 @@ export async function ensureMyRoomAndInviteToken(opts: {
         dbSubType,
         roomTitle: opts.roomTitle,
         masterNickname: cleanMasterNick,
+        updateRoomTitle: Boolean(opts.updateRoomTitle),
       });
 
       if (bridgeRes.ok && bridgeRes.roomId && bridgeRes.inviteToken) {
@@ -843,19 +847,91 @@ export async function ensureMyRoomAndInviteToken(opts: {
         const nowTs = Date.now();
 
         if (bridgeRes.roomTokensByKey && typeof bridgeRes.roomTokensByKey === 'object') {
+          const defaultServerTitleSet = new Set([
+            '🏠 우리집 가족 사진방',
+            '🏡 본가(친가) 가족 사진방',
+            '🌸 처가(친정) 가족 사진방',
+            '⛰️ 동호회·모임 사진방',
+            '🎓 동창회 사진방',
+            '우리집 가족 사진방',
+            '본가(친가) 가족 사진방',
+            '처가(친정) 가족 사진방',
+            '동호회·모임 사진방',
+            '동창회 사진방',
+            '사진 공유방',
+          ]);
           for (const [k, entry] of Object.entries(bridgeRes.roomTokensByKey)) {
             if (!entry?.roomId || !entry?.inviteToken) continue;
             const sepIdx = k.indexOf(':');
             const kLt = sepIdx >= 0 ? k.slice(0, sepIdx) : 'family';
             const kSt = sepIdx >= 0 ? k.slice(sepIdx + 1) : '우리집';
             const mappedUi = mapDbRoomToUiLounge(kLt, kSt);
+            const srvRoomTitle = String(bridgeRes.roomTitlesByKey?.[k] || '').trim();
             saveVerifiedInviteRoomMeta(entry.inviteToken, {
               loungeType: mappedUi.loungeType,
               familyRoom: mappedUi.familyRoom,
               hostName: resolvedNick,
               roomTitle:
-                k === `${dbLoungeType}:${dbSubType}` ? opts.roomTitle : '',
+                k === `${dbLoungeType}:${dbSubType}` && opts.updateRoomTitle
+                  ? opts.roomTitle
+                  : srvRoomTitle || (k === `${dbLoungeType}:${dbSubType}` ? opts.roomTitle : ''),
             });
+            if (
+              srvRoomTitle &&
+              !defaultServerTitleSet.has(srvRoomTitle) &&
+              typeof window !== 'undefined' &&
+              !opts.updateRoomTitle
+            ) {
+              try {
+                if (mappedUi.loungeType === 'club') {
+                  if (localStorage.getItem('ghosti_club_banner_title_v1') !== srvRoomTitle) {
+                    localStorage.setItem('ghosti_club_banner_title_v1', srvRoomTitle);
+                    window.dispatchEvent(
+                      new CustomEvent('ghostiServerRoomTitleSynced', {
+                        detail: { loungeType: 'club', roomTitle: srvRoomTitle },
+                      })
+                    );
+                  }
+                } else if (mappedUi.loungeType === 'student') {
+                  if (localStorage.getItem('ghosti_alumni_banner_title_v1') !== srvRoomTitle) {
+                    localStorage.setItem('ghosti_alumni_banner_title_v1', srvRoomTitle);
+                    window.dispatchEvent(
+                      new CustomEvent('ghostiServerRoomTitleSynced', {
+                        detail: { loungeType: 'student', roomTitle: srvRoomTitle },
+                      })
+                    );
+                  }
+                } else {
+                  const rawSlots = localStorage.getItem('ghosti_custom_family_room_slots_v1');
+                  const parsedSlots: Array<{ id: FamilyRoomId; label: string }> = rawSlots
+                    ? JSON.parse(rawSlots)
+                    : [{ id: '우리집', label: '우리집' }];
+                  if (Array.isArray(parsedSlots)) {
+                    const idx = parsedSlots.findIndex((s) => s.id === mappedUi.familyRoom);
+                    if (idx >= 0 && parsedSlots[idx].label !== srvRoomTitle) {
+                      parsedSlots[idx] = { ...parsedSlots[idx], label: srvRoomTitle.slice(0, 24) };
+                      localStorage.setItem(
+                        'ghosti_custom_family_room_slots_v1',
+                        JSON.stringify(parsedSlots.slice(0, 3))
+                      );
+                      window.dispatchEvent(new CustomEvent('ghosti_custom_family_rooms_changed'));
+                    } else if (idx < 0 && parsedSlots.length < 3) {
+                      parsedSlots.push({
+                        id: mappedUi.familyRoom,
+                        label: srvRoomTitle.slice(0, 24),
+                      });
+                      localStorage.setItem(
+                        'ghosti_custom_family_room_slots_v1',
+                        JSON.stringify(parsedSlots.slice(0, 3))
+                      );
+                      window.dispatchEvent(new CustomEvent('ghosti_custom_family_rooms_changed'));
+                    }
+                  }
+                }
+              } catch {
+                /* ignore */
+              }
+            }
             saveCachedRoomTokenEntry(`${email}:${k}`, {
               roomId: entry.roomId,
               inviteToken: entry.inviteToken,
@@ -955,6 +1031,26 @@ export async function ensureMyRoomAndInviteToken(opts: {
 
   inflightEnsureRoomMap.set(cacheKey, task);
   return task;
+}
+
+export async function updateMySharedPhotoRoomTitle(opts: {
+  loungeType: LoungeType;
+  familyRoom: FamilyRoomId;
+  roomTitle: string;
+}): Promise<boolean> {
+  const cleanTitle = (opts.roomTitle || '').trim();
+  if (!cleanTitle || !hasAuthenticatedHubAccountSession()) return false;
+  const email = resolveCurrentAuthedEmail();
+  const masterNick = resolveAccountScopedNickname(email, '방장');
+  const res = await ensureMyRoomAndInviteToken({
+    loungeType: opts.loungeType,
+    familyRoom: opts.familyRoom,
+    roomTitle: cleanTitle,
+    masterNickname: masterNick,
+    forceRefresh: true,
+    updateRoomTitle: true,
+  });
+  return Boolean(res.ok);
 }
 
 export async function fetchGuestPreviewRoomByToken(inviteToken: string): Promise<{

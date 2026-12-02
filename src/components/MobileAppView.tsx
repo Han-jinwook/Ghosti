@@ -56,10 +56,17 @@ import {
 } from '../services/mobileDocumentImportService';
 import {
   AddFamilyRoomModal,
+  RenameSharedRoomModal,
   useCustomFamilyRoomSlots,
 } from '../domains/free_photo_share/customFamilyRoomSlots';
-import { getPhotoShareTheme } from '../domains/free_photo_share/photoShareTheme';
-import { getCachedSharedPhotoRoomMembersSync } from '../services/sharedPhotoRoomSupabase';
+import {
+  getPhotoShareTheme,
+  PHOTO_SHARE_THEMES,
+} from '../domains/free_photo_share/photoShareTheme';
+import {
+  getCachedSharedPhotoRoomMembersSync,
+  updateMySharedPhotoRoomTitle,
+} from '../services/sharedPhotoRoomSupabase';
 
 type MainMenuId = 'personal' | 'photo_share' | 'work';
 
@@ -188,9 +195,17 @@ export const MobileAppView: React.FC = () => {
     slots: familyRoomSlots,
     canAddMore: canAddMoreFamilyRooms,
     addFamilyRoomWithCustomLabel,
+    renameRoom: renameFamilyRoom,
     getDisplayName: getFamilyRoomDisplayName,
   } = useCustomFamilyRoomSlots();
+  const clubBannerTitle = useSaySeeStore((s) => s.clubBannerTitle);
+  const setClubBannerTitle = useSaySeeStore((s) => s.setClubBannerTitle);
+  const alumniBannerTitle = useSaySeeStore((s) => s.alumniBannerTitle);
+  const alumniSchoolName = useSaySeeStore((s) => s.alumniSchoolName);
+  const alumniGradYear = useSaySeeStore((s) => s.alumniGradYear);
+  const setAlumniBannerInfo = useSaySeeStore((s) => s.setAlumniBannerInfo);
   const [showAddFamilyRoomModal, setShowAddFamilyRoomModal] = useState(false);
+  const [showRenameRoomModal, setShowRenameRoomModal] = useState(false);
   const [roomMembersTick, setRoomMembersTick] = useState(0);
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -877,17 +892,33 @@ export const MobileAppView: React.FC = () => {
                                 onClick={() => {
                                   selectOwnSharedRoom('family', room.id);
                                 }}
-                                className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
+                                className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1 ${
                                   roomActive
-                                    ? 'bg-teal-600 border-teal-600 text-white font-semibold'
+                                    ? PHOTO_SHARE_THEMES.family.mobileActivePill
                                     : 'bg-white border-slate-200 text-slate-600 font-medium'
                                 }`}
                               >
-                                {room.label}
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    roomActive
+                                      ? PHOTO_SHARE_THEMES.family.sidebarActiveDot
+                                      : 'bg-teal-400/60'
+                                  }`}
+                                />
+                                <span>{room.label}</span>
                               </button>
                             );
                           })}
-                          {canAddMoreFamilyRooms && (
+                          {!activeJoinedRoomMeta && !isGuestPreviewMode && (
+                            <button
+                              type="button"
+                              onClick={() => setShowRenameRoomModal(true)}
+                              className="px-2 py-0.5 rounded-md bg-white hover:bg-teal-50 border border-slate-300 text-slate-600 text-[10.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer"
+                            >
+                              이름 변경
+                            </button>
+                          )}
+                          {canAddMoreFamilyRooms && !isGuestPreviewMode && (
                             <button
                               type="button"
                               onClick={() => setShowAddFamilyRoomModal(true)}
@@ -900,9 +931,35 @@ export const MobileAppView: React.FC = () => {
                           )}
                         </>
                       ) : (
-                        <span className="text-[11px] font-semibold text-slate-600 shrink-0 whitespace-nowrap">
-                          {activeLoungeType === 'club' ? '내 동호회·모임 앨범' : '내 동창회 앨범'}
-                        </span>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => selectOwnSharedRoom(activeLoungeType)}
+                            className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+                              !activeJoinedRoomMeta
+                                ? getPhotoShareTheme(activeLoungeType).mobileActivePill
+                                : 'bg-white border-slate-200 text-slate-600 font-medium'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                getPhotoShareTheme(activeLoungeType).sidebarActiveDot
+                              }`}
+                            />
+                            <span>
+                              {activeLoungeType === 'club' ? clubBannerTitle : alumniBannerTitle}
+                            </span>
+                          </button>
+                          {!activeJoinedRoomMeta && !isGuestPreviewMode && (
+                            <button
+                              type="button"
+                              onClick={() => setShowRenameRoomModal(true)}
+                              className="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-600 text-[10.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer"
+                            >
+                              이름 변경
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   )}
@@ -918,23 +975,29 @@ export const MobileAppView: React.FC = () => {
                       {joinedSharedRooms.map((jr) => {
                         const isJoinedActive = activeJoinedRoomMeta?.roomId === jr.roomId;
                         const shortRoomLabel =
-                          jr.loungeType === 'family'
+                          jr.roomTitle.replace(/^[⛰️🎓🏠🏡🌸\s]+/u, '').trim() ||
+                          (jr.loungeType === 'family'
                             ? jr.familyRoom
-                            : jr.roomTitle.replace(/^[⛰️🎓🏠🏡🌸\s]+/u, '').trim() ||
-                              (jr.loungeType === 'club' ? '동호회·모임' : '동창회');
+                            : jr.loungeType === 'club'
+                            ? '동호회·모임'
+                            : '동창회');
+                        const jrTheme = getPhotoShareTheme(jr.loungeType);
                         return (
                           <button
                             key={jr.roomId}
                             type="button"
                             data-joined-room-id={jr.roomId}
                             onClick={() => selectJoinedSharedRoom(jr)}
-                            className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
+                            className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors cursor-pointer inline-flex items-center gap-1 ${
                               isJoinedActive
-                                ? 'bg-teal-600 border-teal-600 text-white font-semibold'
+                                ? jrTheme.mobileActivePill
                                 : 'bg-white border-slate-200 text-slate-700 font-medium'
                             }`}
                           >
-                            {jr.masterNickname} · {shortRoomLabel}
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${jrTheme.sidebarActiveDot}`} />
+                            <span>
+                              {jr.masterNickname} · {shortRoomLabel}
+                            </span>
                           </button>
                         );
                       })}
@@ -2179,9 +2242,44 @@ export const MobileAppView: React.FC = () => {
           const createdId = addFamilyRoomWithCustomLabel(customLabel);
           if (createdId) {
             selectOwnSharedRoom('family', createdId);
+            void updateMySharedPhotoRoomTitle({
+              loungeType: 'family',
+              familyRoom: createdId,
+              roomTitle: customLabel,
+            });
             useSaySeeStore
               .getState()
               .showToast(`『${customLabel}』 가족방이 추가되었습니다.`);
+          }
+        }}
+      />
+      <RenameSharedRoomModal
+        open={showRenameRoomModal}
+        loungeType={activeLoungeType}
+        currentName={
+          activeLoungeType === 'club'
+            ? clubBannerTitle
+            : activeLoungeType === 'student'
+            ? alumniBannerTitle
+            : getFamilyRoomDisplayName(activeFamilyRoom || '우리집')
+        }
+        onClose={() => setShowRenameRoomModal(false)}
+        onSaveName={(newName) => {
+          if (activeLoungeType === 'club') {
+            setClubBannerTitle(newName);
+          } else if (activeLoungeType === 'student') {
+            setAlumniBannerInfo(alumniSchoolName, alumniGradYear, undefined, newName);
+          } else {
+            const targetFam = activeFamilyRoom || '우리집';
+            renameFamilyRoom(targetFam, newName);
+            void updateMySharedPhotoRoomTitle({
+              loungeType: 'family',
+              familyRoom: targetFam,
+              roomTitle: newName,
+            });
+            useSaySeeStore
+              .getState()
+              .showToast(`가족 공유방 문패가 『${newName}』으로 저장되었습니다.`);
           }
         }}
       />

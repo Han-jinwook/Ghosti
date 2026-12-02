@@ -4516,20 +4516,26 @@ export async function handleAuthedWorkAndDeviceAction({
 
     const existRoomRows = existRoomsRes.ok ? await existRoomsRes.json().catch(() => []) : [];
     const existingRoomByKey = new Map();
+    const existingRoomTitleByKey = new Map();
     if (Array.isArray(existRoomRows)) {
       for (const r of existRoomRows) {
         const k = `${String(r?.lounge_type || '')}:${String(r?.sub_type || '')}`;
         if (r?.room_id && !existingRoomByKey.has(k)) {
           existingRoomByKey.set(k, String(r.room_id));
+          if (r?.room_title) {
+            existingRoomTitleByKey.set(k, String(r.room_title).trim());
+          }
         }
       }
     }
 
     const missingRoomPayloads = [];
     const roomIdByKey = new Map();
+    const roomTitlesByKey = {};
     for (const spec of standardRoomSpecs) {
       const k = `${spec.lt}:${spec.st}`;
       let rId = existingRoomByKey.get(k) || '';
+      const desiredInitialTitle = k === requestedKey && roomTitle ? roomTitle : spec.defaultTitle;
       if (!rId) {
         const md5Hex = crypto
           .createHash('md5')
@@ -4541,10 +4547,13 @@ export async function handleAuthedWorkAndDeviceAction({
           room_id: rId,
           lounge_type: spec.lt,
           sub_type: spec.st,
-          room_title: k === requestedKey && roomTitle ? roomTitle : spec.defaultTitle,
+          room_title: desiredInitialTitle,
           master_user_id: userId,
           master_email: email,
         });
+        roomTitlesByKey[k] = desiredInitialTitle;
+      } else {
+        roomTitlesByKey[k] = existingRoomTitleByKey.get(k) || spec.defaultTitle;
       }
       roomIdByKey.set(k, rId);
     }
@@ -4633,7 +4642,7 @@ export async function handleAuthedWorkAndDeviceAction({
     const missingInvites = [];
     for (const rId of allMyRoomIds) {
       if (!activeTokenByRoomId.has(rId)) {
-        const newTok = crypto.randomBytes(18).toString('hex');
+        const newTok = crypto.randomBytes(8).toString('hex');
         activeTokenByRoomId.set(rId, newTok);
         missingInvites.push({
           token: newTok,
@@ -4668,6 +4677,22 @@ export async function handleAuthedWorkAndDeviceAction({
     }
 
     const myRoomId = roomIdByKey.get(requestedKey) || '';
+    if (Boolean(body.updateRoomTitle) && roomTitle && myRoomId) {
+      await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(
+          myRoomId
+        )}&master_email=eq.${encodeURIComponent(email)}`,
+        {
+          method: 'PATCH',
+          headers: srvHeaders(serviceKey, {
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal',
+          }),
+          body: JSON.stringify({ room_title: roomTitle.slice(0, 48) }),
+        }
+      ).catch(() => {});
+      roomTitlesByKey[requestedKey] = roomTitle.slice(0, 48);
+    }
     const myInviteToken = activeTokenByRoomId.get(myRoomId) || '';
     // [확정 정책 2026-11-24]: 초대 링크는 자동 연장 없이 발급 시점부터 딱 14일 유효하며, 만료 후 재복사 시 새 링크가 발급됩니다.
 
@@ -4790,6 +4815,7 @@ export async function handleAuthedWorkAndDeviceAction({
         masterNickname: effectiveMasterNick,
         accessibleRoomIds: [myRoomId],
         roomTokensByKey,
+        roomTitlesByKey,
         joinedRooms,
       },
     };
