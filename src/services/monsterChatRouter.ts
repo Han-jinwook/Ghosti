@@ -6193,7 +6193,7 @@ export async function processUnifiedMonsterChatQuery(params: {
     Boolean(earlyTemporalFilter) &&
     (earlySearchIntent.isSimpleSearchIntent ||
       analyzedEarlySearch.fileExtScope.length > 0 ||
-      /(?:파일|문서|서류|내역|자료|사진|이미지|영상|동영상|엑셀|피디에프|pdf|xlsx|xls|docx|hwp|txt|csv|계약|견적|영수증|명세|송장|다운로드|바탕\s*화면|저장|받은|작성|생성|만든|올린|찍은|찾아|보여|검색|꺼|거|것)/i.test(
+      /(?:파일|문서|서류|내역|자료|사진|이미지|영상|동영상|엑셀|피디에프|pdf|xlsx|xls|docx|hwp|txt|csv|계약|견적|영수증|명세|송장|다운로드|바탕\s*화면|저장|받은|작성|생성|만든|올린|찍은|찾아|보여|검색|(?:오늘|어제|그저께|최근)\s*꺼)/i.test(
         clean
       ) ||
       /^(?:\d{6}|\d{8})$/.test(clean));
@@ -7286,8 +7286,15 @@ export async function processUnifiedMonsterChatQuery(params: {
     });
   }
 
+  const isPcSpecAdviceBatonEarly =
+    clean.length > 400 ||
+    /(?:배그|배틀그라운드|롤|발로란트|사이버펑크|게임|포토샵|프리미어|블렌더|영상\s*편집|4k|로컬\s*ai|올라마|ollama|스테이블\s*디퓨전).*?(?:돌아가|가능|될까|충분|추천|원활|어때)|(?:업그레이드|증설|바꾸|교체|견적).*?(?:뭐부터|뭘|좋을까|추천|그래픽|글카|램|ram|cpu|ssd)|(?:그래픽|글카|램|ram|cpu|ssd).*?(?:업그레이드|증설|바꾸|교체|뭐부터)/i.test(
+      clean
+    );
+
   if (
     !isMobileRuntimeForChat() &&
+    !isPcSpecAdviceBatonEarly &&
     (llmDecision?.intent === 'PC_SPEC_CONSULTATION' ||
       llmDecision?.zCoreCommand?.endpoint === '/__zcore/pc-spec' ||
       /느려|느린|느리|속도|버벅|답답|애드웨어/i.test(clean) ||
@@ -7453,8 +7460,18 @@ export async function processUnifiedMonsterChatQuery(params: {
     });
   }
 
+  // [멀린님 확정 1안]: 400자 초과 장문 질문 또는 PC 사양 의존 고난도 상담(배그/롤 구동 여부, 그래픽카드·램 업그레이드 추천 등)은
+  // 단순 PC 속도/사양 진단 카드로 가로채지 않고 내 PC 실측 사양을 자동 첨부한 외부 AI 바통터치로 직행
+  const isPcSpecAdviceBatonQuery =
+    /(?:배그|배틀그라운드|롤|발로란트|사이버펑크|게임|포토샵|프리미어|블렌더|영상\s*편집|4k|로컬\s*ai|올라마|ollama|스테이블\s*디퓨전).*?(?:돌아가|가능|될까|충분|추천|원활|어때)|(?:업그레이드|증설|바꾸|교체|견적).*?(?:뭐부터|뭘|좋을까|추천|그래픽|글카|램|ram|cpu|ssd)|(?:그래픽|글카|램|ram|cpu|ssd).*?(?:업그레이드|증설|바꾸|교체|뭐부터)/i.test(
+      clean
+    );
+  const isLongExternalBatonQuery = clean.length > 400;
+
   // 6) 3대 선 넘기 정직 컷오프 & 애착 AI 바통 터치 (문서 본문 또는 내 PC/폰 실시간 진단 스펙 자동 첨부)
   if (
+    isLongExternalBatonQuery ||
+    isPcSpecAdviceBatonQuery ||
     llmDecision?.intent === 'BATON_TOUCH_CUTOFF' ||
     (!hasLlm && /독소\s*조항|소송|세금\s*계산(?!서)|법률|변호사|번역해|요약해|메인보드\s*타|전원\s*안\s*켜|액정\s*깨/i.test(clean))
   ) {
