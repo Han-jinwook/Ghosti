@@ -120,10 +120,10 @@ export interface SilentIndexingBrakeSnapshot {
 }
 
 const RECENT_90_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
-const IDLE_THRESHOLD_MS = 60 * 1000; // 1분(60초) 이상 마우스/키보드 입력 없을 시 Idle 전환
-const ACTIVE_YIELD_MS = 250; // Active 상태: 2~3개 처리 후 200~300ms 강제 대기 (CPU 15% 이하)
-const IDLE_YIELD_MS = 65; // Idle 상태: 완만한 가속
-const TURBO_YIELD_MS = 16; // 터보 모드: 고속 처리하되 UI 프레임(60fps) 양보 및 50% 코어 캡 준수
+const IDLE_THRESHOLD_MS = 8 * 1000; // 8초 이상 마우스/키보드 입력 없을 시 자동 유휴 고속 전환
+const ACTIVE_YIELD_MS = 120; // Active 상태(작업 중): 부드럽게 양보
+const IDLE_YIELD_MS = 16; // Idle 상태(유휴): 자동 고속 처리 (UI 프레임 양보 + 50% 코어 캡 준수)
+const TURBO_YIELD_MS = 16;
 const GC_BATCH_INTERVAL = 20; // 20개 파일 단위로 메모리 캐시 해제 및 명시적 GC
 
 type Listener = (snapshot: SilentIndexingBrakeSnapshot) => void;
@@ -466,8 +466,15 @@ class SilentIndexingBrakeManager {
     currentTopFolder?: string;
   }): void {
     const total = Math.max(1, opts.totalCount);
-    const processed = opts.active
+    const rawProcessed = opts.active
       ? Math.max(0, Math.min(total, opts.processedCount))
+      : total;
+    // 진행 중(active=true) 완료 건수가 일시 재스캔·드라이브 합산으로 뒤로 내려가지 않도록 단조 증가 보장
+    const processed = opts.active
+      ? Math.min(
+          total - 1,
+          Math.max(rawProcessed, this.state.isIndexingActive ? this.state.archiveProcessedCount : 0)
+        )
       : total;
     const pct = opts.active
       ? Math.min(99, Math.max(1, Math.round((processed / total) * 100)))

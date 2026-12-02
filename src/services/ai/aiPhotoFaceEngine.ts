@@ -3692,7 +3692,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
         const t0 = performance.now();
         try {
           const res = await fetch(fetchTargetUrl, {
-            signal: AbortSignal.timeout(6000),
+            signal: AbortSignal.timeout(2500),
           });
           if (res.ok) {
             const blob = await res.blob();
@@ -3704,7 +3704,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
               }
               vec = await raceWithTimeoutOrNull(
                 embedRawImageWithSharedVision(decoded.rawImg),
-                12000
+                6000
               );
               const inferElapsed = performance.now() - t0;
               if (vec) {
@@ -3718,10 +3718,10 @@ export async function startSilentRealMediaVisionIndexing(params: {
                   setTimeout(r, Math.max(220, Math.min(900, Math.round(inferElapsed * 0.75))))
                 );
               } else if (item.cloudOnly) {
-                // 2순위 클라우드 썸네일은 저속 양보(120ms)로 PC 부하 급증 방지
-                await new Promise((r) => setTimeout(r, 120));
-              } else if (silentIndexingBrake.getSnapshot().speedMode !== 'turbo') {
-                await new Promise((r) => setTimeout(r, 55));
+                // 2순위 클라우드 썸네일은 가벼운 양보(45ms)로 PC 부하 급증 방지
+                await new Promise((r) => setTimeout(r, 45));
+              } else if (silentIndexingBrake.getSnapshot().activityState === 'active') {
+                await new Promise((r) => setTimeout(r, 25));
               }
             } else {
               attemptedSessionPhotoKeys.add(pKey);

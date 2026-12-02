@@ -195,15 +195,10 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
         className={`w-full rounded-lg border border-teal-200/80 bg-teal-50/70 text-slate-700 px-3 py-1.5 flex flex-col gap-1.5 ${className}`}
       >
         {isIndexingInProgress && (() => {
-          const previewMode = hoveredSpeedMode ?? (isTurbo ? 'turbo' : 'silent');
-          const speedDescText =
-            previewMode === 'turbo'
-              ? '여유 자원을 활용해 빠르게 분석합니다 (발열·과부하 방지 CPU 최대 50% 제한)'
-              : '다른 작업 방해·팬 소음 없이 천천히 분석합니다 (CPU 15% 이하 유지)';
           return (
             <div className="flex flex-col gap-1 w-full">
-              <div className="flex items-end justify-between gap-3 w-full min-h-[38px] flex-nowrap">
-                <div className="flex items-center gap-1.5 text-[12px] min-w-0 flex-1 overflow-hidden whitespace-nowrap pb-0.5">
+              <div className="flex items-center justify-between gap-3 w-full min-h-[24px] flex-nowrap">
+                <div className="flex items-center gap-1.5 text-[12px] min-w-0 flex-1 overflow-hidden whitespace-nowrap">
                   <span className="font-semibold text-teal-800 shrink-0 tabular-nums">
                     {includeLocalDocs
                       ? '⏳ 사진·동영상·문서 분석 중'
@@ -218,48 +213,9 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                   )}
                 </div>
 
-                <div className="flex flex-col items-end gap-0.5 shrink-0">
-                  <span className="text-[11px] font-medium text-teal-800/85 text-right whitespace-nowrap leading-tight hidden sm:inline">
-                    {speedDescText}
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="정리 속도 선택"
-                    onMouseLeave={() => setHoveredSpeedMode(null)}
-                    className="inline-flex items-center rounded-md bg-white/90 border border-teal-200 p-0.5 shrink-0"
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={!isTurbo}
-                      onMouseEnter={() => setHoveredSpeedMode('silent')}
-                      onFocus={() => setHoveredSpeedMode('silent')}
-                      onBlur={() => setHoveredSpeedMode(null)}
-                      onClick={() => silentIndexingBrake.setSpeedMode('silent')}
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
-                        !isTurbo
-                          ? 'bg-teal-700 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      조용한 정리
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={isTurbo}
-                      onMouseEnter={() => setHoveredSpeedMode('turbo')}
-                      onFocus={() => setHoveredSpeedMode('turbo')}
-                      onBlur={() => setHoveredSpeedMode(null)}
-                      onClick={() => silentIndexingBrake.setSpeedMode('turbo')}
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
-                        isTurbo
-                          ? 'bg-teal-700 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      빠른 정리
-                    </button>
-                  </div>
-                </div>
+                <span className="text-[11px] font-medium text-teal-800/80 text-right whitespace-nowrap shrink-0 hidden sm:inline">
+                  PC 사용량에 맞춰 자동으로 속도 조절 중
+                </span>
               </div>
 
             <div className="w-full h-1 rounded-full bg-teal-200/70 overflow-hidden">
@@ -405,49 +361,12 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
             </span>
           ) : (
             <span className="text-slate-600">
-              <span className="font-medium text-slate-700">
-                {isTurbo ? '빠른 정리 중' : '조용한 정리 중'}
-              </span>
+              <span className="font-medium text-slate-700">자동 속도 조절 중</span>
               <span className="text-slate-400 ml-1">
-                {isTurbo
-                  ? '(여유 자원을 더 써서 빠르게 정리 · 과열 방지)'
-                  : '(다른 작업 방해·소음 없이 천천히 정리)'}
+                (PC 사용량에 맞춰 유휴 시 빠르게 · 작업 시 조용히 정리)
               </span>
             </span>
           )}
-        </div>
-
-        <div
-          role="group"
-          aria-label="정리 속도 선택"
-          className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 p-0.5 shrink-0"
-        >
-          <button
-            type="button"
-            aria-pressed={!isTurbo}
-            title="조용한 정리: 다른 작업 중 버벅임·팬 소음 없이 천천히 정리합니다 (기본 · CPU 15% 이하)"
-            onClick={() => silentIndexingBrake.setSpeedMode('silent')}
-            className={`px-2 py-0.5 rounded text-[11.5px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
-              !isTurbo
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            조용한 정리
-          </button>
-          <button
-            type="button"
-            aria-pressed={isTurbo}
-            title="빠른 정리: 컴퓨터 여유 자원을 더 사용해 빠르게 정리합니다 (과열·버벅임 보호 최대 50% 유지)"
-            onClick={() => silentIndexingBrake.setSpeedMode('turbo')}
-            className={`px-2 py-0.5 rounded text-[11.5px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
-              isTurbo
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            빠른 정리
-          </button>
         </div>
       </div>
 
