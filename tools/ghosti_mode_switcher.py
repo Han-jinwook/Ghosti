@@ -43,7 +43,7 @@ import urllib.request
 import webbrowser
 import zipfile
 
-SWITCHER_VERSION = "2.0.3"
+SWITCHER_VERSION = "2.0.4"
 WINDOW_TITLE = f"귀신같이 4대 모드 전환기 v{SWITCHER_VERSION}"
 
 GHOSTI_ORIGIN = "https://ghosti.sundreamer.app"
@@ -2148,6 +2148,17 @@ def collect_live_diagnostics() -> Dict[str, Any]:
     if not z_alive and not installed_exe and personal_cnt == 0 and not s_mounted:
         current_mode = 1
         mode_label = "1. 백지 모드 (첫 방문자)"
+    elif saved_marker == 3 and z_alive:
+        # [프로 모드(3번) 보호]: 로그인 유지 중 웹이 S: 자동 마운트를 시도하더라도
+        # 유저가 명시적으로 선택한 3. 프로 모드가 4. 팀 모드로 되돌아가지 않도록 S: 분리 및 3번 유지!
+        if s_mounted and os.name == "nt":
+            try:
+                subprocess.run(["subst", "S:", "/d"], capture_output=True, timeout=3, creationflags=CREATE_NO_WINDOW)
+                s_mounted, s_target = query_s_drive_subst()
+            except Exception:
+                pass
+        current_mode = 3
+        mode_label = "3. 프로 모드 (Pro · 내 기기 통합)"
     elif s_mounted or (saved_marker == 4 and z_alive):
         current_mode = 4
         mode_label = "4. 팀 모드 (Team · S:\\ 활성)"
