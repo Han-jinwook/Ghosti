@@ -346,6 +346,10 @@ export function mapUiLoungeToDbRoom(
         ? '동호회_2'
         : familyRoom === '처가(친정)'
         ? '동호회_3'
+        : familyRoom === '가족방4'
+        ? '동호회_4'
+        : familyRoom === '가족방5'
+        ? '동호회_5'
         : '동호회';
     return { dbLoungeType: 'club', dbSubType: sub };
   }
@@ -355,6 +359,10 @@ export function mapUiLoungeToDbRoom(
         ? '동창회_2'
         : familyRoom === '처가(친정)'
         ? '동창회_3'
+        : familyRoom === '가족방4'
+        ? '동창회_4'
+        : familyRoom === '가족방5'
+        ? '동창회_5'
         : '동창회';
     return { dbLoungeType: 'club', dbSubType: sub };
   }
@@ -369,7 +377,15 @@ export function mapDbRoomToUiLounge(
   const st = String(dbSubType || '').trim();
   const stLower = st.toLowerCase();
   const slotFromSuffix: FamilyRoomId =
-    st.endsWith('_2') ? '본가(친가)' : st.endsWith('_3') ? '처가(친정)' : '우리집';
+    st.endsWith('_2')
+      ? '본가(친가)'
+      : st.endsWith('_3')
+      ? '처가(친정)'
+      : st.endsWith('_4')
+      ? '가족방4'
+      : st.endsWith('_5')
+      ? '가족방5'
+      : '우리집';
   if (lt === 'club' || lt === 'student') {
     if (
       lt === 'student' ||
@@ -382,7 +398,11 @@ export function mapDbRoomToUiLounge(
     return { loungeType: 'club', familyRoom: slotFromSuffix };
   }
   const fam: FamilyRoomId =
-    st.includes('본가') || st.includes('친가') || stLower.includes('parent')
+    st === '가족방4'
+      ? '가족방4'
+      : st === '가족방5'
+      ? '가족방5'
+      : st.includes('본가') || st.includes('친가') || stLower.includes('parent')
       ? '본가(친가)'
       : st.includes('처가') || st.includes('친정') || stLower.includes('inlaw')
       ? '처가(친정)'

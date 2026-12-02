@@ -1122,7 +1122,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
           <div>
             <h2 className="text-[17px] text-slate-900 font-bold">가족 공유방 관리</h2>
             <p className="text-[12.5px] text-slate-500 mt-0.5">
-              우리집을 기본으로 필요한 가족방을 최대 3개까지 직접 이름을 붙여 분리 관리하고 초대 링크를 공유합니다.
+              우리집을 기본으로 필요한 가족방을 최대 5개까지 직접 이름을 붙여 분리 관리하고 초대 링크를 공유합니다.
             </p>
           </div>
 
@@ -1173,7 +1173,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowAddFamilyRoomModal(true)}
-                  title="가족방 추가 (최대 3개)"
+                  title="가족방 추가 (최대 5개)"
                   aria-label="가족방 추가"
                   className="w-8 h-8 rounded-lg bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-700 hover:text-teal-700 text-[16px] font-bold flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 >

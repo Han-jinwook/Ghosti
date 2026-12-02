@@ -136,6 +136,8 @@ export interface RoomPersonaMap {
   '우리집'?: string;
   '본가(친가)'?: string;
   '처가(친정)'?: string;
+  '가족방4'?: string;
+  '가족방5'?: string;
   club?: string;
   student?: string;
   work?: string;
@@ -285,8 +287,8 @@ export type PrivateSyncStrategy = 'mirror' | 'shadow';
 /** [5대 라운지 스펙] 라운지 카테고리: 내 기기 | 사진 공유(패밀리·동호회·동창회) | 업무 공유(S: 드라이브) */
 export type LoungeType = 'personal' | 'family' | 'club' | 'student' | 'work';
 
-/** [패밀리 라운지 양가 통합권] 3개 방 분리 ID */
-export type FamilyRoomId = '우리집' | '본가(친가)' | '처가(친정)';
+/** [사진 공유방 내 방 슬롯 ID — 가족·모임·동창 각 최대 5개] */
+export type FamilyRoomId = '우리집' | '본가(친가)' | '처가(친정)' | '가족방4' | '가족방5';
 
 /** [모임 · 동호회 · 동창회 규모] 9인 이하 소모임(300개 무료/초과 시 월 2,900원) | 10인 이상 동호회·동창회(월 4,900원 단일가) */
 export type ClubSizeTier = 'mini_9' | 'small' | 'medium' | 'large';

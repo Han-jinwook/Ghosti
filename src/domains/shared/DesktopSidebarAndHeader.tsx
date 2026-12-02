@@ -994,7 +994,7 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                         <button
                           type="button"
                           onClick={() => setShowAddFamilyRoomModal(true)}
-                          title={`${activeTheme.addLabel} (최대 3개)`}
+                          title={`${activeTheme.addLabel} (최대 5개)`}
                           aria-label={activeTheme.addLabel}
                           className={`px-3 py-1.5 rounded-xl text-[12px] font-extrabold transition-all shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] ${activeTheme.createBtn}`}
                         >

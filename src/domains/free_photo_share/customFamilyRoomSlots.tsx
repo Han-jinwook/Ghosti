@@ -80,7 +80,8 @@ export function getRoomDoorplateAccent(loungeType: LoungeType): {
   };
 }
 
-const ALL_FAMILY_SLOT_IDS: FamilyRoomId[] = ['우리집', '본가(친가)', '처가(친정)'];
+export const MAX_OWN_SHARED_ROOM_SLOTS = 5;
+const ALL_FAMILY_SLOT_IDS: FamilyRoomId[] = ['우리집', '본가(친가)', '처가(친정)', '가족방4', '가족방5'];
 
 const CUSTOM_ROOM_SLOTS_KEY_BY_LOUNGE: Record<'family' | 'club' | 'student', string> = {
   family: CUSTOM_FAMILY_ROOM_SLOTS_KEY,
@@ -133,7 +134,7 @@ export function loadCustomSharedRoomSlots(loungeType: LoungeType = 'family'): Cu
     if (!seenIds.has('우리집')) {
       cleaned.unshift({ id: '우리집', label: primaryLabel });
     }
-    return cleaned.slice(0, 3);
+    return cleaned.slice(0, MAX_OWN_SHARED_ROOM_SLOTS);
   } catch {
     return defaultSlots;
   }
@@ -148,7 +149,7 @@ export function saveCustomSharedRoomSlots(
   try {
     localStorage.setItem(
       CUSTOM_ROOM_SLOTS_KEY_BY_LOUNGE[loungeKey],
-      JSON.stringify(slots.slice(0, 3))
+      JSON.stringify(slots.slice(0, MAX_OWN_SHARED_ROOM_SLOTS))
     );
     window.dispatchEvent(new CustomEvent(CUSTOM_FAMILY_ROOM_EVENT));
   } catch {
@@ -172,7 +173,7 @@ export function ensureFamilyRoomSlotVisible(
   if (current.some((s) => s.id === roomId)) {
     return current;
   }
-  if (current.length >= 3) {
+  if (current.length >= MAX_OWN_SHARED_ROOM_SLOTS) {
     return current;
   }
   const next: CustomFamilyRoomSlot[] = [
@@ -208,7 +209,7 @@ export function renameSharedRoomSlot(
     }
     return s;
   });
-  if (!updated && ALL_FAMILY_SLOT_IDS.includes(roomId) && nextSlots.length < 3) {
+  if (!updated && ALL_FAMILY_SLOT_IDS.includes(roomId) && nextSlots.length < MAX_OWN_SHARED_ROOM_SLOTS) {
     nextSlots.push({ id: roomId, label: cleanLabel });
     updated = true;
   }
@@ -255,7 +256,7 @@ export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
       activeLoungeType === loungeKey &&
       activeFamilyRoom &&
       !current.some((s) => s.id === activeFamilyRoom) &&
-      current.length < 3
+      current.length < MAX_OWN_SHARED_ROOM_SLOTS
     ) {
       const fallbackLbl =
         loungeKey === 'family'
@@ -266,8 +267,8 @@ export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
       current = [...current, { id: activeFamilyRoom, label: fallbackLbl }];
       updated = true;
     }
-    for (const slotId of ['본가(친가)', '처가(친정)'] as FamilyRoomId[]) {
-      if (current.some((s) => s.id === slotId) || current.length >= 3) continue;
+    for (const slotId of ['본가(친가)', '처가(친정)', '가족방4', '가족방5'] as FamilyRoomId[]) {
+      if (current.some((s) => s.id === slotId) || current.length >= MAX_OWN_SHARED_ROOM_SLOTS) continue;
       const hasPhotosInSlot =
         sharedRoomAddedPhotos.some(
           (p) =>
@@ -302,7 +303,7 @@ export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
     const cleanLabel = rawLabel.trim().slice(0, 24);
     if (!cleanLabel) return null;
     const current = loadCustomSharedRoomSlots(loungeKey);
-    if (current.length >= 3) return null;
+    if (current.length >= MAX_OWN_SHARED_ROOM_SLOTS) return null;
 
     const usedIds = new Set(current.map((s) => s.id));
     let nextId: FamilyRoomId | undefined;
@@ -341,7 +342,7 @@ export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
 
   return {
     slots,
-    canAddMore: slots.length < 3,
+    canAddMore: slots.length < MAX_OWN_SHARED_ROOM_SLOTS,
     addFamilyRoomWithCustomLabel: addRoomWithCustomLabel,
     addRoomWithCustomLabel,
     renameRoom,
@@ -418,13 +419,13 @@ export const AddFamilyRoomModal: React.FC<{
             <span
               className={`inline-flex self-start px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${accent.badgeClass}`}
             >
-              {accent.modeLabel} 추가 ({existingSlots.length}/3)
+              {accent.modeLabel} 추가 ({existingSlots.length}/{MAX_OWN_SHARED_ROOM_SLOTS})
             </span>
             <h3 className="text-[17px] font-extrabold text-slate-900">
               새로 만들 {shortNoun} 이름을 정해 주세요
             </h3>
             <p className="text-[12.5px] text-slate-500 break-keep">
-              추천 이름을 누르거나 원하는 이름을 직접 입력하면 상단 탭에 새 {shortNoun}이 바로 추가됩니다. (최대 3개)
+              추천 이름을 누르거나 원하는 이름을 직접 입력하면 상단 탭에 새 {shortNoun}이 바로 추가됩니다. (최대 {MAX_OWN_SHARED_ROOM_SLOTS}개)
             </p>
           </div>
           <button

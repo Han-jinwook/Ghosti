@@ -893,7 +893,7 @@ export const MobileAppView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => setShowAddFamilyRoomModal(true)}
-                                title={`${activeTheme.addLabel} (최대 3개)`}
+                                title={`${activeTheme.addLabel} (최대 5개)`}
                                 aria-label={activeTheme.addLabel}
                                 className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1 active:scale-[0.98] transition-all ${activeTheme.createBtn}`}
                               >
@@ -1069,7 +1069,7 @@ export const MobileAppView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setShowAddFamilyRoomModal(true)}
-                            title={`${activeTheme.addLabel} (최대 3개)`}
+                            title={`${activeTheme.addLabel} (최대 5개)`}
                             aria-label={activeTheme.addLabel}
                             className={`px-2 py-0.5 rounded-lg text-[10.5px] font-extrabold shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${activeTheme.createBtn}`}
                           >
