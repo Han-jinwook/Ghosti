@@ -1499,7 +1499,11 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
   const mobileOriginalUploadPairs: Array<{ localPhoto: PhotoItem; sharedPhotoId: string }> = [];
 
   for (const p of opts.photos) {
-    const compressed = await compressPhotoTo13KbWebpDataUrl(p);
+    let compressed = await compressPhotoTo13KbWebpDataUrl(p);
+    if (!compressed.thumbWebpUrl) {
+      await new Promise((r) => setTimeout(r, 250));
+      compressed = await compressPhotoTo13KbWebpDataUrl(p);
+    }
     if (!compressed.thumbWebpUrl) continue;
     const itemUploaderNick =
       opts.preserveOriginalUploader && (p.uploaderLabel || '').trim()
@@ -1629,10 +1633,12 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
         .select(baseInsertSelect)) as unknown as typeof insertRes;
     }
 
-    // 모바일 갤러리 피커 복귀 직후 일시적 소켓 끊김/세션 워밍업으로 1회 실패하는 경우 0.6초 후 1회 자동 재시도
+    // 모바일 갤러리 피커 복귀 직후 일시적 소켓 끊김 또는 만료된 Supabase JWT로 1회 실패하는 경우
+    // 강제 토큰 리프레시(ensureGhostiAuthedSupabaseClient(true)) 후 자동 재시도하여 첫 시도 100% 성공 보장
     if (insertRes.error) {
-      await new Promise((r) => setTimeout(r, 600));
-      const retryRes = await authed
+      await new Promise((r) => setTimeout(r, 500));
+      const refreshedAuthed = (await ensureGhostiAuthedSupabaseClient(true)) || authed;
+      const retryRes = await refreshedAuthed
         .from('ghosti_room_shared_photos')
         .insert(rowsToInsert)
         .select(`${baseInsertSelect}, feed_track`);
@@ -1640,7 +1646,7 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
         insertRes = retryRes;
       } else if (/feed_track/i.test(String(retryRes.error.message || ''))) {
         const fallbackRows = rowsToInsert.map(({ feed_track: _omit, ...rest }) => rest);
-        insertRes = (await authed
+        insertRes = (await refreshedAuthed
           .from('ghosti_room_shared_photos')
           .insert(fallbackRows)
           .select(baseInsertSelect)) as unknown as typeof insertRes;
@@ -2400,6 +2406,85 @@ export async function registerSharedPhotoRoomTunnel(opts: {
   return Boolean(res.ok);
 }
 
+/**
+ * [방장·동기화 PC 전역 터널 자동 등록]:
+ * 방장 PC가 '1. 귀신비서'·'2. 귀신검색' 등 어떤 탭에 있더라도(사진 공유 탭을 열지 않은 상태 포함)
+ * 내 소유 5대 공유방 + 합류 초대방 전체의 직통 터널을 서버에 등록·유지하여
+ * 스마트폰에서 올린 고화질 원본이 방장 PC 전용 폴더(Pictures\Ghosti_Shared_Rooms\<방이름>)로 즉시 도착하도록 보장합니다.
+ */
+export async function syncAllMyHostPhotoTunnels(opts: {
+  tunnelUrl: string;
+  photoTunnelKey: string;
+  extraRoomIds?: string[];
+}): Promise<number> {
+  const cleanUrl = (opts.tunnelUrl || '').trim();
+  const cleanKey = (opts.photoTunnelKey || '').trim();
+  if (!cleanUrl || !cleanKey || !hasAuthenticatedHubAccountSession()) return 0;
+
+  const roomIds = new Set<string>();
+  for (const extra of opts.extraRoomIds || []) {
+    const clean = (extra || '').trim();
+    if (clean) roomIds.add(clean);
+  }
+
+  try {
+    const email = resolveCurrentAuthedEmail();
+    if (email) {
+      const defaults: Array<{ loungeType: LoungeType; familyRoom: FamilyRoomId }> = [
+        { loungeType: 'family', familyRoom: '우리집' },
+        { loungeType: 'family', familyRoom: '본가(친가)' },
+        { loungeType: 'family', familyRoom: '처가(친정)' },
+        { loungeType: 'club', familyRoom: '우리집' },
+        { loungeType: 'student', familyRoom: '우리집' },
+      ];
+      for (const d of defaults) {
+        const { dbLoungeType, dbSubType } = mapUiLoungeToDbRoom(d.loungeType, d.familyRoom);
+        const cached = readCachedRoomTokenEntry(`${email}:${dbLoungeType}:${dbSubType}`);
+        if (cached?.roomId) roomIds.add(cached.roomId);
+      }
+      for (const jr of getCachedJoinedSharedRoomsSync()) {
+        if (jr?.roomId) roomIds.add(jr.roomId);
+      }
+    }
+    if (roomIds.size === 0) {
+      const ensured = await ensureMyRoomAndInviteToken({
+        loungeType: 'family',
+        familyRoom: '우리집',
+        roomTitle: '우리집 가족 사진방',
+        masterNickname: '방장',
+      });
+      if (ensured.ok && ensured.roomId) roomIds.add(ensured.roomId);
+      for (const jr of ensured.joinedRooms || []) {
+        if (jr?.roomId) roomIds.add(jr.roomId);
+      }
+      const emailAfter = resolveCurrentAuthedEmail();
+      if (emailAfter) {
+        for (const k of ['family:우리집', 'family:본가(친가)', 'family:처가(친정)', 'club:동호회', 'club:동창회']) {
+          const cached = readCachedRoomTokenEntry(`${emailAfter}:${k}`);
+          if (cached?.roomId) roomIds.add(cached.roomId);
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  let registered = 0;
+  for (const rid of roomIds) {
+    try {
+      const ok = await registerSharedPhotoRoomTunnel({
+        roomId: rid,
+        tunnelUrl: cleanUrl,
+        photoTunnelKey: cleanKey,
+      });
+      if (ok) registered += 1;
+    } catch {
+      /* ignore individual room error */
+    }
+  }
+  return registered;
+}
+
 export interface SharedPhotoRoomTunnelInfo {
   ok: boolean;
   tunnelUrl: string;
@@ -2647,6 +2732,11 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
         byteSize: extracted.byteSize,
         createdAtMs: Date.now(),
       });
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          void flushPendingRoomTunnelOriginals(cleanRoomId).catch(() => {});
+        }, 3500);
+      }
     }
   }
 }

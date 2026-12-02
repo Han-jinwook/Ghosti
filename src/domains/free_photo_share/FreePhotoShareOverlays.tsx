@@ -28,6 +28,7 @@ import {
   registerLocalPhotoPreviewDataUrl,
   resolveMyRegisteredRealName,
   saveMyRegisteredRealName,
+  syncAllMyHostPhotoTunnels,
 } from '../../services/sharedPhotoRoomSupabase';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { parseWorkInviteInput } from '../../services/workRoomSyncService';
@@ -617,6 +618,85 @@ export const FreePhotoShareOverlays: React.FC = () => {
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [activeLoungeType, activeFamilyRoom, activeSharedRoomId, syncActiveSharedRoomFromSupabase]);
+
+  // [방장·동기화 PC 전역 직통 터널 자동 등록·유지]:
+  // 방장 PC가 '1. 귀신비서'·'2. 귀신검색' 등 어떤 탭에 있더라도(공유방 화면을 열지 않은 상태 포함)
+  // Z-코어 연결 + 로그인 상태이면 내 모든 공유방(우리집·본가·처가·동호회·동창회·합류방)의 터널을
+  // 서버에 자동 등록·유지하여 타 멤버 스마트폰 업로드 고화질 원본이 방장 PC 전용 폴더로 즉시 도착하게 보장합니다.
+  useEffect(() => {
+    if (typeof window === 'undefined' || isCapacitorNativeMobileRuntime()) return;
+    let cancelled = false;
+    let retryTimer: number | null = null;
+    let keepAliveTimer: number | null = null;
+
+    const pushGlobalHostTunnels = async (attempt = 0) => {
+      if (cancelled || !zCoreBridge.isConnected || !hasAuthenticatedHubAccountSession()) return;
+      try {
+        const st = useSaySeeStore.getState();
+        const extraIds = [st.activeSharedRoomId || '', st.activeJoinedRoomMeta?.roomId || ''].filter(
+          Boolean
+        );
+        const resp = await fetch(getZCoreUrl('/__club/tunnel'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roomId: extraIds[0] || 'global_host' }),
+        });
+        if (!resp.ok || cancelled) return;
+        const data = (await resp.json().catch(() => null)) as {
+          ok?: boolean;
+          tunnelUrl?: string;
+          photoTunnelKey?: string;
+        } | null;
+        if (!cancelled && data?.ok && data.tunnelUrl && data.photoTunnelKey) {
+          await syncAllMyHostPhotoTunnels({
+            tunnelUrl: data.tunnelUrl,
+            photoTunnelKey: data.photoTunnelKey,
+            extraRoomIds: extraIds,
+          });
+          return;
+        }
+        if (!cancelled && attempt < 4) {
+          retryTimer = window.setTimeout(() => {
+            void pushGlobalHostTunnels(attempt + 1);
+          }, 3000);
+        }
+      } catch {
+        if (!cancelled && attempt < 3) {
+          retryTimer = window.setTimeout(() => {
+            void pushGlobalHostTunnels(attempt + 1);
+          }, 3500);
+        }
+      }
+    };
+
+    if (zCoreBridge.isConnected) {
+      void pushGlobalHostTunnels(0);
+    }
+    const unsubZCore = zCoreBridge.subscribe((connected) => {
+      if (connected && !cancelled) {
+        void pushGlobalHostTunnels(0);
+      }
+    });
+    const onUserSynced = () => {
+      if (zCoreBridge.isConnected && !cancelled) {
+        void pushGlobalHostTunnels(0);
+      }
+    };
+    window.addEventListener('ghostiSupabaseUserSynced', onUserSynced);
+    keepAliveTimer = window.setInterval(() => {
+      if (zCoreBridge.isConnected && !cancelled) {
+        void pushGlobalHostTunnels(0);
+      }
+    }, 45_000);
+
+    return () => {
+      cancelled = true;
+      unsubZCore();
+      window.removeEventListener('ghostiSupabaseUserSynced', onUserSynced);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      if (keepAliveTimer !== null) window.clearInterval(keepAliveTimer);
+    };
+  }, []);
 
   // [3. 사진 공유 전 화면 드래그앤드롭 SSOT 가드]:
   // 앨범 메인(GhostSearchPane)·방 관리·정리 대기실·배경 여백 어디에 엑셀·PDF·한글 등 업무 문서를 놓더라도

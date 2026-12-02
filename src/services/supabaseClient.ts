@@ -438,12 +438,19 @@ export async function syncHubUserToLocalSupabase(params: {
  * 로그인된 세션일 때 만료 여부를 자동 확인해 항상 유효한 인증 Supabase 클라이언트를 반환합니다.
  * 비로그인 상태이면 null을 반환합니다.
  */
-export async function ensureGhostiAuthedSupabaseClient(): Promise<SupabaseClient | null> {
+export async function ensureGhostiAuthedSupabaseClient(
+  forceRefresh = false
+): Promise<SupabaseClient | null> {
   if (!activeSupabaseAnonKey) {
     await ensureGhostiPublicSupabaseClient();
   }
-  const existing = getGhostiAuthedSupabase();
-  if (existing) return existing;
+  if (forceRefresh) {
+    authedClient = null;
+    authedClientToken = '';
+  } else {
+    const existing = getGhostiAuthedSupabase();
+    if (existing) return existing;
+  }
   if (typeof window === 'undefined') return null;
 
   const hubToken = (getSessionToken() || localStorage.getItem('merlin_session_token') || '').trim();
