@@ -2969,11 +2969,26 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
 
         local_tombs = dict(_mutate_sdrive_config(_apply).get("deletedTombstones") or {})
 
+    host_lan_url = ""
+    if bool(cfg.get("isWorkHost")):
+        try:
+            _s_lan = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                _s_lan.connect(("8.8.8.8", 80))
+                _lan_ip = str(_s_lan.getsockname()[0] or "").strip()
+            finally:
+                _s_lan.close()
+            if _lan_ip and not _lan_ip.startswith(("127.", "169.254.", "0.")):
+                host_lan_url = f"http://{_lan_ip}:5199"
+        except Exception:
+            host_lan_url = ""
+
     resp: Dict[str, Any] = {
         "ok": True,
         "mounted": bool(mounted_letter),
         "driveLetter": mounted_letter or WORK_DRIVE_PREFERRED,
         "targetDir": str(vault_dir),
+        "hostLanUrl": host_lan_url,
         "listSig": list_sig,
         "scanComplete": scan_complete,
         "fileCount": len(entries),
@@ -7012,41 +7027,66 @@ def _autonomous_peer_mirror_sync_tick(
     try:
         p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
         p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
+        p_lan_url = str(cfg.get("peerLanUrl") or "").strip().rstrip("/")
         if not p_url:
             p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg)
-        if not p_url:
+        if not p_url and not p_lan_url:
             return
 
+        active_base_url = p_url
         prev_url_sig = last_synced_sig_box[0]
         known_sig_q = ""
         if prev_url_sig.startswith(f"{p_url}::"):
             known_sig_q = prev_url_sig.split("::", 1)[1]
 
         remote_data: Optional[Dict[str, Any]] = None
+        # 1순위: 같은 사내망/공유기 1단 LAN 직통(0.01초) 우선 시도 -> 실패 시 외부망 파이프(timeout=12.0초) 폴백
+        candidate_bases: List[Tuple[str, float]] = []
+        if p_lan_url:
+            candidate_bases.append((p_lan_url, 1.8))
+        if p_url:
+            candidate_bases.append((p_url, 12.0))
+
         for attempt in range(2):
-            try:
-                qs_sig = f"&knownSig={urllib.parse.quote(known_sig_q)}" if known_sig_q else ""
-                req = urllib.request.Request(
-                    f"{p_url}/__work/files?lite=1{qs_sig}",
-                    method="GET",
-                    headers={
-                        "Origin": "https://ghosti.sundreamer.app",
-                        **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
-                    },
-                )
-                with urllib.request.urlopen(req, timeout=4.5) as resp:
-                    parsed = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
-                    if resp.status == 200 and parsed.get("ok"):
-                        remote_data = parsed
-                        break
-            except Exception:
-                if attempt == 0:
-                    known_sig_q = ""
-                    p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg, force=True)
-                    if not p_url:
-                        return
+            for base_u, t_sec in candidate_bases:
+                try:
+                    qs_sig = f"&knownSig={urllib.parse.quote(known_sig_q)}" if known_sig_q else ""
+                    req = urllib.request.Request(
+                        f"{base_u}/__work/files?lite=1{qs_sig}",
+                        method="GET",
+                        headers={
+                            "Origin": "https://ghosti.sundreamer.app",
+                            **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                        },
+                    )
+                    with urllib.request.urlopen(req, timeout=t_sec) as resp:
+                        parsed = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+                        if resp.status == 200 and parsed.get("ok"):
+                            remote_data = parsed
+                            active_base_url = base_u
+                            break
+                except Exception:
+                    continue
+            if remote_data:
+                break
+            if attempt == 0:
+                known_sig_q = ""
+                p_url, p_key = _resolve_peer_tunnel_url_from_server_bridge(cfg, force=True)
+                candidate_bases = []
+                if p_lan_url:
+                    candidate_bases.append((p_lan_url, 1.8))
+                if p_url:
+                    candidate_bases.append((p_url, 12.0))
+                if not candidate_bases:
+                    return
         if not remote_data:
             return
+
+        # 방장 응답에 hostLanUrl이 포함되어 있으면 저장해 다음 틱부터 1단 LAN 직통(0.01초) 사용
+        discovered_lan = str(remote_data.get("hostLanUrl") or "").strip().rstrip("/")
+        if discovered_lan and discovered_lan != p_lan_url:
+            p_lan_url = discovered_lan
+            _save_sdrive_config({"peerLanUrl": p_lan_url})
 
         r_tombs = remote_data.get("localDeletedTombstones") if isinstance(remote_data.get("localDeletedTombstones"), dict) else {}
         if remote_data.get("unchanged") is True:
@@ -7071,14 +7111,14 @@ def _autonomous_peer_mirror_sync_tick(
             last_synced_sig_box[0] = ""
             try:
                 req_full = urllib.request.Request(
-                    f"{p_url}/__work/files?lite=1",
+                    f"{active_base_url}/__work/files?lite=1",
                     method="GET",
                     headers={
                         "Origin": "https://ghosti.sundreamer.app",
                         **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
                     },
                 )
-                with urllib.request.urlopen(req_full, timeout=6.0) as resp_full:
+                with urllib.request.urlopen(req_full, timeout=12.0) as resp_full:
                     remote_data = json.loads(resp_full.read().decode("utf-8", errors="ignore") or "{}")
             except Exception:
                 return
@@ -7228,11 +7268,15 @@ def _autonomous_peer_mirror_sync_tick(
 
         any_failed = False
         if dl_jobs:
-            with ThreadPoolExecutor(max_workers=min(4, len(dl_jobs))) as pool:
+            # 외부망 파이프 502/타임아웃 폭주를 막기 위해 LAN 직통이면 4병렬, 외부 파이프면 2병렬로 안정 다운로드
+            dl_base_url = active_base_url or p_url
+            is_lan_dl = dl_base_url.startswith("http://")
+            max_dl_workers = min(4 if is_lan_dl else 2, len(dl_jobs))
+            with ThreadPoolExecutor(max_workers=max_dl_workers) as pool:
                 fut_map = {
                     pool.submit(
                         _download_and_verify_peer_work_file,
-                        p_url,
+                        dl_base_url,
                         p_key,
                         jb[0],
                         jb[1],
@@ -7340,11 +7384,8 @@ def _ensure_work_conflict_guard_started() -> None:
                     _sync_and_rescue_host_explorer_vault(vault_dir, cfg, my_name, seeded_vault_box)
 
                 # 팀원 PC인 경우: ① 1.2초 주기로 내 열림 목록 ↔ 타인 열림 목록 양방향 교환
-                #               ② 1.8초 주기로 방장 S:\ 전 파일 4병렬 SHA-256 무인 미러링 + 탐색기 S:\ 삭제 휴지통 가드
+                #               ② 1.8초 주기로 방장 S:\ 전 파일 무인 미러링 (방장 전용 삭제 감시기는 팀원 PC에서 실행 금지 -> 생성/소멸 충돌 원천 차단)
                 if not bool(cfg.get("isWorkHost")):
-                    if (now_tick - last_host_explorer_guard_mono) >= 1.8:
-                        last_host_explorer_guard_mono = now_tick
-                        _sync_and_rescue_host_explorer_vault(vault_dir, cfg, my_name, seeded_vault_box)
                     if (now_tick - last_peer_lock_exchange_mono) >= 1.2:
                         last_peer_lock_exchange_mono = now_tick
                         p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
