@@ -19,6 +19,7 @@ interface SummonTriggerMeta {
 function useInstantSummonTrigger(
   onComplete: (meta: SummonTriggerMeta) => void,
   listenWindowShortcut = true,
+  isPointerInZoneRef?: React.MutableRefObject<boolean>,
 ) {
   const [progress, setProgress] = useState(0);
   const [leftClickGuide, setLeftClickGuide] = useState(false);
@@ -29,10 +30,17 @@ function useInstantSummonTrigger(
   const ctrlDownTsRef = useRef(0);
   const otherActionWhileCtrlRef = useRef(false);
 
-  const triggerNow = useCallback((meta: SummonTriggerMeta) => {
+  const isInsideZoneNow = useCallback(() => {
+    if (!isPointerInZoneRef) return true;
+    return Boolean(isPointerInZoneRef.current);
+  }, [isPointerInZoneRef]);
+
+  const triggerNow = useCallback((meta: SummonTriggerMeta, fromTelemetry = false) => {
+    if (!isInsideZoneNow()) return;
     const now = Date.now();
-    // 단일 우클릭에서 mousedown + contextmenu 이중 발생만 방지하고 무제한 반복 호출 허용
-    if (now - lastTriggerTsRef.current < 180) return;
+    // 1회 호출 시 keydown/blur + 300ms 텔레메트리 폴링 + mousedown/contextmenu 이중 카운트 원천 차단
+    const minGapMs = fromTelemetry ? 1200 : 650;
+    if (now - lastTriggerTsRef.current < minGapMs) return;
     lastTriggerTsRef.current = now;
     setLeftClickGuide(false);
     setProgress(1);
@@ -40,7 +48,7 @@ function useInstantSummonTrigger(
     window.setTimeout(() => {
       setProgress(0);
     }, 320);
-  }, []);
+  }, [isInsideZoneNow]);
 
   useEffect(() => {
     if (!listenWindowShortcut) return;
@@ -49,6 +57,7 @@ function useInstantSummonTrigger(
       e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0' || e.keyCode === 48 || e.keyCode === 96;
 
     const onWinKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
       if (e.key === 'Control' || e.code === 'ControlLeft' || e.code === 'ControlRight') {
         if (!ctrlHeldRef.current) {
           ctrlHeldRef.current = true;
@@ -58,6 +67,7 @@ function useInstantSummonTrigger(
         return;
       }
       if (e.ctrlKey && !e.altKey && !e.shiftKey && isZeroKey(e)) {
+        if (!isInsideZoneNow()) return;
         const t = e.target as HTMLElement | null;
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
         e.preventDefault();
@@ -72,12 +82,15 @@ function useInstantSummonTrigger(
     const onWinKeyUp = (e: KeyboardEvent) => {
       if (e.key === 'Control' || e.code === 'ControlLeft' || e.code === 'ControlRight') {
         ctrlHeldRef.current = false;
-        void checkDaemonTelemetry();
+        if (isInsideZoneNow()) {
+          void checkDaemonTelemetry();
+        }
       }
     };
 
     const onWinMouseDown = (e: MouseEvent) => {
       if (e.button === 2 && e.ctrlKey && !e.altKey && !e.shiftKey) {
+        if (!isInsideZoneNow()) return;
         e.preventDefault();
         triggerNow({ method: 'mouse', clientX: e.clientX, clientY: e.clientY });
         return;
@@ -89,6 +102,7 @@ function useInstantSummonTrigger(
 
     const onWinContextMenu = (e: MouseEvent) => {
       if (e.ctrlKey && !e.altKey && !e.shiftKey) {
+        if (!isInsideZoneNow()) return;
         e.preventDefault();
         triggerNow({ method: 'mouse', clientX: e.clientX, clientY: e.clientY });
       }
@@ -96,6 +110,10 @@ function useInstantSummonTrigger(
 
     const onWinBlur = () => {
       const now = Date.now();
+      if (!isInsideZoneNow()) {
+        ctrlHeldRef.current = false;
+        return;
+      }
       if (
         (ctrlHeldRef.current || now - ctrlDownTsRef.current < 750) &&
         !otherActionWhileCtrlRef.current
@@ -108,12 +126,13 @@ function useInstantSummonTrigger(
     };
 
     const onDaemonSummonEvent = () => {
-      triggerNow({ method: 'keyboard' });
+      if (!isInsideZoneNow()) return;
+      triggerNow({ method: 'keyboard' }, true);
     };
 
     const onStorage = (e: StorageEvent) => {
-      if (e.key === 'ghosti_dojo_last_summon_ts' && e.newValue) {
-        triggerNow({ method: 'keyboard' });
+      if (e.key === 'ghosti_dojo_last_summon_ts' && e.newValue && isInsideZoneNow()) {
+        triggerNow({ method: 'keyboard' }, true);
       }
     };
 
@@ -123,8 +142,8 @@ function useInstantSummonTrigger(
         bc = new BroadcastChannel('ghosti_search_window_singleton_v1');
         bc.onmessage = (ev: MessageEvent) => {
           const msg = ev.data as { type?: string } | null;
-          if (msg && (msg.type === 'DOJO_SUMMON_OBSERVED' || msg.type === 'FOCUS_AND_QUERY')) {
-            triggerNow({ method: 'keyboard' });
+          if (msg && (msg.type === 'DOJO_SUMMON_OBSERVED' || msg.type === 'FOCUS_AND_QUERY') && isInsideZoneNow()) {
+            triggerNow({ method: 'keyboard' }, true);
           }
         };
       }
@@ -151,11 +170,10 @@ function useInstantSummonTrigger(
           telemetryBaseline = { ...total };
           return;
         }
-        if (sumSummonCounts(total) > sumSummonCounts(telemetryBaseline)) {
-          telemetryBaseline = { ...total };
-          triggerNow({ method: 'keyboard' });
-        } else {
-          telemetryBaseline = { ...total };
+        const increased = sumSummonCounts(total) > sumSummonCounts(telemetryBaseline);
+        telemetryBaseline = { ...total };
+        if (increased && isInsideZoneNow()) {
+          triggerNow({ method: 'keyboard' }, true);
         }
       } catch {
         /* ignore */
@@ -313,6 +331,32 @@ const Basic1: React.FC<{ onDone: () => void; isStep1Done: boolean }> = ({ onDone
   const podsWrapRef = useRef<HTMLDivElement | null>(null);
   const popupCardRef = useRef<HTMLDivElement | null>(null);
   const pressTimerRef = useRef<number | null>(null);
+  const isPointerInZoneRef = useRef<boolean>(false);
+
+  // [2026-12-02 멀린님 확정]: 마우스 커서가 체험 박스(podsWrapRef) 존 안에 있을 때만 체험 호출 작동
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const rect = podsWrapRef.current?.getBoundingClientRect();
+      if (!rect) {
+        isPointerInZoneRef.current = false;
+        return;
+      }
+      isPointerInZoneRef.current =
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom;
+    };
+    const onLeaveWin = () => {
+      isPointerInZoneRef.current = false;
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    document.addEventListener('mouseleave', onLeaveWin);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseleave', onLeaveWin);
+    };
+  }, []);
 
   const { handlers } = useInstantSummonTrigger((meta) => {
     if (kbCountRef.current >= TARGET_REPS && msCountRef.current >= TARGET_REPS) {
@@ -349,7 +393,7 @@ const Basic1: React.FC<{ onDone: () => void; isStep1Done: boolean }> = ({ onDone
     if (bothCompleted) {
       onDone();
     }
-  }, !isStep1Done);
+  }, !isStep1Done, isPointerInZoneRef);
 
   useEffect(() => {
     return () => {
@@ -471,6 +515,12 @@ const Basic1: React.FC<{ onDone: () => void; isStep1Done: boolean }> = ({ onDone
       {/* 여백 조절로 보기 좋게 좁힌 중앙 2열 찰랑 물결 충전 카드 */}
       <div
         ref={podsWrapRef}
+        onMouseEnter={() => {
+          isPointerInZoneRef.current = true;
+        }}
+        onMouseLeave={() => {
+          isPointerInZoneRef.current = false;
+        }}
         className="w-full max-w-[680px] mx-auto grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 items-stretch"
       >
         {/* 좌측: 키보드 Ctrl + 0 (아래→위 찰랑 물결 충전) */}
