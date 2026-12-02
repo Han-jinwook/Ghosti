@@ -109,6 +109,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const [pendingHostOriginalCount, setPendingHostOriginalCount] = useState(0);
   const [waitingForHostPcNotice, setWaitingForHostPcNotice] = useState(false);
   const [syncedOriginalFileCount, setSyncedOriginalFileCount] = useState(0);
+  const [hasCheckedOriginalSyncForRoom, setHasCheckedOriginalSyncForRoom] = useState(false);
+  const activeRoomSyncKeyRef = React.useRef(roomSyncStorageKey);
+  activeRoomSyncKeyRef.current = roomSyncStorageKey;
   const [showClubCover, setShowClubCover] = useState(false);
   const [clubBannerBgTheme, setClubBannerBgTheme] = useState<'forest' | 'sunset'>('forest');
   const [clubBannerTitle, setClubBannerTitle] = useState('주말 산악 · 골프 · 취미 동호회 모임방');
@@ -118,6 +121,11 @@ export const LoungeFeedContextBanner: React.FC = () => {
 
   useEffect(() => {
     const fallbackDisplay = `내 PC [사진]\\Ghosti_Shared_Rooms\\${defaultRoomFolderLabel}`;
+    // 방 전환 시 이전 방의 동기화 완료/대기 카운트와 배지 상태를 즉시 초기화하여 타 방 배지 누수 차단
+    setPendingHostOriginalCount(0);
+    setWaitingForHostPcNotice(false);
+    setSyncedOriginalFileCount(0);
+    setHasCheckedOriginalSyncForRoom(false);
     try {
       const raw = localStorage.getItem(roomSyncStorageKey);
       if (raw) {
@@ -133,11 +141,10 @@ export const LoungeFeedContextBanner: React.FC = () => {
     } catch {
       /* ignore */
     }
-    // 방장 본인 PC(Z-코어 연결)에서 명시적으로 끈 기록이 없으면 원본 자동 동기화를 기본 ON으로 활성화
-    const defaultHostAutoSync = !activeJoinedRoomMeta && zCoreBridge.isConnected;
-    setP2pOriginalSummoned(defaultHostAutoSync);
+    // 사용자가 원본 동기화를 켜지 않은 공유방은 기본 OFF 유지 (꺼둔 방에 폴더 강제 생성·대기 배지 표시 원천 차단)
+    setP2pOriginalSummoned(false);
     setDownloadDirPath(fallbackDisplay);
-  }, [roomSyncStorageKey, defaultRoomFolderLabel, activeJoinedRoomMeta]);
+  }, [roomSyncStorageKey, defaultRoomFolderLabel]);
 
   const persistRoomSyncSetting = (nextEnabled: boolean, nextDir: string) => {
     try {
@@ -288,6 +295,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
     openExplorer: boolean;
     customDirOverride?: string;
   }): Promise<{ ok: boolean; downloadDir?: string; pendingHostCount?: number }> => {
+    const reqSyncKey = roomSyncStorageKey;
     const rawDir = (opts.customDirOverride ?? downloadDirPath).trim();
     const effectiveCustomDir = rawDir.startsWith('내 PC [사진]') ? '' : rawDir;
     const itemsPayload = visibleRoomPhotos.slice(0, 300).map((p) => ({
@@ -330,6 +338,10 @@ export const LoungeFeedContextBanner: React.FC = () => {
           waitingForHostPc?: boolean;
         } | null;
         if (data?.ok) {
+          // 비동기 응답 도착 시 이미 다른 방으로 이동했다면 이전 방 상태 덮어쓰기 차단
+          if (activeRoomSyncKeyRef.current !== reqSyncKey) {
+            return { ok: true, downloadDir: data.downloadDir };
+          }
           if (data.downloadDir) {
             setDownloadDirPath(data.downloadDir);
             persistRoomSyncSetting(true, data.downloadDir);
@@ -337,10 +349,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
           const pend = Number(data.pendingHostCount || 0);
           const syncedCnt = Number(data.savedCount || 0) + Number(data.alreadySyncedCount || 0);
           setPendingHostOriginalCount(pend);
-          setWaitingForHostPcNotice(Boolean(data.waitingForHostPc || pend > 0));
-          if (syncedCnt > 0 || typeof data.fileCount === 'number') {
-            setSyncedOriginalFileCount(syncedCnt || Number(data.fileCount || 0));
-          }
+          setWaitingForHostPcNotice(pend > 0);
+          setSyncedOriginalFileCount(syncedCnt || Number(data.fileCount || 0));
+          setHasCheckedOriginalSyncForRoom(true);
           return { ok: true, downloadDir: data.downloadDir, pendingHostCount: pend };
         }
       }
@@ -405,8 +416,8 @@ export const LoungeFeedContextBanner: React.FC = () => {
 
   const renderOriginalAutoSyncControl = () => (
     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 max-w-full">
-      {/* 실제 공유 사진이 있고 사용자가 원본 동기화를 켰을 때: 고화질 완료 vs 방장 PC 연결 대기 정직 구분 */}
-      {p2pOriginalSummoned && activeRoomPhotoCount > 0 && (
+      {/* 실제 공유 사진이 있고 사용자가 원본 동기화를 켰을 때: 첫 실측 확인 완료 전에는 거짓 완료 깜빡임 차단 */}
+      {p2pOriginalSummoned && activeRoomPhotoCount > 0 && hasCheckedOriginalSyncForRoom && (
         waitingForHostPcNotice && pendingHostOriginalCount > 0 ? (
           <span
             title="방장 PC가 꺼져 있어 13KB 미리보기 대신 고화질 원본 자동 다운로드를 대기 중입니다"
