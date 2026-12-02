@@ -1825,6 +1825,29 @@ def mount_or_unmount_s_drive(data: Dict[str, Any] | None = None) -> Dict[str, An
     chosen: Optional[str] = None
     mount_error = ""
 
+    # [업무 폴더 변경 시 기존 우리 S: 자동 교체 (Y: 중복 생성 영구 방지)]:
+    # 방장이 [업무 폴더 변경]으로 네이버 MYBOX·구글 드라이브·다른 로컬 폴더를 선택했을 때,
+    # 기존에 귀신같이 자신이 걸어놓은 S: 가상 드라이브를 외부 NAS로 오인해 Y:를 새로 만들지 않고
+    # 먼저 기존 우리 S: 연결을 해제한 뒤 새 폴더를 깔끔하게 S: 1개로 교체 마운트합니다!
+    if preferred not in ours and _is_drive_letter_occupied(preferred):
+        subst_map_now = _list_subst_map(force=True)
+        cur_pref_target = subst_map_now.get(preferred)
+        if cur_pref_target:
+            known_own_targets: List[Path] = [_default_work_vault_dir()]
+            for k_dir in ("lastMountedVaultDir", "customRootDir"):
+                raw_d = str(cfg_now.get(k_dir) or "").strip()
+                if raw_d:
+                    known_own_targets.append(Path(raw_d))
+            for st_acc in (cfg_now.get("accountStates") or {}).values():
+                if isinstance(st_acc, dict):
+                    raw_ad = str(st_acc.get("customRootDir") or "").strip()
+                    if raw_ad:
+                        known_own_targets.append(Path(raw_ad))
+            is_our_prev_s = any(_same_path(cur_pref_target, kt) for kt in known_own_targets)
+            if is_our_prev_s:
+                _unmount_drive_letter_sota(preferred)
+                _list_subst_map(force=True)
+
     if preferred in ours:
         chosen = preferred  # 이미 동일 경로로 연결됨 → 열린 엑셀 핸들 보호를 위해 재연결 생략
     elif not _is_drive_letter_occupied(preferred):
@@ -1856,12 +1879,19 @@ def mount_or_unmount_s_drive(data: Dict[str, Any] | None = None) -> Dict[str, An
             "message": "업무 드라이브를 만들지 못했어요. 선택한 폴더가 현재 열려 있는지(네이버 MYBOX·구글 드라이브 로그인 상태) 확인해 주세요.",
         }
 
-    # 구버전(S:) 또는 이전 대체 문자 연결이 남아 있으면 새 연결 성공 후에만 정리 (우리 연결만)
+    # 구버전(S:) 또는 이전 대체 문자(Y: 등) 연결이 남아 있으면 새 연결 성공 후 깔끔히 정리 (우리 연결만)
     for stale in _letters_mapped_to(vault_dir):
         if stale != chosen:
             _unmount_drive_letter_sota(stale)
+    if chosen == preferred:
+        # 이전 폴백 문자(Y: 등)에 우리 기본 폴더나 이전 폴더가 남아있으면 함께 정리
+        subst_after = _list_subst_map(force=True)
+        for fb_l in _WORK_DRIVE_FALLBACKS:
+            fb_t = subst_after.get(fb_l)
+            if fb_t and (_same_path(fb_t, vault_dir) or _same_path(fb_t, _default_work_vault_dir())):
+                _unmount_drive_letter_sota(fb_l)
     _list_subst_map(force=True)
-    _save_sdrive_config({"driveLetter": chosen})
+    _save_sdrive_config({"driveLetter": chosen, "lastMountedVaultDir": str(vault_dir)})
 
     root = _drive_root(chosen)
     if open_explorer:

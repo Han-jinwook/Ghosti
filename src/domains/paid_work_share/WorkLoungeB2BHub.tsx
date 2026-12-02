@@ -3640,10 +3640,19 @@ export const WorkLoungeB2BHub: React.FC = () => {
     localDocsRef.current = [];
     setLocalDocs([]);
     setRemoteDocs([]);
-    await syncRealWorkFiles();
+    if (activeWorkRoomId) {
+      void cacheWorkRoomPreviewLocally(activeWorkRoomId, [], merlinAuth?.email || undefined);
+      realtimeRef.current?.broadcastSnapshot([]);
+      void upsertWorkFilesToSupabase({
+        roomId: activeWorkRoomId,
+        docs: [],
+        actorNickname,
+      });
+    }
+    await syncRealWorkFiles(true);
     window.setTimeout(() => {
       if (!unmountedRef.current) {
-        void syncRealWorkFiles();
+        void syncRealWorkFiles(true);
       }
     }, 1200);
     showToast(`✓ S: 업무 폴더가 [${res.targetDir || '지정 폴더'}]로 연결되어 파일 인덱싱을 시작했습니다!`);
