@@ -220,6 +220,7 @@ async function verifyInviteTokenForWorkRoom(supabaseUrl, serviceKey, inviteToken
   const inv = Array.isArray(invRows) ? invRows[0] : null;
   if (!inv?.room_id) return null;
   if (inv.expires_at && Date.parse(inv.expires_at) <= Date.now()) return null;
+  if (Number(inv.max_uses) > 0 && Number(inv.used_count || 0) >= Number(inv.max_uses)) return null;
 
   const roomRes = await fetch(
     `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(inv.room_id)}&lounge_type=eq.work&select=room_id,lounge_type,room_title,master_email,pricing_plan&limit=1`,
@@ -2158,7 +2159,19 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx) {
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    if (!ownerGate.ok) {
+      return ownerGate.response;
+    }
+    if (ctx.role === 'viewer') {
+      return { status: 403, body: { ok: false, reason: 'WORK_VIEWER_READ_ONLY' } };
+    }
     const { state } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const syncMembers = sortAndMapWorkMembers(ctx.members, ctx.room.master_email, '', state.memberProfiles);
+    const mySyncMember = syncMembers.find((m) => m.email === email);
+    if (!ctx.isMaster && mySyncMember?.approvalStatus === 'pending') {
+      return { status: 403, body: { ok: false, reason: 'WORK_APPROVAL_PENDING' } };
+    }
     const reason = String(body.reason || 'file_uploaded').trim().slice(0, 40);
     const relPath = String(body.relPath || '').trim().slice(0, 260);
     if (relPath && state.deletedTombstones && state.deletedTombstones[relPath]) {
@@ -2320,6 +2333,11 @@ export async function handleAuthedWorkAndDeviceAction({
       return { status: 403, body: { ok: false, reason: 'WORK_VIEWER_READ_ONLY' } };
     }
     const { state, tombstones } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const upsertMembers = sortAndMapWorkMembers(ctx.members, ctx.room.master_email, '', state.memberProfiles);
+    const myUpsertMember = upsertMembers.find((m) => m.email === email);
+    if (!ctx.isMaster && myUpsertMember?.approvalStatus === 'pending') {
+      return { status: 403, body: { ok: false, reason: 'WORK_APPROVAL_PENDING' } };
+    }
     let nextTombstones = tombstones;
     // 방장 PC 정본 폴더에 실제로 존재하는 파일(예: 윈도우 휴지통에서 복원된 파일)에 대한 낡은 삭제 기록(Tombstone) 자동 정리
     if (ctx.isMaster && Array.isArray(body.files) && body.files.length > 0 && nextTombstones && Object.keys(nextTombstones).length > 0) {
@@ -2424,6 +2442,11 @@ export async function handleAuthedWorkAndDeviceAction({
       return { status: 403, body: { ok: false, reason: 'WORK_VIEWER_READ_ONLY' } };
     }
     const { state, tombstones } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    const upsertMembers = sortAndMapWorkMembers(ctx.members, ctx.room.master_email, '', state.memberProfiles);
+    const myUpsertMember = upsertMembers.find((m) => m.email === email);
+    if (!ctx.isMaster && myUpsertMember?.approvalStatus === 'pending') {
+      return { status: 403, body: { ok: false, reason: 'WORK_APPROVAL_PENDING' } };
+    }
     const canonKey = relPath.toLowerCase();
     delete tombstones[canonKey];
     delete tombstones[relPath];
@@ -2564,11 +2587,50 @@ export async function handleAuthedWorkAndDeviceAction({
     }
 
     const { state: rmState } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+    let rmStateDirty = false;
     if (rmState.memberProfiles && rmState.memberProfiles[targetEmail]) {
       const nextProf = { ...rmState.memberProfiles };
       delete nextProf[targetEmail];
       rmState.memberProfiles = nextProf;
+      rmStateDirty = true;
+    }
+    if (String(rmState.promotedMasterEmail || '').trim().toLowerCase() === targetEmail) {
+      rmState.promotedMasterEmail = '';
+      rmStateDirty = true;
+    }
+    if (Array.isArray(rmState.backupServers) && rmState.backupServers.length > 0) {
+      const filteredBackups = rmState.backupServers.filter(
+        (b) => String(b?.memberEmail || '').trim().toLowerCase() !== targetEmail
+      );
+      if (filteredBackups.length !== rmState.backupServers.length) {
+        rmState.backupServers = filteredBackups;
+        rmStateDirty = true;
+      }
+    }
+    // [퇴사자/추방 팀원 백도어 원천 차단]: 팀원 추방 시 방장 PC 직통 터널 256-bit hostAccessKey 즉시 회전
+    let rotatedHostAccessKey = '';
+    if (isKickingOther && ctx.isMaster && rmState.hostAccessKey) {
+      rotatedHostAccessKey = crypto.randomBytes(32).toString('hex');
+      rmState.hostAccessKey = rotatedHostAccessKey;
+      rmState.hostUpdatedAt = new Date().toISOString();
+      rmStateDirty = true;
+    }
+    if (rmStateDirty) {
       await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, rmState);
+    }
+    if (rotatedHostAccessKey) {
+      broadcastSupabaseRealtimeWorkRoomEvent(
+        supabaseUrl,
+        serviceKey,
+        roomId,
+        'WORK_ROOM_SYNC_SIGNAL',
+        {
+          roomId,
+          reason: 'member_removed_key_rotated',
+          removedEmail: targetEmail,
+          at: new Date().toISOString(),
+        }
+      ).catch(() => null);
     }
     const remainingRaw = (ctx.members || []).filter(
       (m) => String(m?.member_email || '').trim().toLowerCase() !== targetEmail
@@ -2587,6 +2649,7 @@ export async function handleAuthedWorkAndDeviceAction({
         removedEmail: targetEmail,
         members: sortedMembers,
         ...(rotatedInviteToken ? { inviteToken: rotatedInviteToken } : {}),
+        ...(rotatedHostAccessKey ? { hostAccessKeyRotated: true } : {}),
       },
     };
   }

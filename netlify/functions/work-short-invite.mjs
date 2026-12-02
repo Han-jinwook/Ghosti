@@ -2,20 +2,20 @@
 function extractShortCode(event) {
   const candidates = [];
   const rawUrl = String(event.rawUrl || '');
-  const mRaw = rawUrl.match(/\/w\/([a-zA-Z0-9_-]{8,64})/);
+  const mRaw = rawUrl.match(/\/w\/([a-zA-Z0-9]{8,64})(?:[/?#]|$)/);
   if (mRaw && mRaw[1]) candidates.push(mRaw[1]);
 
   const path = String(event.path || '');
-  const mPath = path.match(/(?:\/w\/|\/work-short-invite\/)([a-zA-Z0-9_-]{8,64})/);
+  const mPath = path.match(/(?:\/w\/|\/work-short-invite\/)([a-zA-Z0-9]{8,64})(?:[/?#]|$)/);
   if (mPath && mPath[1]) candidates.push(mPath[1]);
 
   const q = String(event.queryStringParameters?.c || '').trim();
   if (q && q !== ':splat' && q !== 'splat') candidates.push(q);
 
   for (const cand of candidates) {
-    const clean = cand.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (clean.length >= 8 && clean.toLowerCase() !== 'splat') {
-      return clean;
+    // SQL LIKE 와일드카드(_, %, *) 및 특수문자 원천 차단: 초대 토큰 포맷인 순수 영숫자만 허용
+    if (/^[a-zA-Z0-9]{8,64}$/.test(cand) && cand.toLowerCase() !== 'splat') {
+      return cand;
     }
   }
   return '';
@@ -147,7 +147,7 @@ export const handler = async (event) => {
     let inv = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const invRes = await fetch(
-        `${supabaseUrl}/rest/v1/ghosti_room_invites?token=like.${encodeURIComponent(code)}*&revoked_at=is.null&select=token,room_id,expires_at&order=created_at.desc&limit=1`,
+        `${supabaseUrl}/rest/v1/ghosti_room_invites?token=like.${encodeURIComponent(code)}*&revoked_at=is.null&select=token,room_id,expires_at,max_uses,used_count&order=created_at.desc&limit=1`,
         { headers }
       );
       const invRows = invRes.ok ? await invRes.json().catch(() => []) : [];
@@ -157,7 +157,8 @@ export const handler = async (event) => {
         await new Promise((r) => setTimeout(r, 300));
       }
     }
-    if (!inv?.token || !inv?.room_id) {
+    // 명시적 프리픽스 일치 검증 (SQL LIKE 와일드카드 우회 2중 방어)
+    if (!inv?.token || !inv?.room_id || !String(inv.token).startsWith(code)) {
       return invalidInviteResponse('invalid');
     }
     if (inv.expires_at) {
@@ -166,19 +167,23 @@ export const handler = async (event) => {
         return invalidInviteResponse('expired');
       }
     }
+    if (Number(inv.max_uses) > 0 && Number(inv.used_count || 0) >= Number(inv.max_uses)) {
+      return invalidInviteResponse('expired');
+    }
 
+    // 업무방(lounge_type=eq.work) 정합성 필수 검증 (타 라운지 초대 토큰 유출 원천 차단)
     let roomTitle = '우리팀 업무 공유방 (S:)';
-    try {
-      const roomRes = await fetch(
-        `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(String(inv.room_id))}&select=room_title&limit=1`,
-        { headers }
-      );
-      const roomRows = roomRes.ok ? await roomRes.json().catch(() => []) : [];
-      if (Array.isArray(roomRows) && roomRows[0]?.room_title) {
-        roomTitle = String(roomRows[0].room_title);
-      }
-    } catch {
-      /* ignore */
+    const roomRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(String(inv.room_id))}&lounge_type=eq.work&select=room_title,lounge_type&limit=1`,
+      { headers }
+    );
+    const roomRows = roomRes.ok ? await roomRes.json().catch(() => []) : [];
+    const matchedRoom = Array.isArray(roomRows) ? roomRows[0] : null;
+    if (!matchedRoom || matchedRoom.lounge_type !== 'work') {
+      return invalidInviteResponse('invalid');
+    }
+    if (matchedRoom.room_title) {
+      roomTitle = String(matchedRoom.room_title);
     }
 
     const qs = new URLSearchParams({
