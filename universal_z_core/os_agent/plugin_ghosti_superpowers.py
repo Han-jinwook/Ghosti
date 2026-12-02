@@ -61,11 +61,13 @@ def _get_core_version_tag() -> str:
             return ver
     except Exception:
         pass
-    return "2.16.87"
+    return "2.16.89"
 
 
 def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
-    """Merlin Hub 중앙 구독 원장(GET /api/subscriptions/me?app_id=ghosti)으로 본체 Pro 구독·30일 체험 및 귀신키 권한을 단일 검증합니다."""
+    """Merlin Hub 중앙 구독 원장(GET /api/subscriptions/me?app_id=ghosti)으로 본체 Pro 구독·30일 체험 및 귀신키 권한을 단일 검증합니다.
+    - 해금 상태(proUnlocked 또는 ghostkeyUnlocked True): 120초 캐시
+    - 미해금 상태(모두 False): 5초 캐시 (결제·30일 체험 시작 직후 5초 내 즉시 해금 반영)"""
     tok = str(hub_token or "").strip()
     if len(tok) < 16:
         return {"proPaid": False, "proUnlocked": False, "ghostkeyUnlocked": False, "verified": False}
@@ -73,8 +75,12 @@ def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
     now_m = time.monotonic()
     with _HUB_SUB_CACHE_LOCK:
         cached = _HUB_SUB_CACHE.get(tok_hash)
-        if cached and (now_m - cached[0]) < 120.0 and isinstance(cached[1], dict):
-            return dict(cached[1])
+        if cached and isinstance(cached[1], dict):
+            c_val = cached[1]
+            is_unlocked_cached = bool(c_val.get("proUnlocked") or c_val.get("ghostkeyUnlocked"))
+            ttl_sec = 120.0 if is_unlocked_cached else 5.0
+            if (now_m - cached[0]) < ttl_sec:
+                return dict(c_val)
     res_map = {"proPaid": False, "proUnlocked": False, "ghostkeyUnlocked": False, "verified": False}
     try:
         import urllib.request
@@ -105,7 +111,9 @@ def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
 
 
 def _verify_hub_subscription(hub_token: str) -> bool:
-    return bool(_verify_hub_entitlements(hub_token).get("proPaid"))
+    """본체 Pro 구독 또는 30일 체험 해금 여부를 반환합니다."""
+    ents = _verify_hub_entitlements(hub_token)
+    return bool(ents.get("proPaid") or ents.get("proUnlocked"))
 
 
 def _resolve_verified_subscription(data: Dict[str, Any], m_entry: Dict[str, Any]) -> bool:
