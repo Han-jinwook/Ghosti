@@ -160,6 +160,7 @@ class ZCoreBridgeManager {
   private selfUpdateCooldownUntil: number = 0;
   private selfUpdateGraceUntil: number = 0;
   private consecutiveFailures: number = 0;
+  private nextAllowedProbeAt: number = 0;
 
   private constructor() {
     if (typeof window !== 'undefined') {
@@ -428,10 +429,17 @@ class ZCoreBridgeManager {
       return false;
     }
 
+    // [loopback CORS 에러 폭주 방어]: 미연결 상태에서 자동 배경 폴링(!forceProbe)이 연속 실패 중일 때는
+    // 지수 백오프(5초 ➔ 15초 ➔ 30초) 동안 불필요한 반복 프로브를 건너뛰며, 수동 연결 확인(forceProbe=true)은 즉시 통과
+    if (!forceProbe && !this.isConnected && Date.now() < this.nextAllowedProbeAt) {
+      return false;
+    }
+
     void this.refreshRemoteLatestVersionIfNeeded();
 
     const markConnected = (data: Partial<ZCoreHealthResponse>) => {
       this.consecutiveFailures = 0;
+      this.nextAllowedProbeAt = 0;
       const wasConnected = this.isConnected;
       const prevVersion = this.version;
       const prevTesterFlag = this.isTesterManualUpdateMachine;
@@ -483,10 +491,12 @@ class ZCoreBridgeManager {
       return true;
     };
 
-    for (const healthUrl of [
-      `${Z_CORE_ORIGIN}/__merlin/health`,
-      `http://localhost:${Z_CORE_PORT}/__merlin/health`,
-    ]) {
+    const healthCandidates =
+      forceProbe || this.isConnected
+        ? [`${Z_CORE_ORIGIN}/__merlin/health`, `http://localhost:${Z_CORE_PORT}/__merlin/health`]
+        : [`${Z_CORE_ORIGIN}/__merlin/health`];
+
+    for (const healthUrl of healthCandidates) {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 4000);
@@ -509,30 +519,32 @@ class ZCoreBridgeManager {
       }
     }
 
-    // [보조 데몬/구버전 포트 폴백]: 5199의 /api/superpower/status가 살아있으면 이미 Z-코어가 실행 중인 상태로 즉시 인정 (중복 다운로드 원천 방지)
-    for (const fallbackUrl of [
-      `${Z_CORE_ORIGIN}/api/superpower/status`,
-      `http://localhost:${Z_CORE_PORT}/api/superpower/status`,
-    ]) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 2500);
-        const res = await fetch(fallbackUrl, {
-          method: 'GET',
-          mode: 'cors',
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-        if (res.ok) {
-          const data = await res.json().catch(() => ({}));
-          if (data && (data.ok || data.engine_running)) {
-            return markConnected({
-              version: typeof data.version === 'string' && data.version.trim() ? data.version.trim() : undefined,
-            });
+    // [보조 데몬/구버전 포트 폴백]: 수동 연결 시도(forceProbe) 또는 기존 연결 유지 확인 시에만 보조 엔드포인트 추가 프로브
+    if (forceProbe || this.isConnected) {
+      for (const fallbackUrl of [
+        `${Z_CORE_ORIGIN}/api/superpower/status`,
+        `http://localhost:${Z_CORE_PORT}/api/superpower/status`,
+      ]) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 2500);
+          const res = await fetch(fallbackUrl, {
+            method: 'GET',
+            mode: 'cors',
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (data && (data.ok || data.engine_running)) {
+              return markConnected({
+                version: typeof data.version === 'string' && data.version.trim() ? data.version.trim() : undefined,
+              });
+            }
           }
+        } catch {
+          /* ignore */
         }
-      } catch {
-        /* ignore */
       }
     }
 
@@ -542,6 +554,11 @@ class ZCoreBridgeManager {
     }
 
     this.consecutiveFailures += 1;
+    if (!this.isConnected) {
+      const backoffMs =
+        this.consecutiveFailures <= 1 ? 5_000 : this.consecutiveFailures === 2 ? 15_000 : 30_000;
+      this.nextAllowedProbeAt = Date.now() + backoffMs;
+    }
     // CPU 과부하 시 일시적 지연으로 연결/해제가 깜빡이며 토스트가 반복되는 현상 방어: 3회 연속 실패 시에만 해제 판정
     if (this.isConnected && this.consecutiveFailures >= 3) {
       this.isConnected = false;

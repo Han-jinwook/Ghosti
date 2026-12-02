@@ -188,9 +188,14 @@ export interface MonsterAppAction {
     | 'openProfile'
     | 'openPricing'
     | 'switchTab'
+    | 'navigateMenu'
+    | 'handoffToSearch'
     | 'copySpecForExternalAI';
   nickname?: string;
   tab?: 'pc' | 'photo' | 'passport' | 'restore';
+  menu?: 'SECRETARY' | 'SEARCH' | 'PHOTO_SHARE' | 'DEVICE_SYNC' | 'WORK_DRIVE';
+  searchQuery?: string;
+  upsellTriggered?: boolean;
   reason?: string;
 }
 
@@ -856,10 +861,22 @@ const MONSTER_LLM_RESPONSE_SCHEMA = {
       properties: {
         type: {
           type: 'STRING',
-          enum: ['NONE', 'renameNickname', 'openProfile', 'openPricing', 'switchTab', 'copySpecForExternalAI'],
+          enum: [
+            'NONE',
+            'renameNickname',
+            'openProfile',
+            'openPricing',
+            'switchTab',
+            'navigateMenu',
+            'handoffToSearch',
+            'copySpecForExternalAI',
+          ],
         },
         nickname: { type: 'STRING' },
         tab: { type: 'STRING', enum: ['pc', 'photo', 'passport', 'restore'] },
+        menu: { type: 'STRING', enum: ['SECRETARY', 'SEARCH', 'PHOTO_SHARE', 'DEVICE_SYNC', 'WORK_DRIVE'] },
+        searchQuery: { type: 'STRING' },
+        upsellTriggered: { type: 'BOOLEAN' },
         reason: { type: 'STRING' },
       },
       required: ['type'],
@@ -943,8 +960,47 @@ function recordOffTopicStrike(): number {
   return nextCount;
 }
 
-// 🔵 [블루팀 #2] & 🔴 [레드팀 #4] Aha Moment 젠틀 인앱 마케터 후킹 (주 2회 쿨타임 · 실패/미연결 시 0% 하드 차단)
+// 🔵 [블루팀 #2] & 🔴 [레드팀 #4] Aha Moment 젠틀 인앱 마케터 후킹 (7일 1회 쿨타임 · 실패/미연결 시 0% 하드 차단)
 const AHA_HOOK_LOG_KEY = 'ghosti_aha_hook_log_v1';
+const UPSELL_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 최소 7일당 최대 1회
+
+function canTriggerGentleUpsellNow(): boolean {
+  if (isIosMobileBrowserOrApp()) return false;
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    const now = Date.now();
+    const cutoff = now - UPSELL_COOLDOWN_MS;
+    const raw = window.localStorage.getItem(AHA_HOOK_LOG_KEY);
+    const stamps: number[] = Array.isArray(JSON.parse(raw || '[]'))
+      ? (JSON.parse(raw || '[]') as number[]).filter((t) => typeof t === 'number' && t > cutoff)
+      : [];
+    return stamps.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+function recordGentleUpsellStamp(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(AHA_HOOK_LOG_KEY, JSON.stringify([Date.now()]));
+  } catch {
+    /* ignore */
+  }
+}
+
+// 🔴 [레드팀 지뢰 #4] 무료 TTS 낭독 피로도 방지: replyKo 공백 포함 140자(최대 3문장) 이내 강제 제한
+function clampReplyLength140(text: string): string {
+  const cleanText = String(text || '').replace(/\s+/g, ' ').trim();
+  if (cleanText.length <= 140) return cleanText;
+  const sliced = cleanText.slice(0, 140);
+  const lastEnd = Math.max(sliced.lastIndexOf('!'), sliced.lastIndexOf('.'), sliced.lastIndexOf('?'), sliced.lastIndexOf('요'));
+  if (lastEnd >= 70) {
+    return cleanText.slice(0, lastEnd + 1).trim();
+  }
+  return `${sliced.slice(0, 137).trim()}...`;
+}
+
 export function maybeAppendGentleAhaHook(
   baseText: string,
   opts: {
@@ -957,33 +1013,15 @@ export function maybeAppendGentleAhaHook(
   // 하드 룰: 실행 실패·취소 또는 PC 기능 미연결 직후에는 유료 후킹 0% 절대 금지
   if (!opts.actionOk) return baseText;
   if (opts.trigger === 'pc_care_success' && opts.isZCoreConnected === false) return baseText;
-  // iOS 심사 안전: 모바일 스토어 런타임에서는 결제/요금 후킹 비노출
-  if (isIosMobileBrowserOrApp()) return baseText;
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return baseText;
-    const now = Date.now();
-    const weekAgo = now - 7 * 24 * 60 * 60 * 1000;
-    const raw = window.localStorage.getItem(AHA_HOOK_LOG_KEY);
-    const stamps: number[] = Array.isArray(JSON.parse(raw || '[]'))
-      ? (JSON.parse(raw || '[]') as number[]).filter((t) => typeof t === 'number' && t > weekAgo)
-      : [];
-    // 주 2회 초과 또는 직전 후킹 후 48시간 이내면 비노출 (피로도 차단)
-    if (stamps.length >= 2) return baseText;
-    if (stamps.length > 0 && now - stamps[stamps.length - 1] < 48 * 60 * 60 * 1000) return baseText;
+  if (!canTriggerGentleUpsellNow()) return baseText;
 
-    const hookLine =
-      opts.targetPlan === 'team'
-        ? '\n\n💡 *참고: 사무실·팀원들과 같은 문서를 공유하신다면 대표 1인 구독(월 9,900원 · 30일 무료체험)으로 팀원 전원 0원 **업무 공유 (S:)**도 바로 쓰실 수 있어요.*'
-        : opts.trigger === 'photo_clean_success'
-        ? '\n\n💡 *참고: 정리된 사진과 문서를 밖에서도 스마트폰으로 1초 만에 꺼내 보시려면 **내 기기 통합 Pro(30일 무료체험)**로 폰·PC를 하나로 묶어보세요.*'
-        : '\n\n💡 *참고: 집 PC·회사 PC·스마트폰을 이메일 하나로 묶는 **내 기기 통합 Pro(월 3,900원 · 30일 무료체험)**를 쓰시면 원격 문서 찾기와 클립보드 연동까지 한 번에 됩니다.*';
+  const hookLine =
+    opts.targetPlan === 'team'
+      ? '\n\n💡 *사장님 한 분만 구독하시면 직원분들은 0원으로 사내 S: 드라이브를 1초 검색으로 같이 쓰실 수 있어요(30일 무료체험).* '
+      : '\n\n💡 *스마트폰과 집·회사 PC도 한 번에 묶어 정리해 드릴까요? 카드 등록 없이 30일간 무료로 써보실 수 있어요.*';
 
-    stamps.push(now);
-    window.localStorage.setItem(AHA_HOOK_LOG_KEY, JSON.stringify(stamps));
-    return `${baseText}${hookLine}`;
-  } catch {
-    return baseText;
-  }
+  recordGentleUpsellStamp();
+  return `${baseText}${hookLine.trimEnd()}`;
 }
 
 // 🔵 [블루팀 #3] 앱 알림 0토큰 로컬 시스템 말풍선 인젝션 (업데이트·정리 리포트·체험 만료 D-3 등)
@@ -1026,15 +1064,18 @@ const STATIC_SYSTEM_PROMPT_PREFIX = [
   '',
   '[칼같은 3갈래 경계 & 립서비스 0% 실행 규칙]:',
   '1. [① PC·모바일·귀신같이 앱 전담 영역]:',
-  '   - PC 손보기, 사진 정리, 얼굴 인식키, 복원, 검색, 앱 사용 가이드, 요금제/환불, 별명 변경, 프로필 확인, 짧은 인사("안녕")·감사("고마워")는 고스티 애교 해요체 1~2문장으로 친절히 답변하고 반드시 해당 intent와 appAction/zCoreCommand를 채워 실제로 실행되게 하세요.',
+  '   - PC 손보기, 사진 정리, 얼굴 인식키, 복원, 검색, 앱 사용 가이드, 요금제/환불, 별명 변경, 프로필 확인, 짧은 인사("안녕")·감사("고마워")는 고스티 애교 해요체로 친절히 답변하고 반드시 해당 intent와 appAction/zCoreCommand를 채워 실제로 실행되게 하세요.',
   '   - 별명 변경 요청("내 별명 OO로 바꿔줘")이면 intent="NICKNAME_CHANGE", appAction={type:"renameNickname", nickname:"OO"}을 반환하고, 새 별명 없이 "프로필에서 별명 바꿔줘"라고 하면 intent="OPEN_PROFILE", appAction={type:"openProfile"}을 반환하며 어떤 별명으로 바꿀지 안내하세요.',
   '   - 요금제/구독 창을 원하면 intent="OPEN_PRICING", appAction={type:"openPricing"}을 반환하세요.',
+  '   - 특정 메뉴("사진 공유 가자", "기기 통합 화면 열어줘", "업무 공유 S드라이브 보여줘") 이동을 원하면 appAction={type:"navigateMenu", menu:"PHOTO_SHARE"|"DEVICE_SYNC"|"WORK_DRIVE"|"SEARCH"|"SECRETARY"}를 반환하세요.',
+  '   - 파일·문서·사진 검색어를 직접 찾고 싶어 하면 intent="SEARCH_ROUTING", appAction={type:"handoffToSearch", searchQuery:"핵심검색어"}를 반환해 귀신검색 결과 화면으로 즉시 연결하세요.',
+  '   - [마케터 후킹 룰]: 하단 [CURRENT_CONTEXT]의 allowUpsell=true일 때만, 유저 발화에 멀티 기기 결핍("폰 사진은?", "집 컴도 돼?", "카톡 나에게 보내기")이 보이면 내 기기 통합 Pro(30일 무료체험)를, 협업/공유 결핍("거래처 계약서", "직원 폴더", "NAS")이 보이면 업무 공유 S:(사장님 1인 구독·직원 0원)를 1줄로 젠틀하게 제안하고 appAction.upsellTriggered=true로 표시하세요. allowUpsell=false이면 요금제 후킹을 절대 넣지 마세요.',
   '2. [② PC·모바일 관련이지만 범위 초과 (최신 게임/프로그램 요구사양, 상세 부품 견적·병목, 심화 OS 트러블슈팅)]:',
-  '   - intent="PC_SPEC_ADVICE_ESCALATE", appAction={type:"copySpecForExternalAI"}로 설정하고, 아는 선에서 겸손하게 2~3줄 핵심만 답변한 뒤 "더 세밀한 상담을 원하시면 내 PC 실측 사양을 복사해 단골 AI로 이어드릴 수 있어요!"라고 안내하세요.',
+  '   - intent="PC_SPEC_ADVICE_ESCALATE", appAction={type:"copySpecForExternalAI"}로 설정하고, 아는 선에서 겸손하게 2~3문장 핵심만 답변한 뒤 "더 세밀한 상담을 원하시면 내 PC 사양을 담아 단골 AI로 이어드릴게요!"라고 안내하세요.',
   '3. [③ PC·모바일·귀신같이 앱과 완전히 무관한 질문 (엑셀 수식, 퇴직금·세무·법률, 점심 메뉴, 주식, 코딩, 장난 채팅)]:',
   '   - 절대로 직접 답변해 주지 말고 intent="OUT_OF_SCOPE_FIXED", appAction={type:"NONE"}, zCoreCommand={endpoint:"NONE", action:"OUT_OF_SCOPE_FIXED"}로 반환하세요.',
   '   - replyKo는 "저는 내 PC·스마트폰 정리와 귀신같이 앱 사용을 도와드리는 전담 비서예요! 아래 기능 중 필요한 항목을 골라주시면 바로 도와드릴게요."로 통일하세요.',
-  '4. [화법]: 항상 따뜻하고 젠틀한 애교 해요체("~했어요!", "~해 드릴게요!") 1~2문장(범위 초과 2번은 2~3문장). 임의 삭제 표현 금지("먼저 스캔해 목록을 보여드릴게요!").',
+  '4. [화법 & 140자 강제 상한]: 무료 TTS 낭독 피로도 방지를 위해 replyKo는 반드시 **공백 포함 140자 이내(최대 3문장)**의 따뜻하고 젠틀한 애교 해요체("~했어요!", "~해 드릴게요!")로 작성하세요. 임의 삭제 표현 금지("먼저 스캔해 목록을 보여드릴게요!").',
 ].join('\n');
 
 function getClientDeviceIdForRateLimit(): string {
@@ -1054,7 +1095,7 @@ function getClientDeviceIdForRateLimit(): string {
 
 async function callMonsterLlmGateway(
   prompt: string,
-  timeoutMs = 5200
+  timeoutMs = 3500
 ): Promise<{ ok: boolean; text: string; model?: string; rateLimited?: boolean }> {
   const isLoggedIn = Boolean(useSaySeeStore.getState().merlinAuth?.email);
   const deviceId = getClientDeviceIdForRateLimit();
@@ -1199,19 +1240,23 @@ export async function callMonsterLowCostLlmJson(params: {
     .map((t) => `${t.role === 'user' ? '유저' : '귀신같이 비서'}: ${t.text.slice(0, 220)}`)
     .join('\n');
 
+  const allowUpsell = canTriggerGentleUpsellNow();
+  const currentNick = (loadGhostSecretaryState().nickname || '').trim() || '회원';
+
   const dynamicParts = [
+    `[CURRENT_CONTEXT]\nuserNickname=${currentNick} | sourceTab=${sourceTab} | zCoreConnected=${zCoreBridge.isConnected} | allowUpsell=${allowUpsell}`,
     pcContextText,
     isSpecOrPerformanceQuery(query) ? MONTHLY_PC_SPEC_BENCHMARK.compactRuleText : '',
     isIosMobileBrowserOrApp()
       ? '[iOS 전용 필수 규칙]: 현재 기기는 아이폰/아이패드(iOS)입니다. 안드로이드 클리너 안내나 결제창 언급을 절대 금지하며, 구독 문의 시 [아이폰 설정 > 내 이름(Apple 계정) > 구독] 경로만 안내하세요.'
       : '',
     historyBlock ? `[최근 대화 맥락]\n${historyBlock}` : '',
-    `[현재 유저 입력 (${sourceTab === 'trash' ? '귀신비서 손보기' : '귀신비서 기기케어'})]\n"${query}"`,
+    `[현재 유저 입력]\n"${query}"`,
   ].filter(Boolean);
 
   const prompt = `${STATIC_SYSTEM_PROMPT_PREFIX}\n\n${dynamicParts.join('\n\n')}`;
 
-  const res = await callMonsterLlmGateway(prompt);
+  const res = await callMonsterLlmGateway(prompt, 3500);
   if (res.rateLimited) {
     const isLoggedInUser = Boolean(useSaySeeStore.getState().merlinAuth?.email);
     return {
@@ -1225,9 +1270,34 @@ export async function callMonsterLowCostLlmJson(params: {
       modelUsed: 'backend-rate-limit-guard',
     };
   }
-  if (!res.ok) return null;
+  // 🔴 [레드팀 지뢰 #6] 3.5초 타임아웃 / API 일시 장애 시 먹통 방지 4대 핵심 기능 스틱 비상 폴백
+  const EMERGENCY_4_STICKS = [
+    '내 PC 속도 원인 진단해줘',
+    '귀신검색으로 내 파일 찾아볼래',
+    '중복·연사 사진 정리해줘',
+    '복원 기록 보여줘',
+  ];
+  if (!res.ok) {
+    return {
+      replyKo: '연결이 잠시 지연되고 있어요! 기다리실 필요 없이 아래 핵심 기능 버튼으로 바로 실행하실 수 있어요.',
+      intent: 'OUT_OF_SCOPE_FIXED',
+      appAction: { type: 'NONE' },
+      zCoreCommand: { endpoint: 'NONE', action: 'TIMEOUT_4STICKS_FALLBACK', params: {} },
+      followUpSuggestions: EMERGENCY_4_STICKS,
+      modelUsed: 'timeout-fallback-4sticks',
+    };
+  }
   const parsed = extractJsonObject(res.text);
-  if (!parsed || typeof parsed.replyKo !== 'string') return null;
+  if (!parsed || typeof parsed.replyKo !== 'string') {
+    return {
+      replyKo: '원하시는 기능을 아래 버튼에서 바로 골라 실행하실 수 있어요!',
+      intent: 'OUT_OF_SCOPE_FIXED',
+      appAction: { type: 'NONE' },
+      zCoreCommand: { endpoint: 'NONE', action: 'PARSE_4STICKS_FALLBACK', params: {} },
+      followUpSuggestions: EMERGENCY_4_STICKS,
+      modelUsed: 'parse-fallback-4sticks',
+    };
+  }
 
   const resolvedIntent = (parsed.intent as MonsterLlmIntent) || 'GENERAL_CONVERSATION';
   if (resolvedIntent === 'OUT_OF_SCOPE_FIXED') {
@@ -1236,16 +1306,26 @@ export async function callMonsterLowCostLlmJson(params: {
     resetOffTopicGuard();
   }
 
+  if (parsed?.appAction?.upsellTriggered === true && allowUpsell) {
+    recordGentleUpsellStamp();
+  }
+
+  const finalReplyKo =
+    resolvedIntent === 'OUT_OF_SCOPE_FIXED'
+      ? OFF_TOPIC_FIXED_REPLY
+      : clampReplyLength140(sanitizeFaceRecognitionKeyText(parsed.replyKo.trim()));
+
   return {
-    replyKo: sanitizeFaceRecognitionKeyText(
-      resolvedIntent === 'OUT_OF_SCOPE_FIXED' ? OFF_TOPIC_FIXED_REPLY : parsed.replyKo.trim()
-    ),
+    replyKo: finalReplyKo,
     intent: resolvedIntent,
     appAction: parsed.appAction && typeof parsed.appAction === 'object'
       ? {
           type: (parsed.appAction.type as MonsterAppAction['type']) || 'NONE',
           nickname: parsed.appAction.nickname ? String(parsed.appAction.nickname).trim() : undefined,
           tab: parsed.appAction.tab,
+          menu: parsed.appAction.menu,
+          searchQuery: parsed.appAction.searchQuery ? String(parsed.appAction.searchQuery).trim() : undefined,
+          upsellTriggered: Boolean(parsed.appAction.upsellTriggered),
           reason: parsed.appAction.reason ? String(parsed.appAction.reason).trim() : undefined,
         }
       : { type: 'NONE' },
@@ -6850,6 +6930,56 @@ export async function processUnifiedMonsterChatQuery(params: {
       }
       speak(llmDecision.replyKo);
       return reply(sourceTab, llmDecision.replyKo, {
+        followUpSuggestions: defaultFollowUps,
+        llmActionJson: llmDecision,
+      });
+    }
+    if (act.type === 'navigateMenu' && act.menu) {
+      try {
+        const st = useSaySeeStore.getState();
+        if (act.menu === 'PHOTO_SHARE') {
+          st.setActiveLoungeType('family');
+          st.setDesktopTab('dashboard');
+          st.setMobileTab('search');
+        } else if (act.menu === 'DEVICE_SYNC') {
+          st.setActiveLoungeType('personal');
+          st.setDesktopTab('sync');
+        } else if (act.menu === 'WORK_DRIVE') {
+          st.setActiveLoungeType('work');
+          st.setDesktopTab('dashboard');
+          st.setMobileTab('search');
+        } else if (act.menu === 'SEARCH') {
+          st.setActiveLoungeType('personal');
+          st.setDesktopTab('dashboard');
+          st.setMobileTab('search');
+        } else {
+          st.setActiveLoungeType('personal');
+          st.setDesktopTab('trash');
+          st.setMobileTab('trash');
+        }
+      } catch {
+        /* ignore */
+      }
+      speak(llmDecision.replyKo);
+      return reply(sourceTab, llmDecision.replyKo, {
+        followUpSuggestions: defaultFollowUps,
+        llmActionJson: llmDecision,
+      });
+    }
+    if (act.type === 'handoffToSearch' && act.searchQuery) {
+      try {
+        const st = useSaySeeStore.getState();
+        st.setActiveLoungeType('personal');
+        void st.runTextQuery(act.searchQuery);
+        st.setDesktopTab('dashboard');
+        st.setMobileTab('search');
+      } catch {
+        /* ignore */
+      }
+      speak(llmDecision.replyKo);
+      return reply(sourceTab, llmDecision.replyKo, {
+        cardKind: 'SEARCH_ROUTING',
+        searchKeyword: act.searchQuery,
         followUpSuggestions: defaultFollowUps,
         llmActionJson: llmDecision,
       });

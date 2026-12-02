@@ -29,7 +29,7 @@ function checkBackendRateLimit(event, body) {
   const today = new Date(now).toISOString().slice(0, 10);
   const minWindow = Math.floor(now / 60000);
   const maxPerMin = isLoggedIn ? 8 : 2;
-  const maxPerDay = isLoggedIn ? 50 : 5;
+  const maxPerDay = isLoggedIn ? 40 : 5;
 
   if (RATE_BUCKETS.size > 4000) RATE_BUCKETS.clear();
   const prev = RATE_BUCKETS.get(key) || { today, dayCount: 0, minWindow, minCount: 0 };
