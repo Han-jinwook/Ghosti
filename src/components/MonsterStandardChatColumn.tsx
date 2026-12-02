@@ -1771,9 +1771,18 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
 
         if (raw === 'PC 엔진(Merlin_Z_Core.zip) 내려받기') {
           try {
-            window.open(Z_CORE_ZIP_URL, '_blank', 'noopener,noreferrer');
+            const a = document.createElement('a');
+            a.href = '/Merlin_Z_Core.zip';
+            a.download = 'Merlin_Z_Core.zip';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
           } catch {
-            /* ignore */
+            try {
+              window.open(Z_CORE_ZIP_URL, '_blank', 'noopener,noreferrer');
+            } catch {
+              /* ignore */
+            }
           }
           setSharedMonsterMessages((prev) => [
             ...prev,
@@ -2939,9 +2948,8 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                     )) && (
                     <div className="mt-2.5 pt-2 border-t border-white/15 flex flex-wrap gap-1.5">
                       <a
-                        href={Z_CORE_ZIP_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        href="/Merlin_Z_Core.zip"
+                        download="Merlin_Z_Core.zip"
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-teal-400 hover:bg-teal-300 text-slate-950 text-[12px] font-bold transition cursor-pointer no-underline"
                       >
                         ⬇️ PC 엔진(Merlin_Z_Core.zip) 내려받기

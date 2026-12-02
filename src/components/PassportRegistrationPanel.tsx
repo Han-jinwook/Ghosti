@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
-import { hasActiveGhostiLoginSession, Z_CORE_ZIP_URL, zCoreBridge } from '../services/zCoreBridge';
+import { hasActiveGhostiLoginSession, zCoreBridge } from '../services/zCoreBridge';
 import { AutonomousCanvasFaceAvatar } from './FaceMemberRegistryModal';
 import { openRealGhostSearchWindowViaDaemon } from './ghostDojo/GhostSearchTrainingPage';
 import {
@@ -276,9 +276,8 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
             {!isEngineLive && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <a
-                  href={Z_CORE_ZIP_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href="/Merlin_Z_Core.zip"
+                  download="Merlin_Z_Core.zip"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                 >
                   ⬇️ PC 엔진(Merlin_Z_Core.zip) 내려받기
