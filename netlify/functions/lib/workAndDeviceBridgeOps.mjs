@@ -844,6 +844,74 @@ async function broadcastSupabaseRealtimeWorkRoomEvent(supabaseUrl, serviceKey, r
   }
 }
 
+async function loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHash) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const [storageEnt, sqlRows] = await Promise.all([
+    readStorageJson(
+      supabaseUrl,
+      serviceKey,
+      DEVICE_BUCKET,
+      `${emailHash}/entitlement_v1.json`,
+      { planId: 'free_trial', trialOptInStartedAt: null, activatedAt: null, paidExpiresAt: null }
+    ),
+    cleanEmail
+      ? fetch(
+          `${supabaseUrl}/rest/v1/ghosti_product_subscriptions?email=eq.${encodeURIComponent(cleanEmail)}&select=product_code,plan_id,trial_started_at,paid_expires_at,last_order_id`,
+          { headers: srvHeaders(serviceKey) }
+        )
+          .then((r) => (r.ok ? r.json().catch(() => []) : []))
+          .catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  const merged = { ...(storageEnt || { planId: 'free_trial', trialOptInStartedAt: null, activatedAt: null, paidExpiresAt: null }) };
+  const pickLaterIso = (a, b) => {
+    const ma = a ? Date.parse(a) : NaN;
+    const mb = b ? Date.parse(b) : NaN;
+    if (Number.isFinite(ma) && Number.isFinite(mb)) return mb > ma ? b : a;
+    if (Number.isFinite(mb)) return b;
+    return a || null;
+  };
+
+  if (Array.isArray(sqlRows)) {
+    for (const row of sqlRows) {
+      if (!row || typeof row !== 'object') continue;
+      const code = String(row.product_code || '').trim().toLowerCase();
+      if (code === 'ghosti_pro') {
+        if (row.paid_expires_at) {
+          merged.paidExpiresAt = pickLaterIso(merged.paidExpiresAt, row.paid_expires_at);
+          if (row.plan_id && row.plan_id !== 'free_trial') {
+            merged.planId = row.plan_id;
+          }
+        }
+        if (row.trial_started_at) {
+          merged.trialOptInStartedAt = pickLaterIso(merged.trialOptInStartedAt, row.trial_started_at);
+        }
+        if (row.last_order_id && !merged.lastOrderId) {
+          merged.lastOrderId = row.last_order_id;
+        }
+      } else if (code === 'ghosti_work') {
+        if (row.paid_expires_at) {
+          merged.workPaidExpiresAt = pickLaterIso(merged.workPaidExpiresAt, row.paid_expires_at);
+          if (row.plan_id) merged.workPlanId = row.plan_id;
+        }
+        if (row.trial_started_at) {
+          merged.workTrialOptInStartedAt = pickLaterIso(merged.workTrialOptInStartedAt, row.trial_started_at);
+        }
+      } else if (code === 'ghostkey') {
+        if (row.paid_expires_at) {
+          merged.ghostkeyPaidExpiresAt = pickLaterIso(merged.ghostkeyPaidExpiresAt, row.paid_expires_at);
+          if (row.plan_id) merged.ghostkeyPlanId = row.plan_id;
+        }
+        if (row.trial_started_at) {
+          merged.ghostkeyTrialOptInStartedAt = pickLaterIso(merged.ghostkeyTrialOptInStartedAt, row.trial_started_at);
+        }
+      }
+    }
+  }
+  return merged;
+}
+
 async function assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash) {
   const nowMs = Date.now();
   const cached = deviceSyncUnlockCache.get(emailHash);
@@ -2840,13 +2908,7 @@ export async function handleAuthedWorkAndDeviceAction({
             { headers: srvHeaders(serviceKey) }
           )
         : Promise.resolve(null),
-      readStorageJson(
-        supabaseUrl,
-        serviceKey,
-        DEVICE_BUCKET,
-        `${emailHash}/entitlement_v1.json`,
-        { planId: 'free_trial', trialOptInStartedAt: null, activatedAt: null }
-      ),
+      loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHash),
     ]);
 
     const devices = listRes && listRes.ok ? await listRes.json().catch(() => []) : [];
@@ -3188,13 +3250,7 @@ export async function handleAuthedWorkAndDeviceAction({
         `${supabaseUrl}/rest/v1/ghosti_devices?owner_email=eq.${encodeURIComponent(email)}&revoked_at=is.null&order=created_at.asc`,
         { headers: srvHeaders(serviceKey) }
       ),
-      readStorageJson(
-        supabaseUrl,
-        serviceKey,
-        DEVICE_BUCKET,
-        `${emailHash}/entitlement_v1.json`,
-        { planId: 'free_trial', trialOptInStartedAt: null, activatedAt: null }
-      ),
+      loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHash),
     ]);
     const devices = listRes.ok ? await listRes.json().catch(() => []) : [];
     const safeDevices = Array.isArray(devices) ? devices : [];
@@ -3235,13 +3291,7 @@ export async function handleAuthedWorkAndDeviceAction({
         `${supabaseUrl}/rest/v1/ghosti_devices?owner_email=eq.${encodeURIComponent(email)}&revoked_at=is.null&order=created_at.asc`,
         { headers: srvHeaders(serviceKey) }
       ),
-      readStorageJson(
-        supabaseUrl,
-        serviceKey,
-        DEVICE_BUCKET,
-        `${emailHash}/entitlement_v1.json`,
-        { planId: 'free_trial', trialOptInStartedAt: null, activatedAt: null }
-      ),
+      loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHash),
     ]);
     const devices = listRes.ok ? await listRes.json().catch(() => []) : [];
     const safeDevices = Array.isArray(devices) ? devices : [];
