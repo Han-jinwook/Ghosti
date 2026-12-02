@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { FamilyRoomId, LoungeType } from '../../types/saysee';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 
@@ -281,7 +282,16 @@ export const AddFamilyRoomModal: React.FC<{
     }
   }, [open, existingSlots]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  if (!open || typeof document === 'undefined') return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -291,10 +301,11 @@ export const AddFamilyRoomModal: React.FC<{
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[130] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      style={{ backgroundColor: 'rgba(15, 23, 42, 0.48)' }}
+      className="fixed inset-0 z-[160] backdrop-blur-[2px] flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -309,7 +320,7 @@ export const AddFamilyRoomModal: React.FC<{
               새로 만들 가족방 이름을 정해 주세요
             </h3>
             <p className="text-[12.5px] text-slate-500 break-keep">
-              추천 템플릿을 누르거나 원하는 이름을 직접 입력하면 상단 탭에 새 가족방이 바로 추가됩니다. (최대 3개)
+              추천 이름을 누르거나 원하는 이름을 직접 입력하면 상단 탭에 새 가족방이 바로 추가됩니다. (최대 3개)
             </p>
           </div>
           <button
@@ -323,7 +334,7 @@ export const AddFamilyRoomModal: React.FC<{
 
         <div className="flex flex-col gap-2">
           <span className="text-[12px] font-semibold text-slate-600">
-            추천 템플릿 선택
+            추천 이름 선택
           </span>
           <div className="flex flex-wrap gap-1.5">
             {FAMILY_ROOM_NAME_TEMPLATES.map((tpl) => {
@@ -384,7 +395,8 @@ export const AddFamilyRoomModal: React.FC<{
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -407,7 +419,16 @@ export const RenameSharedRoomModal: React.FC<{
     }
   }, [open, currentName]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  if (!open || typeof document === 'undefined') return null;
 
   const trimmedPreview = nameDraft.trim() || currentName;
 
@@ -419,10 +440,11 @@ export const RenameSharedRoomModal: React.FC<{
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[135] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      style={{ backgroundColor: 'rgba(15, 23, 42, 0.48)' }}
+      className="fixed inset-0 z-[165] backdrop-blur-[2px] flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -433,13 +455,13 @@ export const RenameSharedRoomModal: React.FC<{
             <span
               className={`inline-flex self-start px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${accent.badgeClass}`}
             >
-              {accent.modeLabel} · 문패 이름 변경
+              {accent.modeLabel} · 공유방 이름 변경
             </span>
             <h3 className="text-[17px] font-extrabold text-slate-900">
               공유방 이름을 자유롭게 지정해 주세요
             </h3>
             <p className="text-[12.5px] text-slate-500 break-keep">
-              추천 이름 외에 어떤 이름이든 직접 지을 수 있으며, {accent.modeLabel} 속성과 고유 문패 색상은 그대로 유지됩니다.
+              추천 이름 외에 어떤 이름이든 직접 지을 수 있으며, {accent.modeLabel} 속성과 고유 테마 색상은 그대로 유지됩니다.
             </p>
           </div>
           <button
@@ -453,7 +475,7 @@ export const RenameSharedRoomModal: React.FC<{
 
         <div className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
           <span className="text-[11.5px] font-semibold text-slate-500 shrink-0">
-            문패 미리보기
+            표시 미리보기
           </span>
           <span
             className={`px-3 py-1 rounded-lg text-[12.5px] inline-flex items-center gap-1.5 truncate max-w-[70%] ${accent.doorplateClass}`}
@@ -491,7 +513,7 @@ export const RenameSharedRoomModal: React.FC<{
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 pt-1">
           <label className="flex flex-col gap-1.5">
             <span className="text-[12px] font-semibold text-slate-700">
-              원하는 방 이름 직접 입력
+              원하는 공유방 이름 직접 입력
             </span>
             <input
               type="text"
@@ -517,11 +539,12 @@ export const RenameSharedRoomModal: React.FC<{
               disabled={!nameDraft.trim()}
               className={`px-4 py-2 rounded-xl disabled:opacity-40 text-[12.5px] font-bold cursor-pointer shadow-xs ${accent.submitBtnClass}`}
             >
-              문패 이름 저장
+              이름 저장
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

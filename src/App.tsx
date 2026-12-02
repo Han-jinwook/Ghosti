@@ -252,6 +252,8 @@ export const App: React.FC = () => {
     doorplatePickerClusterId,
     setDoorplatePickerClusterId,
     showSharedPhotoUploadModal,
+    showRenameSharedRoomModal,
+    showAddFamilyRoomModal,
     guestJoinWallReason,
   } = useSaySeeStore();
   const { ocrModalPhoto, setOcrModalPhoto } = useDashboardNavStore();
@@ -263,10 +265,13 @@ export const App: React.FC = () => {
     if (typeof window === 'undefined' || isCapacitorNativeMobileRuntime()) return;
     try {
       const params = new URLSearchParams(window.location.search);
+      const isShortPhotoInvitePath = /^\/p\/[A-Za-z0-9_-]{8,64}/i.test(window.location.pathname);
       const urlHasInviteParam =
-        params.has('invite') || params.has('inviteToken') || params.has('token');
+        isShortPhotoInvitePath || params.has('invite') || params.has('inviteToken') || params.has('token');
       if (!urlHasInviteParam || params.has('workRoom')) return;
-      const hasRealToken = Boolean((params.get('inviteToken') || params.get('token') || '').trim());
+      const hasRealToken = Boolean(
+        isShortPhotoInvitePath || (params.get('inviteToken') || params.get('token') || '').trim()
+      );
       if (hasRealToken || !hasAuthenticatedHubAccountSession()) {
         const w = window as unknown as { __GHOSTI_BOOT_INVITE_HREF__?: string };
         if (w.__GHOSTI_BOOT_INVITE_HREF__ !== window.location.href) {
@@ -321,6 +326,8 @@ export const App: React.FC = () => {
       showFaceRegistryModal ||
       doorplatePickerClusterId ||
       showSharedPhotoUploadModal ||
+      showRenameSharedRoomModal ||
+      showAddFamilyRoomModal ||
       guestJoinWallReason ||
       ocrModalPhoto
   );
@@ -347,6 +354,12 @@ export const App: React.FC = () => {
         closedModal = true;
       } else if (st.showSharedPhotoUploadModal) {
         st.setShowSharedPhotoUploadModal(false);
+        closedModal = true;
+      } else if (st.showRenameSharedRoomModal) {
+        st.setShowRenameSharedRoomModal(false);
+        closedModal = true;
+      } else if (st.showAddFamilyRoomModal) {
+        st.setShowAddFamilyRoomModal(false);
         closedModal = true;
       } else if (st.showFaceRegistryModal) {
         st.setShowFaceRegistryModal(false);
@@ -437,6 +450,8 @@ export const App: React.FC = () => {
       if (st.showFaceRegistryModal) st.setShowFaceRegistryModal(false);
       if (st.doorplatePickerClusterId) st.setDoorplatePickerClusterId(null);
       if (st.showSharedPhotoUploadModal) st.setShowSharedPhotoUploadModal(false);
+      if (st.showRenameSharedRoomModal) st.setShowRenameSharedRoomModal(false);
+      if (st.showAddFamilyRoomModal) st.setShowAddFamilyRoomModal(false);
       if (st.guestJoinWallReason) useSaySeeStore.setState({ guestJoinWallReason: null });
     };
 
@@ -503,7 +518,9 @@ export const App: React.FC = () => {
         return 'workspace';
       }
       const params = new URLSearchParams(window.location.search);
+      const isShortPhotoInvitePath = /^\/p\/[A-Za-z0-9_-]{8,64}/i.test(window.location.pathname);
       const hasWorkRoomOrInvite =
+        isShortPhotoInvitePath ||
         params.has('workRoom') ||
         params.has('inviteToken') ||
         params.has('invite') ||
@@ -519,6 +536,7 @@ export const App: React.FC = () => {
         return 'showroom';
       }
       if (
+        isShortPhotoInvitePath ||
         params.get('dev') === 'true' ||
         params.get('storeApp') === '1' ||
         Boolean(params.get('ghostSearchWindow')) ||
@@ -885,6 +903,8 @@ export const App: React.FC = () => {
           st.showFaceRegistryModal ||
           st.doorplatePickerClusterId ||
           st.showSharedPhotoUploadModal ||
+          st.showRenameSharedRoomModal ||
+          st.showAddFamilyRoomModal ||
           st.guestJoinWallReason ||
           navSt.ocrModalPhoto
       );

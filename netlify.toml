@@ -18,6 +18,11 @@
   status = 200
 
 [[redirects]]
+  from = "/p/*"
+  to = "/.netlify/functions/photo-short-invite/:splat"
+  status = 200
+
+[[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/:splat"
   status = 200

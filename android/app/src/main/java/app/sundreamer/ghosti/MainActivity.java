@@ -278,6 +278,8 @@ public class MainActivity extends BridgeActivity {
         if (urlStr == null || urlStr.trim().isEmpty()) return;
         String lower = urlStr.toLowerCase();
         if (!lower.startsWith("ghosti://")
+            && !lower.contains("/p/")
+            && !lower.contains("/w/")
             && !lower.contains("invite=")
             && !lower.contains("invitetoken=")
             && !lower.contains("workroom=")

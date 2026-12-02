@@ -54,19 +54,12 @@ import {
   importMobileDocumentFiles,
   loadPersistedMobileImportedDocuments,
 } from '../services/mobileDocumentImportService';
-import {
-  AddFamilyRoomModal,
-  RenameSharedRoomModal,
-  useCustomFamilyRoomSlots,
-} from '../domains/free_photo_share/customFamilyRoomSlots';
+import { useCustomFamilyRoomSlots } from '../domains/free_photo_share/customFamilyRoomSlots';
 import {
   getPhotoShareTheme,
   PHOTO_SHARE_THEMES,
 } from '../domains/free_photo_share/photoShareTheme';
-import {
-  getCachedSharedPhotoRoomMembersSync,
-  updateMySharedPhotoRoomTitle,
-} from '../services/sharedPhotoRoomSupabase';
+import { getCachedSharedPhotoRoomMembersSync } from '../services/sharedPhotoRoomSupabase';
 
 type MainMenuId = 'personal' | 'photo_share' | 'work';
 
@@ -194,18 +187,11 @@ export const MobileAppView: React.FC = () => {
   const {
     slots: familyRoomSlots,
     canAddMore: canAddMoreFamilyRooms,
-    addFamilyRoomWithCustomLabel,
-    renameRoom: renameFamilyRoom,
     getDisplayName: getFamilyRoomDisplayName,
   } = useCustomFamilyRoomSlots();
   const clubBannerTitle = useSaySeeStore((s) => s.clubBannerTitle);
-  const setClubBannerTitle = useSaySeeStore((s) => s.setClubBannerTitle);
   const alumniBannerTitle = useSaySeeStore((s) => s.alumniBannerTitle);
-  const alumniSchoolName = useSaySeeStore((s) => s.alumniSchoolName);
-  const alumniGradYear = useSaySeeStore((s) => s.alumniGradYear);
-  const setAlumniBannerInfo = useSaySeeStore((s) => s.setAlumniBannerInfo);
-  const [showAddFamilyRoomModal, setShowAddFamilyRoomModal] = useState(false);
-  const [showRenameRoomModal, setShowRenameRoomModal] = useState(false);
+  const setShowAddFamilyRoomModal = useSaySeeStore((s) => s.setShowAddFamilyRoomModal);
   const [roomMembersTick, setRoomMembersTick] = useState(0);
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -909,15 +895,6 @@ export const MobileAppView: React.FC = () => {
                               </button>
                             );
                           })}
-                          {!activeJoinedRoomMeta && !isGuestPreviewMode && (
-                            <button
-                              type="button"
-                              onClick={() => setShowRenameRoomModal(true)}
-                              className="px-2 py-0.5 rounded-md bg-white hover:bg-teal-50 border border-slate-300 text-slate-600 text-[10.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer"
-                            >
-                              이름 변경
-                            </button>
-                          )}
                           {canAddMoreFamilyRooms && !isGuestPreviewMode && (
                             <button
                               type="button"
@@ -931,35 +908,24 @@ export const MobileAppView: React.FC = () => {
                           )}
                         </>
                       ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => selectOwnSharedRoom(activeLoungeType)}
-                            className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
-                              !activeJoinedRoomMeta
-                                ? getPhotoShareTheme(activeLoungeType).mobileActivePill
-                                : 'bg-white border-slate-200 text-slate-600 font-medium'
+                        <button
+                          type="button"
+                          onClick={() => selectOwnSharedRoom(activeLoungeType)}
+                          className={`px-2.5 py-0.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+                            !activeJoinedRoomMeta
+                              ? getPhotoShareTheme(activeLoungeType).mobileActivePill
+                              : 'bg-white border-slate-200 text-slate-600 font-medium'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              getPhotoShareTheme(activeLoungeType).sidebarActiveDot
                             }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                getPhotoShareTheme(activeLoungeType).sidebarActiveDot
-                              }`}
-                            />
-                            <span>
-                              {activeLoungeType === 'club' ? clubBannerTitle : alumniBannerTitle}
-                            </span>
-                          </button>
-                          {!activeJoinedRoomMeta && !isGuestPreviewMode && (
-                            <button
-                              type="button"
-                              onClick={() => setShowRenameRoomModal(true)}
-                              className="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-600 text-[10.5px] font-semibold shrink-0 whitespace-nowrap cursor-pointer"
-                            >
-                              이름 변경
-                            </button>
-                          )}
-                        </>
+                          />
+                          <span>
+                            {activeLoungeType === 'club' ? clubBannerTitle : alumniBannerTitle}
+                          </span>
+                        </button>
                       )}
                     </div>
                   )}
@@ -2233,56 +2199,6 @@ export const MobileAppView: React.FC = () => {
           })}
         </nav>
       )}
-
-      <AddFamilyRoomModal
-        open={showAddFamilyRoomModal}
-        existingSlots={familyRoomSlots}
-        onClose={() => setShowAddFamilyRoomModal(false)}
-        onAddRoom={(customLabel) => {
-          const createdId = addFamilyRoomWithCustomLabel(customLabel);
-          if (createdId) {
-            selectOwnSharedRoom('family', createdId);
-            void updateMySharedPhotoRoomTitle({
-              loungeType: 'family',
-              familyRoom: createdId,
-              roomTitle: customLabel,
-            });
-            useSaySeeStore
-              .getState()
-              .showToast(`『${customLabel}』 가족방이 추가되었습니다.`);
-          }
-        }}
-      />
-      <RenameSharedRoomModal
-        open={showRenameRoomModal}
-        loungeType={activeLoungeType}
-        currentName={
-          activeLoungeType === 'club'
-            ? clubBannerTitle
-            : activeLoungeType === 'student'
-            ? alumniBannerTitle
-            : getFamilyRoomDisplayName(activeFamilyRoom || '우리집')
-        }
-        onClose={() => setShowRenameRoomModal(false)}
-        onSaveName={(newName) => {
-          if (activeLoungeType === 'club') {
-            setClubBannerTitle(newName);
-          } else if (activeLoungeType === 'student') {
-            setAlumniBannerInfo(alumniSchoolName, alumniGradYear, undefined, newName);
-          } else {
-            const targetFam = activeFamilyRoom || '우리집';
-            renameFamilyRoom(targetFam, newName);
-            void updateMySharedPhotoRoomTitle({
-              loungeType: 'family',
-              familyRoom: targetFam,
-              roomTitle: newName,
-            });
-            useSaySeeStore
-              .getState()
-              .showToast(`가족 공유방 문패가 『${newName}』으로 저장되었습니다.`);
-          }
-        }}
-      />
     </div>
   );
 };

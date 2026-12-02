@@ -382,10 +382,14 @@ export interface FreePhotoShareSlice {
     roomTitle: string;
   } | null;
   showSharedPhotoUploadModal: boolean;
+  showRenameSharedRoomModal: boolean;
+  showAddFamilyRoomModal: boolean;
   setIsGuestPreviewMode: (enabled: boolean) => void;
   triggerGuestJoinWall: (reason: string) => void;
   completeGuestOneSecJoin: (nickname: string, email: string) => void;
   setShowSharedPhotoUploadModal: (show: boolean) => void;
+  setShowRenameSharedRoomModal: (show: boolean) => void;
+  setShowAddFamilyRoomModal: (show: boolean) => void;
   requestAddMyPhotosToSharedRoom: () => void;
   addLocalPhotosToSharedRoom: (selectedIds: string[]) => void;
   removeSharedRoomPhoto: (photoId: string) => void;
@@ -1100,6 +1104,8 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
   })(),
   pendingReturnShareRoom: null,
   showSharedPhotoUploadModal: false,
+  showRenameSharedRoomModal: false,
+  showAddFamilyRoomModal: false,
   isLoadingSharedRoomPhotos: false,
 
   setIsGuestPreviewMode: (isGuestPreviewMode) =>
@@ -1154,6 +1160,14 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       return;
     }
     set({ showSharedPhotoUploadModal });
+  },
+
+  setShowRenameSharedRoomModal: (showRenameSharedRoomModal) => {
+    set({ showRenameSharedRoomModal });
+  },
+
+  setShowAddFamilyRoomModal: (showAddFamilyRoomModal) => {
+    set({ showAddFamilyRoomModal });
   },
 
   requestAddMyPhotosToSharedRoom: () => {
@@ -2584,7 +2598,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
     }
     set({
       clubBannerTitle: clean,
-      lastQuarantineToast: `동호회·모임 공유방 문패가 『${clean}』으로 저장되었습니다.`,
+      lastQuarantineToast: `동호회·모임 공유방 이름이 『${clean}』으로 저장되었습니다.`,
     });
     void updateMySharedPhotoRoomTitle({
       loungeType: 'club',

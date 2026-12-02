@@ -1871,6 +1871,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let urlStr = url.absoluteString
         let lower = urlStr.lowercased()
         guard lower.hasPrefix("ghosti://")
+            || lower.contains("/p/")
+            || lower.contains("/w/")
             || lower.contains("invite=")
             || lower.contains("invitetoken=")
             || lower.contains("workroom=")

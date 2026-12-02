@@ -38,7 +38,9 @@ import {
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { parseWorkInviteInput } from '../../services/workRoomSyncService';
 import {
+  AddFamilyRoomModal,
   ROOM_NAME_TEMPLATES_BY_LOUNGE,
+  RenameSharedRoomModal,
   getRoomDoorplateAccent,
   useCustomFamilyRoomSlots,
 } from './customFamilyRoomSlots';
@@ -61,6 +63,11 @@ export const FreePhotoShareOverlays: React.FC = () => {
   const syncActiveSharedRoomFromSupabase = useSaySeeStore((s) => s.syncActiveSharedRoomFromSupabase);
   const showSharedPhotoUploadModal = useSaySeeStore((s) => s.showSharedPhotoUploadModal);
   const setShowSharedPhotoUploadModal = useSaySeeStore((s) => s.setShowSharedPhotoUploadModal);
+  const showRenameSharedRoomModal = useSaySeeStore((s) => s.showRenameSharedRoomModal);
+  const setShowRenameSharedRoomModal = useSaySeeStore((s) => s.setShowRenameSharedRoomModal);
+  const showAddFamilyRoomModal = useSaySeeStore((s) => s.showAddFamilyRoomModal);
+  const setShowAddFamilyRoomModal = useSaySeeStore((s) => s.setShowAddFamilyRoomModal);
+  const selectOwnSharedRoom = useSaySeeStore((s) => s.selectOwnSharedRoom);
   const addLocalPhotosToSharedRoom = useSaySeeStore((s) => s.addLocalPhotosToSharedRoom);
   const sharedRoomHostPhotos = useSaySeeStore((s) => s.sharedRoomHostPhotos);
   const sharedRoomAddedPhotos = useSaySeeStore((s) => s.sharedRoomAddedPhotos);
@@ -121,6 +128,8 @@ export const FreePhotoShareOverlays: React.FC = () => {
   const setAlumniBannerInfo = useSaySeeStore((s) => s.setAlumniBannerInfo);
 
   const {
+    slots: familyRoomSlots,
+    addFamilyRoomWithCustomLabel,
     renameRoom: renameFamilyRoom,
     getDisplayName: getFamilyRoomDisplayName,
   } = useCustomFamilyRoomSlots();
@@ -186,7 +195,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
       });
       useSaySeeStore
         .getState()
-        .showToast(`가족 공유방 문패가 『${clean}』으로 저장되었습니다.`);
+        .showToast(`가족 공유방 이름이 『${clean}』으로 저장되었습니다.`);
     }
     return clean;
   };
@@ -620,13 +629,15 @@ export const FreePhotoShareOverlays: React.FC = () => {
 
     try {
       const params = new URLSearchParams(window.location.search);
+      const isShortPath = /^\/p\/[A-Za-z0-9_-]{8,64}/i.test(window.location.pathname);
       const urlHasInviteParam =
-        params.has('invite') || params.has('inviteToken') || params.has('token');
+        isShortPath || params.has('invite') || params.has('inviteToken') || params.has('token');
       if (urlHasInviteParam) {
         const w = window as unknown as { __GHOSTI_BOOT_INVITE_HREF__?: string };
         const alreadyStartedByApp = w.__GHOSTI_BOOT_INVITE_HREF__ === window.location.href;
         const hasRealToken = Boolean(
-          (params.get('inviteToken') || params.get('token') || readActiveInviteToken() || '').trim()
+          isShortPath ||
+            (params.get('inviteToken') || params.get('token') || readActiveInviteToken() || '').trim()
         );
         if (!alreadyStartedByApp && (hasRealToken || !hasAuthenticatedHubAccountSession())) {
           w.__GHOSTI_BOOT_INVITE_HREF__ = window.location.href;
@@ -648,7 +659,9 @@ export const FreePhotoShareOverlays: React.FC = () => {
     if (typeof window === 'undefined') return;
     if (isSharedPhotoLounge(activeLoungeType) && nativeDeepLinkBootCheckedRef.current) {
       const params = new URLSearchParams(window.location.search);
+      const isShortPath = /^\/p\/[A-Za-z0-9_-]{8,64}/i.test(window.location.pathname);
       const hasUrlInvite =
+        isShortPath ||
         Boolean((params.get('inviteToken') || params.get('token') || '').trim()) ||
         (!hasAuthenticatedHubAccountSession() && params.has('invite'));
       // 초기 URL 초대 진입 시에는 위 applyShareInviteDeepLink가 단일 검증 RPC를 수행하므로 중복 호출·경합 방지
@@ -1202,7 +1215,8 @@ export const FreePhotoShareOverlays: React.FC = () => {
       {showSharedPhotoUploadModal && (
         <div
           onClick={() => setShowSharedPhotoUploadModal(false)}
-          className="fixed inset-0 z-[120] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 pt-safe pb-safe"
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.52)' }}
+          className="fixed inset-0 z-[120] backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 pt-safe pb-safe"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1225,7 +1239,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                 </div>
                 <h3 className="font-headline-sm text-[16px] sm:text-[18px] text-slate-900 font-bold break-keep">
                   {!activeJoinedRoomMeta && currentRoomExistingCount === 0
-                    ? '공유방 문패 이름을 정하고 첫 사진을 골라 올려주세요'
+                    ? '공유방 이름을 정하고 첫 사진을 골라 올려주세요'
                     : `『${
                         !activeJoinedRoomMeta
                           ? modalRoomNameDraft.trim() || activeSharedRoomTitle
@@ -1264,7 +1278,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[12px] font-bold text-slate-800">
-                        공유방 이름 (문패)
+                        공유방 이름
                       </span>
                       <span className="text-[11px] text-slate-500">
                         추천 이름 외에 아무 이름이나 자유롭게 지을 수 있습니다
@@ -1317,7 +1331,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                         }}
                         className={`px-3 py-2 rounded-lg text-[12px] font-bold shrink-0 cursor-pointer ${accent.submitBtnClass}`}
                       >
-                        문패 저장
+                        이름 저장
                       </button>
                     )}
                   </div>
@@ -1569,6 +1583,36 @@ export const FreePhotoShareOverlays: React.FC = () => {
           </div>
         </div>
       )}
+
+      <AddFamilyRoomModal
+        open={showAddFamilyRoomModal}
+        existingSlots={familyRoomSlots}
+        onClose={() => setShowAddFamilyRoomModal(false)}
+        onAddRoom={(customLabel) => {
+          const createdId = addFamilyRoomWithCustomLabel(customLabel);
+          if (createdId) {
+            selectOwnSharedRoom('family', createdId);
+            void updateMySharedPhotoRoomTitle({
+              loungeType: 'family',
+              familyRoom: createdId,
+              roomTitle: customLabel,
+            });
+            useSaySeeStore
+              .getState()
+              .showToast(`『${customLabel}』 가족방이 추가되었습니다.`);
+          }
+        }}
+      />
+
+      <RenameSharedRoomModal
+        open={showRenameSharedRoomModal}
+        loungeType={activeLoungeType}
+        currentName={currentOwnRoomName}
+        onClose={() => setShowRenameSharedRoomModal(false)}
+        onSaveName={(newName) => {
+          applyCustomOwnRoomName(newName);
+        }}
+      />
     </>
   );
 };

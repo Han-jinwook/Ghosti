@@ -1053,6 +1053,34 @@ export async function updateMySharedPhotoRoomTitle(opts: {
   return Boolean(res.ok);
 }
 
+const shortInviteTokenCache = new Map<string, string>();
+
+async function resolveFullRoomInviteTokenIfShort(rawToken: string): Promise<string> {
+  const clean = (rawToken || '').trim();
+  if (!clean || clean.length > 14) return clean;
+  const cached = shortInviteTokenCache.get(clean);
+  if (cached) return cached;
+  try {
+    const resp = await fetch(
+      `https://ghosti.sundreamer.app/p/${encodeURIComponent(clean)}?json=1`,
+      { headers: { Accept: 'application/json' } }
+    );
+    if (resp.ok) {
+      const data = (await resp.json().catch(() => null)) as {
+        ok?: boolean;
+        inviteToken?: string;
+      } | null;
+      if (data?.ok && data.inviteToken) {
+        shortInviteTokenCache.set(clean, data.inviteToken);
+        return data.inviteToken;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return clean;
+}
+
 export async function fetchGuestPreviewRoomByToken(inviteToken: string): Promise<{
   ok: boolean;
   reason?: string;
@@ -1065,7 +1093,7 @@ export async function fetchGuestPreviewRoomByToken(inviteToken: string): Promise
   };
   photos: PhotoItem[];
 }> {
-  const cleanToken = (inviteToken || '').trim();
+  const cleanToken = await resolveFullRoomInviteTokenIfShort(inviteToken);
   const pubClient = supabase || (await ensureGhostiPublicSupabaseClient());
   if (!cleanToken || !pubClient) {
     return { ok: false, reason: 'MISSING_TOKEN', photos: [] };
@@ -1204,7 +1232,7 @@ export async function acceptRoomInviteAsLoggedInMember(
   nickname: string,
   realName?: string
 ): Promise<{ ok: boolean; roomId?: string }> {
-  const cleanToken = (inviteToken || '').trim();
+  const cleanToken = await resolveFullRoomInviteTokenIfShort(inviteToken);
   if (!cleanToken || !hasAuthenticatedHubAccountSession()) {
     return { ok: false };
   }

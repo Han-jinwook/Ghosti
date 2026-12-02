@@ -164,6 +164,7 @@ export function parseShareInviteInput(rawInput: string | null | undefined): Pars
   }
 
   let params: URLSearchParams | null = null;
+  let pathShortToken = '';
   try {
     if (text.startsWith('http://') || text.startsWith('https://') || text.startsWith('ghosti://')) {
       const normalizedForUrl = text.startsWith('ghosti://')
@@ -171,6 +172,10 @@ export function parseShareInviteInput(rawInput: string | null | undefined): Pars
         : text;
       const parsedUrl = new URL(normalizedForUrl);
       params = parsedUrl.searchParams;
+      const shortMatch = parsedUrl.pathname.match(/^\/p\/([A-Za-z0-9_-]{8,64})/i);
+      if (shortMatch && shortMatch[1]) {
+        pathShortToken = shortMatch[1];
+      }
     } else if (
       text.includes('invite=') ||
       text.includes('inviteToken=') ||
@@ -191,7 +196,7 @@ export function parseShareInviteInput(rawInput: string | null | undefined): Pars
   const inviteRaw = (params.get('invite') || '').trim();
   if (workRoomRaw || /^work/i.test(inviteRaw)) return null;
 
-  const inviteToken = extractSafeRoomInviteToken(params);
+  const inviteToken = extractSafeRoomInviteToken(params) || pathShortToken || undefined;
   if (!inviteRaw && !inviteToken) return null;
 
   const verified = inviteToken ? readVerifiedInviteRoomMeta(inviteToken) : null;
@@ -531,18 +536,13 @@ export function buildShareRoomInviteHttpsUrl(opts: {
   hostName?: string;
   roomTitle?: string;
 }): string {
-  const inviteCode = buildInviteCodeForRoom(opts.loungeType, opts.familyRoom);
   const cleanToken = (opts.inviteToken || '').trim();
-  const params = new URLSearchParams();
-  if (cleanToken) {
-    // 초대 토큰이 있는 정식 링크는 서버 DB(ghosti_lounge_rooms)에서 방 제목·방장명·유형을 100% 검증 조회하므로
-    // 긴 한글 쿼리(room, title, host)와 중복 파라미터(token, preview)를 전수 제거해 짧은 영문 1줄 URL로 압축합니다.
-    if (inviteCode !== 'family_home') {
-      params.set('invite', inviteCode);
-    }
-    params.set('inviteToken', cleanToken);
-    return `https://ghosti.sundreamer.app/?${params.toString()}`;
+  if (cleanToken && cleanToken.length >= 8) {
+    // 자체 단축 경로(/p/:code)를 사용해 inviteToken 쿼리 파라미터 노출 없이 짧은 1줄 URL(42자)로 복사합니다.
+    return `https://ghosti.sundreamer.app/p/${cleanToken.slice(0, 10)}`;
   }
+  const inviteCode = buildInviteCodeForRoom(opts.loungeType, opts.familyRoom);
+  const params = new URLSearchParams();
   params.set('invite', inviteCode);
   if (opts.loungeType === 'family') {
     params.set('room', opts.familyRoom);

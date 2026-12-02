@@ -15,6 +15,7 @@ export const AlumniRetroBannerAndTwoTrackBar: React.FC<{
     findMySchoolDaysPhotosFast,
     analogYearProposals,
     approveAllAnalogYearProposals,
+    activeJoinedRoomMeta,
     isGuestPreviewMode,
     triggerGuestJoinWall,
   } = useSaySeeStore();
@@ -76,6 +77,15 @@ export const AlumniRetroBannerAndTwoTrackBar: React.FC<{
           <span className="text-[17px] md:text-[18px] text-slate-900 font-semibold tracking-tight">
             {bannerTitle}
           </span>
+          {!activeJoinedRoomMeta && !isGuestPreviewMode && (
+            <button
+              type="button"
+              onClick={() => useSaySeeStore.getState().setShowRenameSharedRoomModal(true)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-violet-50 border border-slate-200 hover:border-violet-400 text-slate-700 hover:text-violet-800 text-[12px] font-medium cursor-pointer transition-colors"
+            >
+              방 이름 변경
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowRetroCover((v) => !v)}

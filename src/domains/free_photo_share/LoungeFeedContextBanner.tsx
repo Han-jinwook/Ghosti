@@ -791,6 +791,25 @@ export const LoungeFeedContextBanner: React.FC = () => {
       <div className="flex flex-col gap-2.5">
         {renderMobileGuestPreviewBanner()}
         {renderJoinedRoomContextBanner()}
+        {!activeJoinedRoomMeta && !isGuestPreviewMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[17px] md:text-[18px] text-slate-900 font-bold tracking-tight">
+                {customFamilyRoomLabel}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-700 text-[11px] font-semibold">
+                가족 공유방
+              </span>
+              <button
+                type="button"
+                onClick={() => useSaySeeStore.getState().setShowRenameSharedRoomModal(true)}
+                className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-400 text-slate-700 hover:text-teal-800 text-[12px] font-medium cursor-pointer transition-colors"
+              >
+                방 이름 변경
+              </button>
+            </div>
+          </div>
+        )}
         {renderSharedRoomActionBar({
           personaLabel: `[${activeFamilyRoom}] 인물:`,
           uploadLabel: '가족 사진 올리기',
@@ -836,6 +855,15 @@ export const LoungeFeedContextBanner: React.FC = () => {
             <span className="px-2 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-300/30 text-emerald-300 text-[11px] font-bold">
               모임 사진 공유
             </span>
+            {!activeJoinedRoomMeta && !isGuestPreviewMode && (
+              <button
+                type="button"
+                onClick={() => useSaySeeStore.getState().setShowRenameSharedRoomModal(true)}
+                className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-400 text-slate-700 hover:text-blue-800 text-[12px] font-medium cursor-pointer transition-colors"
+              >
+                방 이름 변경
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowClubCover((v) => !v)}
