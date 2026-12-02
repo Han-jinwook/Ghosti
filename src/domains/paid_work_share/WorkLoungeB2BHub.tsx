@@ -3342,6 +3342,65 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const selectedDoc =
     filteredDocs.find((d) => d.id === selectedDocId) || filteredDocs[0] || docs[0];
 
+  const prefetchedInviteRef = useRef<{
+    accountEmail: string;
+    roomId: string;
+    inviteUrl: string;
+    seatLimit?: number;
+  } | null>(null);
+
+  // 방장 진입 시 초대 링크를 백그라운드에서 미리 준비해 클릭 즉시 0ms 복사 보장 (2초 텀 · 브라우저 User Gesture 만료 원천 차단)
+  useEffect(() => {
+    if (!isWorkUnlocked || isJoinedInvitedMember || !hasAuthenticatedHubAccountSession()) {
+      return;
+    }
+    const cleanEmail = (merlinAuth?.email || '').trim().toLowerCase();
+    let cancelled = false;
+    void ensureMyWorkRoomAndInvite({
+      roomTitle: '우리팀 업무 공유방 (S:)',
+      hostNickname: actorNickname,
+      accountEmail: merlinAuth?.email || undefined,
+    }).then((ensured) => {
+      if (cancelled || !ensured.ok || !ensured.inviteUrl || !ensured.roomId) return;
+      prefetchedInviteRef.current = {
+        accountEmail: cleanEmail,
+        roomId: ensured.roomId,
+        inviteUrl: ensured.inviteUrl,
+        seatLimit: ensured.seatLimit,
+      };
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [actorNickname, isJoinedInvitedMember, isWorkUnlocked, merlinAuth?.email]);
+
+  const copyTextReliably = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      /* fallback to execCommand below */
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
   const handleCopyWorkInviteLink = async () => {
     if (!hasAuthenticatedHubAccountSession()) {
       showToast('팀원 초대 링크를 발급하려면 먼저 이메일 로그인을 완료해 주세요!');
@@ -3353,15 +3412,97 @@ export const WorkLoungeB2BHub: React.FC = () => {
       activatePricingPlan('work_soho_9900');
       return;
     }
-    const ensured = await ensureMyWorkRoomAndInvite({
+
+    const cleanEmail = (merlinAuth?.email || '').trim().toLowerCase();
+    const prefetched =
+      prefetchedInviteRef.current &&
+      prefetchedInviteRef.current.accountEmail === cleanEmail &&
+      prefetchedInviteRef.current.inviteUrl
+        ? prefetchedInviteRef.current
+        : null;
+    const instantUrl = prefetched?.inviteUrl || '';
+    const instantRoomId = prefetched?.roomId || '';
+    const instantSeatLimit = prefetched?.seatLimit || roomSeatLimit;
+
+    // 1순위 (99%): 사전 준비된 링크가 있으면 await 0ms로 클릭 즉시 복사 (2초 텀 제거 + User Gesture 100% 유지)
+    if (instantUrl && instantRoomId) {
+      const copied = await copyTextReliably(instantUrl);
+      if (copied) {
+        setInviteCopied(true);
+        window.setTimeout(() => setInviteCopied(false), 2800);
+        showToast(
+          `업무 공유방(S:) 초대 링크가 복사되었습니다! (정원 ${instantSeatLimit}인 · 발급 후 14일간 유효 · 초대 팀원은 추가 비용 없이 공용 드라이브를 함께 사용합니다)`
+        );
+      } else {
+        showToast('브라우저 클립보드 권한이 차단되었습니다. 잠시 후 다시 한 번 눌러 주세요.');
+      }
+      // 백그라운드에서 최신 초대 메타·스냅샷 정합화 (UI 차단 0ms)
+      void ensureMyWorkRoomAndInvite({
+        roomTitle: '우리팀 업무 공유방 (S:)',
+        hostNickname: actorNickname,
+        accountEmail: merlinAuth?.email || undefined,
+      }).then((ensured) => {
+        if (!ensured.ok || !ensured.inviteUrl || !ensured.roomId) return;
+        prefetchedInviteRef.current = {
+          accountEmail: cleanEmail,
+          roomId: ensured.roomId,
+          inviteUrl: ensured.inviteUrl,
+          seatLimit: ensured.seatLimit,
+        };
+        setActiveWorkRoomId(ensured.roomId);
+        if (ensured.seatLimit) setRoomSeatLimit(ensured.seatLimit);
+        if (localDocsRef.current.length > 0) {
+          realtimeRef.current?.broadcastSnapshot(localDocsRef.current);
+          void cacheWorkRoomPreviewLocally(
+            ensured.roomId,
+            localDocsRef.current,
+            merlinAuth?.email || undefined
+          );
+          void upsertWorkFilesToSupabase({
+            roomId: ensured.roomId,
+            docs: localDocsRef.current,
+            actorNickname,
+          });
+        }
+      });
+      return;
+    }
+
+    // 2순위 (첫 진입 직후 프리페치 완료 전 클릭):
+    // 클릭 동기 시점에 ClipboardItem(Promise<Blob>)로 클립보드 쓰기를 즉시 예약하여 1~2초 뒤 응답이 와도 User Gesture 만료 없이 100% 복사!
+    const ensurePromise = ensureMyWorkRoomAndInvite({
       roomTitle: '우리팀 업무 공유방 (S:)',
       hostNickname: actorNickname,
       accountEmail: merlinAuth?.email || undefined,
     });
+
+    let copiedViaItem = false;
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      try {
+        const blobPromise = ensurePromise.then((res) => {
+          if (!res.ok || !res.inviteUrl) {
+            throw new Error(res.message || 'INVITE_FETCH_FAILED');
+          }
+          return new Blob([res.inviteUrl], { type: 'text/plain' });
+        });
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blobPromise })]);
+        copiedViaItem = true;
+      } catch {
+        copiedViaItem = false;
+      }
+    }
+
+    const ensured = await ensurePromise;
     if (!ensured.ok || !ensured.inviteUrl || !ensured.roomId) {
       showToast(ensured.message || '업무방 초대 링크 발급 중 오류가 발생했습니다.');
       return;
     }
+    prefetchedInviteRef.current = {
+      accountEmail: cleanEmail,
+      roomId: ensured.roomId,
+      inviteUrl: ensured.inviteUrl,
+      seatLimit: ensured.seatLimit,
+    };
     setActiveWorkRoomId(ensured.roomId);
     if (ensured.seatLimit) setRoomSeatLimit(ensured.seatLimit);
     if (localDocsRef.current.length > 0) {
@@ -3377,16 +3518,16 @@ export const WorkLoungeB2BHub: React.FC = () => {
         actorNickname,
       });
     }
-    try {
-      await navigator.clipboard?.writeText(ensured.inviteUrl);
-    } catch {
-      /* ignore */
+    const copied = copiedViaItem || (await copyTextReliably(ensured.inviteUrl));
+    if (copied) {
+      setInviteCopied(true);
+      window.setTimeout(() => setInviteCopied(false), 2800);
+      showToast(
+        `업무 공유방(S:) 초대 링크가 복사되었습니다! (정원 ${ensured.seatLimit || roomSeatLimit}인 · 발급 후 14일간 유효 · 초대 팀원은 추가 비용 없이 공용 드라이브를 함께 사용합니다)`
+      );
+    } else {
+      showToast('초대 링크가 준비되었습니다! [팀원 초대 링크 복사] 버튼을 한 번 더 눌러 주세요.');
     }
-    setInviteCopied(true);
-    window.setTimeout(() => setInviteCopied(false), 2800);
-    showToast(
-      `업무 공유방(S:) 초대 링크가 복사되었습니다! (정원 ${ensured.seatLimit || roomSeatLimit}인 · 발급 후 14일간 유효 · 초대 팀원은 추가 비용 없이 공용 드라이브를 함께 사용합니다)`
-    );
   };
 
   const handleOpenGhostSearchWindow = async () => {
