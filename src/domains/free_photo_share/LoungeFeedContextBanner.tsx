@@ -695,52 +695,77 @@ export const LoungeFeedContextBanner: React.FC = () => {
     );
   };
 
+  const renderSharedRoomActionBar = (opts: {
+    personaLabel: string;
+    uploadLabel: string;
+    inviteLabel: string;
+    castLoungeLabel: string;
+    onCopyInvite: () => void | Promise<void>;
+  }) => (
+    <div className="px-1 py-1 flex flex-col gap-2">
+      {renderMemberPersonaPills(opts.personaLabel)}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        {/* 1단: 핵심 액션 (사진 올리기 · 초대 링크 복사) */}
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+          <button
+            type="button"
+            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
+            className="px-3.5 py-2.5 sm:py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12.5px] sm:text-[12px] font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
+          >
+            <span>📤</span>
+            <span>{opts.uploadLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void opts.onCopyInvite()}
+            className="px-3 py-2.5 sm:py-2 rounded-xl bg-white hover:bg-amber-50 border-2 border-amber-500/75 text-amber-900 font-label-sm text-[12px] sm:text-[11.5px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
+          >
+            <span>🔗</span>
+            <span>{opts.inviteLabel}</span>
+          </button>
+        </div>
+
+        {/* 2단: 보조 도구 (원본 동기화 · 크게 보기 · 다 같이 보기) */}
+        <div className="px-2.5 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200/90 flex flex-wrap items-center gap-1.5">
+          <span className="text-[10.5px] font-bold text-slate-400 pr-1 select-none">도구</span>
+          {renderOriginalAutoSyncControl()}
+          <span className="h-3.5 w-px bg-slate-300/80 mx-0.5 hidden sm:inline-block" aria-hidden="true" />
+          <GhostCastLiveToolbar loungeLabel={opts.castLoungeLabel} />
+        </div>
+      </div>
+    </div>
+  );
+
   if (activeLoungeType === 'family') {
     return (
       <div className="flex flex-col gap-2.5">
         {renderMobileGuestPreviewBanner()}
         {renderJoinedRoomContextBanner()}
-        <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {renderMemberPersonaPills(`[${activeFamilyRoom}] 인물:`)}
-            {renderOriginalAutoSyncControl()}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
-            >
-              <span>가족 사진 올리기</span>
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const customTitle = customFamilyRoomLabel.endsWith('방')
-                  ? customFamilyRoomLabel
-                  : `${customFamilyRoomLabel} 가족 사진방`;
-                const ok = await copyAuthenticatedRoomInviteFlow({
-                  loungeType: 'family',
-                  familyRoom: activeFamilyRoom,
-                  defaultHostLabel: '가족방장',
-                  roomTitle: customTitle,
-                  promptLabel: `『${customTitle}』 초대 링크를 복사해 공유하세요:`,
-                });
-                if (!ok) return;
-                const targetLabel = activeJoinedRoomMeta
-                  ? `${activeJoinedRoomMeta.masterNickname} · ${activeJoinedRoomMeta.roomTitle}`
-                  : customTitle;
-                useSaySeeStore
-                  .getState()
-                  .showToast(`『${targetLabel}』 초대 링크가 복사되었습니다! (발급 후 14일간 유효 · 카톡방에 바로 붙여넣어 공유하세요)`);
-              }}
-              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-400/50 text-amber-300 font-label-sm text-[11.5px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-all"
-            >
-              <span>{activeJoinedRoomMeta ? '이 초대방 링크 복사' : '가족방 초대 링크 복사'}</span>
-            </button>
-            <GhostCastLiveToolbar loungeLabel={`패밀리 [${customFamilyRoomLabel}]`} />
-          </div>
-        </div>
+        {renderSharedRoomActionBar({
+          personaLabel: `[${activeFamilyRoom}] 인물:`,
+          uploadLabel: '가족 사진 올리기',
+          inviteLabel: activeJoinedRoomMeta ? '초대방 링크 복사' : '가족방 초대 복사',
+          castLoungeLabel: `패밀리 [${customFamilyRoomLabel}]`,
+          onCopyInvite: async () => {
+            const customTitle = customFamilyRoomLabel.endsWith('방')
+              ? customFamilyRoomLabel
+              : `${customFamilyRoomLabel} 가족 사진방`;
+            const ok = await copyAuthenticatedRoomInviteFlow({
+              loungeType: 'family',
+              familyRoom: activeFamilyRoom,
+              defaultHostLabel: '가족방장',
+              roomTitle: customTitle,
+              promptLabel: `『${customTitle}』 초대 링크를 복사해 공유하세요:`,
+            });
+            if (!ok) return;
+            const targetLabel = activeJoinedRoomMeta
+              ? `${activeJoinedRoomMeta.masterNickname} · ${activeJoinedRoomMeta.roomTitle}`
+              : customTitle;
+            useSaySeeStore
+              .getState()
+              .showToast(`『${targetLabel}』 초대 링크가 복사되었습니다! (발급 후 14일간 유효 · 카톡방에 바로 붙여넣어 공유하세요)`);
+          },
+        })}
         {renderStorageCheckAndSyncDetail()}
       </div>
     );
@@ -897,42 +922,26 @@ export const LoungeFeedContextBanner: React.FC = () => {
           </div>
         )}
 
-        {/* 하단 1줄: 모임 인물 빠른 검색 + 사진 추가·초대 링크 복사 */}
-        <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {renderMemberPersonaPills('회원별 사진 찾기:')}
-            {renderOriginalAutoSyncControl()}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
-            >
-              <span>모임 사진 올리기</span>
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await copyAuthenticatedRoomInviteFlow({
-                  loungeType: 'club',
-                  familyRoom: '우리집',
-                  defaultHostLabel: '모임방장',
-                  roomTitle: `${clubBannerTitle}`,
-                  promptLabel: `『${clubBannerTitle}』 초대 링크를 복사해 공유하세요:`,
-                });
-                if (!ok) return;
-                useSaySeeStore
-                  .getState()
-                  .showToast(`『${clubBannerTitle}』 초대 링크가 복사되었습니다! (발급 후 14일간 유효 · 카톡방에 바로 붙여넣어 공유하세요)`);
-              }}
-              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-400/50 text-amber-300 font-label-sm text-[11.5px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-all"
-            >
-              <span>모임방 초대 링크 복사</span>
-            </button>
-            <GhostCastLiveToolbar loungeLabel="동호회·모임 사진 공유방" />
-          </div>
-        </div>
+        {/* 하단 2단 액션·도구 바 */}
+        {renderSharedRoomActionBar({
+          personaLabel: '회원별 사진 찾기:',
+          uploadLabel: '모임 사진 올리기',
+          inviteLabel: '모임방 초대 복사',
+          castLoungeLabel: '동호회·모임 사진 공유방',
+          onCopyInvite: async () => {
+            const ok = await copyAuthenticatedRoomInviteFlow({
+              loungeType: 'club',
+              familyRoom: '우리집',
+              defaultHostLabel: '모임방장',
+              roomTitle: `${clubBannerTitle}`,
+              promptLabel: `『${clubBannerTitle}』 초대 링크를 복사해 공유하세요:`,
+            });
+            if (!ok) return;
+            useSaySeeStore
+              .getState()
+              .showToast(`『${clubBannerTitle}』 초대 링크가 복사되었습니다! (발급 후 14일간 유효 · 카톡방에 바로 붙여넣어 공유하세요)`);
+          },
+        })}
 
         {/* 남은 용량 대비 가능/불가능 안내 및 내 기기 저장 폴더 열기 */}
         {renderStorageCheckAndSyncDetail()}
@@ -956,41 +965,25 @@ export const LoungeFeedContextBanner: React.FC = () => {
         }}
       />
 
-      <div className="px-1 py-1 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          {renderMemberPersonaPills('동창 이름 검색:')}
-          {renderOriginalAutoSyncControl()}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
-            className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
-          >
-            <span>동창회 사진 올리기</span>
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              const ok = await copyAuthenticatedRoomInviteFlow({
-                loungeType: 'student',
-                familyRoom: '우리집',
-                defaultHostLabel: '동기회장',
-                roomTitle: `${alumniBannerTitle}`,
-                promptLabel: `『${alumniBannerTitle}』 초대 링크를 복사해 공유하세요:`,
-              });
-              if (!ok) return;
-              useSaySeeStore
-                .getState()
-                .showToast(`『${alumniBannerTitle}』 초대 링크가 복사되었습니다! (발급 후 14일간 유효 · 카톡방에 바로 붙여넣어 공유하세요)`);
-            }}
-            className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-400/50 text-amber-300 font-label-sm text-[11.5px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-all"
-          >
-            <span>동창회 초대 링크 복사</span>
-          </button>
-          <GhostCastLiveToolbar loungeLabel="동창회 사진 공유방" />
-        </div>
-      </div>
+      {renderSharedRoomActionBar({
+        personaLabel: '동창 이름 검색:',
+        uploadLabel: '동창회 사진 올리기',
+        inviteLabel: '동창회 초대 복사',
+        castLoungeLabel: '동창회 사진 공유방',
+        onCopyInvite: async () => {
+          const ok = await copyAuthenticatedRoomInviteFlow({
+            loungeType: 'student',
+            familyRoom: '우리집',
+            defaultHostLabel: '동기회장',
+            roomTitle: `${alumniBannerTitle}`,
+            promptLabel: `『${alumniBannerTitle}』 초대 링크를 복사해 공유하세요:`,
+          });
+          if (!ok) return;
+          useSaySeeStore
+            .getState()
+            .showToast(`『${alumniBannerTitle}』 초대 링크가 복사되었습니다! (발급 후 14일간 유효 · 카톡방에 바로 붙여넣어 공유하세요)`);
+        },
+      })}
 
       {renderStorageCheckAndSyncDetail()}
     </div>
