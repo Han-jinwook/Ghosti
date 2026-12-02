@@ -2090,7 +2090,19 @@ def build_ui2_search_window(
         "last_pt": (0, 0),
         "last_rect": (0, 0, 520, 330),
         "poll_job": None,
+        "ghost": None,
+        "ghost_lbl": None,
     }
+
+    def _destroy_resize_ghost() -> None:
+        g_win = _rsz_state.get("ghost")
+        _rsz_state["ghost"] = None
+        _rsz_state["ghost_lbl"] = None
+        if g_win is not None:
+            try:
+                g_win.destroy()
+            except Exception:
+                pass
 
     def _poll_live_resize_tick() -> None:
         _rsz_state["poll_job"] = None
@@ -2098,6 +2110,7 @@ def build_ui2_search_window(
             return
         if current_win[0] is not win or not win.winfo_exists():
             _rsz_state["active"] = False
+            _destroy_resize_ghost()
             if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
                 ui_dragging_ref[0] = False
             return
@@ -2137,27 +2150,26 @@ def build_ui2_search_window(
 
                 if (nx, ny, nw, nh) != _rsz_state["last_rect"]:
                     _rsz_state["last_rect"] = (nx, ny, nw, nh)
-                    st_state["mode"] = "large"
-                    st_state["manual_stage"] = "large"
-                    st_state["stage"] = "large"
-                    st_state["custom_w"] = nw
-                    st_state["custom_h"] = nh
-                    st_state["pref_large_w"] = nw
-                    st_state["pref_large_h"] = nh
-                    st_state["user_pos"] = (nx, ny)
-                    # [무진동 단일 원자 리사이즈 정공법]:
-                    # raw SetWindowPos(SWP_NOCOPYBITS) + outer.place_configure 동시 호출 시
-                    # Tk 내부 캐시 크기(구 sw,sh)와 Win32 HWND(신 nw,nh)가 매 10ms마다 서로 되돌리며 싸우는
-                    # '드드득' 진동이 발생하므로, Tk-Win32 동기화 단일 경로인 win.geometry()만 호출하고
-                    # outer는 relwidth=1.0/relheight=1.0 유지 + 드롭 직후 1회만 결과 그리드를 재배치합니다.
-                    win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
-                    if isinstance(win_rect_ref, list) and win_rect_ref:
-                        win_rect_ref[0] = (nx, ny, nx + nw, ny + nh)
+                    # [무진동 외곽선 가이드(Ghost Outline) 정공법]:
+                    # 드래그 중 무거운 본체 창(150+ 위젯)을 매 프레임 재그리기하면 좌/상단 리사이즈 시
+                    # 반대편 모서리가 흔들리는 '드드득' 진동이 필연적으로 발생하므로,
+                    # 초경량 틸그린 외곽선 가이드만 83Hz로 부드럽게 추적하고 드롭 시 본체를 1회 원자 적용합니다.
+                    g_win = _rsz_state.get("ghost")
+                    if g_win is not None:
+                        try:
+                            g_win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
+                            g_lbl = _rsz_state.get("ghost_lbl")
+                            if g_lbl is not None:
+                                g_lbl.config(text=f"{nw} × {nh}")
+                        except Exception:
+                            pass
+                    else:
+                        win.geometry(f"{nw}x{nh}{nx:+d}{ny:+d}")
         except Exception:
             pass
         if _rsz_state.get("active"):
             try:
-                _rsz_state["poll_job"] = win.after(16, _poll_live_resize_tick)
+                _rsz_state["poll_job"] = win.after(12, _poll_live_resize_tick)
             except Exception:
                 pass
 
@@ -2174,6 +2186,7 @@ def build_ui2_search_window(
                 except Exception:
                     pass
                 _rsz_state["poll_job"] = None
+            _destroy_resize_ghost()
             _close_context_menu()
             is_hovered[0] = True
             was_mouse_down[0] = True
@@ -2182,14 +2195,36 @@ def build_ui2_search_window(
                 ui_dragging_ref[0] = True
             hwnd_c, wx, wy, ww, wh = _get_top_hwnd_and_rect()
             sx, sy = _read_phys_cursor_xy(int(getattr(event, "x_root", wx)), int(getattr(event, "y_root", wy)))
-            # 드래그 도중 8개 리사이즈 핸들 자식 HWND 이동 피드백을 원천 차단하고
-            # outer는 relwidth=1.0/relheight=1.0 그대로 유지해 win.geometry()와 1:1 무진동 동기화
             _set_resize_handles_visible(False)
             win.config(cursor=_edge_cursor_map.get(edge, "size_nw_se"))
+            # 초경량 틸그린 2px 외곽선 가이드 생성 (내부 100% 투명, 자식 위젯 2개뿐 → 0% 드드득)
+            g_win = None
+            g_lbl = None
             try:
-                body_frame.pack_propagate(False)
+                _ckey = "#FF00FE"
+                g_win = tk.Toplevel(root)
+                g_win.overrideredirect(True)
+                g_win.attributes("-topmost", True)
+                g_win.attributes("-transparentcolor", _ckey)
+                g_win.configure(bg="#0D9488")
+                g_inner = tk.Frame(g_win, bg=_ckey)
+                g_inner.pack(fill="both", expand=True, padx=2, pady=2)
+                g_lbl = tk.Label(
+                    g_inner,
+                    text=f"{ww} × {wh}",
+                    fg="#FFFFFF",
+                    bg="#0D9488",
+                    padx=6,
+                    pady=2,
+                    font=("Malgun Gothic", 8, "bold"),
+                )
+                g_lbl.place(relx=1.0, rely=1.0, x=-6, y=-6, anchor="se")
+                g_win.geometry(f"{ww}x{wh}{wx:+d}{wy:+d}")
+                g_win.lift()
             except Exception:
-                pass
+                _destroy_resize_ghost()
+                g_win = None
+                g_lbl = None
             _rsz_state.update(
                 {
                     "active": True,
@@ -2203,7 +2238,9 @@ def build_ui2_search_window(
                     "hwnd": hwnd_c,
                     "last_pt": (sx, sy),
                     "last_rect": (wx, wy, ww, wh),
-                    "poll_job": win.after(16, _poll_live_resize_tick),
+                    "ghost": g_win,
+                    "ghost_lbl": g_lbl,
+                    "poll_job": win.after(12, _poll_live_resize_tick),
                 }
             )
         except Exception:
@@ -2221,6 +2258,7 @@ def build_ui2_search_window(
             except Exception:
                 pass
             _rsz_state["poll_job"] = None
+        _destroy_resize_ghost()
         opened_at[0] = time.time()
         was_mouse_down[0] = True
         is_hovered[0] = True
