@@ -643,6 +643,12 @@ export const VideoScenePreviewModal: React.FC = () => {
                 <video
                   ref={videoRef}
                   src={resolvedVideoSrc}
+                  crossOrigin={
+                    resolvedVideoSrc.startsWith('http://127.0.0.1') ||
+                    resolvedVideoSrc.startsWith('http://localhost')
+                      ? 'anonymous'
+                      : undefined
+                  }
                   poster={
                     resolvedVideoSrc.includes('127.0.0.1:5199')
                       ? undefined
@@ -651,7 +657,7 @@ export const VideoScenePreviewModal: React.FC = () => {
                   controls
                   playsInline
                   autoPlay
-                  preload="auto"
+                  preload="metadata"
                   onPlay={(e) => {
                     setIsVideoPlaying(true);
                     if (e.currentTarget.playbackRate !== playbackSpeed) {
@@ -989,40 +995,74 @@ export const VideoScenePreviewModal: React.FC = () => {
               const tsLabel = `${String(Math.floor(curSec / 60)).padStart(2, '0')}:${String(curSec % 60).padStart(2, '0')}`;
               try {
                 const canvas = document.createElement('canvas');
-                let drawn = false;
+                let blob: Blob | null = null;
+
+                // 1) 현재 <video> 프레임 직접 캡처 (crossOrigin="anonymous"로 Tainted Canvas 원천 차단)
                 if (videoRef.current && videoRef.current.videoWidth > 0 && videoRef.current.videoHeight > 0) {
-                  canvas.width = videoRef.current.videoWidth;
-                  canvas.height = videoRef.current.videoHeight;
-                  const ctx2d = canvas.getContext('2d');
-                  if (ctx2d) {
-                    ctx2d.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-                    drawn = true;
-                  }
-                } else if (currentFrameThumbUrl) {
-                  const img = new Image();
-                  img.crossOrigin = 'anonymous';
-                  await new Promise<void>((res, rej) => {
-                    img.onload = () => res();
-                    img.onerror = () => rej(new Error('thumb-load-fail'));
-                    img.src = currentFrameThumbUrl;
-                  });
-                  canvas.width = img.naturalWidth || 640;
-                  canvas.height = img.naturalHeight || 360;
-                  const ctx2d = canvas.getContext('2d');
-                  if (ctx2d) {
-                    ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
-                    drawn = true;
+                  try {
+                    canvas.width = videoRef.current.videoWidth;
+                    canvas.height = videoRef.current.videoHeight;
+                    const ctx2d = canvas.getContext('2d');
+                    if (ctx2d) {
+                      ctx2d.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+                      blob = await new Promise<Blob | null>((resolve) => {
+                        try {
+                          canvas.toBlob((b) => resolve(b), 'image/png');
+                        } catch {
+                          resolve(null);
+                        }
+                      });
+                    }
+                  } catch {
+                    blob = null;
                   }
                 }
-                if (!drawn) {
-                  showToast('캡처할 영상 화면이 아직 준비되지 않았습니다.');
-                  return;
-                }
-                const blob: Blob | null = await new Promise((resolve) =>
-                  canvas.toBlob((b) => resolve(b), 'image/png')
-                );
+
+                // 2) 폴백: 로컬 Z-코어(/__videos/thumb?p=...&t=curSec) 또는 썸네일 URL로 현재 시간대 프레임 안전 추출
                 if (!blob) {
-                  showToast('화면 캡처 이미지 생성에 실패했습니다.');
+                  const fallbackCandidates: string[] = [];
+                  if (zCoreBridge.isConnected) {
+                    const pTarget = selectedVideoModal.fullPath || selectedVideoModal.videoFileName || '';
+                    if (pTarget) {
+                      fallbackCandidates.push(
+                        `http://127.0.0.1:5199/__videos/thumb?p=${encodeURIComponent(pTarget)}&t=${curSec}`
+                      );
+                    }
+                  }
+                  if (currentFrameThumbUrl) {
+                    fallbackCandidates.push(currentFrameThumbUrl);
+                  }
+                  for (const fbUrl of fallbackCandidates) {
+                    try {
+                      const img = new Image();
+                      img.crossOrigin = 'anonymous';
+                      await new Promise<void>((res, rej) => {
+                        img.onload = () => res();
+                        img.onerror = () => rej(new Error('thumb-load-fail'));
+                        img.src = fbUrl;
+                      });
+                      canvas.width = img.naturalWidth || 640;
+                      canvas.height = img.naturalHeight || 360;
+                      const ctx2d = canvas.getContext('2d');
+                      if (ctx2d) {
+                        ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        blob = await new Promise<Blob | null>((resolve) => {
+                          try {
+                            canvas.toBlob((b) => resolve(b), 'image/png');
+                          } catch {
+                            resolve(null);
+                          }
+                        });
+                        if (blob) break;
+                      }
+                    } catch {
+                      /* try next fallback */
+                    }
+                  }
+                }
+
+                if (!blob) {
+                  showToast('캡처할 영상 화면이 아직 준비되지 않았습니다. 잠시 후 다시 눌러주세요.');
                   return;
                 }
                 let copied = false;

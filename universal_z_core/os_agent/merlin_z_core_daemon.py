@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.46"
+CORE_VERSION = "2.16.47"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -833,10 +833,10 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                     start = int(start_s) if start_s else 0
                     if end_s:
                         end = int(end_s)
-                    elif content_type.startswith("video/") and total_len > 2 * 1024 * 1024:
+                    elif content_type.startswith("video/") and total_len > 8 * 1024 * 1024:
                         # 오픈 레인지(bytes=0-) 시 400MB 전체를 한 번에 밀어 넣어 크롬 6소켓 풀을
-                        # 점유하는 현상을 방지하기 위해 2MB 윈도우 단위로 206 즉시 반환합니다.
-                        end = min(total_len - 1, start + 2 * 1024 * 1024 - 1)
+                        # 점유하는 현상을 방지하되, 8MB 윈도우 단위로 206 반환하여 2MB 반복 재요청 버벅임을 해소합니다.
+                        end = min(total_len - 1, start + 8 * 1024 * 1024 - 1)
                     else:
                         end = total_len - 1
                 if start >= total_len:
@@ -945,13 +945,14 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             "-c:v", "libx264",
             "-preset", "ultrafast",
             "-tune", "zerolatency",
-            "-crf", "25",
-            "-maxrate", "3200k",
-            "-bufsize", "6400k",
+            "-threads", "0",
+            "-crf", "27",
+            "-maxrate", "2800k",
+            "-bufsize", "5600k",
             "-r", "30",
             "-g", "15",
             "-pix_fmt", "yuv420p",
-            "-vf", "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'",
+            "-vf", "scale='if(gt(iw,ih),min(960,iw),-2)':'if(gt(iw,ih),-2,min(960,ih))'",
             "-c:a", "aac",
             "-b:a", "96k",
             "-frag_duration", "200000",
