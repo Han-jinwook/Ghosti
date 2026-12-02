@@ -1883,7 +1883,44 @@ export const createSearchSlice: StateCreator<
         }
         const groupedClusterLists = Array.from(personClusterGroups.values());
 
-        return candidateResults.filter((item) => {
+        // [인물 검색 Recall 100% 보강]: 순수 인물명 단독 검색("은호", "백은숙", "백은숙 사진" 등)일 때,
+        // photo.tags에 #이름이 아직 박히지 않아 candidateResults에 누락된 동일 인물 클러스터 매칭 사진들을
+        // 보유 갤러리 전체에서 직접 끌어올려 합집합으로 100% 빠짐없이 노출합니다.
+        const matchedNameSet = new Set<string>();
+        for (const mc of matchedRegisteredClusters) {
+          const isSelfMc = Boolean(regGuard.selfClusterId && mc.clusterId === regGuard.selfClusterId);
+          for (const v of [mc.registeredName, ...Object.values(mc.roomPersonas || {}), ...(isSelfMc ? selfNames : [])]) {
+            const cleanV = String(v || '').trim().toLowerCase();
+            if (cleanV.length >= 2) matchedNameSet.add(cleanV);
+          }
+        }
+        const isPurePersonNameOnlyQuery =
+          rawTokens.length > 0 &&
+          rawTokens.every((t) => {
+            const tl = t.toLowerCase();
+            return matchedNameSet.has(tl) || /^(사진|얼굴|모습|인물|전부|다|보여줘|찾아줘)$/.test(tl);
+          });
+
+        let poolResults = candidateResults;
+        if (isPurePersonNameOnlyQuery) {
+          const allGalleryPhotos = filterVisibleGalleryPhotos(get().photos || []);
+          const existingIds = new Set(candidateResults.map((r) => r.photo.id));
+          const extraHits: SearchResultItem[] = [];
+          for (const p of allGalleryPhotos) {
+            if (!p || existingIds.has(p.id)) continue;
+            extraHits.push({
+              photo: p,
+              score: 0.96,
+              matchPercentage: 98,
+              matchedBy: 'text-direct' as const,
+            });
+          }
+          if (extraHits.length > 0) {
+            poolResults = [...candidateResults, ...extraHits];
+          }
+        }
+
+        return poolResults.filter((item) => {
           const p = item.photo;
           const pTagsLow = new Set((p.tags || []).map((t) => String(t || '').trim().toLowerCase()));
           const isMobileP = !p.fullPath && String(p.id || '').startsWith('mobile_');

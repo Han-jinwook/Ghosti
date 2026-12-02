@@ -525,6 +525,7 @@ export function getConfirmedFamilyPassportViews(
   const selfId = self?.clusterId || freshSt.selfClusterId;
   const dismissed = new Set(freshSt.dismissedClusterIds);
   const out: ConfirmedFamilyPassportView[] = [];
+  const byNameIndex = new Map<string, { idx: number; matchedFiles: Set<string>; cutKeys: Set<string> }>();
   const seenIds = new Set<string>();
 
   for (const c of rankFaceClusters(liveClusters(), Number.MAX_SAFE_INTEGER, 1)) {
@@ -546,12 +547,37 @@ export function getConfirmedFamilyPassportViews(
     }
     if (cuts.length === 0) continue;
     seenIds.add(c.clusterId);
-    out.push({
-      cluster: c,
-      name,
-      cuts,
-      matchedPhotoCount: Math.max(cuts.length, (c.matchedPhotoFiles || []).length, c.matchedPhotoCount || 0),
-    });
+
+    const nameKey = name.toLowerCase();
+    const curFiles = [
+      ...(c.matchedPhotoFiles || []),
+      ...cuts.map((ct) => ct.representativePhoto).filter(Boolean),
+    ];
+    const existing = byNameIndex.get(nameKey);
+    if (existing) {
+      const target = out[existing.idx];
+      for (const ct of cuts) {
+        const ck = `${ct.representativePhoto || ''}::${ct.year}`;
+        if (!existing.cutKeys.has(ck)) {
+          existing.cutKeys.add(ck);
+          target.cuts.push(ct);
+        }
+      }
+      for (const f of curFiles) {
+        if (f) existing.matchedFiles.add(f);
+      }
+      target.matchedPhotoCount = Math.max(target.cuts.length, existing.matchedFiles.size);
+    } else {
+      const mfSet = new Set<string>(curFiles.filter(Boolean));
+      const ckSet = new Set<string>(cuts.map((ct) => `${ct.representativePhoto || ''}::${ct.year}`));
+      byNameIndex.set(nameKey, { idx: out.length, matchedFiles: mfSet, cutKeys: ckSet });
+      out.push({
+        cluster: c,
+        name,
+        cuts: [...cuts],
+        matchedPhotoCount: Math.max(cuts.length, mfSet.size, c.matchedPhotoCount || 0),
+      });
+    }
   }
   return out;
 }
