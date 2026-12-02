@@ -1124,7 +1124,7 @@ export async function fetchScopedSharedRoomPhotos(opts: {
   const cleanExplicitRoomId = (opts.explicitRoomId || '').trim();
   const isLoggedIn = hasAuthenticatedHubAccountSession();
 
-  // 1. 초대 토큰(?inviteToken=...)으로 접속한 경우: 해당 토큰의 방과 현재 보고 있는 뷰가 일치할 때만 그 단일 방 사진을 노출!
+  // 1. 초대 토큰(?inviteToken=...)으로 접속한 경우: explicitRoomId가 없을 때만 해당 토큰의 방을 보조 매칭
   let matchedInvitedRoomPhotos: PhotoItem[] = [];
   let matchedInvitedRoomMeta: {
     roomId: string;
@@ -1132,7 +1132,7 @@ export async function fetchScopedSharedRoomPhotos(opts: {
     roomTitle?: string;
   } | null = null;
 
-  if (cleanInviteToken) {
+  if (cleanInviteToken && !cleanExplicitRoomId) {
     const previewRes = await fetchGuestPreviewRoomByToken(cleanInviteToken);
     if (previewRes.ok && previewRes.room) {
       const matchesCurrentView =
@@ -1348,11 +1348,15 @@ export async function fetchScopedSharedRoomPhotos(opts: {
     );
   }
 
-  if (matchedInvitedRoomMeta?.roomId === targetRoomId && matchedInvitedRoomPhotos.length > 0) {
+  if (
+    serverItems.length === 0 &&
+    matchedInvitedRoomMeta?.roomId === targetRoomId &&
+    matchedInvitedRoomPhotos.length > 0
+  ) {
     const seenIds = new Set(serverItems.map((p) => p.id));
     for (const invPhoto of matchedInvitedRoomPhotos) {
-      if (!seenIds.has(invPhoto.id)) {
-        serverItems.push({ ...invPhoto, sharedOwnerEmail: currentEmail || undefined });
+      if (!seenIds.has(invPhoto.id) && (!invPhoto.sharedRoomId || invPhoto.sharedRoomId === targetRoomId)) {
+        serverItems.push({ ...invPhoto, sharedRoomId: targetRoomId, sharedOwnerEmail: currentEmail || undefined });
         seenIds.add(invPhoto.id);
       }
     }
@@ -1380,7 +1384,7 @@ export async function fetchScopedSharedRoomPhotos(opts: {
       mergedById.set(item.id, { ...item, sharedRoomId: targetRoomId, sharedOwnerEmail: currentEmail });
     }
     for (const item of localPhotosBeforeUpsert) {
-      if (!mergedById.has(item.id) && (!item.sharedRoomId || item.sharedRoomId === targetRoomId)) {
+      if (!mergedById.has(item.id) && item.sharedRoomId === targetRoomId) {
         const itemTimeMs = Number(item.mtimeMs || 0);
         const isWithin14dServerWindow =
           itemTimeMs <= 0 || Date.now() - itemTimeMs <= SHARED_PHOTO_SEED_BUFFER_TTL_MS;

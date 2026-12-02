@@ -34,6 +34,7 @@ import {
   fetchGuestPreviewRoomByToken,
   fetchScopedSharedRoomPhotos,
   getCachedJoinedSharedRoomsSync,
+  getPrewarmedRoomInviteTokenSync,
   leaveSupabaseSharedPhotoRoom,
   readInstantLocalVaultSharedPhotos,
   setSupabaseSharedRoomPhotoHidden,
@@ -2214,16 +2215,10 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       stNow.sharedRoomSoftDeletedMap,
       stNow.sharedRoomStickOverlayMap
     );
-    const nextAdded = [      ...overlaidRemotePhotos,
+    const nextAdded = [
+      ...overlaidRemotePhotos,
       ...stNow.sharedRoomAddedPhotos.filter((p) =>
-        finalRoomId
-          ? p.sharedRoomId !== finalRoomId
-          : !(
-              (p.sharedLoungeType ?? 'family') === targetLounge &&
-              (targetLounge !== 'family' ||
-                (p.sharedFamilyRoom ?? '우리집') === targetFamilyRoom) &&
-              (!p.sharedRoomId || !storeSharedRefs.knownJoinedRoomIds.has(p.sharedRoomId))
-            )
+        Boolean(p.sharedRoomId) && (finalRoomId ? p.sharedRoomId !== finalRoomId : false)
       ),
     ];
 
@@ -2345,13 +2340,24 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
 
   selectOwnSharedRoom: (loungeType, familyRoom) => {
     lastCompletedRoomSig = '';
-    storeSharedRefs.activeSharedRoomId = null;
     const nextFamily: FamilyRoomId = familyRoom || get().activeFamilyRoom || '우리집';
+    const prewarmedOwnRoomId =
+      hasAuthenticatedHubAccountSession()
+        ? getPrewarmedRoomInviteTokenSync(loungeType, nextFamily)?.roomId || null
+        : null;
+    storeSharedRefs.activeSharedRoomId = prewarmedOwnRoomId;
+    if (typeof window !== 'undefined' && hasAuthenticatedHubAccountSession()) {
+      try {
+        sessionStorage.removeItem('ghosti_active_invite_token');
+      } catch {
+        /* ignore */
+      }
+    }
     set((state) => {
       const nextCorpus = resolveLoungePhotoCorpus({
         activeLoungeType: loungeType,
         activeFamilyRoom: nextFamily,
-        activeSharedRoomId: null,
+        activeSharedRoomId: prewarmedOwnRoomId,
         photos: state.photos,
         sharedRoomHostPhotos: state.sharedRoomHostPhotos,
         sharedRoomAddedPhotos: state.sharedRoomAddedPhotos,
@@ -2369,7 +2375,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       return {
         activeLoungeType: loungeType,
         activeFamilyRoom: nextFamily,
-        activeSharedRoomId: null,
+        activeSharedRoomId: prewarmedOwnRoomId,
         activeJoinedRoomMeta: null,
         desktopTab: 'dashboard',
         mobileTab: 'search',
@@ -2381,12 +2387,19 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         matchedVaultPhotos: [],
       };
     });
-    void get().syncActiveSharedRoomFromSupabase();
+    void get().syncActiveSharedRoomFromSupabase({ forceInviteToken: '' });
   },
 
   selectJoinedSharedRoom: (room) => {
     lastCompletedRoomSig = '';
     storeSharedRefs.activeSharedRoomId = room.roomId;
+    if (typeof window !== 'undefined' && hasAuthenticatedHubAccountSession()) {
+      try {
+        sessionStorage.removeItem('ghosti_active_invite_token');
+      } catch {
+        /* ignore */
+      }
+    }
     set((state) => {
       const nextCorpus = resolveLoungePhotoCorpus({
         activeLoungeType: room.loungeType,
@@ -2427,7 +2440,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
-    void get().syncActiveSharedRoomFromSupabase();
+    void get().syncActiveSharedRoomFromSupabase({ forceInviteToken: '' });
   },
 
   leaveJoinedSharedRoom: async (explicitRoomId) => {

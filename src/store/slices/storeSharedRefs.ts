@@ -225,7 +225,11 @@ export function resolveLoungePhotoCorpus(args: {
         return true;
       }
 
-      // 내 기본 방 뷰(effectiveRoomId 미지정): 타인 초대방(knownJoinedRoomIds) 사진은 절대 혼입 금지!
+      // 내 기본 방 뷰(effectiveRoomId 미지정): 타인 초대방(knownJoinedRoomIds) 및 roomId 불명 사진은 절대 혼입 금지!
+      if (isLoggedIn) {
+        // 로그인 상태에서는 반드시 확정된 roomId(effectiveRoomId)와 일치하는 사진만 표시하여 타 방 사진 혼입을 0%로 차단
+        return false;
+      }
       if (p.sharedRoomId && storeSharedRefs.knownJoinedRoomIds.has(p.sharedRoomId)) {
         return false;
       }
@@ -234,20 +238,15 @@ export function resolveLoungePhotoCorpus(args: {
       if (activeLoungeType === 'family' && (p.sharedFamilyRoom ?? '우리집') !== activeFamilyRoom) {
         return false;
       }
-      if (!isLoggedIn) {
-        const matchesInvitedTab =
-          hasActiveInvite &&
-          hostLounge === activeLoungeType &&
-          (activeLoungeType !== 'family' || hostFamilyRoom === activeFamilyRoom);
-        return Boolean(matchesInvitedTab && p.sharedRoomId && !p.sharedOwnerEmail);
-      }
-      if (p.sharedOwnerEmail && currentEmail && p.sharedOwnerEmail !== currentEmail) {
-        return false;
-      }
-      return true;
+      const matchesInvitedTab =
+        hasActiveInvite &&
+        hostLounge === activeLoungeType &&
+        (activeLoungeType !== 'family' || hostFamilyRoom === activeFamilyRoom);
+      return Boolean(matchesInvitedTab && p.sharedRoomId && !p.sharedOwnerEmail);
     });
 
     const hostForFamily =
+      !isLoggedIn &&
       !effectiveRoomId &&
       activeLoungeType === 'family' &&
       hasActiveInvite &&
