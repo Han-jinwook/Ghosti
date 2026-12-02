@@ -9,9 +9,47 @@ const HUB_OPENAI_URL = process.env.HUB_OPENAI_GATEWAY_URL || 'https://os.sundrea
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'content-type',
+  'Access-Control-Allow-Headers': 'content-type, x-ghosti-device-id, x-ghosti-user-tier',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
+
+// 🔴 [레드팀 안전장치 #3] 백엔드 IP + 디바이스/유저 식별자 기준 분당·일일 하드 레이트리밋
+// (프론트 F5 새로고침·비로그인 봇 어뷰징 원가 이중 방어)
+const RATE_BUCKETS = new Map();
+function checkBackendRateLimit(event, body) {
+  const rawIp =
+    (event.headers && (event.headers['x-nf-client-connection-ip'] || event.headers['x-forwarded-for'] || event.headers['client-ip'])) ||
+    'unknown';
+  const ip = String(rawIp).split(',')[0].trim().slice(0, 64);
+  const devId = String(body.deviceId || (event.headers && event.headers['x-ghosti-device-id']) || '').trim().slice(0, 64);
+  const isLoggedIn = Boolean(body.isLoggedIn);
+  const key = `${isLoggedIn ? 'u' : 'g'}:${ip}:${devId || 'na'}`;
+
+  const now = Date.now();
+  const today = new Date(now).toISOString().slice(0, 10);
+  const minWindow = Math.floor(now / 60000);
+  const maxPerMin = isLoggedIn ? 8 : 2;
+  const maxPerDay = isLoggedIn ? 50 : 5;
+
+  if (RATE_BUCKETS.size > 4000) RATE_BUCKETS.clear();
+  const prev = RATE_BUCKETS.get(key) || { today, dayCount: 0, minWindow, minCount: 0 };
+  if (prev.today !== today) {
+    prev.today = today;
+    prev.dayCount = 0;
+  }
+  if (prev.minWindow !== minWindow) {
+    prev.minWindow = minWindow;
+    prev.minCount = 0;
+  }
+  if (prev.minCount >= maxPerMin || prev.dayCount >= maxPerDay) {
+    RATE_BUCKETS.set(key, prev);
+    return { ok: false, reason: prev.dayCount >= maxPerDay ? 'DAILY_LIMIT' : 'MINUTE_LIMIT', maxPerDay, maxPerMin };
+  }
+  prev.minCount += 1;
+  prev.dayCount += 1;
+  RATE_BUCKETS.set(key, prev);
+  return { ok: true, remainingDay: maxPerDay - prev.dayCount };
+}
 
 function reply(status, body) {
   return { statusCode: status, headers: JSON_HEADERS, body: JSON.stringify(body) };
@@ -125,7 +163,26 @@ export async function handler(event) {
     return reply(400, { ok: false, error: 'Empty prompt' });
   }
 
-  // 1순위: 중앙 멀린허브 Gemini 2.5 Flash 게이트웨이
+  // 백엔드 하드 레이트리밋 검증 (비로그인 게스트 일 5회·분당 2회 / 로그인 일 50회·분당 8회)
+  const rl = checkBackendRateLimit(event, body);
+  if (!rl.ok) {
+    return reply(429, {
+      ok: false,
+      rateLimited: true,
+      reason: rl.reason,
+      error: 'Rate limit exceeded',
+    });
+  }
+
+  const structuredConfig = {
+    temperature: 0.25,
+    maxOutputTokens: 450,
+    thinkingConfig: { thinkingBudget: 0 },
+    ...(body.responseMimeType ? { responseMimeType: String(body.responseMimeType) } : {}),
+    ...(body.responseSchema && typeof body.responseSchema === 'object' ? { responseSchema: body.responseSchema } : {}),
+  };
+
+  // 1순위: 중앙 멀린허브 Gemini 2.5 Flash 게이트웨이 (Structured Outputs + thinkingBudget: 0)
   try {
     const res = await fetch(HUB_GEMINI_URL, {
       method: 'POST',
@@ -139,7 +196,7 @@ export async function handler(event) {
         account: 'beakes',
         model: 'gemini-2.5-flash',
         messages: [{ role: 'user', content: prompt }],
-        config: { temperature: 0.45, maxOutputTokens: 600, thinkingConfig: { thinkingBudget: 0 } },
+        config: structuredConfig,
       }),
     });
     if (res.ok) {

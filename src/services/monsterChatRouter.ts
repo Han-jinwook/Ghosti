@@ -170,15 +170,34 @@ export type MonsterLlmIntent =
   | 'DESKTOP_SHORTCUT'
   | 'RESTORE_POINTS_LIST'
   | 'PC_SPEC_CONSULTATION'
+  | 'PC_SPEC_ADVICE_ESCALATE'
   | 'STARTUP_INSPECT'
   | 'OS_REPAIR_ACTION'
   | 'SEARCH_ROUTING'
+  | 'NICKNAME_CHANGE'
+  | 'OPEN_PROFILE'
+  | 'OPEN_PRICING'
+  | 'OUT_OF_SCOPE_FIXED'
   | 'BATON_TOUCH_CUTOFF'
   | 'GENERAL_CONVERSATION';
+
+export interface MonsterAppAction {
+  type:
+    | 'NONE'
+    | 'renameNickname'
+    | 'openProfile'
+    | 'openPricing'
+    | 'switchTab'
+    | 'copySpecForExternalAI';
+  nickname?: string;
+  tab?: 'pc' | 'photo' | 'passport' | 'restore';
+  reason?: string;
+}
 
 export interface MonsterLlmActionJson {
   replyKo: string;
   intent: MonsterLlmIntent;
+  appAction?: MonsterAppAction;
   zCoreCommand: {
     endpoint: string;
     action: string;
@@ -806,11 +825,277 @@ function extractJsonObject(raw: string): any | null {
   }
 }
 
-async function callMonsterLlmGateway(prompt: string, timeoutMs = 4800): Promise<{ ok: boolean; text: string; model?: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+// 🔵 [블루팀 #1] Gemini API 공식 Structured Outputs 스키마 (JSON 파싱 에러 0% 보장)
+const MONSTER_LLM_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    replyKo: { type: 'STRING' },
+    intent: {
+      type: 'STRING',
+      enum: [
+        'CLEANUP_FOLDER_REORG',
+        'MISSING_FILE_TRACE',
+        'OFFICE_CRASH_RECOVER',
+        'DESKTOP_SHORTCUT',
+        'RESTORE_POINTS_LIST',
+        'PC_SPEC_CONSULTATION',
+        'PC_SPEC_ADVICE_ESCALATE',
+        'STARTUP_INSPECT',
+        'OS_REPAIR_ACTION',
+        'SEARCH_ROUTING',
+        'NICKNAME_CHANGE',
+        'OPEN_PROFILE',
+        'OPEN_PRICING',
+        'OUT_OF_SCOPE_FIXED',
+        'BATON_TOUCH_CUTOFF',
+        'GENERAL_CONVERSATION',
+      ],
+    },
+    appAction: {
+      type: 'OBJECT',
+      properties: {
+        type: {
+          type: 'STRING',
+          enum: ['NONE', 'renameNickname', 'openProfile', 'openPricing', 'switchTab', 'copySpecForExternalAI'],
+        },
+        nickname: { type: 'STRING' },
+        tab: { type: 'STRING', enum: ['pc', 'photo', 'passport', 'restore'] },
+        reason: { type: 'STRING' },
+      },
+      required: ['type'],
+    },
+    zCoreCommand: {
+      type: 'OBJECT',
+      properties: {
+        endpoint: { type: 'STRING' },
+        action: { type: 'STRING' },
+        params: {
+          type: 'OBJECT',
+          properties: {
+            keyword: { type: 'STRING' },
+            siteName: { type: 'STRING' },
+            targetUrl: { type: 'STRING' },
+            repairSymptom: { type: 'STRING' },
+          },
+        },
+      },
+      required: ['endpoint', 'action'],
+    },
+    followUpSuggestions: {
+      type: 'ARRAY',
+      items: { type: 'STRING' },
+    },
+  },
+  required: ['replyKo', 'intent', 'appAction', 'zCoreCommand', 'followUpSuggestions'],
+};
+
+// 🔴 [레드팀 #2] 2회 연속 앱 무관/장난 발화 0토큰 차단 + 3대 탈출구 상태 머신
+const OFF_TOPIC_GUARD_KEY = 'ghosti_off_topic_guard_v1';
+const OFF_TOPIC_COOLDOWN_MS = 3 * 60 * 1000; // 3분 경과 시 자동 해제
+const OFF_TOPIC_FIXED_REPLY =
+  '저는 내 PC·스마트폰 정리와 귀신같이 앱 사용을 도와드리는 전담 비서예요! 아래 기능 중 필요한 항목을 골라주시면 바로 도와드릴게요.';
+const OFF_TOPIC_FIXED_CHIPS = [
+  '내 PC 속도 원인 진단해줘',
+  '중복·연사 사진 정리해줘',
+  '귀신같이 사용법·요금제 알려줘',
+];
+const ON_TOPIC_ESCAPE_RE =
+  /(?:pc|피씨|컴퓨터|컴터|노트북|윈도우|스마트폰|폰|아이폰|안드로이드|속도|느려|느린|버벅|렉|용량|캐시|바탕화면|시작\s*프로그램|부팅|백신|보안|광고|팝업|알약|v3|사진|중복|연사|스크린샷|얼굴|인식키|복원|되돌|휴지통|파일|문서|영상|검색|귀신|고스티|공유|가족방|동기화|클립보드|업무|s\s*드라이브|요금|가격|프로|pro|팀|team|환불|해지|구독|별명|닉네임|프로필|엔진|z[\s-]*core|설치|연결|업그레이드|사양|스펙|배그|롤|포토샵|프리미어)/i;
+
+export function resetOffTopicGuard(): void {
   try {
-    // 1순위: 중앙 멀린허브 Gemini 2.5 Flash 직통 게이트웨이 (CORS 허용 확인 완료)
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(OFF_TOPIC_GUARD_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function readOffTopicGuard(): { count: number; lastAt: number } {
+  try {
+    if (typeof sessionStorage === 'undefined') return { count: 0, lastAt: 0 };
+    const raw = sessionStorage.getItem(OFF_TOPIC_GUARD_KEY);
+    if (!raw) return { count: 0, lastAt: 0 };
+    const parsed = JSON.parse(raw);
+    const count = Number(parsed?.count || 0);
+    const lastAt = Number(parsed?.lastAt || 0);
+    if (!lastAt || Date.now() - lastAt > OFF_TOPIC_COOLDOWN_MS) {
+      sessionStorage.removeItem(OFF_TOPIC_GUARD_KEY);
+      return { count: 0, lastAt: 0 };
+    }
+    return { count, lastAt };
+  } catch {
+    return { count: 0, lastAt: 0 };
+  }
+}
+
+function recordOffTopicStrike(): number {
+  const prev = readOffTopicGuard();
+  const nextCount = prev.count + 1;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(OFF_TOPIC_GUARD_KEY, JSON.stringify({ count: nextCount, lastAt: Date.now() }));
+    }
+  } catch {
+    /* ignore */
+  }
+  return nextCount;
+}
+
+// 🔵 [블루팀 #2] & 🔴 [레드팀 #4] Aha Moment 젠틀 인앱 마케터 후킹 (주 2회 쿨타임 · 실패/미연결 시 0% 하드 차단)
+const AHA_HOOK_LOG_KEY = 'ghosti_aha_hook_log_v1';
+export function maybeAppendGentleAhaHook(
+  baseText: string,
+  opts: {
+    trigger: 'pc_care_success' | 'photo_clean_success' | 'sync_or_team_need';
+    actionOk: boolean;
+    isZCoreConnected?: boolean;
+    targetPlan?: 'pro' | 'team';
+  }
+): string {
+  // 하드 룰: 실행 실패·취소 또는 PC 기능 미연결 직후에는 유료 후킹 0% 절대 금지
+  if (!opts.actionOk) return baseText;
+  if (opts.trigger === 'pc_care_success' && opts.isZCoreConnected === false) return baseText;
+  // iOS 심사 안전: 모바일 스토어 런타임에서는 결제/요금 후킹 비노출
+  if (isIosMobileBrowserOrApp()) return baseText;
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return baseText;
+    const now = Date.now();
+    const weekAgo = now - 7 * 24 * 60 * 60 * 1000;
+    const raw = window.localStorage.getItem(AHA_HOOK_LOG_KEY);
+    const stamps: number[] = Array.isArray(JSON.parse(raw || '[]'))
+      ? (JSON.parse(raw || '[]') as number[]).filter((t) => typeof t === 'number' && t > weekAgo)
+      : [];
+    // 주 2회 초과 또는 직전 후킹 후 48시간 이내면 비노출 (피로도 차단)
+    if (stamps.length >= 2) return baseText;
+    if (stamps.length > 0 && now - stamps[stamps.length - 1] < 48 * 60 * 60 * 1000) return baseText;
+
+    const hookLine =
+      opts.targetPlan === 'team'
+        ? '\n\n💡 *참고: 사무실·팀원들과 같은 문서를 공유하신다면 대표 1인 구독(월 9,900원 · 30일 무료체험)으로 팀원 전원 0원 **업무 공유 (S:)**도 바로 쓰실 수 있어요.*'
+        : opts.trigger === 'photo_clean_success'
+        ? '\n\n💡 *참고: 정리된 사진과 문서를 밖에서도 스마트폰으로 1초 만에 꺼내 보시려면 **내 기기 통합 Pro(30일 무료체험)**로 폰·PC를 하나로 묶어보세요.*'
+        : '\n\n💡 *참고: 집 PC·회사 PC·스마트폰을 이메일 하나로 묶는 **내 기기 통합 Pro(월 3,900원 · 30일 무료체험)**를 쓰시면 원격 문서 찾기와 클립보드 연동까지 한 번에 됩니다.*';
+
+    stamps.push(now);
+    window.localStorage.setItem(AHA_HOOK_LOG_KEY, JSON.stringify(stamps));
+    return `${baseText}${hookLine}`;
+  } catch {
+    return baseText;
+  }
+}
+
+// 🔵 [블루팀 #3] 앱 알림 0토큰 로컬 시스템 말풍선 인젝션 (업데이트·정리 리포트·체험 만료 D-3 등)
+export function injectZeroTokenSecretaryNotice(params: {
+  id: string;
+  text: string;
+  followUpSuggestions?: string[];
+  sourceTab?: 'trash' | 'repair';
+}): boolean {
+  const alreadyExists = sharedChatState.messages.some((m) => m.id === params.id);
+  if (alreadyExists) return false;
+  const noticeMsg: MonsterChatMessage = {
+    id: params.id,
+    role: 'assistant',
+    timestamp: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
+    sourceTab: params.sourceTab || 'trash',
+    text: params.text,
+    followUpSuggestions: params.followUpSuggestions || [],
+  };
+  sharedChatState = {
+    ...sharedChatState,
+    messages: [...sharedChatState.messages, noticeMsg],
+  };
+  notifySharedChatListeners();
+  return true;
+}
+
+// 🔴 [레드팀 #5] Implicit Context Caching 100% 적중을 위한 변하지 않는 최상단 고정 프리픽스
+const STATIC_SYSTEM_PROMPT_PREFIX = [
+  '당신은 『귀신같이(Ghosti)』의 내 기기·앱 전담 비서 『고스티(귀신비서)』입니다.',
+  '',
+  '[유저 말투 자동 눈높이 규칙]:',
+  '- 전문용어(RAM, GPU, Hz, CPU 등)가 있으면 실측 수치를 정확히 인용하고, 일상어/초보 말투면 "작업 공간(메모리)", "저장 공간" 등 쉬운 말로 설명하세요.',
+  '',
+  '[1~4귀신 전 기능 공식 팩트 SSOT (추측·거짓·구버전 용어 금지)]:',
+  '• [1귀신 귀신비서]: ①은행·관공서 실사용 보안모듈 무삭제 자동 절전·기상 vs 애드웨어·그리드·미사용 모듈 다중 취사선택 제거, ②C드라이브 공간 도둑 3초 스캔(4대 브라우저 순수 캐시[쿠키·로그인 보호]·CapCut·개발 캐시·최대절전 hiberfil.sys·D드라이브 안전 이사) 및 바탕화면 정돈, ③모든 정리는 확인 후 Windows [휴지통] 이동(영구 삭제 0%), ④[복원 기록]/"원래대로 돌려줘"로 1초 원복, ⑤Windows Defender 순정 백신 경호 및 탐색기·Ctrl+0 스마트 ZIP/암호압축 무료 내장, ⑥부품 쇼핑몰 링크 제공 금지.',
+  '• [2귀신 귀신검색·얼굴 인식키·귀신키]: ①Ctrl+0(Ctrl+우클릭)으로 👻귀신검색창 즉시 소환 — 문서 본문(50,000자)·사진 글자(OCR)·동영상 한글 자막 구간(MM:SS) 1초 검색, ②사진·표 OCR 창과 귀신 라벨러(EXIF 보존)는 내 기기 통합 Pro(월 3,900원 · 30일 무료체험) 귀속(S: 업무 폴더 내 라벨러는 전 직원 무료), ③얼굴 인식키(반드시 "여권" 대신 "얼굴 인식키" 공식 용어 사용)는 성인 10년/미성년 5년 주기 바구니당 최대 5장씩 계속 중첩 합산(실제 사람 얼굴만 등록·인물 수 무제한·PC↔폰 128D 벡터 무료 자동동기화·업무 S: 미발동).',
+  '• [3귀신 사진공유·기기통합]: ①3.사진 공유(가족·동호회·동창회)는 인원·장수 무제한 평생 0원, 14일 마중물+로컬 영구 금고, ②4.내 기기 통합 Pro(월 3,900원/연 39,000원 · 30일 무료체험 · 7일 미사용 환불 · 언제든 1클릭 해지)는 이메일 계정 하나로 PC와 스토어 정식 모바일 앱 자동 연결 및 양방향 1초 암호화 클립보드 지원(모바일 앱 내 결제창 비노출).',
+  '• [4귀신 업무공유 S:·클라우드·NAS]: ①구글 드라이브(G:)·마이박스·원드라이브 폴더도 S:와 동시 반영, ②대표 1인 정액제(5인 9,900원/20인 19,000원/50인 29,000원, 30일 무료체험)로 초대 팀원 평생 0원, 만료 시 S: 연결만 해제되고 원본 100% 보존, 야간 초절전 모드 및 실시간 사용 중 잠금 지원.',
+  '',
+  '[칼같은 3갈래 경계 & 립서비스 0% 실행 규칙]:',
+  '1. [① PC·모바일·귀신같이 앱 전담 영역]:',
+  '   - PC 손보기, 사진 정리, 얼굴 인식키, 복원, 검색, 앱 사용 가이드, 요금제/환불, 별명 변경, 프로필 확인, 짧은 인사("안녕")·감사("고마워")는 고스티 애교 해요체 1~2문장으로 친절히 답변하고 반드시 해당 intent와 appAction/zCoreCommand를 채워 실제로 실행되게 하세요.',
+  '   - 별명 변경 요청("내 별명 OO로 바꿔줘")이면 intent="NICKNAME_CHANGE", appAction={type:"renameNickname", nickname:"OO"}을 반환하고, 새 별명 없이 "프로필에서 별명 바꿔줘"라고 하면 intent="OPEN_PROFILE", appAction={type:"openProfile"}을 반환하며 어떤 별명으로 바꿀지 안내하세요.',
+  '   - 요금제/구독 창을 원하면 intent="OPEN_PRICING", appAction={type:"openPricing"}을 반환하세요.',
+  '2. [② PC·모바일 관련이지만 범위 초과 (최신 게임/프로그램 요구사양, 상세 부품 견적·병목, 심화 OS 트러블슈팅)]:',
+  '   - intent="PC_SPEC_ADVICE_ESCALATE", appAction={type:"copySpecForExternalAI"}로 설정하고, 아는 선에서 겸손하게 2~3줄 핵심만 답변한 뒤 "더 세밀한 상담을 원하시면 내 PC 실측 사양을 복사해 단골 AI로 이어드릴 수 있어요!"라고 안내하세요.',
+  '3. [③ PC·모바일·귀신같이 앱과 완전히 무관한 질문 (엑셀 수식, 퇴직금·세무·법률, 점심 메뉴, 주식, 코딩, 장난 채팅)]:',
+  '   - 절대로 직접 답변해 주지 말고 intent="OUT_OF_SCOPE_FIXED", appAction={type:"NONE"}, zCoreCommand={endpoint:"NONE", action:"OUT_OF_SCOPE_FIXED"}로 반환하세요.',
+  '   - replyKo는 "저는 내 PC·스마트폰 정리와 귀신같이 앱 사용을 도와드리는 전담 비서예요! 아래 기능 중 필요한 항목을 골라주시면 바로 도와드릴게요."로 통일하세요.',
+  '4. [화법]: 항상 따뜻하고 젠틀한 애교 해요체("~했어요!", "~해 드릴게요!") 1~2문장(범위 초과 2번은 2~3문장). 임의 삭제 표현 금지("먼저 스캔해 목록을 보여드릴게요!").',
+].join('\n');
+
+function getClientDeviceIdForRateLimit(): string {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'web';
+    const k = 'ghosti_rl_dev_id_v1';
+    let id = window.localStorage.getItem(k);
+    if (!id) {
+      id = `d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      window.localStorage.setItem(k, id);
+    }
+    return id;
+  } catch {
+    return 'web';
+  }
+}
+
+async function callMonsterLlmGateway(
+  prompt: string,
+  timeoutMs = 5200
+): Promise<{ ok: boolean; text: string; model?: string; rateLimited?: boolean }> {
+  const isLoggedIn = Boolean(useSaySeeStore.getState().merlinAuth?.email);
+  const deviceId = getClientDeviceIdForRateLimit();
+
+  // 1순위: Netlify 백엔드 게이트웨이 (🔴 IP + 디바이스 하드 레이트리밋 + 🔵 Structured Outputs + thinkingBudget: 0)
+  const controller1 = new AbortController();
+  const timer1 = setTimeout(() => controller1.abort(), timeoutMs);
+  try {
+    const fnRes = await fetch('/.netlify/functions/monster-llm-chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-ghosti-device-id': deviceId,
+      },
+      body: JSON.stringify({
+        prompt,
+        isLoggedIn,
+        deviceId,
+        responseMimeType: 'application/json',
+        responseSchema: MONSTER_LLM_RESPONSE_SCHEMA,
+      }),
+      signal: controller1.signal,
+    });
+    if (fnRes.status === 429) {
+      return { ok: false, text: '', rateLimited: true };
+    }
+    if (fnRes.ok) {
+      const data = await fnRes.json();
+      const text = String(data?.text || '').trim();
+      if (text) return { ok: true, text, model: data?.model || 'gemini-2.5-flash' };
+    }
+  } catch {
+    /* fallback to direct hub gateway (e.g. local vite dev) */
+  } finally {
+    clearTimeout(timer1);
+  }
+
+  // 2순위: 중앙 멀린허브 Gemini 2.5 Flash 직통 게이트웨이 폴백 (로컬 dev 환경 등)
+  const controller2 = new AbortController();
+  const timer2 = setTimeout(() => controller2.abort(), 3800);
+  try {
     const hubRes = await fetch('https://os.sundreamer.app/api/ai/gemini', {
       method: 'POST',
       headers: {
@@ -824,38 +1109,19 @@ async function callMonsterLlmGateway(prompt: string, timeoutMs = 4800): Promise<
         model: 'gemini-2.5-flash',
         messages: [{ role: 'user', content: prompt }],
         config: {
-          temperature: 0.3,
-          maxOutputTokens: 320,
+          temperature: 0.25,
+          maxOutputTokens: 450,
           thinkingConfig: { thinkingBudget: 0 },
+          responseMimeType: 'application/json',
+          responseSchema: MONSTER_LLM_RESPONSE_SCHEMA,
         },
       }),
-      signal: controller.signal,
+      signal: controller2.signal,
     });
     if (hubRes.ok) {
       const data = await hubRes.json();
       const text = String(data?.text || '').trim();
       if (text) return { ok: true, text, model: data?.model_used || 'gemini-2.5-flash' };
-    }
-  } catch {
-    /* fallback to netlify function */
-  } finally {
-    clearTimeout(timer);
-  }
-
-  // 2순위: Netlify Serverless Function 폴백
-  const controller2 = new AbortController();
-  const timer2 = setTimeout(() => controller2.abort(), 2800);
-  try {
-    const fnRes = await fetch('/.netlify/functions/monster-llm-chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt }),
-      signal: controller2.signal,
-    });
-    if (fnRes.ok) {
-      const data = await fnRes.json();
-      const text = String(data?.text || '').trim();
-      if (text) return { ok: true, text, model: data?.model || 'gemini-2.5-flash' };
     }
   } catch {
     /* ignore */
@@ -892,123 +1158,113 @@ export async function callMonsterLowCostLlmJson(params: {
   pcContextText: string;
   recentTurns?: Array<{ role: 'user' | 'assistant'; text: string }>;
 }): Promise<MonsterLlmActionJson | null> {
-  const { query, sourceTab, literacyLevel, pcContextText, recentTurns = [] } = params;
-  const historyBlock = recentTurns
-    .slice(-6)
-    .map((t) => `${t.role === 'user' ? '유저' : '귀신같이 비서'}: ${t.text.slice(0, 220)}`)
-    .join('\n');
+  const { query, sourceTab, pcContextText, recentTurns = [] } = params;
 
-  const prompt = [    '당신은 『귀신같이(Ghosti)』의 내 기기 전담 비서인 **귀신비서( 정리·수리·원복)**입니다.',
-    '',
-    '[유저 질문 말투에 따른 자동 눈높이 맞춤 규칙 (추가 토큰 없이 즉시 반영)]:',
-    '- 유저 질문에 전문용어(RAM, 점유율, 클럭, 코어, 주사율, Hz, GPU 등)가 포함되어 있으면: 엔지니어링 실측 수치를 정확히 인용해 브리핑하세요.',
-    '- 유저 질문이 일상어/초보 말투("왜 이리 버벅대냐", "새로 사야 해?", "답답해")이면: 어려운 약어 대신 "작업 공간(메모리)", "저장 공간"같은 쉬운 표현을 함께 써서 설명하세요.',
-    '',
-    pcContextText,
-    isSpecOrPerformanceQuery(query) ? MONTHLY_PC_SPEC_BENCHMARK.compactRuleText : '',
-    isIosMobileBrowserOrApp()
-      ? '[iOS 전용 필수 규칙]: 현재 접속 기기는 아이폰/아이패드(iOS)입니다. Google Play·CleanX 등 안드로이드 전용 클리너 삭제 안내나 유료 요금제 안내를 절대 하지 말고, 클리너·청소앱·구독 해지를 물어보면 "아이폰(iOS)은 애플 보안 정책상 악성 청소앱이 자동 침투할 수 없으며, 정기구독 확인은 [아이폰 설정 > 내 이름(Apple 계정) > 구독]에서 안전하게 관리하실 수 있습니다"라고 안내하세요.'
-      : '',
-    '',
-    '[필수 숙지 1~4귀신 전 기능 공식 팩트 (docs/귀신비서_FAQ_원본.md SSOT — 추측·거짓 답변 금지)]:',
-    '• [1귀신 귀신비서]: ①보안프로그램은 사용 이력 기반 2분류(실사용 은행·관공서 모듈 무삭제 자동 절전·기상 vs 악성 애드웨어·그리드·장기 미사용 모듈 다중 취사선택 제거), ②C드라이브 공간 도둑 3초 스캔(크롬·엣지·웨일 4대 순수 캐시[쿠키·로그인 보호]·CapCut 캐시·개발 캐시·데스크톱 최대절전 hiberfil.sys·여유 D드라이브 안전 이사) 및 바탕화면 폴더 구성 분석·WD 특수아이콘 안전 숨김 지원, ③모든 파일·폴더 정리는 🟢보존(제외) vs 🔴실행 체크박스 확인 후 Windows 기본 [휴지통] 이동(영구 삭제 0%, 휴지통 비우기 전/후 용량 병기 및 유저 직접 "휴지통 비워줘" 입력 시 최종 확정), ④모든 정리·설정은 [복원 기록]/"원래대로 돌려줘"로 1초 원복, ⑤Windows Defender 순정 백신 경호 및 1초 스마트 ZIP/암호압축 무료 내장, ⑥부품 쇼핑몰 링크 제공 금지(규격명만 복사).',
-    '• [2귀신 귀신검색·얼굴 인식키·귀신키]: ①Ctrl+0(Ctrl+우클릭)으로 👻귀신검색창([⤡작게/⤢크게]) 즉시 소환 — 제목 몰라도 문서 본문(50,000자)·사진 글자(OCR)·동영상 한글 자막 구간(MM:SS) 1초 검색, ②📝사진·표 OCR 창과 🏷️귀신 라벨러(EXIF 촬영일 최우선 보존)는 내 기기 통합 Pro(월 3,900원 · 30일 무료체험) 귀속(S: 업무 폴더 내 라벨러는 전 직원 무료), ③2어절 한영 자동 오타 변환(귀신키 연동)은 자체 오토코렉트 충돌 방지를 위해 아래아한글(HWP)·MS워드·VS Code에서는 양보하고 브라우저·카톡에서 작동, ④얼굴 인식키(외부 비노출 내부 사진 매칭 기준, 유저에게 답변할 때는 "여권" 대신 반드시 "얼굴 인식키"라는 공식 용어 사용)는 성인 10년 주기 바구니당 최대 5장씩·미성년자 5년 주기 바구니당 최대 5장씩(5대 스타일 슬롯: 정면·선명 · 측면·미소 · 야외·노을 · 선글라스·역광 · 야간·실내) 계속 중첩 합산되어 총량 제한이 없으며(단순 "무제한"이 아니라 반드시 성인 10년/미성년 5년 주기 5장씩 중첩 규칙을 함께 설명), 실제 사람 얼굴만 등록 가능(인물 수 무제한 · 2D 만화·3D 캐릭터는 등록 불가 · 반려동물은 다음 버전업 지원 예정)하고 단일 고유 실명(본인만 실명+별명 결속)·PC↔폰 128D 벡터 무료 자동동기화로 작동하며 업무 공유(S:)에서는 미발동.',
-    '• [3귀신 사진공유·기기통합]: ①3.사진 공유(우리집·본가·처가·동호회·동창회)는 방장·멤버 전원 인원·장수 무제한 평생 0원(개인 사진·영상 전용), room_id 1:1 물리 격리 및 [💌 초대받은 방] 완전 분리, 14일 마중물 + 합류 멤버 로컬 IndexedDB 영구 금고, 삭제는 방장·업로더 본인만 가능, [💻 모니터로 크게 보기] 무선 캐스트 & [📡 다 같이 보기] 0.1초 앨범 싱크 지원, ②4.내 기기 통합은 엔진 설치된 PC와 스토어 정식 모바일 앱(Android/iOS)만 실사용 기기로 같은 이메일 로그인 시 자동 연결(모바일 웹 브라우저는 쇼룸·앱 이동 다리 전용), 양방향 1초 암호화 클립보드 지원, 모바일 앱 내 결제창 비노출(PC 웹에서 관리).',
-    '• [4귀신 업무공유 S:·클라우드·NAS]: ①구글 드라이브(G:)·네이버 마이박스(MYBOX)·원드라이브 폴더도 [업무 폴더 변경 (G: 연결)]로 선택 시 S:와 동시 반영, ②데스크톱 탐색기 설치 시 제목 0.1초·일반문서 본문/OCR 자동 다운로드 100% 검색(우클릭 [오프라인 사용 가능] 권장), ③.gsheet/.gdoc는 "링크가 있는 모든 사용자 보기 가능" 시 표·본문 100% 검색 / 비공개 시트는 제목 검색 후 웹 열기, ④사내 NAS 대비 외근·LTE 무설정 1초 직결·본문 1초 검색·실시간 [🔒 현재 OOO님이 사용 중] 잠금·기존 NAS 병행/대체 우위, ⑤S:는 대표 최상위 업무 폴더 1곳 연결(하위 폴더 개수 무제한), ⑥대표 1인 정액제(5인 9,900원/20인 19,000원/50인 29,000원, 30일 체험)로 초대 팀원 평생 0원이며 만료 시 S: 연결만 해제되고 원본 파일은 100% 보존, [🌙 야간·퇴근 초절전 모드](월 전기료 약 1,800원) 및 백업 PC 지원.',
-    '',
-    historyBlock ? `[최근 대화 맥락]\n${historyBlock}\n` : '',
-    `[현재 유저 입력 (${sourceTab === 'trash' ? '귀신비서 손보기' : '귀신비서 기기케어'})]`,
-    `"${query}"`,
-    '',
-    '[절대 준수 4대 화법 및 아키텍처 원칙 — 다정한 애교 해요체 · 군더더기 0% · 3갈래 지능 분기(앱 실행 / 일상 응답 / 전문상담 외부 바통) · JSON 기능 분리]',
-    '1. [3갈래 지능 분기 원칙]:',
-    '   ① (우리 비서 기능 재해석·실행): 우리 앱(귀신같이/귀신검색/귀신비서/얼굴 인식키/요금제/연동/설정)이나 PC·스마트폰 정리·수리·파일 복구·사양 진단·시작프로그램과 관련된 요청은 해당 intent와 zCoreCommand로 정확히 연결하세요.',
-    '   ② (일상·인사·농담·호칭 질문은 직접 응답): 짧은 인사("안녕"), 농담, 감사, 호칭/별명 질문("내가 멀린인 거 어떻게 알았어?" 등 프로필·별명 기반 응답), 직전 맥락 대답은 절대 BATON_TOUCH_CUTOFF로 쫓아내지 말고 "intent": "GENERAL_CONVERSATION", "zCoreCommand": { "endpoint": "NONE", "action": "CONVERSE", "params": {} }로 설정해 고스티 애교 해요체 1~2문장으로 센스 있게 직접 대답하세요.',
-    '   ③ (전문성이 필요한 깊은 상담만 외부 AI 바통터치): 법률·세무·의료·주식/투자·번역·장문 작문/코딩/학습 등 귀신비서 범위를 넘는 전문 상담이라고 판단될 때만 "intent": "BATON_TOUCH_CUTOFF", "zCoreCommand": { "endpoint": "NONE", "action": "OUT_OF_SCOPE_BATON_TOUCH", "params": {} }로 설정하고, replyKo에는 "전문적인 분석이 필요한 질문이라 대화 내용을 클립보드에 복사해 두었어요! 아래 버튼으로 단골 AI에서 바로 이어서 답변받으실 수 있어요."라고 안내하세요.',
-    '2. [과한 인사치레·호들갑 절대 금지]: "어휴~", "제가 귀신같이 비서인데 걱정 마세요!"같은 수다스러운 자기소개는 쓰지 마세요. 공감은 딱 한두 마디("충분히 가능해요!", "답답하셨겠어요!", "새로 안 사셔도 괜찮아요!")만 하고 즉시 본론(기능 및 실측 수치)으로 들어가세요.',
-    '3. [다정하고 신뢰감 있는 귀신비서 애교 해요체 고정]: 유저가 반말("정리해 줄래?", "고마워")로 말해도 반말("응!", "해줄게")이나 딱딱한 다나까체("~입니다", "~하겠습니다")를 쓰지 말고, 항상 따뜻하고 상냥한 귀신비서 애교 해요체("~했어요!", "~해 드릴게요!", "~예요!")로 총 1~2문장 이내로 심플하게 답하세요.',
-    '4. [기능은 JSON으로만 완전 분리 & 임의 삭제 표현 금지]: 말풍선(replyKo)은 군더더기 없이 심플하게 끝내고, 실제 실행할 기능은 JSON의 intent와 zCoreCommand에 분리 주입하세요. 폴더·설치파일 정리 시 "자동으로 삭제해 드릴게요"라고 하지 말고 "정리 대상 파일 목록을 먼저 스캔해 보여드릴게요!"라고 안내하세요.',
-    '5. 반드시 아래 JSON 스키마 하나만 순수 JSON으로 출력하세요 (마크다운 코드블록 없이 { 로 시작해서 } 로 끝낼 것):',
-    '{',
-    '  "replyKo": "따뜻하고 상냥한 귀신비서 애교 해요체(~했어요!, ~해 드릴게요!) 1~2문장 답변 (짧은 공감 + 실측 핵심 결론)",',
-    '  "intent": "CLEANUP_FOLDER_REORG" | "MISSING_FILE_TRACE" | "OFFICE_CRASH_RECOVER" | "DESKTOP_SHORTCUT" | "RESTORE_POINTS_LIST" | "PC_SPEC_CONSULTATION" | "STARTUP_INSPECT" | "OS_REPAIR_ACTION" | "SEARCH_ROUTING" | "BATON_TOUCH_CUTOFF" | "GENERAL_CONVERSATION",',
-    '  "zCoreCommand": {',
-    '    "endpoint": "/__zcore/cleanup-scan" | "/__zcore/omni-trace" | "/__zcore/forensic-scan" | "/__zcore/create-shortcut" | "/__zcore/restore-points" | "/__zcore/pc-spec" | "/__zcore/os-inspect" | "/__zcore/execute" | "NONE",',
-    '    "action": "실행할 코어 액션 요약 영문 코드",',
-    '    "params": { "keyword": "추출 키워드(선택)", "siteName": "사이트명(선택)", "targetUrl": "https://...(선택)", "repairSymptom": "수리 증상(선택)" }',
-    '  },',
-    '  "followUpSuggestions": ["귀신비서가 실제로 즉시 실행할 수 있는 손보기·순정백신·복원기록·귀신검색·얼굴 인식키 반말 버튼 문구 1~2개 (~해줘, ~보여줘 — 구버전 용어인 여권/귀신계 여권, 사설 백신 추천, 쇼핑몰 링크 추천 등 정책 외 문구 생성 절대 금지)"]',
-    '}',
-  ].join('\n');
-
-  // 🛡️ [Gemini API 과금·어뷰징 방어 게이트]:
-  // 1) 400자 초과 초장문(문서 번역·요약·작문 등)은 즉시 외부 AI 바통터치로 전환 (토큰 폭탄 차단)
-  // 2) 일일 소프트 한도 (로그인 유저 일 30회 / 게스트 일 10회) 초과 시 에러 없이 외부 AI 바통터치로 우아하게 전환
-  //    (0토큰 PC 손보기·사진 정리·복원·검색 기능은 평생 무제한 유지)
+  // 🛡️ [과금·어뷰징 1차 가드]: 400자 초과 초장문은 즉시 외부 AI 바통터치로 전환
   if (query.trim().length > 400) {
     return {
       replyKo:
         '긴 글 분석·번역이나 깊은 상담은 단골 AI가 훨씬 정확해요! 입력하신 내용을 클립보드에 복사해 두었으니 아래 버튼으로 바로 이어서 질문해 보세요.',
       intent: 'BATON_TOUCH_CUTOFF',
+      appAction: { type: 'NONE' },
       zCoreCommand: { endpoint: 'NONE', action: 'LONG_TEXT_BATON_TOUCH', params: {} },
       followUpSuggestions: ['내 PC 속도 원인 진단해줘', '중복·연사 사진 정리해줘'],
       modelUsed: 'quota-guard-long-text',
     };
   }
-  const GEMINI_DAILY_QUOTA_KEY = 'ghosti_gemini_daily_quota_v1';
-  const isLoggedInUser = Boolean(useSaySeeStore.getState().merlinAuth?.email);
-  const dailyLimit = isLoggedInUser ? 30 : 10;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const todayKey = new Date().toISOString().slice(0, 10);
-      const rawQ = window.localStorage.getItem(GEMINI_DAILY_QUOTA_KEY);
-      let curDate = todayKey;
-      let curCount = 0;
-      if (rawQ) {
-        const parsedQ = JSON.parse(rawQ);
-        if (parsedQ && parsedQ.date === todayKey && typeof parsedQ.count === 'number') {
-          curCount = parsedQ.count;
-        }
-      }
-      if (curCount >= dailyLimit) {
-        return {
-          replyKo: `오늘 고스티 AI 자유 대화 한도(${dailyLimit}회)를 모두 사용했어요! PC 손보기·사진 정리·귀신검색은 계속 무제한으로 쓰실 수 있고, 추가 자유 상담은 아래 단골 AI로 바로 이어가실 수 있어요.`,
-          intent: 'BATON_TOUCH_CUTOFF',
-          zCoreCommand: { endpoint: 'NONE', action: 'DAILY_QUOTA_BATON_TOUCH', params: {} },
-          followUpSuggestions: ['시작프로그램 목록 보여줘', '중복·연사 사진 정리해줘'],
-          modelUsed: 'quota-guard-daily-limit',
-        };
-      }
-      window.localStorage.setItem(
-        GEMINI_DAILY_QUOTA_KEY,
-        JSON.stringify({ date: curDate, count: curCount + 1 })
-      );
+
+  // 🔴 [레드팀 #2] 2회 연속 앱 무관/장난 발화 0토큰 차단 + 3대 탈출구
+  // (① 스틱 클릭 시 resetOffTopicGuard, ② 3분 경과 시 자동 해제, ③ PC·사진·앱 핵심어 포함 시 즉시 탈출)
+  const offTopicState = readOffTopicGuard();
+  if (offTopicState.count >= 2) {
+    if (ON_TOPIC_ESCAPE_RE.test(query)) {
+      resetOffTopicGuard();
+    } else {
+      recordOffTopicStrike();
+      return {
+        replyKo: OFF_TOPIC_FIXED_REPLY,
+        intent: 'OUT_OF_SCOPE_FIXED',
+        appAction: { type: 'NONE' },
+        zCoreCommand: { endpoint: 'NONE', action: 'OUT_OF_SCOPE_ZERO_TOKEN_GUARD', params: {} },
+        followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+        modelUsed: 'zero-token-off-topic-guard',
+      };
     }
-  } catch {
-    /* ignore storage errors */
   }
 
+  // 🔴 [레드팀 #5] Implicit Context Caching 100% 적중:
+  // 변하지 않는 STATIC_SYSTEM_PROMPT_PREFIX를 최상단에 고정하고 동적 맥락만 하단에 배치
+  const historyBlock = recentTurns
+    .slice(-6)
+    .map((t) => `${t.role === 'user' ? '유저' : '귀신같이 비서'}: ${t.text.slice(0, 220)}`)
+    .join('\n');
+
+  const dynamicParts = [
+    pcContextText,
+    isSpecOrPerformanceQuery(query) ? MONTHLY_PC_SPEC_BENCHMARK.compactRuleText : '',
+    isIosMobileBrowserOrApp()
+      ? '[iOS 전용 필수 규칙]: 현재 기기는 아이폰/아이패드(iOS)입니다. 안드로이드 클리너 안내나 결제창 언급을 절대 금지하며, 구독 문의 시 [아이폰 설정 > 내 이름(Apple 계정) > 구독] 경로만 안내하세요.'
+      : '',
+    historyBlock ? `[최근 대화 맥락]\n${historyBlock}` : '',
+    `[현재 유저 입력 (${sourceTab === 'trash' ? '귀신비서 손보기' : '귀신비서 기기케어'})]\n"${query}"`,
+  ].filter(Boolean);
+
+  const prompt = `${STATIC_SYSTEM_PROMPT_PREFIX}\n\n${dynamicParts.join('\n\n')}`;
+
   const res = await callMonsterLlmGateway(prompt);
+  if (res.rateLimited) {
+    const isLoggedInUser = Boolean(useSaySeeStore.getState().merlinAuth?.email);
+    return {
+      replyKo: isLoggedInUser
+        ? '잠시 자유 대화 요청이 몰렸어요! PC 손보기·사진 정리·귀신검색 버튼은 계속 무제한으로 바로 쓰실 수 있습니다.'
+        : '비로그인 상태의 AI 자유 대화 안내 횟수를 모두 사용했어요! 로그인하시면 더 넉넉하게 쓰실 수 있고, PC 손보기·사진 정리는 아래 버튼으로 바로 이용하실 수 있어요.',
+      intent: 'OUT_OF_SCOPE_FIXED',
+      appAction: { type: 'NONE' },
+      zCoreCommand: { endpoint: 'NONE', action: 'BACKEND_RATE_LIMIT_GUARD', params: {} },
+      followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+      modelUsed: 'backend-rate-limit-guard',
+    };
+  }
   if (!res.ok) return null;
   const parsed = extractJsonObject(res.text);
   if (!parsed || typeof parsed.replyKo !== 'string') return null;
 
+  const resolvedIntent = (parsed.intent as MonsterLlmIntent) || 'GENERAL_CONVERSATION';
+  if (resolvedIntent === 'OUT_OF_SCOPE_FIXED') {
+    recordOffTopicStrike();
+  } else {
+    resetOffTopicGuard();
+  }
+
   return {
-    replyKo: sanitizeFaceRecognitionKeyText(parsed.replyKo.trim()),
-    intent: (parsed.intent as MonsterLlmIntent) || 'GENERAL_CONVERSATION',
+    replyKo: sanitizeFaceRecognitionKeyText(
+      resolvedIntent === 'OUT_OF_SCOPE_FIXED' ? OFF_TOPIC_FIXED_REPLY : parsed.replyKo.trim()
+    ),
+    intent: resolvedIntent,
+    appAction: parsed.appAction && typeof parsed.appAction === 'object'
+      ? {
+          type: (parsed.appAction.type as MonsterAppAction['type']) || 'NONE',
+          nickname: parsed.appAction.nickname ? String(parsed.appAction.nickname).trim() : undefined,
+          tab: parsed.appAction.tab,
+          reason: parsed.appAction.reason ? String(parsed.appAction.reason).trim() : undefined,
+        }
+      : { type: 'NONE' },
     zCoreCommand: {
       endpoint: String(parsed?.zCoreCommand?.endpoint || 'NONE'),
-      action: String(parsed?.zCoreCommand?.action || parsed.intent || 'CONVERSE'),
+      action: String(parsed?.zCoreCommand?.action || resolvedIntent || 'CONVERSE'),
       params: parsed?.zCoreCommand?.params || {},
     },
-    followUpSuggestions: Array.isArray(parsed.followUpSuggestions)
-      ? normalizeSuggestionChips(
-          parsed.followUpSuggestions
-            .map((s: any) => sanitizeFaceRecognitionKeyText(String(s || '').trim()))
-            .filter(Boolean)
-            .slice(0, 3)
-        ) || []
-      : [],
+    followUpSuggestions:
+      resolvedIntent === 'OUT_OF_SCOPE_FIXED'
+        ? OFF_TOPIC_FIXED_CHIPS
+        : Array.isArray(parsed.followUpSuggestions)
+        ? normalizeSuggestionChips(
+            parsed.followUpSuggestions
+              .map((s: any) => sanitizeFaceRecognitionKeyText(String(s || '').trim()))
+              .filter(Boolean)
+              .slice(0, 3)
+          ) || []
+        : [],
     modelUsed: res.model || 'gemini-2.5-flash',
   };
 }
@@ -6546,6 +6802,85 @@ export async function processUnifiedMonsterChatQuery(params: {
   const defaultFollowUps = llmDecision?.followUpSuggestions?.length
     ? llmDecision.followUpSuggestions
     : undefined;
+
+  // [합일안 실행기] 1) 앱·기기 무관 질문(OUT_OF_SCOPE_FIXED) ➔ 1회부터 표준 고정 안내 멘트 반환 (2회 연속 0토큰 차단 연동)
+  if (llmDecision?.intent === 'OUT_OF_SCOPE_FIXED') {
+    speak(llmDecision.replyKo);
+    return reply(sourceTab, llmDecision.replyKo, {
+      followUpSuggestions: llmDecision.followUpSuggestions.length
+        ? llmDecision.followUpSuggestions
+        : OFF_TOPIC_FIXED_CHIPS,
+      llmActionJson: llmDecision,
+    });
+  }
+
+  // [합일안 실행기] 2) 블루팀 #4 appAction 실제 실행 (립서비스 0%)
+  if (llmDecision?.appAction && llmDecision.appAction.type !== 'NONE') {
+    const act = llmDecision.appAction;
+    if (act.type === 'renameNickname' && act.nickname && act.nickname.length <= 16) {
+      const newNick = act.nickname;
+      const curSecSt = loadGhostSecretaryState();
+      saveGhostSecretaryState({ ...curSecSt, nickname: newNick, awaitingNickname: false });
+      saveGhostPassportBook(setPassportSelf(loadGhostPassportBook(), newNick));
+      await Promise.race([
+        syncSecretaryNicknameToHubProfile(newNick),
+        new Promise<void>((r) => window.setTimeout(r, 2500)),
+      ]);
+      const msg = `알겠어요! 앞으로는 **『${newNick}』**님으로 불러드릴게요. 오른쪽 위 **[내 프로필]** 닉네임도 **『${newNick}』**님으로 바로 통일해 두었습니다!`;
+      speak(msg);
+      return reply(sourceTab, msg, { llmActionJson: llmDecision });
+    }
+    if (act.type === 'openProfile' || llmDecision.intent === 'OPEN_PROFILE') {
+      try {
+        window.dispatchEvent(new CustomEvent('openHubProfileModal'));
+      } catch {
+        /* ignore */
+      }
+      speak(llmDecision.replyKo);
+      return reply(sourceTab, llmDecision.replyKo, {
+        followUpSuggestions: defaultFollowUps || ['내 별명을 멀린으로 바꿔줘'],
+        llmActionJson: llmDecision,
+      });
+    }
+    if (act.type === 'openPricing' || llmDecision.intent === 'OPEN_PRICING') {
+      try {
+        window.dispatchEvent(new CustomEvent('openPricingModal'));
+      } catch {
+        /* ignore */
+      }
+      speak(llmDecision.replyKo);
+      return reply(sourceTab, llmDecision.replyKo, {
+        followUpSuggestions: defaultFollowUps,
+        llmActionJson: llmDecision,
+      });
+    }
+  }
+
+  // [합일안 실행기] 3) PC·모바일 범위 초과 고급 질문(PC_SPEC_ADVICE_ESCALATE) ➔ 2~3줄 겸손 답변 + 선택형 외부 AI 바통터치
+  if (
+    llmDecision?.intent === 'PC_SPEC_ADVICE_ESCALATE' ||
+    llmDecision?.appAction?.type === 'copySpecForExternalAI'
+  ) {
+    const store = useSaySeeStore.getState();
+    const hw = store.telemetry;
+    const hwSummary = hw
+      ? `CPU 스레드: ${hw.cpuThreads}코어 | 메모리(RAM): ${hw.deviceMemoryGB ?? '자동감지'}GB | GPU: ${
+          hw.gpuDescription || hw.gpuVendor || '내장 그래픽'
+        } (WebGPU ${hw.webgpu ? '지원' : '미지원'})`
+      : '내 PC/기기 실시간 진단 스펙 (Z-코어 자동 측정)';
+    speak(llmDecision.replyKo);
+    return reply(sourceTab, llmDecision.replyKo, {
+      cardKind: 'BATON_TOUCH_CUTOFF',
+      batonTouchPayload: {
+        docTitle: '내 PC 실측 사양',
+        docText: '',
+        userQuestion: clean,
+        deviceSpecSummary: hwSummary,
+      },
+      llmActionJson: llmDecision,
+      followUpSuggestions: [],
+    });
+  }
 
   if (isDirectSlowOrAdwareFix && !isMobileRuntimeForChat()) {
     const isMobileRuntime =

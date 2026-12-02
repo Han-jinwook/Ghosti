@@ -14,6 +14,7 @@ import {
   setSharedMonsterLiteracyLevel,
   setSharedMonsterBusy,
   processUnifiedMonsterChatQuery,
+  resetOffTopicGuard,
   type MonsterChatMessage,
   type DigitalHealthCheckRecord,
 } from '../services/monsterChatRouter';
@@ -1372,7 +1373,11 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
   const handleSend = async (overrideQuery?: string, inputMode: 'text' | 'voice' = 'text') => {
     let raw = (overrideQuery ?? inputText).trim();
     if (!raw || getSharedMonsterChatState().busy) return;
-    if (!overrideQuery) setInputText('');
+    if (overrideQuery) {
+      resetOffTopicGuard();
+    } else {
+      setInputText('');
+    }
 
     // 유저가 숫자만 입력("1", "2", "3", "1번" 등)해도 현재 떠 있는 선택 스틱 자동 선택·실행
     const numPickMatch = raw.match(/^([1-9])\s*번?$/);
