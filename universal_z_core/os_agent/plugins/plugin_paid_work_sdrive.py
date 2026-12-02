@@ -3292,10 +3292,17 @@ def write_uploaded_work_file_chunk(data: Dict[str, Any] | None = None) -> Dict[s
     try:
         shutil.move(str(part_path), str(tmp_p))
         os.replace(tmp_p, target)
-    except Exception as exc:
-        tmp_p.unlink(missing_ok=True)
-        part_path.unlink(missing_ok=True)
-        return {"ok": False, "error": f"CHUNK_COMMIT_FAILED: {exc}"}
+    except Exception:
+        # 네이버 MYBOX(N:\) 등 가상 드라이브에서 dot 임시파일 rename/replace가 차단될 때 직접 쓰기 폴백
+        try:
+            src_fallback = tmp_p if tmp_p.is_file() else part_path
+            target.write_bytes(src_fallback.read_bytes())
+            tmp_p.unlink(missing_ok=True)
+            part_path.unlink(missing_ok=True)
+        except Exception as exc2:
+            tmp_p.unlink(missing_ok=True)
+            part_path.unlink(missing_ok=True)
+            return {"ok": False, "error": f"CHUNK_COMMIT_FAILED: {exc2}"}
 
     def _apply_upload(cur: Dict[str, Any]) -> None:
         if uploader:

@@ -2053,17 +2053,20 @@ export async function uploadWorkFileToNativeSDrive(opts: {
         tunnelHost = ep.tunnelUrl.slice(0, 60);
       }
       try {
-        // 900KB 초과 파일(Base64 1.02MB 초과)은 os.sundreamer.app 3단 RAM 파이프 단일 POST 한도(502 PIPE_SOCKET_ERROR)를
-        // 100% 회피하기 위해 750KB(Base64 1,024,000자, 4의 배수 무손실 슬라이스) 안전 청크로 분할 전송합니다!
+        // 500KB 초과 파일(Base64 700,000자 초과)은 LTE WebRTC 대칭 NAT 6~18초 지연 및
+        // os.sundreamer.app 3단 RAM 파이프 단일 POST 한도(502)를 100% 회피하기 위해
+        // 525KB(Base64 700,000자, 4의 배수 무손실 슬라이스) 단위로 표준 HTTPS 직통 분할 전송합니다!
         const pureB64 =
           base64Data.startsWith('data:') && base64Data.includes(',')
             ? base64Data.slice(base64Data.indexOf(',') + 1)
             : base64Data;
-        const CHUNK_B64_CHARS = 1_024_000;
+        const CHUNK_B64_CHARS = 700_000;
         if (pureB64.length > CHUNK_B64_CHARS) {
           const totalChunks = Math.ceil(pureB64.length / CHUNK_B64_CHARS);
           const uploadId = `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
           const chunkPath = withWorkRoomQuery('/__work/upload-chunk', ep.roomId);
+          const cleanTunnelBase = ep.tunnelUrl.replace(/\/+$/, '');
+          const chunkUrl = `${cleanTunnelBase}${chunkPath.startsWith('/') ? chunkPath : `/${chunkPath}`}`;
           let chunkUnsupported = false;
           let finalResp: { ok?: boolean; relPath?: string; sDrivePath?: string; error?: string } | null = null;
 
@@ -2081,23 +2084,30 @@ export async function uploadWorkFileToNativeSDrive(opts: {
               ...(roomId ? { workRoom: roomId } : {}),
             });
             let chunkOk = false;
+            let lastChunkStatus = 0;
+            let lastChunkErr = '';
             for (let cTry = 0; cTry < 2; cTry += 1) {
+              const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              const timer = ctrl ? setTimeout(() => ctrl.abort(), 14000) : null;
               try {
-                const cRes = await fetchViaWebRtcOrHttpFallback(
-                  ep.tunnelUrl,
-                  chunkPath,
-                  {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      ...(ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {}),
-                    },
-                    body: chunkBody,
+                const cRes = await fetch(chunkUrl, {
+                  method: 'POST',
+                  cache: 'no-store',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    ...(ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {}),
                   },
-                  18000
-                );
+                  body: chunkBody,
+                  ...(ctrl ? { signal: ctrl.signal } : {}),
+                });
+                lastChunkStatus = cRes.status;
                 if (cRes.status === 404 || cRes.status === 405) {
                   chunkUnsupported = true;
+                  break;
+                }
+                // Cloudflare Quick Tunnel 사망(530) 또는 파이프 오프라인(502)은 같은 URL 재시도 없이 즉시 최신 터널 재조회로 전환
+                if (cRes.status === 530 || (cRes.status === 502 && ci === 0)) {
+                  lastChunkErr = `DEAD_TUNNEL_HTTP_${cRes.status}`;
                   break;
                 }
                 const cText = await cRes.text().catch(() => '');
@@ -2112,9 +2122,13 @@ export async function uploadWorkFileToNativeSDrive(opts: {
                   if (ci === totalChunks - 1) finalResp = cj;
                   break;
                 }
-                if (cTry === 0) await new Promise((r) => setTimeout(r, 450));
-              } catch {
-                if (cTry === 0) await new Promise((r) => setTimeout(r, 450));
+                lastChunkErr = cj?.error || `HTTP_${cRes.status}`;
+                if (cTry === 0) await new Promise((r) => setTimeout(r, 350));
+              } catch (err) {
+                lastChunkErr = err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120);
+                if (cTry === 0) await new Promise((r) => setTimeout(r, 350));
+              } finally {
+                if (timer) clearTimeout(timer);
               }
             }
             if (chunkUnsupported) break;
@@ -2123,8 +2137,8 @@ export async function uploadWorkFileToNativeSDrive(opts: {
                 attempt: `${attemptTag}:chunk_${ci}/${totalChunks}`,
                 tunnelHost,
                 sessionRoomId: ep.roomId,
-                httpStatus: 502,
-                serverError: 'CHUNK_UPLOAD_FAILED',
+                httpStatus: lastChunkStatus || 502,
+                serverError: lastChunkErr || 'CHUNK_UPLOAD_FAILED',
                 ms: Date.now() - t0,
               });
               return null;
