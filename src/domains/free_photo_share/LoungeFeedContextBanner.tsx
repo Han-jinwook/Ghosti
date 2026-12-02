@@ -442,10 +442,10 @@ export const LoungeFeedContextBanner: React.FC = () => {
             void callZCoreSharedRoomOriginals({ openExplorer: false });
           }
         }}
-        className={`px-3.5 py-1.5 rounded-full font-label-sm text-[12px] font-extrabold transition-all border shrink-0 whitespace-nowrap cursor-pointer ${
+        className={`w-full sm:w-auto h-9 px-2.5 rounded-lg font-label-sm text-[11.5px] font-bold transition-all border flex items-center justify-center whitespace-nowrap cursor-pointer shadow-2xs ${
           p2pOriginalSummoned
-            ? 'bg-primary-container text-zinc-950 border-primary-container'
-            : 'bg-zinc-900 hover:bg-zinc-800 text-primary-container border-primary-container/50'
+            ? 'bg-teal-600 text-white border-teal-600'
+            : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200/90'
         }`}
         title="공유방의 고화질 원본 사진을 내 기기 폴더에 자동 동기화합니다"
       >
@@ -453,9 +453,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
           {p2pOriginalSummoned ? '원본 동기화 ON' : '원본 동기화'}
         </span>
         <span className="hidden sm:inline">
-          {p2pOriginalSummoned
-            ? '원본 동기화 (ON · 자동 보관 중)'
-            : '원본 동기화 켜기'}
+          {p2pOriginalSummoned ? '원본 동기화 ON' : '원본 동기화'}
         </span>
       </button>
     </div>
@@ -742,12 +740,10 @@ export const LoungeFeedContextBanner: React.FC = () => {
           </button>
         </div>
 
-        {/* 2단: 보조 도구 (원본 동기화 · 크게 보기 · 다 같이 보기) */}
-        <div className="px-2.5 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200/90 flex flex-wrap items-center gap-1.5">
-          <span className="text-[10.5px] font-bold text-slate-400 pr-1 select-none">도구</span>
-          {renderOriginalAutoSyncControl()}
-          <span className="h-3.5 w-px bg-slate-300/80 mx-0.5 hidden sm:inline-block" aria-hidden="true" />
-          <GhostCastLiveToolbar loungeLabel={opts.castLoungeLabel} />
+        {/* 2단: 보조 도구 3열 균등 세그먼트 바 (원본 동기화 · 크게 보기 · 다 같이 보기) */}
+        <div className="p-1.5 rounded-xl bg-slate-100/90 border border-slate-200/90 grid grid-cols-3 sm:flex sm:items-center gap-1.5">
+          <div className="min-w-0">{renderOriginalAutoSyncControl()}</div>
+          <GhostCastLiveToolbar loungeLabel={opts.castLoungeLabel} compactGrid={true} />
         </div>
       </div>
     </div>

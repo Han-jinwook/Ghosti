@@ -94,7 +94,10 @@ function dispatchPhotoSyncToolbarStatus(detail: PhotoSyncToolbarStatusDetail): v
  * - [무기 1] 💻 모니터로 크게 보기: 스마트폰 무선 리모컨 ➔ 내 PC/노트북 모니터 0.5초 전체화면 클린 팝업 (카톡·사생활 알림 노출 0%, 화질 저하 0%)
  * - [무기 2] 📡 다 같이 보기 (앨범 싱크): 사진 공유방에서 발표자가 넘기거나 확대한 사진 화면이 방 멤버 전원에게 똑같이 동기화 (발열·트래픽 부담 0%)
  */
-export const GhostCastLiveToolbar: React.FC<{ loungeLabel?: string }> = () => {
+export const GhostCastLiveToolbar: React.FC<{
+  loungeLabel?: string;
+  compactGrid?: boolean;
+}> = ({ compactGrid = false }) => {
   const { activeLoungeType } = useSaySeeStore();
   const [syncToolbarStatus, setSyncToolbarStatus] = useState<PhotoSyncToolbarStatusDetail>({
     active: false,
@@ -140,6 +143,33 @@ export const GhostCastLiveToolbar: React.FC<{ loungeLabel?: string }> = () => {
     : '다 같이 보기';
 
   // 2) '사진 공유방(패밀리 / 동호회·동창회)'에서는 [💻 모니터로 크게 보기] + [📡 다 같이 보기] 버튼만 깔끔하게 노출
+  if (compactGrid) {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => dispatchGhostCastLiveCommand({ action: 'OPEN_MONITOR_CAST' })}
+          className="w-full sm:w-auto h-9 px-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-[11.5px] font-bold flex items-center justify-center whitespace-nowrap transition-all cursor-pointer shadow-2xs"
+        >
+          <span>크게 보기</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => dispatchGhostCastLiveCommand({ action: 'TOGGLE_PHOTO_SYNC' })}
+          className={`w-full sm:w-auto h-9 px-2.5 rounded-lg border text-[11.5px] font-bold flex items-center justify-center whitespace-nowrap transition-all cursor-pointer shadow-2xs ${
+            photoSyncActive
+              ? 'bg-teal-600 text-white border-teal-600'
+              : syncToolbarStatus.remoteOngoing
+              ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-400 text-emerald-800'
+              : 'bg-white hover:bg-slate-50 border-slate-200/90 text-teal-700'
+          }`}
+        >
+          <span>{photoSyncActive ? '다 같이 (ON)' : '다 같이 보기'}</span>
+        </button>
+      </>
+    );
+  }
+
   return (
     <div className="inline-flex flex-wrap items-center gap-1.5">
       <button
