@@ -74,6 +74,26 @@ def _push_ui2_recent_search(query: str) -> list[str]:
     return nxt
 
 
+def _remove_ui2_recent_search(query: str) -> list[str]:
+    clean = str(query or "").strip().lower()
+    nxt = [x for x in _load_ui2_recent_searches() if x.lower() != clean]
+    try:
+        _UI2_RECENT_SEARCH_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _UI2_RECENT_SEARCH_PATH.write_text(json.dumps(nxt, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return nxt
+
+
+def _clear_ui2_recent_searches() -> list[str]:
+    try:
+        _UI2_RECENT_SEARCH_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _UI2_RECENT_SEARCH_PATH.write_text("[]", encoding="utf-8")
+    except Exception:
+        pass
+    return []
+
+
 def _copy_video_frame_to_win32_clipboard(video_path: str) -> bool:
     """동영상 대표 장면 프레임을 Windows CF_DIB 비트맵으로 클립보드에 복사."""
     if sys.platform != "win32" or not video_path or not os.path.exists(video_path):
@@ -205,6 +225,27 @@ def _push_recent_search_query(q: str) -> None:
     try:
         _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
         _RECENT_SEARCH_QUERIES_FILE.write_text(json.dumps(_RECENT_SEARCH_QUERIES, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _remove_recent_search_query(q: str) -> None:
+    global _RECENT_SEARCH_QUERIES
+    clean = str(q or "").strip().lower()
+    _RECENT_SEARCH_QUERIES = [x for x in _load_recent_search_queries() if x.lower() != clean]
+    try:
+        _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _RECENT_SEARCH_QUERIES_FILE.write_text(json.dumps(_RECENT_SEARCH_QUERIES, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _clear_recent_search_queries() -> None:
+    global _RECENT_SEARCH_QUERIES
+    _RECENT_SEARCH_QUERIES = []
+    try:
+        _RECENT_SEARCH_QUERIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _RECENT_SEARCH_QUERIES_FILE.write_text("[]", encoding="utf-8")
     except Exception:
         pass
 
@@ -1744,21 +1785,70 @@ def build_ui2_search_window(
             _schedule_query_render(target_word)
 
         for q_item in qs[:5]:
-            chip = tk.Label(
+            chip_wrap = tk.Frame(
                 recent_q_frame,
-                text=q_item[:12],
-                fg="#334155",
                 bg="#F1F5F9",
                 highlightbackground="#E2E8F0",
                 highlightthickness=1,
-                padx=7,
+            )
+            chip_wrap.pack(side="left", padx=(0, 4))
+            chip = tk.Label(
+                chip_wrap,
+                text=q_item[:12],
+                fg="#334155",
+                bg="#F1F5F9",
+                padx=6,
                 pady=1,
                 font=("Malgun Gothic", 8),
                 cursor="hand2",
             )
-            chip.pack(side="left", padx=(0, 4))
+            chip.pack(side="left")
             chip.bind("<Button-1>", lambda _e, tw=q_item: _apply_recent_q(tw))
-            recent_q_chips.append(chip)
+            del_x = tk.Label(
+                chip_wrap,
+                text="×",
+                fg="#94A3B8",
+                bg="#F1F5F9",
+                padx=4,
+                pady=1,
+                font=("Malgun Gothic", 8, "bold"),
+                cursor="hand2",
+            )
+            del_x.pack(side="left")
+            del_x.bind("<Enter>", lambda _e, w=del_x: w.config(fg="#EF4444"))
+            del_x.bind("<Leave>", lambda _e, w=del_x: w.config(fg="#94A3B8"))
+            del_x.bind(
+                "<Button-1>",
+                lambda _e, tw=q_item: (
+                    _remove_recent_search_query(tw),
+                    _remove_ui2_recent_search(tw),
+                    _render_search_results(force=True),
+                ),
+            )
+            recent_q_chips.append(chip_wrap)
+
+        clear_all_b = tk.Label(
+            recent_q_frame,
+            text="전체 지우기",
+            fg="#64748B",
+            bg="#FFFFFF",
+            padx=5,
+            pady=1,
+            font=("Malgun Gothic", 8),
+            cursor="hand2",
+        )
+        clear_all_b.pack(side="right")
+        clear_all_b.bind("<Enter>", lambda _e: clear_all_b.config(fg="#0F172A"))
+        clear_all_b.bind("<Leave>", lambda _e: clear_all_b.config(fg="#64748B"))
+        clear_all_b.bind(
+            "<Button-1>",
+            lambda _e: (
+                _clear_recent_search_queries(),
+                _clear_ui2_recent_searches(),
+                _render_search_results(force=True),
+            ),
+        )
+        recent_q_chips.append(clear_all_b)
 
 
     # 3단 결과 영역 (빈 영역 우클릭도 메뉴 오픈 + 좌클릭 시 열린 메뉴 닫기)
@@ -2560,9 +2650,11 @@ def build_ui2_search_window(
             back_b = tk.Label(
                 hdr_box,
                 text="← 검색 목록으로",
-                fg="#E2E8F0",
-                bg="#1E293B",
-                padx=6,
+                fg="#334155",
+                bg="#FFFFFF",
+                highlightbackground="#CBD5E1",
+                highlightthickness=1,
+                padx=8,
                 pady=2,
                 font=("Malgun Gothic", 8, "bold"),
                 cursor="hand2",
@@ -2640,19 +2732,24 @@ def build_ui2_search_window(
                     font=("Malgun Gothic", 8),
                 ).pack(side="left", padx=(2, 4), pady=2)
                 for r_term in recent_terms:
-                    r_chip = tk.Label(
+                    r_wrap = tk.Frame(
                         recent_bar,
-                        text=r_term[:16],
-                        fg="#334155",
                         bg="#F1F5F9",
                         highlightbackground="#E2E8F0",
                         highlightthickness=1,
-                        padx=8,
+                    )
+                    r_wrap.pack(side="left", padx=(0, 4), pady=2)
+                    r_chip = tk.Label(
+                        r_wrap,
+                        text=r_term[:16],
+                        fg="#334155",
+                        bg="#F1F5F9",
+                        padx=6,
                         pady=1,
                         font=("Malgun Gothic", 8),
                         cursor="hand2",
                     )
-                    r_chip.pack(side="left", padx=(0, 4), pady=2)
+                    r_chip.pack(side="left")
 
                     def _apply_recent(_e=None, term=r_term):
                         _push_ui2_recent_search(term)
@@ -2663,6 +2760,50 @@ def build_ui2_search_window(
                         _resize_for_stage(activate=True)
 
                     r_chip.bind("<Button-1>", _apply_recent)
+
+                    r_del = tk.Label(
+                        r_wrap,
+                        text="×",
+                        fg="#94A3B8",
+                        bg="#F1F5F9",
+                        padx=4,
+                        pady=1,
+                        font=("Malgun Gothic", 8, "bold"),
+                        cursor="hand2",
+                    )
+                    r_del.pack(side="left")
+                    r_del.bind("<Enter>", lambda _e, w=r_del: w.config(fg="#EF4444"))
+                    r_del.bind("<Leave>", lambda _e, w=r_del: w.config(fg="#94A3B8"))
+                    r_del.bind(
+                        "<Button-1>",
+                        lambda _e, term=r_term: (
+                            _remove_ui2_recent_search(term),
+                            _remove_recent_search_query(term),
+                            _render_search_results(force=True),
+                        ),
+                    )
+
+                r_clear_all = tk.Label(
+                    recent_bar,
+                    text="전체 지우기",
+                    fg="#64748B",
+                    bg="#FFFFFF",
+                    padx=5,
+                    pady=1,
+                    font=("Malgun Gothic", 8),
+                    cursor="hand2",
+                )
+                r_clear_all.pack(side="right", pady=2)
+                r_clear_all.bind("<Enter>", lambda _e: r_clear_all.config(fg="#0F172A"))
+                r_clear_all.bind("<Leave>", lambda _e: r_clear_all.config(fg="#64748B"))
+                r_clear_all.bind(
+                    "<Button-1>",
+                    lambda _e: (
+                        _clear_ui2_recent_searches(),
+                        _clear_recent_search_queries(),
+                        _render_search_results(force=True),
+                    ),
+                )
 
         vid_ocr_map = _load_local_video_ocr_by_name(
             on_async_updated=lambda: st_state.update({"bg_ui_dirty": True})
@@ -3116,8 +3257,10 @@ def build_ui2_search_window(
                 btn_no = tk.Label(
                     ext_bar,
                     text="제외",
-                    fg="#CBD5E1",
-                    bg="#1E293B",
+                    fg="#475569",
+                    bg="#FFFFFF",
+                    highlightbackground="#CBD5E1",
+                    highlightthickness=1,
                     padx=8,
                     pady=1,
                     font=("Malgun Gothic", 8, "bold"),
