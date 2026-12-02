@@ -502,11 +502,11 @@ def detect_most_recent_ai_and_baton_touch(
                     except Exception:
                         pass
 
-    # [손보기] PC/폰 수리·스펙 상담 시 실측 하드웨어 스펙 자동 첨부
+    # [손보기] PC/폰 수리·스펙 상담 시에만 실측 하드웨어 스펙 첨부 (일반 법률·전세·생활 질문에는 절대 미첨부)
     spec_block = (device_spec_summary or "").strip()
     is_device_repair_or_spec = bool(
         spec_block
-        or _re.search(r"(PC|사양|스펙|수리|진단|메인보드|전원|그래픽|메모리|부팅|질문 내용)", doc_title or "", _re.I)
+        or _re.search(r"(PC|사양|스펙|수리|진단|메인보드|전원|그래픽|메모리|부팅)", doc_title or "", _re.I)
     )
     if is_device_repair_or_spec and not spec_block:
         try:
@@ -522,7 +522,10 @@ def detect_most_recent_ai_and_baton_touch(
         except Exception:
             pass
 
-    if spec_block and (not doc_text or doc_text.strip() == user_question.strip()):
+    has_distinct_doc_text = bool(doc_text and doc_text.strip() and doc_text.strip() != user_question.strip())
+    if not has_distinct_doc_text and not spec_block:
+        combined_prompt = (user_question or "").strip()
+    elif spec_block and not has_distinct_doc_text:
         combined_prompt = (
             f"[진단 기기 사양 및 상태: {doc_title or '내 PC/기기 실시간 진단 데이터'}]\n"
             f"{spec_block}\n\n"
