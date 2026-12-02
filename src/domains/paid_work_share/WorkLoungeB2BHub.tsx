@@ -2920,19 +2920,19 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
   const [pullRetryTick, setPullRetryTick] = useState<number>(0);
 
-  // 초대받은 팀원 PC에서 PC 엔진이 켜져 있을 때만 방장 정본 파일 목록을 내 S:\ 미러 폴더로 동기화
-  // (방장 PC는 원본 정본이므로 절대 자기 자신에게 pull-sync·삭제 기록 역반영을 실행하지 않음 — 휴지통 복원 파일 재삭제 원천 차단)
+  // 초대받은 팀원 PC에서 PC 엔진이 켜져 있을 때 방장 연결 정보(터널 URL 등)를 전달합니다.
+  // [운전대 1개 단일화 정공법]: 팀원 PC 로컬 S:\의 파일 다운로드·삭제 미러링의 유일한 운전대는
+  // Z-코어 자율 미러링(_autonomous_peer_mirror_sync_tick, 방장 PC 1:1 직결) 단 1개로 통일하며,
+  // 웹 브라우저는 불완전한 remoteDocs/과거 Tombstone으로 로컬 S:\ 파일을 절대 삭제하지 않습니다(mirrorAuthoritative=false 고정).
   useEffect(() => {
-    const mirrorAuthoritative = Boolean(isJoinedInvitedMember && hasLiveTunnelSnapshot);
+    const mirrorAuthoritative = false;
     if (
       !isJoinedInvitedMember ||
       !isZCoreConnected ||
       !isWorkUnlocked ||
       !hasAuthoritativeRemoteState ||
       inFlightDeletesRef.current.size > 0 ||
-      (remoteDocs.length === 0 &&
-        Object.keys(deletedTombstones).length === 0 &&
-        !mirrorAuthoritative)
+      remoteDocs.length === 0
     ) {
       return;
     }
@@ -2941,13 +2941,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       remoteDocs
         .map((d) => `${d.relPath}:${d.byteSize}:${d.fileMtimeIso}:${d.sha256}`)
         .sort()
-        .join('|') +
-      '::' +
-      Object.entries(deletedTombstones)
-        .map(([k, v]) => `${k}:${v?.deletedAt || ''}`)
-        .sort()
-        .join('|') +
-      `::mirror=${mirrorAuthoritative ? '1' : '0'}`;
+        .join('|') + '::mirror=0';
     if (pullSig === lastPullSyncSigRef.current) {
       return;
     }
@@ -2956,7 +2950,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     void pullSyncRemoteWorkFilesToLocalSDrive(remoteDocs, {
       roomId: activeWorkRoomId,
       inviteToken: inviteMeta.inviteToken,
-      deletedTombstones,
+      deletedTombstones: {},
       mirrorAuthoritative,
     }).then((pulled) => {
       if (!pulled.ok) {

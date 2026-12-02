@@ -3474,13 +3474,18 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
     added_rel_set: set = set()
     revived_rel_set: set = set()
 
-    is_member_without_host_catalog = (not bool(cfg.get("isWorkHost"))) and (not host_live_low)
+    # [운전대 1개 단일화 정공법]:
+    # 초대 팀원 PC(not isWorkHost)에서 웹 브라우저 경유(_pull_sync_work_files_locked) 호출은
+    # 절대로 로컬 S:\ 파일을 삭제하거나 과거 Tombstone을 역주입하지 않습니다!
+    # 팀원 PC 로컬 S:\의 파일 다운로드·삭제 정합화의 유일한 운전대는 방장 PC와 1:1 직결되는
+    # _autonomous_peer_mirror_sync_tick 단 1개로 통일하여 Split-Brain(생겼다↔사라졌다)을 영구 박멸합니다.
+    is_invited_member_pc = not bool(cfg.get("isWorkHost"))
+    is_member_without_host_catalog = is_invited_member_pc
     merged_tombstones: Dict[str, Any] = {}
     for lk, lv in (cfg.get("deletedTombstones") or {}).items():
         clean_lk = str(lk or "").strip().replace("\\", "/").lstrip("/")
         if not clean_lk:
             continue
-        # [방장 PC 실물 정본 100% 최우선 원칙]: 방장 정본 목록에 살아있는 파일은 과거 로컬 Tombstone 즉시 소거
         if (
             host_live_low
             and clean_lk.lower() in host_live_low
@@ -3495,7 +3500,6 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
             clean_tk = str(tk or "").strip().replace("\\", "/").lstrip("/")
             if not clean_tk:
                 continue
-            # 서버/웹에 남아있는 과거 Tombstone이더라도 방장 실물 정본에 살아있으면 무시하고 복원 인정
             if (
                 host_live_low
                 and clean_tk.lower() in host_live_low
@@ -3505,7 +3509,6 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
                 revived_rel_set.add(clean_tk)
                 continue
             merged_tombstones[clean_tk] = tv
-    # 팀원 PC에서는 방장 정본 목록 없이 과거 Tombstone만으로 로컬 S:\ 파일을 역삭제하는 행위를 원천 차단합니다!
     if not is_member_without_host_catalog:
         for t_rel, t_info in merged_tombstones.items():
             clean_t = str(t_rel or "").strip().replace("\\", "/").lstrip("/")
@@ -3517,11 +3520,9 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
                         removed_rel_set.add(clean_t)
                         removed_by_tombstone += 1
 
-    # [초대 팀원 PC 탐색기 S:\ 정본 미러링 정합화]:
-    # 방장이 [업무 폴더 변경]으로 공유 폴더를 바꿨을 때, 초대 팀원 PC의 기본 미러 폴더(%LOCALAPPDATA%\Merlin\업무공유폴더_S)에
-    # 남아 있던 변경 전 구 파일(휴지통 안전 이동)과 빈 기본 서브폴더(01_~04_ 등)를 자동 정리해 방장 S:\와 100% 일치시킵니다.
+    # 팀원 PC에서는 웹 경유 mirror_authoritative 삭제를 영구 비활성화 (오직 방장 1:1 자율 미러링만 수행)
     is_managed_default_vault = _same_path(vault_dir, _default_work_vault_dir())
-    if mirror_authoritative and is_managed_default_vault and isinstance(raw_auth_rels, list):
+    if False and mirror_authoritative and is_managed_default_vault and isinstance(raw_auth_rels, list):
         auth_low_set = {
             str(r or "").strip().replace("\\", "/").lstrip("/").lower()
             for r in raw_auth_rels
