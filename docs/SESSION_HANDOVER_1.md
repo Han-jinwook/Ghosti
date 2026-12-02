@@ -1,14 +1,24 @@
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-02 08:51 (KST · 체크아웃)
-- **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `3대 모드 전환기` · `SilentIndexingStatusBar` 3대 방 공통 소관 · Z-코어 총괄)
+- **최종 갱신 일시**: 2026-12-02 15:52 (KST · 중간 동기화)
+- **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `4대 모드 전환기` · `SilentIndexingStatusBar` 3대 방 공통 소관 · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`21fdc6e6` / `95901303`**, **`Z-Core v2.16.25`**, **모바일 `v1.0.165 (165)`**, **`3대 모드 전환기 v1.6.1`**
-- **노션 QA 상태**: `[1귀신]` 발견 버그 0건 (`24건` 실기기/해나라님 테스트 대상 보존, `docs/MORNING_QA_REPORT_20261202.md` 리포트 작성 완료)
+- **최신 커밋 & 버전**: **`fba53b51`**, **`Z-Core v2.16.84`**, **모바일 `v1.0.165+`**, **`4대 모드 전환기 v2.0.4`**
+- **노션 QA 상태**: `[1귀신]` **발견된 버그 `0건`** · 완료 `17건` · 재테스트 대기 `6건` · 테스트 중 `1건` · 테스트 미션 `13건`
 
 ---
 
-## 🚀 완료 내역 (2026-12-01 ~ 2026-12-02)
+## 🚀 완료 내역 (2026-12-02)
+
+### 0-0K. 2026-12-02 집중 QA 및 근본 구조 개선 완결 (`fba53b51`, `Z-Core v2.16.84`, `4대 모드 전환기 v2.0.4`)
+- **4각도(`180° · 90° · 270°`) 정방향 자동 복원 & 화면 표시 동기화 (`onDeviceFacePassportEngine.ts` v18 · `photoOrientationStore.ts` · `plugin_ghosti_os.py` `v2.16.84`)**: 정상 `0°` 사진은 0ms 즉시 통과, EXIF 없는 180°/90°/270° 사진만 정방향 복원 + 검색 결과·크게보기·모바일 카드까지 원본 무손상 정방향 자동 동기화 + Z-Core `im.draft` ➔ `ImageOps.exif_transpose` 충돌 순서 교정.
+- **인위적 인덱싱·얼굴 스캔 상한 전면 철폐 (`plugin_ghosti_os.py`, `onDeviceFacePassportEngine.ts`)**: PC 사진(6,000)·문서(12,000)·동영상(2,000)·로컬폴더·얼굴 스캔(260/4,000) 상한을 모두 해제해 수만 장도 전수 처리.
+- **안전 캐시 정리 휴지통 `f_000xxx` 대량 오염 제거 & 개인 파일 3중 방어 (`plugin_ghosti_agent_care.py` `v2.16.58`, `MonsterInteractiveCards.tsx`)**: 화이트리스트 안전 캐시만 휴지통 오염 없이 즉시 직접 정리하고, 개인 폴더·파일 오삭제를 3중 차단.
+- **외부 AI 바통터치 클립보드 오염 근본 제거 (`monsterChatRouter.ts`, `voiceSearchAndAiBatonEngine.ts`, `plugin_ghosti_os.py` `v2.16.77`)**: 일반 질문에 PC 문서를 임의 추측 첨부하던 동작 전면 제거, 5대 PC 사양 의존 고난도 상담일 때만 내 PC 실측 사양을 첨부하도록 정합화.
+- **비로그인 첫 접속 PC 엔진 다운로드·연결·수동설치 인덱싱 정상화 (`MonsterStandardChatColumn.tsx`, `PassportRegistrationPanel.tsx`, `zCoreBridge.ts`)**: 엔진 미설치 안내 전 말풍선에 `/Merlin_Z_Core.zip` 즉시 다운로드 + 재확인 버튼 배치, 비로그인·미설치 시 얼굴 인식키 등록 잠금, 수동설치 개인무료 모드 로컬 엔진 연결 차단 해소(`canAccessLocalZCore` SSOT).
+- **귀신비서 엔진 온오프(`merlinzcore://start` · `/__merlin/shutdown` · 중복실행 풍선알림 `v2.16.54`) & 모바일 로그아웃 시 내 폰 사진·인덱싱 100% 보존 (`GhostiHubInfraBridge.tsx`)**.
+- **얼굴 인식키 동일 인물 통합·1장 삭제 버그·직접 등록 버튼·SFace 정밀 임계치(`0.45/0.46/0.44`) 교정 (`searchSlice.ts`, `passportRegistrationFlow.ts`, `PassportRegistrationPanel.tsx`, `ghostPassportSync.ts`)**.
+- **4대 모드 전환기 `v2.0.4` 안정화 (`tools/ghosti_mode_switcher.py`, `index.html`)**: 프로모드 경유 시 팀모드 금고 덮어쓰기·페이지 복구 팝업·프로→팀 오전환·CSS 404 백지 원천 해결(1·2·4·5·6호컴 배포 완료, 3호컴만 당시 SSH 타임아웃).
 
 ### 0-0J. 귀신비서 실서버 무인 헤드리스 QA(파트 A/B/C 11종) · 라우팅 버그 3건 수정 및 11/11 PASS (`21fdc6e6`, `95901303`)
 - **Playwright 헤드리스 배치 QA & 3건 즉시 수정 (`monsterChatRouter.ts`, `MonsterStandardChatColumn.tsx`)**: ① 일상 인사(`A1`)가 오프라인 엔진 안내 문구를 따라 말하던 컨텍스트 문구 교정, ② `"오늘"` 등 일상 단어 포함 시 날짜 파일 검색으로 오인하던 `hasDateFileSearchIntent` 조건 강화, ③ PC 미연결 상태의 획일적 `"속도 저하 원인"` 멘트를 광고·보안앱/용량·묵은 앱/바탕화면/사진 정리/복원 기록별 맞춤 안내로 분기 → 배포 후 재검증 **11/11 ALL PASS** 및 `docs/MORNING_QA_REPORT_20261202.md` 기록.
