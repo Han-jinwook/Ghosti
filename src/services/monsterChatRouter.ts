@@ -731,6 +731,12 @@ export async function fetchRealtimePcContextForLlm(): Promise<CachedPcContext> {
       summaryText: `내 스마트폰 파일 연동 중 (사진 ${st.photos.length}장 · 동영상 ${st.videoSceneItems.length}개 · 문서 ${st.localDocuments.length}건 준비 완료)`,
     };
   }
+  if (!zCoreBridge.isConnected) {
+    return {
+      fetchedAt: Date.now(),
+      summaryText: '현재 내 PC 엔진(Z-코어)은 꺼져 있습니다. (일상 대화나 일반 질문은 엔진 없이도 바로 답변 가능)',
+    };
+  }
   if (cachedPcContext && Date.now() - cachedPcContext.fetchedAt < 20000) {
     return cachedPcContext;
   }
