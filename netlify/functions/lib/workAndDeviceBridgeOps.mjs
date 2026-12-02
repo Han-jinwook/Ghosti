@@ -378,10 +378,16 @@ async function getWorkRoomMemberContext(supabaseUrl, serviceKey, roomId, email) 
   if (!room || room.lounge_type !== 'work') return null;
 
   const isMaster = String(room.master_email || '').toLowerCase() === cleanEmail;
-  const memRes = await fetch(
-    `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(cleanRoom)}&select=member_email,role,room_persona_nickname,joined_at&order=joined_at.asc,member_email.asc`,
+  let memRes = await fetch(
+    `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(cleanRoom)}&select=member_email,role,room_persona_nickname,real_name,job_title,approval_status,joined_at&order=joined_at.asc,member_email.asc`,
     { headers: srvHeaders(serviceKey) }
   );
+  if (!memRes.ok) {
+    memRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(cleanRoom)}&select=member_email,role,room_persona_nickname,joined_at&order=joined_at.asc,member_email.asc`,
+      { headers: srvHeaders(serviceKey) }
+    );
+  }
   const memRows = memRes.ok ? await memRes.json().catch(() => []) : [];
   const members = Array.isArray(memRows) ? memRows : [];
   const myRow = members.find((r) => String(r.member_email || '').toLowerCase() === cleanEmail);
@@ -1387,10 +1393,16 @@ export async function handleAuthedWorkAndDeviceAction({
 
     const cleanMasterEmail = String(verified.room.master_email || '').trim().toLowerCase();
     const isMaster = cleanMasterEmail === email;
-    const memRes = await fetch(
-      `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&select=member_email,role,room_persona_nickname,joined_at&order=joined_at.asc,member_email.asc`,
+    let memRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&select=member_email,role,room_persona_nickname,real_name,job_title,approval_status,joined_at&order=joined_at.asc,member_email.asc`,
       { headers: srvHeaders(serviceKey) }
     );
+    if (!memRes.ok) {
+      memRes = await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&select=member_email,role,room_persona_nickname,joined_at&order=joined_at.asc,member_email.asc`,
+        { headers: srvHeaders(serviceKey) }
+      );
+    }
     const memRows = memRes.ok ? await memRes.json().catch(() => []) : [];
     const members = Array.isArray(memRows) ? [...memRows] : [];
     const existingMember = members.find(
@@ -1431,7 +1443,7 @@ export async function handleAuthedWorkAndDeviceAction({
         };
       }
       const targetDbRole = mapWorkRoleToDb(verified.invite.default_role === 'viewer' ? 'viewer' : 'editor');
-      const insRes = await fetch(
+      let insRes = await fetch(
         `${supabaseUrl}/rest/v1/ghosti_lounge_members?on_conflict=room_id,member_email`,
         {
           method: 'POST',
@@ -1445,9 +1457,29 @@ export async function handleAuthedWorkAndDeviceAction({
             // 업무방 신규 초대 팀원은 기본 편집·업로드 허용(DB 'admin' = UI 'editor', CHECK 제약 100% 준수)
             role: targetDbRole,
             room_persona_nickname: effectiveJoinNick,
+            ...(reqRealName ? { real_name: reqRealName } : {}),
+            ...(reqJobTitle ? { job_title: reqJobTitle } : {}),
           }),
         }
       );
+      if (!insRes.ok && (reqRealName || reqJobTitle)) {
+        insRes = await fetch(
+          `${supabaseUrl}/rest/v1/ghosti_lounge_members?on_conflict=room_id,member_email`,
+          {
+            method: 'POST',
+            headers: srvHeaders(serviceKey, {
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=merge-duplicates,return=representation',
+            }),
+            body: JSON.stringify({
+              room_id: roomId,
+              member_email: email,
+              role: targetDbRole,
+              room_persona_nickname: effectiveJoinNick,
+            }),
+          }
+        );
+      }
       if (!insRes.ok) {
         return { status: 502, body: { ok: false, reason: 'WORK_MEMBER_JOIN_FAILED' } };
       }
@@ -1457,6 +1489,8 @@ export async function handleAuthedWorkAndDeviceAction({
         member_email: email,
         role: insertedRow?.role || targetDbRole,
         room_persona_nickname: insertedRow?.room_persona_nickname || effectiveJoinNick,
+        real_name: insertedRow?.real_name || reqRealName || undefined,
+        job_title: insertedRow?.job_title || reqJobTitle || undefined,
         joined_at: insertedRow?.joined_at || new Date().toISOString(),
       });
       nextProfiles[email] = {
@@ -2527,7 +2561,7 @@ export async function handleAuthedWorkAndDeviceAction({
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
     const composedNick = `${realName} ${jobTitle}`;
-    await fetch(
+    let patchMemberRes = await fetch(
       `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&member_email=ilike.${encodeURIComponent(email)}`,
       {
         method: 'PATCH',
@@ -2535,9 +2569,26 @@ export async function handleAuthedWorkAndDeviceAction({
           'Content-Type': 'application/json',
           Prefer: 'return=minimal',
         }),
-        body: JSON.stringify({ room_persona_nickname: composedNick }),
+        body: JSON.stringify({
+          room_persona_nickname: composedNick,
+          real_name: realName,
+          job_title: jobTitle,
+        }),
       }
     ).catch(() => null);
+    if (!patchMemberRes || !patchMemberRes.ok) {
+      await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(roomId)}&member_email=ilike.${encodeURIComponent(email)}`,
+        {
+          method: 'PATCH',
+          headers: srvHeaders(serviceKey, {
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal',
+          }),
+          body: JSON.stringify({ room_persona_nickname: composedNick }),
+        }
+      ).catch(() => null);
+    }
     const { state } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
     const prevProf = (state.memberProfiles && state.memberProfiles[email]) || {};
     state.memberProfiles = {
@@ -2556,7 +2607,7 @@ export async function handleAuthedWorkAndDeviceAction({
     await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
     const updatedRaw = (ctx.members || []).map((m) =>
       String(m?.member_email || '').trim().toLowerCase() === email
-        ? { ...m, room_persona_nickname: composedNick }
+        ? { ...m, room_persona_nickname: composedNick, real_name: realName, job_title: jobTitle }
         : m
     );
     const sortedMembers = sortAndMapWorkMembers(

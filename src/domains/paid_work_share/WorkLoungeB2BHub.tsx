@@ -1249,6 +1249,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         return false;
       }
       const composed = res.nickname || `${cleanReal} ${cleanTitle}`;
+      markMemberMutation();
       setWorkDisplayName(composed);
       try {
         localStorage.setItem('ghosti_work_display_name_v1', composed);
@@ -1259,11 +1260,22 @@ export const WorkLoungeB2BHub: React.FC = () => {
         setServerMembers(res.members);
         saveCachedServerMembers(activeWorkRoomId, res.members, merlinAuth?.email || undefined);
         realtimeRef.current?.broadcastMembersUpdated(res.members);
+      } else {
+        const myLow = resolveCurrentWorkAccountEmail(merlinAuth?.email || undefined);
+        if (myLow) {
+          setServerMembers((prev) =>
+            prev.map((m) =>
+              m.email.toLowerCase() === myLow
+                ? { ...m, nickname: composed, realName: cleanReal, jobTitle: cleanTitle }
+                : m
+            )
+          );
+        }
       }
       showToast(`✅ 표시 이름이 '${composed}'(으)로 저장되었습니다.`);
       return true;
     },
-    [activeWorkRoomId, merlinAuth?.email, saveCachedServerMembers, showToast]
+    [activeWorkRoomId, markMemberMutation, merlinAuth?.email, saveCachedServerMembers, showToast]
   );
 
   // 방장 화면: 신규 멤버 합류 또는 입장 승인 요청 감지 시 즉시 상단 알림 배너 & 토스트 표시
