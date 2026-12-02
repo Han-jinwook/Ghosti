@@ -5616,33 +5616,18 @@ export async function processUnifiedMonsterChatQuery(params: {
   }
 
   if (voiceDocCmd.intentType === 'HIGH_DIFFICULTY_AI_BATON_TOUCH') {
-    const store = useSaySeeStore.getState();
-    const rawMatched = resolveTargetDocAndBuildFactAnswer(
-      store.localDocuments,
-      voiceDocCmd.targetDocKeyword
-    ).matchedDoc;
-    // 질문과 무관한 1번 폴백 문서(예: 특허출원서)가 엉뚱하게 첨부되는 사고 차단
-    const cleanLow = clean.toLowerCase();
-    const docTokens = `${rawMatched?.title || ''} ${rawMatched?.fileName || ''}`
-      .toLowerCase()
-      .split(/[\s._\-()[\]/\\]+/)
-      .filter((t) => t.length >= 2 && !/^(pdf|docx|xlsx|hwp|txt|md|pptx|csv|최종|진짜|문서|파일|사본)$/.test(t));
-    const hasRelevantDocMatch = Boolean(rawMatched && docTokens.some((t) => cleanLow.includes(t)));
-    const matchedDoc = hasRelevantDocMatch ? rawMatched : null;
     return reply(
       sourceTab,
-      `${RED_LINES_TEXT}\n\n 이 질문은 귀신같이 무료 팩트 검색 범위를 넘는 심층 분석 질문입니다. ${
-        matchedDoc
-          ? `찾으신 문서(**${matchedDoc.fileName}**) 본문과 질문을`
-          : '말씀하신 질문 내용을'
-      } 클립보드에 담아 평소 쓰시는 **단골 AI(기본: Google Gemini)** 상담으로 바로 연결해 드립니다.`,
+      `${RED_LINES_TEXT}\n\n 이 질문은 귀신같이 무료 팩트 검색 범위를 넘는 심층 분석 질문입니다. 말씀하신 질문 내용을 클립보드에 담아 평소 쓰시는 **단골 AI(기본: Google Gemini)** 상담으로 바로 연결해 드립니다.`,
       {
         cardKind: 'BATON_TOUCH_CUTOFF',
         batonTouchPayload: {
-          docTitle: matchedDoc?.title || '',
-          docText: matchedDoc?.extractedText || '',
+          docTitle: '',
+          docText: '',
           userQuestion: clean,
+          deviceSpecSummary: '',
         },
+        followUpSuggestions: [],
       }
     );
   }
@@ -7480,25 +7465,21 @@ export async function processUnifiedMonsterChatQuery(params: {
           hw.gpuDescription || hw.gpuVendor || '내장 그래픽'
         } (WebGPU ${hw.webgpu ? '지원' : '미지원'})`
       : '내 PC/기기 실시간 진단 스펙 (Z-코어 자동 측정)';
+    // [멀린님 확정 정책]:
+    // 1) 무관한 PC 문서 자동 추측 첨부 전면 제거 (엉뚱한 문서 본문 복사 0% 원천 차단)
+    // 2) 내 PC 사양(CPU·RAM·GPU·디스크·OS)은 5대 PC 사양 의존 고난도 상담(게임/편집/로컬AI 구동, 부품 호환·병목·견적,
+    //    블루스크린·발열·언더볼팅, Docker/WSL/듀얼부팅, 4K 다중 모니터·OBS 인코딩)일 때만 정밀 첨부
     const isHardwareOrPcSpecQuery =
-      /(pc|컴퓨터|노트북|cpu|ram|메모리|gpu|그래픽|메인보드|전원|부팅|블루스크린|팬|발열|속도|느려|수리|업그레이드|배터리|액정)/i.test(
+      /(pc|컴퓨터|노트북|사양|스펙|cpu|ram|램|메모리|gpu|그래픽\s*카드|rtx|gtx|radeon|메인보드|파워|병목|견적|증설|업그레이드|수리|전원|부팅|블루스크린|whea|팬|발열|언더볼팅|bios|프리미어|블렌더|4k|편집|배그|사이버펑크|프레임|obs|인코딩|ollama|올라마|스테이블\s*디퓨전|로컬\s*ai|docker|도커|wsl|에뮬레이터|듀얼\s*부팅|우분투|모니터|144hz|배터리|액정)/i.test(
         clean
       );
-    const isDocQuery = /(계약서|합의서|견적서|명세서|규약|문서|서류|조항|특허|출원서)/i.test(clean);
-    const rawMatchedDoc = isDocQuery
-      ? resolveTargetDocAndBuildFactAnswer(store.localDocuments, clean).matchedDoc
-      : null;
-    const cleanLowBaton = clean.toLowerCase();
-    const batonDocTokens = `${rawMatchedDoc?.title || ''} ${rawMatchedDoc?.fileName || ''}`
-      .toLowerCase()
-      .split(/[\s._\-()[\]/\\]+/)
-      .filter((t) => t.length >= 2 && !/^(pdf|docx|xlsx|hwp|txt|md|pptx|csv|최종|진짜|문서|파일|사본)$/.test(t));
-    const matchedDoc =
-      rawMatchedDoc && batonDocTokens.some((t) => cleanLowBaton.includes(t)) ? rawMatchedDoc : null;
 
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(matchedDoc?.extractedText ? `${matchedDoc.extractedText}\n\n[질문]\n${clean}` : clean).catch(() => {});
+        const preCopyText = isHardwareOrPcSpecQuery
+          ? `[진단 기기 사양 및 상태]\n${hwSummary}\n\n[질문 요청]\n${clean}`
+          : clean;
+        void navigator.clipboard.writeText(preCopyText).catch(() => {});
       }
     } catch {
       /* ignore */
@@ -7506,15 +7487,13 @@ export async function processUnifiedMonsterChatQuery(params: {
     return reply(
       sourceTab,
       `${llmIntro} 이 질문은 귀신비서의 답변 범위를 넘어서는 내용이라 ${
-        matchedDoc
-          ? `찾으신 문서(**${matchedDoc.fileName}**) 본문과 대화 내용을`
-          : '말씀하신 대화 내용을'
+        isHardwareOrPcSpecQuery ? '내 PC 실측 사양과 질문 내용을' : '말씀하신 질문 내용을'
       } 클립보드에 미리 복사해 두었어요! 아래 버튼을 누르시면 평소 쓰시는 **단골 AI(기본: Google Gemini)**로 바로 점프해서 답변받으실 수 있어요.`,
       {
         cardKind: 'BATON_TOUCH_CUTOFF',
         batonTouchPayload: {
-          docTitle: matchedDoc?.title || (isHardwareOrPcSpecQuery ? '내 PC/기기 실시간 진단 스펙 & 상담 질문' : ''),
-          docText: matchedDoc?.extractedText || '',
+          docTitle: isHardwareOrPcSpecQuery ? '내 PC 실측 사양' : '',
+          docText: '',
           userQuestion: clean,
           deviceSpecSummary: isHardwareOrPcSpecQuery ? hwSummary : '',
         },
