@@ -732,51 +732,102 @@ const GhostiHubGlobalModals: React.FC = () => {
   }, [isLoggedIn, user?.id, user?.email, user?.nickname]);
 
   const faceClustersForZCore = useSaySeeStore((s) => s.faceClusters);
+  const galleryPhotosForZCore = useSaySeeStore((s) => s.photos);
+  const [zCoreConnectedForPeople, setZCoreConnectedForPeople] = useState<boolean>(
+    () => zCoreBridge.isConnected
+  );
+  useEffect(() => {
+    setZCoreConnectedForPeople(zCoreBridge.isConnected);
+    const unsub = zCoreBridge.subscribe((connected) => {
+      setZCoreConnectedForPeople(Boolean(connected));
+    });
+    return () => {
+      unsub();
+    };
+  }, []);
+
   const lastPeopleTagsSyncSigRef = useRef<string>('');
   useEffect(() => {
-    if (!zCoreBridge.isConnected || !Array.isArray(faceClustersForZCore) || faceClustersForZCore.length === 0) {
+    if (!zCoreConnectedForPeople && !zCoreBridge.isConnected) {
       return;
     }
     const tagsMap: Record<string, string[]> = {};
-    for (const c of faceClustersForZCore) {
-      if (!c || c.excludedAsPasserby) continue;
-      const names: string[] = [];
-      const reg = String(c.registeredName || '').trim();
-      const rel = String(c.relationshipTag || '').trim();
-      if (reg) names.push(reg);
-      if (rel && !names.includes(rel)) names.push(rel);
-      if (c.roomPersonas && typeof c.roomPersonas === 'object') {
-        for (const pv of Object.values(c.roomPersonas)) {
-          const ps = String(pv || '').trim();
-          if (ps && !names.includes(ps)) names.push(ps);
-        }
+    const addEntry = (rawFile: unknown, rawNames: string[]) => {
+      const s = String(rawFile || '').trim();
+      if (!s || rawNames.length === 0) return;
+      const base = (s.split(/[\\/]/).pop() || s).trim().toLowerCase();
+      if (!base) return;
+      const cur = tagsMap[base] || [];
+      for (const n of rawNames) {
+        const cleanN = n.replace(/^#+/, '').trim();
+        if (cleanN && !cur.includes(cleanN)) cur.push(cleanN);
       }
-      if (names.length === 0) continue;
-      const photoFileList = [
-        ...(c.matchedPhotoFiles || []),
-        ...(c.representativePhoto ? [c.representativePhoto] : []),
-      ];
-      for (const fn of photoFileList) {
-        const key = String(fn || '').trim().toLowerCase();
-        if (!key) continue;
-        const cur = tagsMap[key] || [];
-        for (const n of names) {
-          if (!cur.includes(n)) cur.push(n);
+      if (cur.length > 0) tagsMap[base] = cur;
+    };
+
+    if (Array.isArray(faceClustersForZCore)) {
+      for (const c of faceClustersForZCore) {
+        if (!c || c.excludedAsPasserby) continue;
+        const names: string[] = [];
+        const reg = String(c.registeredName || '').trim();
+        const rel = String(c.relationshipTag || '').trim();
+        if (reg) names.push(reg);
+        if (rel && !names.includes(rel)) names.push(rel);
+        if (c.roomPersonas && typeof c.roomPersonas === 'object') {
+          for (const pv of Object.values(c.roomPersonas)) {
+            const ps = String(pv || '').trim();
+            if (ps && !names.includes(ps)) names.push(ps);
+          }
         }
-        tagsMap[key] = cur;
+        if (names.length === 0) continue;
+        const photoFileList = [
+          ...(c.matchedPhotoFiles || []),
+          ...(c.representativePhoto ? [c.representativePhoto] : []),
+        ];
+        for (const fn of photoFileList) {
+          addEntry(fn, names);
+        }
       }
     }
+
+    if (Array.isArray(galleryPhotosForZCore)) {
+      for (const p of galleryPhotosForZCore) {
+        if (!p) continue;
+        const pNames: string[] = [];
+        const pAny = p as unknown as Record<string, unknown>;
+        if (Array.isArray(pAny.matchedPeople)) {
+          for (const mp of pAny.matchedPeople) {
+            const s = String(mp || '').trim();
+            if (s && !pNames.includes(s)) pNames.push(s);
+          }
+        }
+        if (typeof pAny.personName === 'string' && pAny.personName.trim()) {
+          const s = pAny.personName.trim();
+          if (!pNames.includes(s)) pNames.push(s);
+        }
+        if (pNames.length > 0) {
+          addEntry(p.name || pAny.fileName || pAny.fullPath, pNames);
+        }
+      }
+    }
+
     const keys = Object.keys(tagsMap);
     if (keys.length === 0) return;
-    const sig = `${keys.length}:${keys.slice(0, 8).map((k) => `${k}=${tagsMap[k].join(',')}`).join('|')}`;
+    const sig = `${keys.length}:${keys.slice(0, 12).map((k) => `${k}=${tagsMap[k].join(',')}`).join('|')}`;
     if (sig === lastPeopleTagsSyncSigRef.current) return;
     lastPeopleTagsSyncSigRef.current = sig;
     void fetch('http://127.0.0.1:5199/__photos/sync-people-tags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tags: tagsMap }),
-    }).catch(() => {});
-  }, [faceClustersForZCore]);
+    })
+      .then((res) => {
+        if (!res.ok) lastPeopleTagsSyncSigRef.current = '';
+      })
+      .catch(() => {
+        lastPeopleTagsSyncSigRef.current = '';
+      });
+  }, [faceClustersForZCore, galleryPhotosForZCore, zCoreConnectedForPeople]);
 
   useEffect(() => {
     if (!isLoggedIn || typeof balance !== 'number') return;

@@ -3469,8 +3469,44 @@ def _index_external_volume_to_local_cache_worker(vol_id: str, drv_letter: str, d
 
 def decide_external_drive_action(vol_id: str, decision: str) -> None:
     """
-    유저가 귀신검색창에서 외장 드라이브 질문에 [검색에 포함]("included") 또는 [제외(다시 묻지 않음)]("excluded")을 클릭했을 때 처리합니다.
+    유저가 귀신검색창에서 외장 드라이브 질문에 [검색에 포함]("included"), [제외(다시 묻지 않음)]("excluded"),
+    또는 우클릭 메뉴의 [제외된 USB·외장드라이브 초기화]("reset_excluded")를 클릭했을 때 처리합니다.
     """
+    if str(decision or "").strip().lower() == "reset_excluded":
+        removed_cnt = 0
+        with _EXTERNAL_DRIVE_POLICY_LOCK:
+            pol = _load_external_drive_policy()
+            vols = pol.get("volumes")
+            if isinstance(vols, dict):
+                to_del = [
+                    vid for vid, vrec in list(vols.items())
+                    if isinstance(vrec, dict) and str(vrec.get("decision") or "").lower() == "excluded"
+                ]
+                for vid in to_del:
+                    vols.pop(vid, None)
+                removed_cnt = len(to_del)
+            _save_external_drive_policy(pol)
+            _EXTERNAL_DRIVE_RUNTIME_STATE["active_Prompt"] = None
+            _EXTERNAL_DRIVE_RUNTIME_STATE["last_policy_mtime_ns"] = 0
+            _EXTERNAL_DRIVE_RUNTIME_STATE["last_drives_mask"] = None
+        _KNOWN_USER_FOLDERS_CACHE.clear()
+        _SCAN_DIRS_CACHE["ts"] = 0.0
+        try:
+            _sync_external_drive_hotplug_and_policy_fast()
+        except Exception:
+            pass
+        if removed_cnt > 0:
+            show_ghost_toast(
+                f"🔌 제외된 USB·외장드라이브 {removed_cnt}건 초기화 완료! 연결된 외장 드라이브 포함 질문이 다시 표시됩니다.",
+                duration_ms=2800,
+            )
+        else:
+            show_ghost_toast(
+                "🔌 제외된 외장 드라이브 기록이 없습니다 (모든 외장 드라이브가 초기화 상태입니다).",
+                duration_ms=2400,
+            )
+        return
+
     norm_dec = "included" if decision == "included" else "excluded"
     ext_info = _EXTERNAL_DRIVE_RUNTIME_STATE.get("connected_ext_map", {}).get(vol_id) or {}
     drv_letter = str(ext_info.get("drive") or "")
