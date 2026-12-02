@@ -208,7 +208,89 @@ def ensure_persistent_frozen_install() -> str:
     except Exception:
         pass
 
-    return target_exe if target_synced_ok else cur_exe
+    final_exe = target_exe if target_synced_ok else cur_exe
+    ensure_start_menu_shortcut(final_exe)
+    return final_exe
+
+
+def ensure_start_menu_shortcut(target_exe: Optional[str] = None) -> bool:
+    """
+    Windows 시작 메뉴(%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\MerlinFamily)에
+    '귀신같이 엔진 (Merlin Z-Core).lnk' 바로가기를 자동 생성·갱신합니다.
+    사용자가 트레이에서 엔진을 종료했더라도 시작 메뉴에서 '귀신같이' 또는 'Merlin' 검색으로 즉시 재실행할 수 있게 합니다.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        exe_path = os.path.abspath(target_exe or get_persistent_zcore_exe_path())
+        if not os.path.exists(exe_path):
+            return False
+
+        appdata_roam = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        programs_dir = os.path.join(appdata_roam, "Microsoft", "Windows", "Start Menu", "Programs", "MerlinFamily")
+        os.makedirs(programs_dir, exist_ok=True)
+        lnk_path = os.path.join(programs_dir, "귀신같이 엔진 (Merlin Z-Core).lnk")
+
+        local_app = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        ico_candidates = [
+            os.path.join(local_app, "Ghosti", "bin", "favicon.ico"),
+            os.path.join(os.path.dirname(exe_path), "_internal", "favicon.ico"),
+        ]
+        icon_loc = next((f"{p},0" for p in ico_candidates if os.path.exists(p)), f"{exe_path},0")
+
+        # 1순위: pywin32 COM(WScript.Shell) — 외부 프로세스 없이 즉시 생성/검증
+        try:
+            import pythoncom
+            import win32com.client
+
+            pythoncom.CoInitialize()
+            shell = None
+            shortcut = None
+            try:
+                shell = win32com.client.Dispatch("WScript.Shell")
+                shortcut = shell.CreateShortcut(lnk_path)
+                same_target = os.path.normcase(str(shortcut.TargetPath or "")) == os.path.normcase(exe_path)
+                same_icon = os.path.normcase(str(shortcut.IconLocation or "")) == os.path.normcase(icon_loc)
+                if os.path.exists(lnk_path) and same_target and same_icon:
+                    return True
+                shortcut.TargetPath = exe_path
+                shortcut.WorkingDirectory = os.path.dirname(exe_path)
+                shortcut.Description = "귀신같이 엔진 (Merlin Z-Core) 실행"
+                shortcut.IconLocation = icon_loc
+                shortcut.Save()
+                return True
+            finally:
+                shortcut = None
+                shell = None
+                pythoncom.CoUninitialize()
+        except Exception:
+            pass
+
+        # 2순위 폴백: PowerShell WScript.Shell 무창 생성
+        import subprocess
+
+        def _ps_esc(s: str) -> str:
+            return s.replace("'", "''")
+
+        ps_cmd = (
+            "$w = New-Object -ComObject WScript.Shell; "
+            f"$s = $w.CreateShortcut('{_ps_esc(lnk_path)}'); "
+            f"$s.TargetPath = '{_ps_esc(exe_path)}'; "
+            f"$s.WorkingDirectory = '{_ps_esc(os.path.dirname(exe_path))}'; "
+            "$s.Description = '귀신같이 엔진 (Merlin Z-Core) 실행'; "
+            f"$s.IconLocation = '{_ps_esc(icon_loc)}'; "
+            "$s.Save()"
+        )
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
+            capture_output=True,
+            timeout=10,
+            creationflags=creation_flags,
+        )
+        return res.returncode == 0 and os.path.exists(lnk_path)
+    except Exception:
+        return False
 
 
 def bind_interactive_desktop() -> bool:
