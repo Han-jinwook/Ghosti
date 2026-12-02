@@ -1202,7 +1202,7 @@ export function isSuggestionRedundantWithRecentTurn(
 export function isUnanswerableBatonTouchSuggestionChip(chip: string): boolean {
   const s = (chip || '').trim();
   if (!s) return true;
-  return /(불리한|유리한|독소\s*조항|법적으로|위험한\s*조항|소송|세금\s*계산|법률\s*자문|변호사|번역해|작문해|소설|레시피|요리법|날씨|운세|주식|비트코인|환율|메인보드\s*타|전원\s*안\s*켜|액정\s*깨)/i.test(
+  return /(불리한|유리한|독소\s*조항|법적으로|위험한\s*조항|소송|세금\s*계산|법률\s*자문|변호사|임대차|보호법|전세금|내용\s*증명|계약\s*해지|AI\s*상담|번역해|작문해|소설|레시피|요리법|날씨|운세|주식|비트코인|환율|메인보드\s*타|전원\s*안\s*켜|액정\s*깨)/i.test(
     s
   );
 }

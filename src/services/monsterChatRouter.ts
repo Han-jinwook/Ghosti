@@ -7519,7 +7519,8 @@ export async function processUnifiedMonsterChatQuery(params: {
           deviceSpecSummary: isHardwareOrPcSpecQuery ? hwSummary : '',
         },
         llmActionJson: llmDecision || undefined,
-        followUpSuggestions: defaultFollowUps,
+        // 외부 AI 바통터치 카드 자체에 연결 버튼이 있으므로, LLM이 생성한 외부 전문 상담 스틱('임대차 보호법 AI 상담 받기' 등) 노출 금지
+        followUpSuggestions: [],
       }
     );
   }
