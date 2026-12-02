@@ -1203,6 +1203,10 @@ export async function syncEntitlementToLocalPcEngine(
     return;
   }
   const isSub = Boolean(entitlement?.isPaidUnlimited);
+  const isProTrial =
+    Boolean(entitlement?.trialActive && Number(entitlement?.trialDaysLeft || 0) > 0) ||
+    Boolean(entitlement?.ocrAndLabelerUnlocked);
+  const hubToken = (getSessionToken() || localStorage.getItem('merlin_session_token') || '').trim();
   const resolvedWorkEmail = resolveCurrentWorkAccountEmail(accountEmail);
   const cleanEmail = resolvedWorkEmail !== 'anonymous' ? resolvedWorkEmail : '';
 
@@ -1237,7 +1241,7 @@ export async function syncEntitlementToLocalPcEngine(
     workOverride?.isHost !== undefined ? Boolean(workOverride.isHost) : fallbackIsHost;
 
   const devCnt = Math.max(1, Number(entitlement?.activeDeviceCount || 1));
-  const sig = `${cleanEmail}::${isSub ? '1' : '0'}::${isWorkUnlocked ? '1' : '0'}::${devCnt}::${roomId}::${isHost ? '1' : '0'}`;
+  const sig = `${cleanEmail}::${isSub ? '1' : '0'}::${isProTrial ? '1' : '0'}::${hubToken ? '1' : '0'}::${isWorkUnlocked ? '1' : '0'}::${devCnt}::${roomId}::${isHost ? '1' : '0'}`;
   const nowMs = Date.now();
   if (
     !workOverride?.force &&
@@ -1252,7 +1256,9 @@ export async function syncEntitlementToLocalPcEngine(
     const qs = new URLSearchParams({
       accountId: cleanEmail || 'local_user',
       isSubscribed: isSub ? 'true' : 'false',
+      trialActive: isProTrial ? 'true' : 'false',
       linkedDeviceCount: String(devCnt),
+      ...(hubToken ? { hubToken } : {}),
     });
 
     await Promise.all([

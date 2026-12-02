@@ -1275,7 +1275,7 @@ def build_ui2_search_window(
         hdr,
         text="⤡ 작게",
         fg="#FFFFFF",
-        bg="#F8FAFC",
+        bg="#0F172A",
         highlightbackground="#0F172A",
         highlightthickness=1,
         padx=8,
@@ -1315,10 +1315,10 @@ def build_ui2_search_window(
                 if not small_mode_btn.winfo_manager():
                     small_mode_btn.pack(side="right", padx=(6, 0), before=search_box)
                 if is_large_flag:
-                    large_mode_btn.config(fg="#FFFFFF", bg="#F8FAFC", highlightbackground="#0F172A")
+                    large_mode_btn.config(fg="#FFFFFF", bg="#0F172A", highlightbackground="#0F172A")
                     small_mode_btn.config(fg="#334155", bg="#FFFFFF", highlightbackground="#CBD5E1")
                 else:
-                    small_mode_btn.config(fg="#FFFFFF", bg="#F8FAFC", highlightbackground="#0F172A")
+                    small_mode_btn.config(fg="#FFFFFF", bg="#0F172A", highlightbackground="#0F172A")
                     large_mode_btn.config(fg="#334155", bg="#FFFFFF", highlightbackground="#CBD5E1")
 
             bg_c = "#0D9488" if is_large_flag else ("#E2E8F0" if hovered else "#F1F5F9")
