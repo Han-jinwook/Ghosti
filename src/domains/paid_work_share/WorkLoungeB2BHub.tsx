@@ -2539,7 +2539,16 @@ export const WorkLoungeB2BHub: React.FC = () => {
             setHasLiveTunnelSnapshot(true);
             setHasCompletedFirstDocsFetch(true);
             setRemoteDocs((prev) => (areWorkDocsEqual(prev, fromTunnel.docs) ? prev : fromTunnel.docs));
-            mergeAndPersistTombstones(fromTunnel.deletedTombstones);
+            const nowLiveMs = Date.now();
+            const liveRelPathsToRevive = fromTunnel.docs
+              .filter((d) => {
+                const t = lookupWorkTombstone(deletedTombstonesRef.current, d.relPath);
+                if (!t?.deletedAt) return false;
+                const delTs = Date.parse(t.deletedAt) || 0;
+                return delTs <= 0 || nowLiveMs - delTs >= 30_000;
+              })
+              .map((d) => d.relPath);
+            mergeAndPersistTombstones(fromTunnel.deletedTombstones, liveRelPathsToRevive);
             void cacheWorkRoomPreviewLocally(
               activeWorkRoomId,
               fromTunnel.docs,
@@ -2669,13 +2678,15 @@ export const WorkLoungeB2BHub: React.FC = () => {
         return;
       }
       const curTombs = deletedTombstonesRef.current;
+      const nowSnapMs = Date.now();
       const cleaned = incomingDocs.filter((d) => {
         if (inFlightDeletesRef.current.has(d.relPath)) return false;
         const tomb = lookupWorkTombstone(curTombs, d.relPath);
         if (tomb?.deletedAt) {
           const delTs = Date.parse(tomb.deletedAt) || 0;
           const dTs = Date.parse(d.fileMtimeIso) || 0;
-          if (delTs <= 0 || dTs <= delTs + 5000) return false;
+          // 30초 이내 방금 삭제된 전파 중인 파일만 숨기고, 방장 폴더(MYBOX 등)에 실존하는 기존 파일은 낡은 삭제기록으로 가리지 않음
+          if (delTs > 0 && nowSnapMs - delTs < 30_000 && dTs <= delTs + 5000) return false;
         }
         return true;
       });
@@ -2752,7 +2763,16 @@ export const WorkLoungeB2BHub: React.FC = () => {
             setHasLiveTunnelSnapshot(true);
             setHasCompletedFirstDocsFetch(true);
             setRemoteDocs((prev) => (areWorkDocsEqual(prev, fromTunnel.docs) ? prev : fromTunnel.docs));
-            mergeAndPersistTombstones(fromTunnel.deletedTombstones);
+            const nowLiveMs = Date.now();
+            const liveRelPathsToRevive = fromTunnel.docs
+              .filter((d) => {
+                const t = lookupWorkTombstone(deletedTombstonesRef.current, d.relPath);
+                if (!t?.deletedAt) return false;
+                const delTs = Date.parse(t.deletedAt) || 0;
+                return delTs <= 0 || nowLiveMs - delTs >= 30_000;
+              })
+              .map((d) => d.relPath);
+            mergeAndPersistTombstones(fromTunnel.deletedTombstones, liveRelPathsToRevive);
             if (activeWorkRoomId) {
               void cacheWorkRoomPreviewLocally(
                 activeWorkRoomId,
@@ -3079,13 +3099,15 @@ export const WorkLoungeB2BHub: React.FC = () => {
         ? new Set(remoteDocs.map((r) => r.relPath.toLowerCase()))
         : null;
     const byRel = new Map<string, WorkLoungeDocDto>();
+    const nowDocsMs = Date.now();
     for (const rd of remoteDocs) {
       if (inFlightDeletesRef.current.has(rd.relPath)) continue;
       const tomb = lookupWorkTombstone(deletedTombstones, rd.relPath);
       if (tomb?.deletedAt) {
         const delTs = Date.parse(tomb.deletedAt) || 0;
         const rTs = Date.parse(rd.fileMtimeIso) || 0;
-        if (delTs <= 0 || rTs <= delTs + 5000) continue;
+        // 30초 이내 방금 삭제된 전파 중인 파일만 숨기고, 방장 폴더(MYBOX 등)에 실존하는 기존 파일은 낡은 삭제기록으로 가리지 않음
+        if (delTs > 0 && nowDocsMs - delTs < 30_000 && rTs <= delTs + 5000) continue;
       }
       byRel.set(rd.relPath, {
         ...rd,
@@ -3101,7 +3123,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         if (tomb?.deletedAt) {
           const delTs = Date.parse(tomb.deletedAt) || 0;
           const locTs = Date.parse(ld.fileMtimeIso) || 0;
-          if (delTs > 0 && locTs <= delTs + 5000) continue;
+          if (delTs > 0 && nowDocsMs - delTs < 30_000 && locTs <= delTs + 5000) continue;
         }
       }
       const prev = byRel.get(ld.relPath);
