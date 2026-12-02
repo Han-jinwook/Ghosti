@@ -5617,18 +5617,30 @@ export async function processUnifiedMonsterChatQuery(params: {
 
   if (voiceDocCmd.intentType === 'HIGH_DIFFICULTY_AI_BATON_TOUCH') {
     const store = useSaySeeStore.getState();
-    const { matchedDoc } = resolveTargetDocAndBuildFactAnswer(
+    const rawMatched = resolveTargetDocAndBuildFactAnswer(
       store.localDocuments,
       voiceDocCmd.targetDocKeyword
-    );
+    ).matchedDoc;
+    // 질문과 무관한 1번 폴백 문서(예: 특허출원서)가 엉뚱하게 첨부되는 사고 차단
+    const cleanLow = clean.toLowerCase();
+    const docTokens = `${rawMatched?.title || ''} ${rawMatched?.fileName || ''}`
+      .toLowerCase()
+      .split(/[\s._\-()[\]/\\]+/)
+      .filter((t) => t.length >= 2 && !/^(pdf|docx|xlsx|hwp|txt|md|pptx|csv|최종|진짜|문서|파일|사본)$/.test(t));
+    const hasRelevantDocMatch = Boolean(rawMatched && docTokens.some((t) => cleanLow.includes(t)));
+    const matchedDoc = hasRelevantDocMatch ? rawMatched : null;
     return reply(
       sourceTab,
-      `${RED_LINES_TEXT}\n\n 이 질문은 귀신같이 무료 팩트 검색 범위를 넘는 심층 분석 질문입니다. 찾으신 문서(**${matchedDoc?.fileName || '계약서'}**) 본문과 질문을 클립보드에 담아 평소 쓰시는 **단골 AI(기본: Google Gemini)** 라이브 음성 상담으로 바로 연결해 드립니다.`,
+      `${RED_LINES_TEXT}\n\n 이 질문은 귀신같이 무료 팩트 검색 범위를 넘는 심층 분석 질문입니다. ${
+        matchedDoc
+          ? `찾으신 문서(**${matchedDoc.fileName}**) 본문과 질문을`
+          : '말씀하신 질문 내용을'
+      } 클립보드에 담아 평소 쓰시는 **단골 AI(기본: Google Gemini)** 상담으로 바로 연결해 드립니다.`,
       {
         cardKind: 'BATON_TOUCH_CUTOFF',
         batonTouchPayload: {
-          docTitle: matchedDoc?.title || '계약서 문서',
-          docText: matchedDoc?.extractedText || clean,
+          docTitle: matchedDoc?.title || '',
+          docText: matchedDoc?.extractedText || '',
           userQuestion: clean,
         },
       }
@@ -7468,10 +7480,21 @@ export async function processUnifiedMonsterChatQuery(params: {
           hw.gpuDescription || hw.gpuVendor || '내장 그래픽'
         } (WebGPU ${hw.webgpu ? '지원' : '미지원'})`
       : '내 PC/기기 실시간 진단 스펙 (Z-코어 자동 측정)';
-    const isDocQuery = /(계약서|합의서|견적서|명세서|규약|문서|서류|조항|소송|법률|세금)/i.test(clean);
-    const matchedDoc = isDocQuery
+    const isHardwareOrPcSpecQuery =
+      /(pc|컴퓨터|노트북|cpu|ram|메모리|gpu|그래픽|메인보드|전원|부팅|블루스크린|팬|발열|속도|느려|수리|업그레이드|배터리|액정)/i.test(
+        clean
+      );
+    const isDocQuery = /(계약서|합의서|견적서|명세서|규약|문서|서류|조항|특허|출원서)/i.test(clean);
+    const rawMatchedDoc = isDocQuery
       ? resolveTargetDocAndBuildFactAnswer(store.localDocuments, clean).matchedDoc
       : null;
+    const cleanLowBaton = clean.toLowerCase();
+    const batonDocTokens = `${rawMatchedDoc?.title || ''} ${rawMatchedDoc?.fileName || ''}`
+      .toLowerCase()
+      .split(/[\s._\-()[\]/\\]+/)
+      .filter((t) => t.length >= 2 && !/^(pdf|docx|xlsx|hwp|txt|md|pptx|csv|최종|진짜|문서|파일|사본)$/.test(t));
+    const matchedDoc =
+      rawMatchedDoc && batonDocTokens.some((t) => cleanLowBaton.includes(t)) ? rawMatchedDoc : null;
 
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -7490,10 +7513,10 @@ export async function processUnifiedMonsterChatQuery(params: {
       {
         cardKind: 'BATON_TOUCH_CUTOFF',
         batonTouchPayload: {
-          docTitle: matchedDoc?.title || '내 PC/기기 실시간 진단 스펙 & 상담 질문',
-          docText: matchedDoc?.extractedText || clean,
+          docTitle: matchedDoc?.title || (isHardwareOrPcSpecQuery ? '내 PC/기기 실시간 진단 스펙 & 상담 질문' : ''),
+          docText: matchedDoc?.extractedText || '',
           userQuestion: clean,
-          deviceSpecSummary: hwSummary,
+          deviceSpecSummary: isHardwareOrPcSpecQuery ? hwSummary : '',
         },
         llmActionJson: llmDecision || undefined,
         followUpSuggestions: defaultFollowUps,

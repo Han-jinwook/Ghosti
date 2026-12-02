@@ -816,8 +816,12 @@ export async function triggerUserFavoriteAiLiveVoiceBatonTouch(params: {
   }
 
   const specBlock = (params.deviceSpecSummary || '').trim();
-  const combinedPrompt =
-    specBlock && (!params.docText || params.docText.trim() === params.userQuestion.trim())
+  const hasDistinctDocText = Boolean(
+    params.docText && params.docText.trim() && params.docText.trim() !== (params.userQuestion || '').trim()
+  );
+  const combinedPrompt = !hasDistinctDocText && !specBlock
+    ? (params.userQuestion || '').trim()
+    : specBlock && !hasDistinctDocText
       ? `[진단 기기 사양 및 상태: ${params.docTitle || '내 PC/기기 실시간 진단 데이터'}]\n${specBlock}\n\n[고난도 수리·스펙 상담 요청]\n${
           params.userQuestion || '현재 내 기기 사양과 증상을 바탕으로 원인과 해결 방법을 쉽게 설명해 줘.'
         }`
