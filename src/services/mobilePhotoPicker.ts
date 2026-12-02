@@ -1592,8 +1592,8 @@ export async function auditRealPcPhotosAndCluster(
     try {
       await hydratePcOpticalAuditCacheOnce();
 
-      // /__photos/list 최대치(2000)와 일치시켜 새로고침·재연결 전후 후보 장수 일관성 100% 보장
-      const targetSlice = realCandidates.slice(0, 2000);
+      // 전체 로컬 사진 무제한 광학 감사 (인위적 2,000건 한도 완전 해제)
+      const targetSlice = realCandidates;
       const uncachedSlice: PhotoItem[] = [];
 
       for (const p of targetSlice) {

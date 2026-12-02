@@ -1547,13 +1547,13 @@ def decide_external_drive_web(payload: dict) -> dict:
     return {"ok": True, "status": "excluded", "volId": vol_id}
 
 
-def _select_fair_entries_by_drive(entries: List[Any], path_getter, limit: int) -> List[Any]:
+def _select_fair_entries_by_drive(entries: List[Any], path_getter, limit: int = 0) -> List[Any]:
     """
     [웹 2. 귀신검색 전 드라이브 공정 쿼터 선발기]:
     - C: 또는 D: 한쪽 드라이브에 최신 파일이 몰려 있을 때 전역 mtime 상위 N건 컷오프에서
       다른 드라이브(C:/D:/E:/F:/G:/H:/S:) 파일이 0건으로 밀려나는 현상을 원천 차단합니다.
     """
-    if len(entries) <= limit:
+    if limit <= 0 or len(entries) <= limit:
         return list(entries)
     by_drv: Dict[str, List[Any]] = {}
     for item in entries:
@@ -1690,15 +1690,14 @@ def _start_bg_full_drive_scan_once() -> None:
                 # 가상 드라이브(G: DriveFS) 폴더 목록은 메타데이터 캐시에서 반환되어 파일 다운로드가 0이지만,
                 # GoogleDriveFS가 아직 미동기화 상태일 때 90초 동안 커널 IRP를 붙잡고 있으면 프로세스 종료 시 커널 락이 걸리므로
                 # 가상 드라이브 초기 스캔 상한을 12초로 제한하여 커널 I/O 행(Hang)을 원천 차단합니다.
-                per_drive_cap = 2000 if is_virtual else 6000
-                drv_time_cap = 12.0
-                max_walk_depth = 8 if is_virtual else 12
+                per_drive_cap = 2000 if is_virtual else 0
+                drv_time_cap = 12.0 if is_virtual else 0.0
+                max_walk_depth = 8 if is_virtual else 16
                 t_drv_start = time.time()
                 while (
                     sub_queues
-                    and per_drive_discovered < per_drive_cap
-                    and len(discovered) < 12000
-                    and (time.time() - t_drv_start) < drv_time_cap
+                    and (per_drive_cap <= 0 or per_drive_discovered < per_drive_cap)
+                    and (drv_time_cap <= 0.0 or (time.time() - t_drv_start) < drv_time_cap)
                 ):
                     n_sq = len(sub_queues)
                     chosen_q = None
@@ -2303,7 +2302,7 @@ def _list_local_photos_unlocked(
                 pass
 
     raw_photo_candidates.sort(key=lambda item: item[3].st_mtime, reverse=True)
-    fair_photo_candidates = _select_fair_entries_by_drive(raw_photo_candidates, lambda item: item[2], 6000)
+    fair_photo_candidates = raw_photo_candidates
     files: List[Dict[str, Any]] = []
     seen_keys: set[str] = set()
     for d, d_label, abs_str, st, resolved, nm in fair_photo_candidates:
@@ -4156,7 +4155,7 @@ def _list_local_docs_unlocked() -> Dict[str, Any]:
 
     # [전 드라이브 보유 문서 100% 편입 (기존 800건 상한 철폐 ➔ 12,000건)]:
     raw_entries.sort(key=lambda item: item[2].st_mtime, reverse=True)
-    fair_doc_entries = _select_fair_entries_by_drive(raw_entries, lambda item: str(item[1]), 12000)
+    fair_doc_entries = raw_entries
     docs: List[Dict[str, Any]] = []
     deferred_pdfs: List[Path] = []
     deferred_doc_texts: List[Path] = []
@@ -6504,7 +6503,7 @@ def _list_local_videos_unlocked() -> Dict[str, Any]:
                 pass
 
     raw_video_candidates.sort(key=lambda item: item[2].st_mtime, reverse=True)
-    fair_video_candidates = _select_fair_entries_by_drive(raw_video_candidates, lambda item: str(item[1]), 2000)
+    fair_video_candidates = raw_video_candidates
     videos: List[Dict[str, Any]] = []
     seen_keys: set[str] = set()
     ff = find_ffmpeg_exe()
