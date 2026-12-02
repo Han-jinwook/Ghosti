@@ -344,11 +344,32 @@ def _send_path_safe_recycle(target: Path) -> Dict[str, Any]:
 
 def _recycle_dir_contents_skip_locked(dir_path: Path) -> Dict[str, Any]:
     """
-    크롬/웨일 등이 실행 중일 때 폴더 전체 이동이 WinError 32에 막히지 않도록,
-    잠겨 있지 않은 하위 항목만 선별하여 Windows 기본 휴지통으로 안전 이동합니다.
+    [순수 안전 캐시(SAFE_CACHE) 전용 직접 정리 — Windows 휴지통 오염 0건 & 실물 용량 즉시 확보]:
+    - Chrome/Edge/Whale Cache_Data(f_000xxx 수천 개)나 %TEMP% 임시폴더를 휴지통으로 보내면
+      유저 휴지통이 수천 개의 정체불명 캐시 파일로 도배되고 디스크 용량도 회수되지 않으므로,
+      화이트리스트 안전 캐시 폴더 내부의 잠겨 있지 않은 임시 파일·폴더만 직접 삭제(잠긴 항목은 안전 스킵)합니다.
     """
     if not dir_path.exists():
         return {"ok": True, "movedCount": 0, "reclaimedBytes": 0, "skippedLocked": 0}
+    # 이중 안전 가드: 절대 일반 사용자 폴더(바탕화면/문서/사진/다운로드)에서는 직접 삭제 금지
+    dp_low = str(dir_path.resolve()).lower()
+    allowed_cache_markers = (
+        "\\temp",
+        "\\cache",
+        "\\code cache",
+        "\\gpucache",
+        "\\shadercache",
+        "\\grshadercache",
+        "\\npm-cache",
+        "\\pnpm-cache",
+        "\\crashdumps",
+        "\\video_stream_cache",
+        "\\adfit",
+        "\\.gradle\\caches",
+    )
+    if not any(m in dp_low for m in allowed_cache_markers):
+        return {"ok": False, "movedCount": 0, "reclaimedBytes": 0, "skippedLocked": 1}
+
     moved = 0
     reclaimed = 0
     skipped = 0
@@ -360,12 +381,14 @@ def _recycle_dir_contents_skip_locked(dir_path: Path) -> Dict[str, Any]:
     for entry in entries:
         try:
             sz, _, _ = _fast_dir_size_bytes(entry, max_files=1500)
-            res = _send_path_safe_recycle(entry)
-            if res.get("ok"):
+            if entry.is_symlink() or entry.is_file():
+                entry.unlink()
                 moved += 1
                 reclaimed += sz
-            else:
-                skipped += 1
+            elif entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=False)
+                moved += 1
+                reclaimed += sz
         except Exception:
             skipped += 1
     return {"ok": moved > 0 or skipped == 0, "movedCount": moved, "reclaimedBytes": reclaimed, "skippedLocked": skipped}
