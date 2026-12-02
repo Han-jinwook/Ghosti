@@ -54,7 +54,7 @@ const STORAGE_MEM_CACHE_MAX_ENTRIES = 200;
 function getStorageJsonCacheTtlMs(objectPath) {
   const p = String(objectPath || '');
   if (p.endsWith('shadow_catalog_v1.json')) return 60_000;
-  if (p.endsWith('entitlement_v1.json') || p.endsWith('push_tokens_v1.json')) return 45_000;
+  if (p.endsWith('push_tokens_v1.json')) return 45_000;
   if (
     p.endsWith('clipboard_mailbox_v1.json') ||
     p.endsWith('phone_push_inbox_v1.json') ||
@@ -628,40 +628,6 @@ const SERVER_SUBSCRIPTION_PLANS = {
   },
 };
 
-async function syncProductSubscriptionRow(supabaseUrl, serviceKey, {
-  email,
-  userId,
-  productCode,
-  planId,
-  trialStartedAt,
-  paidExpiresAt,
-  lastOrderId,
-  lastPaidCoins,
-}) {
-  try {
-    await fetch(`${supabaseUrl}/rest/v1/ghosti_product_subscriptions?on_conflict=email,product_code`, {
-      method: 'POST',
-      headers: srvHeaders(serviceKey, {
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=minimal',
-      }),
-      body: JSON.stringify({
-        email,
-        user_id: userId || null,
-        product_code: productCode,
-        plan_id: planId || 'free_trial',
-        trial_started_at: trialStartedAt || null,
-        paid_expires_at: paidExpiresAt || null,
-        last_order_id: lastOrderId || null,
-        last_paid_coins: Number(lastPaidCoins || 0),
-        updated_at: new Date().toISOString(),
-      }),
-    });
-  } catch {
-    /* SQL 테이블 마이그레이션 전에도 Storage 원장은 정상 동작 */
-  }
-}
-
 function computeEntitlementView(entRaw, activeDeviceCount) {
   const nowMs = Date.now();
   const ent = {
@@ -867,17 +833,18 @@ function mapHubSummaryToEntitlementRaw(summary) {
 async function loadHubCentralEntitlementRaw({ hubUrl, hubToken, hubClientSecret, userId, email }) {
   const base = String(hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app').replace(/\/+$/, '');
   const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanSecret = String(hubClientSecret || process.env.MERLIN_HUB_CLIENT_SECRET || '').trim();
   const headers = { 'Content-Type': 'application/json' };
   if (hubToken) {
     headers.Authorization = `Bearer ${String(hubToken).trim()}`;
-  } else if (hubClientSecret && userId) {
-    headers['x-app-secret'] = String(hubClientSecret).trim();
+  } else if (cleanSecret && (userId || cleanEmail)) {
+    headers['x-app-secret'] = cleanSecret;
   } else {
     return mapHubSummaryToEntitlementRaw(null);
   }
   const qs = new URLSearchParams({ app_id: 'ghosti' });
-  if (!hubToken && userId) {
-    qs.set('userId', String(userId));
+  if (!hubToken) {
+    if (userId) qs.set('userId', String(userId));
     if (cleanEmail) qs.set('email', cleanEmail);
   }
   try {
@@ -896,6 +863,39 @@ async function loadHubCentralEntitlementRaw({ hubUrl, hubToken, hubClientSecret,
   return mapHubSummaryToEntitlementRaw(null);
 }
 
+async function startHubCentralTrial({ hubUrl, hubToken, hubClientSecret, userId, email, productCode = 'ghosti_pro' }) {
+  const base = String(hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app').replace(/\/+$/, '');
+  const cleanSecret = String(hubClientSecret || process.env.MERLIN_HUB_CLIENT_SECRET || '').trim();
+  const headers = { 'Content-Type': 'application/json' };
+  if (hubToken) {
+    headers.Authorization = `Bearer ${String(hubToken).trim()}`;
+  } else if (cleanSecret) {
+    headers['x-app-secret'] = cleanSecret;
+  } else {
+    return null;
+  }
+  try {
+    const res = await fetch(`${base}/api/subscriptions/trial/start`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        appId: 'ghosti',
+        productCode,
+        ...(userId ? { userId: String(userId) } : {}),
+        ...(email ? { email: String(email).trim().toLowerCase() } : {}),
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (data?.success && data?.subscription) {
+      return mapHubSummaryToEntitlementRaw(data.subscription);
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
 async function loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHash, hubCtx = null) {
   return loadHubCentralEntitlementRaw({
     hubUrl: hubCtx?.hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app',
@@ -906,19 +906,19 @@ async function loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHas
   });
 }
 
-async function assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash) {
+async function assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, hubCtx = null) {
   const nowMs = Date.now();
   const cached = deviceSyncUnlockCache.get(emailHash);
   if (cached && cached.expiresAtMs > nowMs) {
     return { ok: true, entitlement: cached.entitlement };
   }
-  const entRaw = await readStorageJson(
-    supabaseUrl,
-    serviceKey,
-    DEVICE_BUCKET,
-    `${emailHash}/entitlement_v1.json`,
-    { planId: 'free_trial', trialOptInStartedAt: null, activatedAt: null, paidExpiresAt: null }
-  );
+  const entRaw = await loadHubCentralEntitlementRaw({
+    hubUrl: hubCtx?.hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app',
+    hubToken: hubCtx?.hubToken || '',
+    hubClientSecret: hubCtx?.hubClientSecret || process.env.MERLIN_HUB_CLIENT_SECRET || '',
+    userId: hubCtx?.userId || '',
+    email: hubCtx?.email || '',
+  });
   const view = computeEntitlementView(entRaw, 1);
   if (view.unlimitedBindingUnlocked) {
     if (deviceSyncUnlockCache.size > 300) deviceSyncUnlockCache.clear();
@@ -945,16 +945,17 @@ async function assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash) {
   };
 }
 
-async function assertWorkOwnerUnlocked(supabaseUrl, serviceKey, masterEmail) {
+async function assertWorkOwnerUnlocked(supabaseUrl, serviceKey, masterEmail, hubCtx = null) {
   const cleanMaster = String(masterEmail || '').trim().toLowerCase();
-  const masterHash = sha256Hex(cleanMaster).slice(0, 32);
-  const entRaw = await readStorageJson(
-    supabaseUrl,
-    serviceKey,
-    DEVICE_BUCKET,
-    `${masterHash}/entitlement_v1.json`,
-    { planId: 'free_trial', trialOptInStartedAt: null, activatedAt: null, paidExpiresAt: null }
-  );
+  const callerEmail = String(hubCtx?.email || '').trim().toLowerCase();
+  const isSameAsCaller = Boolean(cleanMaster && callerEmail && cleanMaster === callerEmail);
+  const entRaw = await loadHubCentralEntitlementRaw({
+    hubUrl: hubCtx?.hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app',
+    hubToken: isSameAsCaller ? (hubCtx?.hubToken || '') : '',
+    hubClientSecret: hubCtx?.hubClientSecret || process.env.MERLIN_HUB_CLIENT_SECRET || '',
+    userId: isSameAsCaller ? (hubCtx?.userId || '') : '',
+    email: cleanMaster,
+  });
   const view = computeEntitlementView(entRaw, 1);
   if (view.workSubscriptionUnlocked) {
     return { ok: true, entitlement: view };
@@ -1198,6 +1199,7 @@ export async function handleAuthedWorkAndDeviceAction({
     hubNickname,
     email
   );
+  const reqHubCtx = { hubUrl, hubToken, hubClientSecret, userId, email };
 
   // 방장이 과거 테스트 등으로 복수의 work 방 행을 가진 경우 PC(work_ensure_room)와 모바일(work_list_my_rooms)이
   // 100% 동일한 단일 정본 업무방을 선택하도록 보장하는 SSOT 정렬기:
@@ -1235,7 +1237,7 @@ export async function handleAuthedWorkAndDeviceAction({
   // A. 6. 💼 업무 공유 (S: 드라이브 · Zero-Cloud 방장 PC 직통 터널) 액션군
   // ===================================================================
   if (action === 'work_ensure_room') {
-    const gate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, email);
+    const gate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, email, reqHubCtx);
     const roomTitle = String(body.roomTitle || '💼 우리팀 업무 공유방 (S:)').trim().slice(0, 80);
     const hostNickname = String(body.hostNickname || actorNick || '방장').trim().slice(0, 32);
 
@@ -1391,8 +1393,7 @@ export async function handleAuthedWorkAndDeviceAction({
           const ownerGate = await assertWorkOwnerUnlocked(
             supabaseUrl,
             serviceKey,
-            existingCtx.room.master_email
-          );
+            existingCtx.room.master_email, reqHubCtx);
           if (!ownerGate.ok) {
             return ownerGate.response;
           }
@@ -1447,8 +1448,7 @@ export async function handleAuthedWorkAndDeviceAction({
     const ownerGate = await assertWorkOwnerUnlocked(
       supabaseUrl,
       serviceKey,
-      verified.room.master_email
-    );
+      verified.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -1763,7 +1763,7 @@ export async function handleAuthedWorkAndDeviceAction({
       Promise.all(
         uniqueMasterEmails.map(async (mEmail) => [
           mEmail,
-          await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, mEmail),
+          await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, mEmail, reqHubCtx),
         ])
       ),
       Promise.all(
@@ -1807,7 +1807,7 @@ export async function handleAuthedWorkAndDeviceAction({
       const role = normalized === 'master' ? 'host' : normalized;
       const ownerGate =
         gateByMaster.get(masterEmail) ||
-        (await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, masterEmail));
+        (await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, masterEmail, reqHubCtx));
       const resolvedLockReason = ownerGate.ok
         ? null
         : ownerGate.response?.body?.reason || 'WORK_SUBSCRIPTION_REQUIRED';
@@ -1910,7 +1910,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx) {
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -1964,7 +1964,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx) {
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -2075,7 +2075,7 @@ export async function handleAuthedWorkAndDeviceAction({
       // 절대 handlePublicWorkPreviewAction(ok: true)으로 우회하지 않고 명확히 NOT_A_WORK_ROOM_MEMBER를 반환합니다.
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -2159,7 +2159,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx) {
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -2219,7 +2219,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx) {
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -2325,7 +2325,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx) {
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -2390,7 +2390,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx) {
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -2434,7 +2434,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx) {
       return { status: 403, body: { ok: false, reason: 'NOT_A_WORK_ROOM_MEMBER' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     if (!ownerGate.ok) {
       return ownerGate.response;
     }
@@ -2551,7 +2551,7 @@ export async function handleAuthedWorkAndDeviceAction({
     let rotatedInviteToken = '';
     if (isKickingOther && ctx.isMaster) {
       try {
-        const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+        const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
         const seatLimit = ownerGate.entitlement?.workSeatLimit || 5;
         await fetch(
           `${supabaseUrl}/rest/v1/ghosti_room_invites?room_id=eq.${encodeURIComponent(roomId)}&revoked_at=is.null`,
@@ -2842,7 +2842,7 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!ctx || !ctx.isMaster) {
       return { status: 403, body: { ok: false, reason: 'ONLY_MASTER_CAN_REVOKE_INVITE' } };
     }
-    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email);
+    const ownerGate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, ctx.room.master_email, reqHubCtx);
     const seatLimit = ownerGate.entitlement?.workSeatLimit || 5;
     await fetch(
       `${supabaseUrl}/rest/v1/ghosti_room_invites?room_id=eq.${encodeURIComponent(roomId)}&revoked_at=is.null`,
@@ -3066,16 +3066,21 @@ export async function handleAuthedWorkAndDeviceAction({
       }
     }
 
-    // 명시적 동의(explicitTrialOptIn) 시 30일 무료체험(D-30) 즉시 개시
+    // 명시적 동의(explicitTrialOptIn) 시 MerlinHub 중앙 원장(/api/subscriptions/trial/start)으로 30일 무료체험(D-30) 즉시 개시
     if (body.explicitTrialOptIn && !entRaw.trialOptInStartedAt) {
-      entRaw.trialOptInStartedAt = new Date().toISOString();
-      await writeStorageJson(
-        supabaseUrl,
-        serviceKey,
-        DEVICE_BUCKET,
-        `${emailHash}/entitlement_v1.json`,
-        entRaw
-      );
+      const started = await startHubCentralTrial({
+        hubUrl,
+        hubToken,
+        hubClientSecret,
+        userId,
+        email,
+        productCode: 'ghosti_pro',
+      });
+      if (started) {
+        Object.assign(entRaw, started);
+      } else {
+        entRaw.trialOptInStartedAt = new Date().toISOString();
+      }
     }
 
     const entitlement = computeEntitlementView(entRaw, safeDevices.length);
@@ -3144,13 +3149,13 @@ export async function handleAuthedWorkAndDeviceAction({
       : 'android';
     const alreadyPaired = Boolean(found.consumed_at && found.consumed_by_device_id === targetDevId);
 
-    const entPre = await readStorageJson(
-      supabaseUrl,
-      serviceKey,
-      DEVICE_BUCKET,
-      `${emailHash}/entitlement_v1.json`,
-      { planId: 'free_trial', trialOptInStartedAt: null, activatedAt: null, paidExpiresAt: null }
-    );
+    const entPre = await loadHubCentralEntitlementRaw({
+      hubUrl,
+      hubToken,
+      hubClientSecret,
+      userId,
+      email,
+    });
     const preView = computeEntitlementView(entPre, 2);
     if (preView.trialExpired && !preView.isPaidUnlimited) {
       return {
@@ -3247,16 +3252,19 @@ export async function handleAuthedWorkAndDeviceAction({
     ]);
 
     const [, listRes] = await Promise.all([
-      !entRaw.trialOptInStartedAt
-        ? (() => {
-            entRaw.trialOptInStartedAt = nowIso;
-            return writeStorageJson(
-              supabaseUrl,
-              serviceKey,
-              DEVICE_BUCKET,
-              `${emailHash}/entitlement_v1.json`,
-              entRaw
-            );
+      !entRaw.trialOptInStartedAt && !preView.isPaidUnlimited
+        ? (async () => {
+            const started = await startHubCentralTrial({
+              hubUrl,
+              hubToken,
+              hubClientSecret,
+              userId,
+              email,
+              productCode: 'ghosti_pro',
+            });
+            if (started) Object.assign(entRaw, started);
+            else entRaw.trialOptInStartedAt = nowIso;
+            return true;
           })()
         : Promise.resolve(true),
       fetch(
@@ -3682,7 +3690,7 @@ export async function handleAuthedWorkAndDeviceAction({
     try {
       await prevLock.catch(() => {});
       const [gate, mailbox] = await Promise.all([
-        assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash),
+        assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
         readStorageJson(
           supabaseUrl,
           serviceKey,
@@ -3768,7 +3776,7 @@ export async function handleAuthedWorkAndDeviceAction({
 
   if (action === 'device_pull_e2ee_clips') {
     const [gate, mailbox] = await Promise.all([
-      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash),
+      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
       readStorageJson(
         supabaseUrl,
         serviceKey,
@@ -3894,7 +3902,7 @@ export async function handleAuthedWorkAndDeviceAction({
       return { status: 400, body: { ok: false, reason: 'INVALID_E2EE_PHONE_PUSH_PAYLOAD' } };
     }
     const [gate, inbox, mailbox, tokenStore] = await Promise.all([
-      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash),
+      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
       readStorageJson(
         supabaseUrl,
         serviceKey,
@@ -4035,7 +4043,7 @@ export async function handleAuthedWorkAndDeviceAction({
 
   if (action === 'device_pull_phone_push_inbox') {
     const [gate, inbox] = await Promise.all([
-      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash),
+      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
       readStorageJson(
         supabaseUrl,
         serviceKey,
@@ -4072,7 +4080,7 @@ export async function handleAuthedWorkAndDeviceAction({
 
   // [폰 ➔ PC 사진·스크린샷 2탭 무화면 직송 (`[공유] ➔ [귀신같이]` ➔ PC `Ctrl+V` 이미지·파일 즉시 도착)]
   if (action === 'device_push_photo_to_pc') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
+    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
     if (!gate.ok) return gate.response;
 
     const rawFileName = String(body.fileName || 'phone_share.jpg')
@@ -4192,7 +4200,7 @@ export async function handleAuthedWorkAndDeviceAction({
 
   if (action === 'device_pull_photo_to_pc') {
     const [gate, dropsDoc] = await Promise.all([
-      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash),
+      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
       readStorageJson(
         supabaseUrl,
         serviceKey,
@@ -4246,7 +4254,7 @@ export async function handleAuthedWorkAndDeviceAction({
   // 원본 사진과 경량 검색 썸네일 카탈로그는 모두 내 PC Z-코어 직통 터널(/__sync/catalog-exchange, /__sync/push-original)로만 직접 오갑니다.
   // 서버는 오직 내 PC의 아웃바운드 터널 주소+256-bit 접근 키 중매(device_register_sync_tunnel / device_get_sync_tunnel)만 수행합니다.
   if (action === 'device_register_sync_tunnel') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
+    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
     if (!gate.ok) return gate.response;
     const tunnelUrl = String(body.tunnelUrl || '').trim().replace(/\/+$/, '');
     const deviceTunnelKey = String(body.deviceTunnelKey || '').trim();
@@ -4300,7 +4308,7 @@ export async function handleAuthedWorkAndDeviceAction({
   }
 
   if (action === 'device_get_sync_tunnel') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
+    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
     if (!gate.ok) return gate.response;
     const rec = await readStorageJson(
       supabaseUrl,
@@ -4326,7 +4334,7 @@ export async function handleAuthedWorkAndDeviceAction({
   }
 
   if (action === 'device_sync_shadow_catalog') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
+    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
     if (!gate.ok) return gate.response;
     return {
       status: 200,
@@ -4342,7 +4350,7 @@ export async function handleAuthedWorkAndDeviceAction({
   }
 
   if (action === 'device_sync_snippets') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
+    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
     if (!gate.ok) return gate.response;
     const mode = body.mode === 'push' ? 'push' : 'pull';
     const current = await readStorageJson(
@@ -4387,7 +4395,7 @@ export async function handleAuthedWorkAndDeviceAction({
     action === 'device_sign_mirror_upload' ||
     action === 'device_sign_mirror_download'
   ) {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash);
+    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
     if (!gate.ok) return gate.response;
     return {
       status: 200,

@@ -69,6 +69,28 @@ export function useHubSubscription(appId?: string, enabled = true) {
     refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (!enabled || !isLoggedIn || !token || typeof window === 'undefined') return;
+    let lastFocusRefreshMs = 0;
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusRefreshMs < 5000) return;
+      lastFocusRefreshMs = now;
+      refresh();
+    };
+    const onSubUpdated = () => {
+      refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('ghosti:subscription-updated', onSubUpdated);
+    window.addEventListener('merlin:subscription-updated', onSubUpdated);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('ghosti:subscription-updated', onSubUpdated);
+      window.removeEventListener('merlin:subscription-updated', onSubUpdated);
+    };
+  }, [enabled, isLoggedIn, token, refresh]);
+
   return {
     subscription,
     loading,
