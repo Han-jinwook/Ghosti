@@ -7,10 +7,11 @@
  */
 import type { FaceMemberCluster, PersonTimelineBucketInfo, PhotoItem, YearlyFaceBestCut } from '../../types/saysee';
 import type { WorkerDetectedFace } from './facePassportWorker';
+import { recordPhotoAutoRotation, type AutoPhotoRotationDeg } from './photoOrientationStore';
 
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
-export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v17';
+export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v18';
 
 let activeFaceAccountScopeOverride = '';
 
@@ -214,12 +215,16 @@ export function loadCachedOnDeviceFaceClusters(): {
     const scopedKey = getScopedFaceStorageKey(ONDEVICE_FACE_CACHE_KEY);
     const raw = localStorage.getItem(scopedKey);
     if (!raw) {
-      // v14 -> v15 업그레이드 시 유저가 이미 직접 이름을 등록한 여권 시드(대표 얼굴 + 128D 벡터)만 안전 이관하고,
-      // 혈연 타 가족이 섞였을 수 있는 구버전 matchedPhotoFiles는 대표 사진으로만 초기화 후 즉시 정밀 재스캔(fingerprint='') 유도!
-      const legacyV14 = localStorage.getItem(getScopedFaceStorageKey('ghosti_ondevice_face_clusters_v14'));
-      if (legacyV14) {
+      // 구버전 캐시(v17/v16/v15/v14) 업그레이드 시 유저가 이미 직접 이름을 등록한 얼굴 인식키 시드(대표 얼굴 + 128D 벡터)만 안전 이관하고,
+      // 4각도 정방향 복원·정밀 임계치가 반영되도록 fingerprint=''로 즉시 재스캔을 유도합니다.
+      const legacyRaw =
+        localStorage.getItem(getScopedFaceStorageKey('ghosti_ondevice_face_clusters_v17')) ||
+        localStorage.getItem(getScopedFaceStorageKey('ghosti_ondevice_face_clusters_v16')) ||
+        localStorage.getItem(getScopedFaceStorageKey('ghosti_ondevice_face_clusters_v15')) ||
+        localStorage.getItem(getScopedFaceStorageKey('ghosti_ondevice_face_clusters_v14'));
+      if (legacyRaw) {
         try {
-          const parsedLegacy = JSON.parse(legacyV14) as CachedFaceStore;
+          const parsedLegacy = JSON.parse(legacyRaw) as CachedFaceStore;
           if (parsedLegacy && Array.isArray(parsedLegacy.clusters)) {
             const migratedRegistered = parsedLegacy.clusters
               .filter((c) => c && !c.excludedAsPasserby && Boolean(c.registeredName?.trim()))
@@ -492,6 +497,119 @@ function drawRotatedSource(
   }
   rotCtx.setTransform(1, 0, 0, 1, 0, 0);
   return rotCanvas;
+}
+
+/**
+ * YuNet 5점 랜드마크에서 양안 평균 Y가 입꼬리 평균 Y보다 아래에 있는 상하반전(180°) 오검출 여부 판별
+ */
+function hasInvertedFaceLandmarks(faces: WorkerDetectedFace[]): boolean {
+  for (const f of faces) {
+    if (!f.landmarks || f.landmarks.length < 10) continue;
+    const eyeY = (f.landmarks[1] + f.landmarks[3]) * 0.5;
+    const mouthY = (f.landmarks[7] + f.landmarks[9]) * 0.5;
+    if (eyeY > mouthY + 0.004) return true;
+  }
+  return false;
+}
+
+/**
+ * [4각도(0°/180°/90°/270°) 온디바이스 정방향 자동 복원 검출기 (단일 SSOT)]
+ * - 정상 정방향(0°) 사진에서 고신뢰(>=0.95) 정방향 얼굴이 잡히면 추가 회전 없이 0ms 즉시 통과
+ * - 0°에서 0명이거나 신뢰도가 애매(<0.95)하거나 눈·입이 뒤집힌 경우에만 180° 정방향을 검증
+ * - 0°·180° 모두 0명이거나 신뢰도가 낮으면(<0.86) 옆으로 찍힌 90°(시계)/270°(반시계)도 자동 복원
+ */
+async function detectFacesWithAutoUpright(
+  img: HTMLImageElement,
+  inputCanvas: HTMLCanvasElement,
+  inputCtx: CanvasRenderingContext2D,
+  rotCanvas: HTMLCanvasElement,
+  rotCtx: CanvasRenderingContext2D,
+  detectInWorker: (
+    bgr: Float32Array,
+    origW: number,
+    origH: number,
+    scale: number,
+    scoreThreshold?: number
+  ) => Promise<WorkerDetectedFace[]>,
+  opts?: { baseThreshold?: number; acceptRotThreshold?: number }
+): Promise<{
+  activeSource: ScanImageSource;
+  faces: WorkerDetectedFace[];
+  rotationDeg: AutoPhotoRotationDeg;
+}> {
+  const baseTh = opts?.baseThreshold ?? 0.80;
+  const acceptRotTh = opts?.acceptRotThreshold ?? 0.81;
+
+  let activeSource: ScanImageSource = img;
+  let rotationDeg: AutoPhotoRotationDeg = 0;
+
+  const in0 = prepareYuNetInput(img, inputCanvas, inputCtx);
+  let faces = await detectInWorker(in0.bgr, in0.origW, in0.origH, in0.scale, baseTh);
+  const maxScore0 = faces.length > 0 ? faces[0].score : 0;
+  const inverted0 = hasInvertedFaceLandmarks(faces);
+
+  // 정상 정방향(0°) 고신뢰 사진은 0ms 즉시 통과
+  if (faces.length > 0 && maxScore0 >= 0.95 && !inverted0) {
+    return { activeSource, faces, rotationDeg };
+  }
+
+  // 1) 상하반전(180°) 검증: 0° 미검출·저신뢰(<0.95)·랜드마크 역전 시에만 수행
+  const src180 = drawRotatedSource(img, 180, rotCanvas, rotCtx);
+  const in180 = prepareYuNetInput(src180, inputCanvas, inputCtx);
+  const faces180 = await detectInWorker(in180.bgr, in180.origW, in180.origH, in180.scale, baseTh);
+  const maxScore180 = faces180.length > 0 ? faces180[0].score : 0;
+  const inverted180 = hasInvertedFaceLandmarks(faces180);
+
+  const shouldAdopt180 =
+    faces180.length > 0 &&
+    !inverted180 &&
+    ((faces.length === 0 && maxScore180 >= acceptRotTh) ||
+      (inverted0 && maxScore180 >= acceptRotTh) ||
+      (faces180.length > faces.length && maxScore180 >= Math.max(acceptRotTh + 0.02, maxScore0 - 0.01)) ||
+      (maxScore180 >= acceptRotTh + 0.02 && maxScore180 > maxScore0 + 0.012));
+
+  if (shouldAdopt180) {
+    activeSource = src180;
+    faces = faces180;
+    rotationDeg = 180;
+  }
+
+  // 2) 옆으로 돌려 찍힌 사진(시계 90° / 반시계 270°) 검증:
+  //    0°·180° 모두 얼굴이 없거나 최고 신뢰도가 낮을 때(<0.86)만 수행
+  const bestSoFar = faces.length > 0 ? faces[0].score : 0;
+  if (faces.length === 0 || bestSoFar < 0.86) {
+    const sideTh = Math.max(baseTh, 0.80);
+    const sideAccept = Math.max(acceptRotTh + 0.02, 0.83);
+
+    const src90 = drawRotatedSource(img, 90, rotCanvas, rotCtx);
+    const in90 = prepareYuNetInput(src90, inputCanvas, inputCtx);
+    const faces90 = await detectInWorker(in90.bgr, in90.origW, in90.origH, in90.scale, sideTh);
+    const maxScore90 = faces90.length > 0 && !hasInvertedFaceLandmarks(faces90) ? faces90[0].score : 0;
+
+    const src270 = drawRotatedSource(img, 270, rotCanvas, rotCtx);
+    const in270 = prepareYuNetInput(src270, inputCanvas, inputCtx);
+    const faces270 = await detectInWorker(in270.bgr, in270.origW, in270.origH, in270.scale, sideTh);
+    const maxScore270 = faces270.length > 0 && !hasInvertedFaceLandmarks(faces270) ? faces270[0].score : 0;
+
+    if (
+      maxScore90 >= sideAccept &&
+      maxScore90 >= maxScore270 &&
+      (faces.length === 0 || maxScore90 > bestSoFar + 0.02)
+    ) {
+      activeSource = drawRotatedSource(img, 90, rotCanvas, rotCtx);
+      faces = faces90;
+      rotationDeg = 90;
+    } else if (
+      maxScore270 >= sideAccept &&
+      (faces.length === 0 || maxScore270 > bestSoFar + 0.02)
+    ) {
+      activeSource = src270;
+      faces = faces270;
+      rotationDeg = 270;
+    }
+  }
+
+  return { activeSource, faces, rotationDeg };
 }
 
 function prepareYuNetInput(
@@ -1318,46 +1436,18 @@ export async function runOnDeviceFacePassportScan(
           continue;
         }
 
-        let activeSource: ScanImageSource = img;
-        const in0 = prepareYuNetInput(img, inputCanvas, inputCtx);
-        let faces = await detectInWorker(in0.bgr, in0.origW, in0.origH, in0.scale, 0.80);
-        const maxScore0 = faces.length > 0 ? faces[0].score : 0;
-
-        // [무EXIF 회전 사진 정방향(0°) 자동 복원]:
-        // 1) 상하반전(180°) 촬영본은 0°에서 미검출되거나 뒤집힌 얼굴로 저신뢰(<0.935) 오검출되어 타인끼리 한 줄에 뒤섞이므로 180° 정방향을 검증
-        if (faces.length === 0 || maxScore0 < 0.935) {
-          const src180 = drawRotatedSource(img, 180, rotCanvas, rotCtx);
-          const in180 = prepareYuNetInput(src180, inputCanvas, inputCtx);
-          const faces180 = await detectInWorker(in180.bgr, in180.origW, in180.origH, in180.scale, 0.84);
-          const maxScore180 = faces180.length > 0 ? faces180[0].score : 0;
-          if (maxScore180 >= 0.87 && maxScore180 > maxScore0 + 0.015) {
-            activeSource = src180;
-            faces = faces180;
-          }
-        }
-
-        // 2) 0°와 180° 모두 얼굴이 없을 때만 시계 90° / 반시계 90°(270°) 측면 회전 촬영본을 정방향 복원
-        if (faces.length === 0) {
-          const src90 = drawRotatedSource(img, 90, rotCanvas, rotCtx);
-          const in90 = prepareYuNetInput(src90, inputCanvas, inputCtx);
-          const faces90 = await detectInWorker(in90.bgr, in90.origW, in90.origH, in90.scale, 0.86);
-          const maxScore90 = faces90.length > 0 ? faces90[0].score : 0;
-
-          const src270 = drawRotatedSource(img, 270, rotCanvas, rotCtx);
-          const in270 = prepareYuNetInput(src270, inputCanvas, inputCtx);
-          const faces270 = await detectInWorker(in270.bgr, in270.origW, in270.origH, in270.scale, 0.86);
-          const maxScore270 = faces270.length > 0 ? faces270[0].score : 0;
-
-          if (maxScore90 >= 0.88 && maxScore90 >= maxScore270) {
-            activeSource = drawRotatedSource(img, 90, rotCanvas, rotCtx);
-            faces = faces90;
-          } else if (maxScore270 >= 0.88) {
-            activeSource = src270;
-            faces = faces270;
-          }
-        }
+        const { activeSource, faces, rotationDeg } = await detectFacesWithAutoUpright(
+          img,
+          inputCanvas,
+          inputCtx,
+          rotCanvas,
+          rotCtx,
+          detectInWorker,
+          { baseThreshold: 0.80, acceptRotThreshold: 0.81 }
+        );
 
         if (faces.length === 0) continue;
+        recordPhotoAutoRotation(photo, rotationDeg);
 
         const { year, dateStr } = parsePhotoYearAndDate(photo);
         const baseKey = isMobileOrRemotePhotoAsset(photo)
@@ -1593,41 +1683,15 @@ export async function extractSingleFaceFromFileForPassport(
       return { ok: false, reason: 'WORKER_UNAVAILABLE' };
     }
 
-    let activeSource: ScanImageSource = img;
-    const in0 = prepareYuNetInput(img, inputCanvas, inputCtx);
-    let faces = await detectInWorker(in0.bgr, in0.origW, in0.origH, in0.scale, 0.75);
-    const maxScore0 = faces.length > 0 ? faces[0].score : 0;
-
-    if (faces.length === 0 || maxScore0 < 0.92) {
-      const src180 = drawRotatedSource(img, 180, rotCanvas, rotCtx);
-      const in180 = prepareYuNetInput(src180, inputCanvas, inputCtx);
-      const faces180 = await detectInWorker(in180.bgr, in180.origW, in180.origH, in180.scale, 0.80);
-      const maxScore180 = faces180.length > 0 ? faces180[0].score : 0;
-      if (maxScore180 >= 0.84 && maxScore180 > maxScore0 + 0.015) {
-        activeSource = src180;
-        faces = faces180;
-      }
-    }
-
-    if (faces.length === 0) {
-      const src90 = drawRotatedSource(img, 90, rotCanvas, rotCtx);
-      const in90 = prepareYuNetInput(src90, inputCanvas, inputCtx);
-      const faces90 = await detectInWorker(in90.bgr, in90.origW, in90.origH, in90.scale, 0.82);
-      const maxScore90 = faces90.length > 0 ? faces90[0].score : 0;
-
-      const src270 = drawRotatedSource(img, 270, rotCanvas, rotCtx);
-      const in270 = prepareYuNetInput(src270, inputCanvas, inputCtx);
-      const faces270 = await detectInWorker(in270.bgr, in270.origW, in270.origH, in270.scale, 0.82);
-      const maxScore270 = faces270.length > 0 ? faces270[0].score : 0;
-
-      if (maxScore90 >= 0.84 && maxScore90 >= maxScore270) {
-        activeSource = drawRotatedSource(img, 90, rotCanvas, rotCtx);
-        faces = faces90;
-      } else if (maxScore270 >= 0.84) {
-        activeSource = src270;
-        faces = faces270;
-      }
-    }
+    const { activeSource, faces } = await detectFacesWithAutoUpright(
+      img,
+      inputCanvas,
+      inputCtx,
+      rotCanvas,
+      rotCtx,
+      detectInWorker,
+      { baseThreshold: 0.75, acceptRotThreshold: 0.78 }
+    );
 
     if (faces.length === 0) {
       return { ok: false, reason: 'NO_FACE' };

@@ -11,6 +11,10 @@ import {
 } from '../services/deviceIntegrationService';
 import { useSaySeeStore, type MobileTab } from '../store/useSaySeeStore';
 import {
+  getPhotoAutoRotationStyle,
+  usePhotoAutoRotationVersion,
+} from '../services/ai/photoOrientationStore';
+import {
   GhostiHeaderQuickShareButton,
   GhostiTopRightHubAnchor,
 } from './GhostiHubInfraBridge';
@@ -108,6 +112,7 @@ const MOBILE_LOUNGE_SUBMENUS: Record<
 };
 
 export const MobileAppView: React.FC = () => {
+  usePhotoAutoRotationVersion();
   const {
     mobileTab,
     setMobileTab,
@@ -1656,6 +1661,7 @@ export const MobileAppView: React.FC = () => {
                           <img
                             src={item.photo.thumbUrl}
                             alt={item.photo.name}
+                            style={getPhotoAutoRotationStyle(item.photo, 'cover')}
                             crossOrigin={item.photo.thumbUrl?.startsWith('http://127.0.0.1') ? 'anonymous' : undefined}
                             loading="lazy"
                             className="w-full h-full object-cover"
@@ -1723,6 +1729,7 @@ export const MobileAppView: React.FC = () => {
                             <img
                               src={item.photo.thumbUrl}
                               alt={item.photo.name}
+                              style={getPhotoAutoRotationStyle(item.photo, 'cover')}
                               crossOrigin={item.photo.thumbUrl?.startsWith('http://127.0.0.1') ? 'anonymous' : undefined}
                               loading="lazy"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

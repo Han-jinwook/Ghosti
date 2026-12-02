@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
+import {
+  getPhotoAutoRotationStyle,
+  usePhotoAutoRotationVersion,
+} from '../services/ai/photoOrientationStore';
 import { resolveLoungePhotoCorpus } from '../store/slices/storeSharedRefs';
 import {
   areValidCameraBurstPair,
@@ -270,6 +274,7 @@ export function matchPhotoQuery(p: PhotoItem, token: string): boolean {
 }
 
 export const PhotoDetailModal: React.FC = () => {
+  usePhotoAutoRotationVersion();
   const {
     selectedPhoto,
     selectedBurstGroup,
@@ -1274,6 +1279,7 @@ export const PhotoDetailModal: React.FC = () => {
                 src={selectedPhoto.thumbUrl}
                 alt=""
                 aria-hidden="true"
+                style={getPhotoAutoRotationStyle(selectedPhoto, 'contain')}
                 crossOrigin={
                   selectedPhoto.thumbUrl.startsWith('http://127.0.0.1') ? 'anonymous' : undefined
                 }
@@ -1299,6 +1305,7 @@ export const PhotoDetailModal: React.FC = () => {
                     : previewCandidates[previewStageIdx]
                 }
                 alt={selectedPhoto.name}
+                style={getPhotoAutoRotationStyle(selectedPhoto, 'contain')}
                 crossOrigin={
                   previewCandidates[previewStageIdx].includes('thumb=1') &&
                   previewCandidates[previewStageIdx].startsWith('http://127.0.0.1')

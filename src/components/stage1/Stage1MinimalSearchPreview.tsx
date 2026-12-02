@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
+import {
+  getPhotoAutoRotationStyle,
+  usePhotoAutoRotationVersion,
+} from '../../services/ai/photoOrientationStore';
 import type { PhotoItem } from '../../types/saysee';
 import {
   analyzeKoreanSearchQuery,
@@ -478,6 +482,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
   forceSampleOnly = false,
   compactWindow = false,
 }) => {
+  usePhotoAutoRotationVersion();
   const store = useSaySeeStore();
   const {
     layout,
@@ -1715,6 +1720,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
                             }
                             src={vp.thumbUrl}
                             alt={vp.name}
+                            style={getPhotoAutoRotationStyle(vp, 'cover')}
                             loading="lazy"
                             onError={(e) =>
                               handleLocalPhotoImgError(e.currentTarget, vp, pruneUnreachableLocalPhoto)
@@ -1889,6 +1895,7 @@ export const Stage1MinimalSearchPreview: React.FC<{
                             }
                             src={item.photo.thumbUrl}
                             alt={item.photo.name}
+                            style={getPhotoAutoRotationStyle(item.photo, 'cover')}
                             loading={gIdx < 16 ? 'eager' : 'lazy'}
                             fetchPriority={gIdx < 8 ? 'high' : 'auto'}
                             decoding="async"

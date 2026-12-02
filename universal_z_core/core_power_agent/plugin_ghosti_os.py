@@ -2654,10 +2654,16 @@ def get_or_create_photo_thumb(full_path: Path, max_px: int = 280) -> Path | None
 
         try:
             with Image.open(full_path) as im:
+                exif_orient = 1
                 try:
-                    im.draft("RGB", (max_px * 2, max_px * 2))
+                    exif_orient = int(im.getexif().get(274, 1) or 1)
                 except Exception:
-                    pass
+                    exif_orient = 1
+                if exif_orient in (0, 1):
+                    try:
+                        im.draft("RGB", (max_px * 2, max_px * 2))
+                    except Exception:
+                        pass
                 im = ImageOps.exif_transpose(im)
                 if im.mode != "RGB":
                     im = im.convert("RGB")
