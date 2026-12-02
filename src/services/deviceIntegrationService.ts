@@ -1770,6 +1770,9 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
   mirrorBackupReadyCount?: number;
   mobileSyncCompletedAtMs?: number;
   mobileSyncUploadedCount?: number;
+  mobileSyncProgressPct?: number;
+  mobileSyncDoneCount?: number;
+  mobileSyncTotalCount?: number;
   pcSyncCompletedAtMs?: number;
   p2pSyncTunnelReady?: boolean;
   requestedStrategy?: PrivateSyncStrategy;
@@ -1789,6 +1792,15 @@ export function broadcastDeviceIntegrationStateUpdate(payload: {
       : {}),
     ...(typeof payload.mobileSyncUploadedCount === 'number'
       ? { mobileSyncUploadedCount: payload.mobileSyncUploadedCount }
+      : {}),
+    ...(typeof payload.mobileSyncProgressPct === 'number'
+      ? { mobileSyncProgressPct: payload.mobileSyncProgressPct }
+      : {}),
+    ...(typeof payload.mobileSyncDoneCount === 'number'
+      ? { mobileSyncDoneCount: payload.mobileSyncDoneCount }
+      : {}),
+    ...(typeof payload.mobileSyncTotalCount === 'number'
+      ? { mobileSyncTotalCount: payload.mobileSyncTotalCount }
       : {}),
     ...(typeof payload.pcSyncCompletedAtMs === 'number'
       ? { pcSyncCompletedAtMs: payload.pcSyncCompletedAtMs }
@@ -3537,6 +3549,7 @@ export async function executeRealDeviceSyncNow(opts: {
 
     if (pendingDirectOriginals.length > 0) {
       let directDone = 0;
+      let lastProgressBroadcastAt = 0;
       await runWithConcurrency(pendingDirectOriginals, 6, async ({ photo: p, shaKey }) => {
         const candidates = Array.from(
           new Set([p.fullUrl, p.thumbUrl].filter((u): u is string => Boolean(u && u.trim())))
@@ -3589,10 +3602,20 @@ export async function executeRealDeviceSyncNow(opts: {
           }
         }
         directDone += 1;
+        const pctNow = Math.round(52 + (directDone / pendingDirectOriginals.length) * 42);
         emitMonotonic(
-          52 + (directDone / pendingDirectOriginals.length) * 42,
+          pctNow,
           `내 PC 백업 폴더로 원본 직통 전송 중 (${directDone}/${pendingDirectOriginals.length})`
         );
+        const nowMs = Date.now();
+        if (directDone === pendingDirectOriginals.length || nowMs - lastProgressBroadcastAt >= 450) {
+          lastProgressBroadcastAt = nowMs;
+          broadcastDeviceIntegrationStateUpdate({
+            mobileSyncProgressPct: pctNow,
+            mobileSyncDoneCount: directDone,
+            mobileSyncTotalCount: pendingDirectOriginals.length,
+          });
+        }
       });
       if (mirroredUploadCount > 0) {
         persistUploadedMirrorHashes(opts.email);
@@ -3636,18 +3659,22 @@ export async function executeRealDeviceSyncNow(opts: {
   let mobileSyncAcked = false;
   let mobileSyncedCount = 0;
   if (ident.deviceKind === 'pc_master' && pcMobileAckPromise) {
-    emitMonotonic(78, '스마트폰 사진 백업 완료 대기 중');
-    let waitTick = 0;
-    const tickTimer =
-      typeof window !== 'undefined'
-        ? window.setInterval(() => {
-            waitTick += 1;
-            emitMonotonic(
-              Math.min(93, 78 + waitTick * 2),
-              '스마트폰 사진 백업 완료 대기 중'
-            );
-          }, 2500)
-        : null;
+    emitMonotonic(52, '스마트폰 사진 백업 연결 중');
+    const onMobileProgress = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ pct?: number; done?: number; total?: number }>
+      ).detail;
+      if (typeof detail?.pct === 'number' && detail.pct > 0) {
+        const label =
+          typeof detail.total === 'number' && detail.total > 0
+            ? `스마트폰 원본 사진 백업 받는 중 (${detail.done ?? 0}/${detail.total})`
+            : '스마트폰 원본 사진 백업 받는 중';
+        emitMonotonic(Math.min(94, Math.max(52, detail.pct)), label);
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('ghosti_mobile_sync_progress', onMobileProgress);
+    }
     try {
       const ackRes = await pcMobileAckPromise;
       mobileSyncAcked = ackRes.acked;
@@ -3657,8 +3684,8 @@ export async function executeRealDeviceSyncNow(opts: {
         await pullPendingMirrorOriginalsToPcBackupFolder().catch(() => {});
       }
     } finally {
-      if (tickTimer !== null && typeof window !== 'undefined') {
-        window.clearInterval(tickTimer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('ghosti_mobile_sync_progress', onMobileProgress);
       }
     }
   }
@@ -4093,6 +4120,23 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
               })
             );
           }
+        }
+        const mobileProgressPct = Number(payload.mobileSyncProgressPct || 0);
+        if (
+          mobileProgressPct > 0 &&
+          payload.senderDeviceId !== ident.deviceId &&
+          ident.deviceKind === 'pc_master' &&
+          typeof window !== 'undefined'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('ghosti_mobile_sync_progress', {
+              detail: {
+                pct: mobileProgressPct,
+                done: Number(payload.mobileSyncDoneCount || 0),
+                total: Number(payload.mobileSyncTotalCount || 0),
+              },
+            })
+          );
         }
         const pcCompletedAtMs = Number(payload.pcSyncCompletedAtMs || 0);
         if (
