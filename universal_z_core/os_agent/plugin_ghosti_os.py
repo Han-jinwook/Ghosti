@@ -7463,41 +7463,95 @@ def _save_shared_room_items_to_dir(
                 continue
 
         # 2순위: 방장/업로더 PC 듀얼 직통 HTTPS 터널에서 진짜 고화질 원본 스트리밍 다운로드
+        # (PyInstaller SSL 인증서 누락 방지를 위해 certifi SSL 컨텍스트 우선 + Windows Schannel curl.exe 폴백 적용)
         downloaded_original = False
         orig_query_name = os.path.basename(str(it.get("originalName") or raw_name).strip())
-        for t_url, t_key in peer_list:
+        clean_shared_uuid = re.sub(r"[^a-zA-Z0-9_-]", "", item_id.replace("shared_sb_", ""))
+        query_name_candidates = [orig_query_name]
+        if len(clean_shared_uuid) >= 8:
+            canon_q = f"shared_{clean_shared_uuid[:8]}.webp"
+            if canon_q not in query_name_candidates:
+                query_name_candidates.append(canon_q)
+
+        ssl_ctx = None
+        try:
+            import ssl as _ssl
             try:
-                ep = f"{t_url}/__club/original-file?name={urllib.parse.quote(orig_query_name)}&origSize={orig_byte_size}"
-                req = urllib.request.Request(
-                    ep,
-                    headers={
-                        "User-Agent": "MerlinZCore/2.14",
-                        "X-Ghosti-Photo-Key": t_key,
-                    },
-                )
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    if 200 <= getattr(resp, "status", 200) < 300:
-                        raw_bytes = resp.read()
-                        if raw_bytes and len(raw_bytes) > 0:
-                            ctype = str(resp.headers.get("Content-Type") or "").lower()
-                            final_dest = dest
-                            if final_dest.suffix.lower() == ".webp":
-                                if "jpeg" in ctype or "jpg" in ctype:
-                                    final_dest = target_dir / f"{final_dest.stem}.jpg"
-                                elif "png" in ctype:
-                                    final_dest = target_dir / f"{final_dest.stem}.png"
-                                elif "heic" in ctype:
-                                    final_dest = target_dir / f"{final_dest.stem}.heic"
-                            tmp_dest = final_dest.with_name(f".{final_dest.name}.tmp")
-                            tmp_dest.write_bytes(raw_bytes)
-                            os.replace(tmp_dest, final_dest)
-                            _PHOTO_PATH_INDEX[final_dest.name] = final_dest
-                            saved += 1
-                            saved_files.append({"id": item_id, "savedPath": str(final_dest), "fileName": final_dest.name})
-                            downloaded_original = True
-                            break
+                import certifi as _certifi  # type: ignore
+
+                ssl_ctx = _ssl.create_default_context(cafile=_certifi.where())
             except Exception:
-                continue
+                ssl_ctx = _ssl.create_default_context()
+        except Exception:
+            ssl_ctx = None
+
+        for t_url, t_key in peer_list:
+            for q_name in query_name_candidates:
+                ep = f"{t_url}/__club/original-file?name={urllib.parse.quote(q_name)}&origSize={orig_byte_size}"
+                raw_bytes: bytes = b""
+                ctype = ""
+                try:
+                    req = urllib.request.Request(
+                        ep,
+                        headers={
+                            "User-Agent": "MerlinZCore/2.16",
+                            "X-Ghosti-Photo-Key": t_key,
+                        },
+                    )
+                    with urllib.request.urlopen(req, timeout=20, context=ssl_ctx) as resp:
+                        if 200 <= getattr(resp, "status", 200) < 300:
+                            raw_bytes = resp.read()
+                            ctype = str(resp.headers.get("Content-Type") or "").lower()
+                except Exception:
+                    # Windows 내장 Schannel TLS curl.exe 폴백 (사내 방화벽·PyInstaller SSL 오류 100% 우회)
+                    try:
+                        import subprocess as _sp
+
+                        c_flags = getattr(_sp, "CREATE_NO_WINDOW", 0x08000000)
+                        c_res = _sp.run(
+                            [
+                                "curl.exe",
+                                "-sS",
+                                "-f",
+                                "-L",
+                                "-m",
+                                "20",
+                                "-H",
+                                "User-Agent: MerlinZCore/2.16",
+                                "-H",
+                                f"X-Ghosti-Photo-Key: {t_key}",
+                                ep,
+                            ],
+                            capture_output=True,
+                            timeout=24,
+                            creationflags=c_flags,
+                        )
+                        if c_res.returncode == 0 and c_res.stdout and len(c_res.stdout) > 15_000:
+                            raw_bytes = c_res.stdout
+                    except Exception:
+                        raw_bytes = b""
+
+                if raw_bytes and len(raw_bytes) > 15_000 and _is_valid_image_magic_bytes(raw_bytes):
+                    final_dest = dest
+                    if final_dest.suffix.lower() == ".webp":
+                        if "jpeg" in ctype or "jpg" in ctype or raw_bytes[:3] == b"\xff\xd8\xff":
+                            final_dest = target_dir / f"{final_dest.stem}.jpg"
+                        elif "png" in ctype or raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+                            final_dest = target_dir / f"{final_dest.stem}.png"
+                        elif "heic" in ctype or raw_bytes[4:8] == b"ftyp":
+                            final_dest = target_dir / f"{final_dest.stem}.heic"
+                    tmp_dest = final_dest.with_name(f".{final_dest.name}.tmp")
+                    tmp_dest.write_bytes(raw_bytes)
+                    os.replace(tmp_dest, final_dest)
+                    _PHOTO_PATH_INDEX[final_dest.name] = final_dest
+                    if len(clean_shared_uuid) >= 8:
+                        _PHOTO_PATH_INDEX[f"shared_{clean_shared_uuid[:8]}.webp"] = final_dest
+                    saved += 1
+                    saved_files.append({"id": item_id, "savedPath": str(final_dest), "fileName": final_dest.name})
+                    downloaded_original = True
+                    break
+            if downloaded_original:
+                break
 
         if downloaded_original:
             continue
