@@ -24,9 +24,9 @@ function extractShortCode(event) {
 export const handler = async (event) => {
   const code = extractShortCode(event);
 
-  const fallbackHome = 'https://ghosti.sundreamer.app/';
+  const fallbackWork = 'https://ghosti.sundreamer.app/?lounge=work&tab=work';
   if (!code) {
-    return { statusCode: 302, headers: { Location: fallbackHome }, body: '' };
+    return { statusCode: 302, headers: { Location: fallbackWork, 'Cache-Control': 'no-store' }, body: '' };
   }
 
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
@@ -39,7 +39,7 @@ export const handler = async (event) => {
   ).trim();
 
   if (!supabaseUrl || !serviceKey) {
-    return { statusCode: 302, headers: { Location: fallbackHome }, body: '' };
+    return { statusCode: 302, headers: { Location: fallbackWork, 'Cache-Control': 'no-store' }, body: '' };
   }
 
   const headers = {
@@ -48,14 +48,21 @@ export const handler = async (event) => {
   };
 
   try {
-    const invRes = await fetch(
-      `${supabaseUrl}/rest/v1/ghosti_room_invites?token=like.${encodeURIComponent(code)}*&revoked_at=is.null&select=token,room_id,expires_at&order=created_at.desc&limit=1`,
-      { headers }
-    );
-    const invRows = invRes.ok ? await invRes.json().catch(() => []) : [];
-    const inv = Array.isArray(invRows) ? invRows[0] : null;
+    let inv = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const invRes = await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_room_invites?token=like.${encodeURIComponent(code)}*&revoked_at=is.null&select=token,room_id,expires_at&order=created_at.desc&limit=1`,
+        { headers }
+      );
+      const invRows = invRes.ok ? await invRes.json().catch(() => []) : [];
+      inv = Array.isArray(invRows) ? invRows[0] : null;
+      if (inv?.token && inv?.room_id) break;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    }
     if (!inv?.token || !inv?.room_id) {
-      return { statusCode: 302, headers: { Location: fallbackHome }, body: '' };
+      return { statusCode: 302, headers: { Location: fallbackWork, 'Cache-Control': 'no-store' }, body: '' };
     }
 
     let roomTitle = '우리팀 업무 공유방 (S:)';
@@ -89,6 +96,6 @@ export const handler = async (event) => {
       body: '',
     };
   } catch {
-    return { statusCode: 302, headers: { Location: fallbackHome }, body: '' };
+    return { statusCode: 302, headers: { Location: fallbackWork, 'Cache-Control': 'no-store' }, body: '' };
   }
 };

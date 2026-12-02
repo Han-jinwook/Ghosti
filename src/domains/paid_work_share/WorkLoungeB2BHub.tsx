@@ -3417,7 +3417,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [actorNickname, isJoinedInvitedMember, isWorkUnlocked, merlinAuth?.email]);
+  }, [actorNickname, activeWorkRoomId, isJoinedInvitedMember, isWorkUnlocked, merlinAuth?.email, serverMembers.length]);
 
   const copyTextReliably = async (text: string): Promise<boolean> => {
     try {
