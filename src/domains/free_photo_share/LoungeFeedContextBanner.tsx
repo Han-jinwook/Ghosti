@@ -79,7 +79,6 @@ export const LoungeFeedContextBanner: React.FC = () => {
     setDesktopTab,
     setMobileTab,
     clubFeedTrack,
-    setClubFeedTrack,
     clubBannerTitle,
     setClubBannerTitle,
     alumniBannerTitle,
@@ -847,32 +846,6 @@ export const LoungeFeedContextBanner: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setClubFeedTrack('recent_now')}
-                className={`px-3 py-1.5 rounded-lg font-label-sm text-[11.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  clubFeedTrack === 'recent_now'
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                정기 모임·라운딩
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setClubFeedTrack('memories_1989')}
-                className={`px-3 py-1.5 rounded-lg font-label-sm text-[11.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  clubFeedTrack === 'memories_1989'
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                번개 · 추억 앨범
-              </button>
-            </div>
-
             <button
               type="button"
               onClick={() => {

@@ -889,14 +889,14 @@ export const LoungeView: React.FC = () => {
                 <div className="p-4 rounded-xl bg-zinc-950/80 border border-white/10 flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-headline-sm text-[15px] text-white font-bold">
-                      8090 응답하라 투트랙 앨범
+                      8090 추억 · 모임 단일 통합 앨범
                     </span>
                     <span className="px-2 py-0.5 rounded bg-primary-container/15 text-primary-container text-[10.5px] font-extrabold">
                       4050 동창회 특화
                     </span>
                   </div>
                   <p className="font-body-sm text-[12.5px] text-zinc-300 leading-relaxed">
-                    방 개설 즉시 복고풍 간판이 장착되며, <strong>[🏫 학창시절 (아날로그 복원)]</strong>과 <strong>[🥂 최근 모임]</strong> 투트랙으로 졸업앨범·필름 사진과 현재 모임 사진을 함께 관리합니다.
+                    방 개설 즉시 복고풍 간판이 장착되며, 학창시절 졸업앨범·필름 사진부터 현재 모임 사진까지 한 공유방에서 100% 똑같이 모아보고 검색·스티커로 1초 만에 찾습니다.
                   </p>
                 </div>
 

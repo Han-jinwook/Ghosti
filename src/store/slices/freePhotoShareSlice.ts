@@ -2286,27 +2286,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         sharedRoomAddedPhotos: nextAdded,
       });
       const visibleAllInRoom = filterVisibleGalleryPhotos(mergedShared);
-      let effectiveTrack = stNow.clubFeedTrack;
-      let visibleRemoteTrack = filterPhotosByClubFeedTrack(
-        visibleAllInRoom,
-        finalLounge,
-        effectiveTrack
-      );
-      // 동호회·동창회 진입 직후 현재 탭이 0장이고 반대쪽 탭에만 사진이 있으면 자동 전환해 "사진이 사라짐" 오해 차단
-      if (
-        (finalLounge === 'club' || finalLounge === 'student') &&
-        visibleRemoteTrack.length === 0 &&
-        visibleAllInRoom.length > 0
-      ) {
-        const altTrack: ClubFeedTrackId =
-          effectiveTrack === 'memories_1989' ? 'recent_now' : 'memories_1989';
-        const altPhotos = filterPhotosByClubFeedTrack(visibleAllInRoom, finalLounge, altTrack);
-        if (altPhotos.length > 0) {
-          effectiveTrack = altTrack;
-          visibleRemoteTrack = altPhotos;
-        }
-      }
-      const sharedGalleryResults: SearchResultItem[] = visibleRemoteTrack.map(
+      const sharedGalleryResults: SearchResultItem[] = visibleAllInRoom.map(
         (photo) => ({
           photo,
           score: 0.96,
@@ -2321,7 +2301,6 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         activeJoinedRoomMeta: matchedJoinedMeta,
         joinedSharedRooms: resolvedJoinedList,
         sharedRoomAddedPhotos: nextAdded,
-        clubFeedTrack: effectiveTrack,
         isLoadingSharedRoomPhotos: false,
         ...(stNow.hasExecutedUserSearch
           ? {}
@@ -2759,11 +2738,10 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       photos,
       sharedRoomHostPhotos,
       sharedRoomAddedPhotos,
-      alumniGradYear,
+      clubBannerTitle,
+      alumniBannerTitle,
     } = stateNow;
     const sharedMode = isSharedPhotoLounge(activeLoungeType);
-    // [개인 PC 사진 유출 0% 단일 SSOT]: 동호회·동창회 공유방의 모든 하위 탭(정기모임·번개·추억·최근근황)은
-    // 오직 현재 공유방 전용 코퍼스(resolveLoungePhotoCorpus)만 참조하며 내 PC 개인 사진(state.photos)을 절대 혼입하지 않음
     const scopedCorpus = resolveLoungePhotoCorpus({
       activeLoungeType,
       activeFamilyRoom,
@@ -2772,60 +2750,27 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       sharedRoomHostPhotos,
       sharedRoomAddedPhotos,
     });
-    const visibleRoomPhotos = filterVisibleGalleryPhotos(scopedCorpus).slice(0, 350);
+    const visibleRoomPhotos = filterVisibleGalleryPhotos(scopedCorpus)
+      .slice(0, 350)
+      .sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0));
     const toResultItem = (photo: PhotoItem, idx: number) => ({
       photo,
       score: 0.96,
       matchPercentage: 98 - (idx % 4),
       matchedBy: 'text-direct'as const,
     });
-
-    const isClubLounge = activeLoungeType === 'club';
-    // [동호회·동창회 하위 탭 엄격 분리]: 현재 선택한 탭(clubFeedTrack)에 올린 사진만 필터링하여
-    // 정기 모임·라운딩 ↔ 번개·추억 앨범 및 1989 추억 ↔ 최근 근황 간 사진 중복 노출을 0%로 차단
-    const trackFiltered = filterPhotosByClubFeedTrack(
-      visibleRoomPhotos,
-      activeLoungeType,
-      clubFeedTrack
-    )
-      .slice()
-      .sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0));
-
-    if (clubFeedTrack === 'memories_1989') {
-      set({
-        clubFeedTrack,
-        searchSpace: 'gallery',
-        hasExecutedUserSearch: false,
-        hasUserSelectedSearchTab: true,
-        activeQuery: isClubLounge
-          ? `번개 · 추억 앨범 (${trackFiltered.length}장)`
-          : `${alumniGradYear} 추억 앨범 (${trackFiltered.length}장)`,
-        matchedTags: isClubLounge
-          ? ['#번개모임', '#추억앨범', '#동호회공유방']
-          : [`#${alumniGradYear}추억`, '#동창회앨범', '#학창시절'],
-        searchResults: trackFiltered.map(toResultItem),
-        ...(sharedMode
-          ? { matchedVideoScenes: [], matchedLocalDocs: [], matchedVaultPhotos: [] }
-          : {}),
-      });
-    } else {
-      set({
-        clubFeedTrack,
-        searchSpace: 'gallery',
-        hasExecutedUserSearch: false,
-        hasUserSelectedSearchTab: true,
-        activeQuery: isClubLounge
-          ? `정기 모임·라운딩 (${trackFiltered.length}장)`
-          : `최근 근황 (${trackFiltered.length}장)`,
-        matchedTags: isClubLounge
-          ? ['#정기모임', '#라운딩', '#동호회공유방']
-          : ['#최근근황', '#동창모임', '#알림클린존'],
-        searchResults: trackFiltered.map(toResultItem),
-        ...(sharedMode
-          ? { matchedVideoScenes: [], matchedLocalDocs: [], matchedVaultPhotos: [] }
-          : {}),
-      });
-    }
+    const roomTitleLabel =
+      activeLoungeType === 'club' ? clubBannerTitle : alumniBannerTitle;
+    set({
+      clubFeedTrack,
+      searchSpace: 'gallery',
+      hasExecutedUserSearch: false,
+      searchResults: visibleRoomPhotos.map(toResultItem),
+      activeQuery: `${roomTitleLabel} (${visibleRoomPhotos.length}장)`,
+      ...(sharedMode
+        ? { matchedVideoScenes: [], matchedLocalDocs: [], matchedVaultPhotos: [] }
+        : {}),
+    });
   },
 
   createAlumniStickChipsFromInput: (yearInput, placeInput, seasonInput) => {

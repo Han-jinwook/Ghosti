@@ -12,8 +12,6 @@ export const AlumniRetroBannerAndTwoTrackBar: React.FC<{
     alumniGradYear,
     alumniBannerTheme,
     setAlumniBannerInfo,
-    clubFeedTrack,
-    setClubFeedTrack,
     findMySchoolDaysPhotosFast,
     analogYearProposals,
     approveAllAnalogYearProposals,
@@ -88,32 +86,6 @@ export const AlumniRetroBannerAndTwoTrackBar: React.FC<{
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setClubFeedTrack('memories_1989')}
-              className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                clubFeedTrack === 'memories_1989'
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {alumniGradYear} 추억
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setClubFeedTrack('recent_now')}
-              className={`px-3 py-1 rounded-md text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                clubFeedTrack === 'recent_now'
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              최근 근황
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={() => {

@@ -134,10 +134,9 @@ export function resolveInvitedHostLoungeAndRoom(): {
 }
 
 /**
- * [동호회·동창회 하위 탭 엄격 분리 SSOT]
- * - 'club'(동호회): 기본 트랙 'recent_now'(정기 모임·라운딩) vs 'memories_1989'(번개·추억 앨범)
- * - 'student'(동창회): 기본 트랙 'memories_1989'(추억 앨범) vs 'recent_now'(최근 근황)
- * - 업로드 시 부여된 정식 필드(sharedFeedTrack) 기준으로 각 탭에 올린 사진만 엄격히 분리 표시합니다.
+ * [공유방 단일 통합 피드 SSOT]
+ * - 한 공유방(가족·동호회/모임·동창회)에 올린 사진은 하위 트랙으로 쪼개 숨기지 않고,
+ *   방장 PC · 방장 모바일 앱 · 초대 멤버 모바일 앱 · 초대 멤버 PC 전 기기에서 100% 동일하게 전체 노출합니다.
  */
 export function resolveEffectiveSharedFeedTrack(
   photo: PhotoItem,
@@ -151,13 +150,10 @@ export function resolveEffectiveSharedFeedTrack(
 
 export function filterPhotosByClubFeedTrack(
   photos: PhotoItem[],
-  loungeType: LoungeType,
-  clubFeedTrack: 'memories_1989' | 'recent_now'
+  _loungeType?: LoungeType,
+  _clubFeedTrack?: 'memories_1989' | 'recent_now'
 ): PhotoItem[] {
-  if (loungeType !== 'club' && loungeType !== 'student') {
-    return photos;
-  }
-  return photos.filter((p) => resolveEffectiveSharedFeedTrack(p, loungeType) === clubFeedTrack);
+  return photos;
 }
 
 /**
