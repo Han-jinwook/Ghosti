@@ -590,6 +590,14 @@ export const FreePhotoShareOverlays: React.FC = () => {
           );
         }, 15_000)
       : null;
+    // [PC·모바일 공유방 실시간 자동 반영]: 새로고침(F5) 없이도 타 멤버가 올린 사진이 10초 이내 자동 표시
+    const liveRoomPollTimer = isSharedPhotoLounge(activeLoungeType)
+      ? window.setInterval(() => {
+          if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+          if (!isSharedPhotoLounge(useSaySeeStore.getState().activeLoungeType)) return;
+          void useSaySeeStore.getState().syncActiveSharedRoomFromSupabase();
+        }, 10_000)
+      : null;
     let lastFocusSyncTs = Date.now();
     const onFocusOrVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -613,6 +621,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
     document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       if (pendingFlushTimer !== null) window.clearInterval(pendingFlushTimer);
+      if (liveRoomPollTimer !== null) window.clearInterval(liveRoomPollTimer);
       window.removeEventListener('ghostiSupabaseUserSynced', onUserSynced);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);

@@ -2450,7 +2450,7 @@ export async function syncAllMyHostPhotoTunnels(opts: {
         if (jr?.roomId) roomIds.add(jr.roomId);
       }
     }
-    if (roomIds.size === 0) {
+    if (roomIds.size < 5) {
       const ensured = await ensureMyRoomAndInviteToken({
         loungeType: 'family',
         familyRoom: '우리집',
