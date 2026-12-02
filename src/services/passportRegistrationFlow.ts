@@ -3073,7 +3073,44 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
       }
     }
   } else {
-    nextConfirmed = st.confirmedKeys.filter((x) => !deletedKeySet.has(x));
+    // [근본 수정 — 1장 삭제 시 나머지 사진 및 가족 등록 통째 삭제 버그 차단]:
+    // 클라우드 동기화·자동 매칭으로 등록된 가족 클러스터는 confirmedKeys가 비어 있을 수 있으므로,
+    // 삭제 대상 1장을 제외한 나머지 유효 컷들을 nextConfirmed에 명시적으로 보존합니다.
+    const curStoreFam = useSaySeeStore.getState();
+    const targetFamCluster = (curStoreFam.faceClusters || []).find((c) => c.clusterId === clusterId);
+    const sameNameFamClusters = targetFamCluster?.registeredName
+      ? (curStoreFam.faceClusters || []).filter(
+          (c) =>
+            c.clusterId !== st.selfClusterId &&
+            (c.registeredName || '').trim().toLowerCase() === (targetFamCluster.registeredName || '').trim().toLowerCase()
+        )
+      : targetFamCluster
+        ? [targetFamCluster]
+        : [];
+    const survivingFamKeys: string[] = [];
+    for (const fc of sameNameFamClusters) {
+      const baseCuts = confirmedCutsFor(fc, st);
+      const effectiveCuts =
+        baseCuts.length > 0
+          ? baseCuts
+          : enforceTimelineBucketCap(
+              clusterCuts(fc),
+              fc.timelineBucket?.bucketSpanYears === 5 ? 5 : 10,
+              fc.timelineBucket?.anchorCreationYear || fc.representativeYear || new Date().getFullYear()
+            );
+      for (const yc of effectiveCuts) {
+        const isDeletedOne =
+          (photoName && yc.representativePhoto === photoName) || (!photoName && yc.year === cut.year);
+        if (isDeletedOne) {
+          deletedKeySet.add(cutKey(fc.clusterId, yc));
+        } else {
+          survivingFamKeys.push(cutKey(fc.clusterId, yc));
+        }
+      }
+    }
+    nextConfirmed = Array.from(
+      new Set([...st.confirmedKeys.filter((x) => !deletedKeySet.has(x)), ...survivingFamKeys])
+    );
     nextSelfCuts = (st.confirmedSelfCuts || []).filter(
       (yc) => yc.representativePhoto !== photoName || (!photoName && yc.year !== cut.year)
     );
@@ -3112,6 +3149,22 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
     if (isDeletingSelf && selfCluster && selfCluster.clusterId !== clusterId) {
       removeCutsFromCluster(selfCluster.clusterId, [cut.representativePhoto]);
     }
+    // 같은 이름으로 병합된 가족 서브 클러스터에 해당 사진이 있는 경우 그 1장만 함께 제거
+    if (!isDeletingSelf) {
+      const curStoreNow = useSaySeeStore.getState();
+      const baseFam = (curStoreNow.faceClusters || []).find((c) => c.clusterId === clusterId);
+      const baseFamName = (baseFam?.registeredName || '').trim().toLowerCase();
+      if (baseFamName) {
+        for (const fc of curStoreNow.faceClusters || []) {
+          if (
+            fc.clusterId !== clusterId &&
+            (fc.registeredName || '').trim().toLowerCase() === baseFamName
+          ) {
+            removeCutsFromCluster(fc.clusterId, [cut.representativePhoto]);
+          }
+        }
+      }
+    }
     // 숨어 있던 초과 잉여 컷들도 클러스터에서 함께 정리하여 재등장 원천 차단
     if (extraHiddenRejected.length > 0) {
       const hiddenPhotos = extraHiddenRejected.map((rk) => rk.split('::')[1]).filter(Boolean);
@@ -3119,10 +3172,11 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
     }
   }
   if (!isDeletingSelf) {
+    const curStore = useSaySeeStore.getState();
+    const famTarget = curStore.faceClusters.find((c) => c.clusterId === clusterId);
     const remainingFamConfirmed = nextConfirmed.filter((x) => x.startsWith(`${clusterId}::`)).length;
-    if (remainingFamConfirmed === 0) {
-      const curStore = useSaySeeStore.getState();
-      const famTarget = curStore.faceClusters.find((c) => c.clusterId === clusterId);
+    const remainingClusterCuts = famTarget ? clusterCuts(famTarget).length : 0;
+    if (remainingFamConfirmed === 0 && remainingClusterCuts === 0) {
       const oldFamName = (famTarget?.registeredName || '').trim();
       if (famTarget && oldFamName) {
         stripTagFromPhotos(famTarget.matchedPhotoFiles || [], `#${oldFamName}`);
