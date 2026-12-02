@@ -3695,7 +3695,7 @@ export async function handleAuthedWorkAndDeviceAction({
     }
 
     invalidateDeviceSyncUnlockCache(emailHash);
-    const entRaw = mapHubSummaryToEntitlementRaw(purchData.subscription);
+    const entRaw = mapHubSummaryToEntitlementRaw(purchData.subscription || purchData.summary);
     const remainingBalance =
       typeof purchData?.balance === 'number' ? Number(purchData.balance) : undefined;
     const effectiveExpiresIso =

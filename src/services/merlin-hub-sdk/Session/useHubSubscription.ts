@@ -45,14 +45,25 @@ export function notifyHubSubscriptionUpdated(appId?: string): void {
 export function useHubSubscription(appId?: string, enabled = true) {
   const { isLoggedIn, token, appId: hubAppId } = useHub() as any;
   const targetAppId = (appId || hubAppId || 'ghosti').toLowerCase();
+  const scopeKey = enabled && isLoggedIn && token ? `${targetAppId}:${token}` : '';
   const [subscription, setSubscription] = useState<HubSubscriptionSummary | null>(null);
+  const [boundScopeKey, setBoundScopeKey] = useState<string>('');
   const [loading, setLoading] = useState(false);
+
+  // 계정 전환(token 변경) 또는 로그아웃 즉시 네트워크 응답 전에도 이전 계정 배지 잔상을 0ms 동기 차단
+  if (boundScopeKey !== scopeKey) {
+    setBoundScopeKey(scopeKey);
+    if (subscription !== null) {
+      setSubscription(null);
+    }
+  }
 
   const refresh = useCallback(async () => {
     if (!enabled || !isLoggedIn || !token) {
       setSubscription(null);
       return null;
     }
+    const reqScopeKey = `${targetAppId}:${token}`;
     setLoading(true);
     try {
       const baseUrl = getConfig()?.hubUrl || 'https://os.sundreamer.app';
@@ -65,7 +76,12 @@ export function useHubSubscription(appId?: string, enabled = true) {
       if (!res.ok) return null;
       const json = await res.json();
       if (json?.success && json?.subscription) {
-        setSubscription(json.subscription);
+        setBoundScopeKey((cur) => {
+          if (cur === reqScopeKey) {
+            setSubscription(json.subscription);
+          }
+          return cur;
+        });
         return json.subscription as HubSubscriptionSummary;
       }
       return null;
