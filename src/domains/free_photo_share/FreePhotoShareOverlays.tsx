@@ -7,7 +7,11 @@ import {
 import { jumpToGhostSecretary } from '../../components/GhostSecretaryFirstGuard';
 import { aiRuntimeFlags } from '../../services/ai/aiSharedRuntime';
 import { getZCoreUrl, zCoreBridge } from '../../services/zCoreBridge';
-import { hasAuthenticatedHubAccountSession } from '../../services/supabaseClient';
+import {
+  hasAuthenticatedHubAccountSession,
+  resolveHubSupabaseBridgeEndpoint,
+} from '../../services/supabaseClient';
+import { getSessionToken } from '../../services/merlin-hub-sdk/CoreLogic/client';
 import {
   consumeNativePendingDeepLink,
   isAndroidMobileBrowserOrApp,
@@ -657,11 +661,34 @@ export const FreePhotoShareOverlays: React.FC = () => {
           photoTunnelKey?: string;
         } | null;
         if (!cancelled && data?.ok && data.tunnelUrl && data.photoTunnelKey) {
-          await syncAllMyHostPhotoTunnels({
+          const syncRes = await syncAllMyHostPhotoTunnels({
             tunnelUrl: data.tunnelUrl,
             photoTunnelKey: data.photoTunnelKey,
             extraRoomIds: extraIds,
           });
+          // 브라우저가 완전히 닫혀 있어도 Z-Core 단독으로 55초마다 터널을 자동 유지하도록 허브 토큰 + 방 ID 전달
+          const hubToken = (
+            getSessionToken() ||
+            localStorage.getItem('merlin_session_token') ||
+            ''
+          ).trim();
+          const email = (localStorage.getItem('ghosti_hub_user_email') || '').trim().toLowerCase();
+          if (hubToken && syncRes.roomIds.length > 0) {
+            const bridgeUrl = resolveHubSupabaseBridgeEndpoint();
+            const fullBridgeUrl = bridgeUrl.startsWith('http')
+              ? bridgeUrl
+              : `${window.location.origin}${bridgeUrl}`;
+            void fetch(getZCoreUrl('/__club/register-host-auth'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                hubToken,
+                apiBaseUrl: fullBridgeUrl,
+                email,
+                roomIds: syncRes.roomIds,
+              }),
+            }).catch(() => {});
+          }
           return;
         }
         if (!cancelled && attempt < 4) {

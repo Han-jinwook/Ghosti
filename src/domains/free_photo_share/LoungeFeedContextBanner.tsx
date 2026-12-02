@@ -133,9 +133,11 @@ export const LoungeFeedContextBanner: React.FC = () => {
     } catch {
       /* ignore */
     }
-    setP2pOriginalSummoned(false);
+    // 방장 본인 PC(Z-코어 연결)에서 명시적으로 끈 기록이 없으면 원본 자동 동기화를 기본 ON으로 활성화
+    const defaultHostAutoSync = !activeJoinedRoomMeta && zCoreBridge.isConnected;
+    setP2pOriginalSummoned(defaultHostAutoSync);
     setDownloadDirPath(fallbackDisplay);
-  }, [roomSyncStorageKey, defaultRoomFolderLabel]);
+  }, [roomSyncStorageKey, defaultRoomFolderLabel, activeJoinedRoomMeta]);
 
   const persistRoomSyncSetting = (nextEnabled: boolean, nextDir: string) => {
     try {
@@ -374,17 +376,32 @@ export const LoungeFeedContextBanner: React.FC = () => {
     return { ok: false };
   };
 
-  // 방장 PC가 꺼져 대기 중인 고화질 원본이 있을 때 탭 가시 상태에서만 45초 주기로 자동 이어받기 재시도
+  // [원본 동기화 ON 상태 자동 실행 — "며칠 지나도 동기화 안 됨" 근본 해결]:
+  // 1) 원본 동기화가 켜진 방에 진입하거나 새 사진(activeRoomPhotoCount 증가)이 감지되면 즉시 누락 원본 자동 동기화 실행
+  // 2) 방장 PC 대기 중이거나 새 사진이 들어올 수 있으므로 탭 가시 상태에서 60초마다 자동 이어받기 재시도
+  const lastAutoSyncedSigRef = React.useRef('');
   useEffect(() => {
-    if (!p2pOriginalSummoned || !waitingForHostPcNotice || !activeTargetRoomId || !zCoreBridge.isConnected) {
+    if (!p2pOriginalSummoned || !activeTargetRoomId || !zCoreBridge.isConnected || activeRoomPhotoCount === 0) {
       return;
     }
+    const sig = `${activeTargetRoomId}|${activeRoomPhotoCount}|${visibleRoomPhotos[0]?.id || ''}`;
+    if (lastAutoSyncedSigRef.current !== sig) {
+      lastAutoSyncedSigRef.current = sig;
+      void callZCoreSharedRoomOriginals({ openExplorer: false });
+    }
+    const intervalMs = waitingForHostPcNotice ? 45_000 : 60_000;
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void callZCoreSharedRoomOriginals({ openExplorer: false });
-    }, 45_000);
+    }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [p2pOriginalSummoned, waitingForHostPcNotice, activeTargetRoomId]);
+  }, [
+    p2pOriginalSummoned,
+    waitingForHostPcNotice,
+    activeTargetRoomId,
+    activeRoomPhotoCount,
+    visibleRoomPhotos,
+  ]);
 
   const renderOriginalAutoSyncControl = () => (
     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 max-w-full">

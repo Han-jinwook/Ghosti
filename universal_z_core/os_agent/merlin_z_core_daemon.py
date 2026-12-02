@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.41"
+CORE_VERSION = "2.16.42"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1507,6 +1507,12 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             if self._reject_untrusted():
                 return
             self._send_json(plugin_ghosti_os.ensure_photo_room_outbound_tunnel(body))
+            return
+
+        if path in ("/__club/register-host-auth", "/api/ghosti/club/register-host-auth"):
+            if self._reject_untrusted():
+                return
+            self._send_json(plugin_ghosti_os.register_host_photo_tunnel_auth(body))
             return
 
         if path in ("/__club/upload-original", "/api/ghosti/club/upload-original"):
@@ -3794,6 +3800,10 @@ def main() -> None:
             pass
         try:
             plugin_paid_sync_ghostwin.start_native_clipboard_e2ee_daemon()
+        except Exception:
+            pass
+        try:
+            plugin_ghosti_os.start_host_photo_tunnel_keepalive_daemon()
         except Exception:
             pass
 

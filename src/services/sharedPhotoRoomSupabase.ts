@@ -279,6 +279,13 @@ export function clearCachedSharedRoomTokens(): void {
   inflightRoomMembersMap.clear();
   prewarmedMembersEmailSet.clear();
   inflightEnsureRoomMap.clear();
+  if (typeof window !== 'undefined' && zCoreBridge.isConnected) {
+    void fetch('http://127.0.0.1:5199/__club/register-host-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clear: true }),
+    }).catch(() => {});
+  }
   if (typeof window !== 'undefined') {
     for (const storage of [localStorage, sessionStorage]) {
       try {
@@ -2420,10 +2427,12 @@ export async function syncAllMyHostPhotoTunnels(opts: {
   tunnelUrl: string;
   photoTunnelKey: string;
   extraRoomIds?: string[];
-}): Promise<number> {
+}): Promise<{ registered: number; roomIds: string[] }> {
   const cleanUrl = (opts.tunnelUrl || '').trim();
   const cleanKey = (opts.photoTunnelKey || '').trim();
-  if (!cleanUrl || !cleanKey || !hasAuthenticatedHubAccountSession()) return 0;
+  if (!cleanUrl || !cleanKey || !hasAuthenticatedHubAccountSession()) {
+    return { registered: 0, roomIds: [] };
+  }
 
   const roomIds = new Set<string>();
   for (const extra of opts.extraRoomIds || []) {
@@ -2474,7 +2483,8 @@ export async function syncAllMyHostPhotoTunnels(opts: {
   }
 
   let registered = 0;
-  for (const rid of roomIds) {
+  const finalRoomIds = Array.from(roomIds);
+  for (const rid of finalRoomIds) {
     try {
       const ok = await registerSharedPhotoRoomTunnel({
         roomId: rid,
@@ -2486,7 +2496,7 @@ export async function syncAllMyHostPhotoTunnels(opts: {
       /* ignore individual room error */
     }
   }
-  return registered;
+  return { registered, roomIds: finalRoomIds };
 }
 
 export interface SharedPhotoRoomTunnelInfo {

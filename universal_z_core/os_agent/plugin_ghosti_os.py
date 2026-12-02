@@ -7029,6 +7029,178 @@ def ensure_photo_room_outbound_tunnel(data: Dict[str, Any] | None = None) -> Dic
         return {"ok": False, "tunnelUrl": "", "photoTunnelKey": photo_key, "error": str(exc)}
 
 
+_HOST_TUNNEL_AUTH_LOCK = threading.Lock()
+_HOST_TUNNEL_KEEPALIVE_STARTED = False
+
+
+def _get_host_tunnel_auth_file() -> Path:
+    local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    base = Path(local_app) / "MerlinFamily"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "ghosti_host_tunnel_auth.json"
+
+
+def _post_json_to_bridge_ssl_safe(url: str, payload: Dict[str, Any], hub_token: str) -> bool:
+    import urllib.request
+    import ssl
+    import subprocess
+
+    body_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    try:
+        ctx = None
+        try:
+            import certifi  # type: ignore
+
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            ctx = ssl.create_default_context()
+        req = urllib.request.Request(
+            url,
+            data=body_bytes,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {hub_token}",
+                "User-Agent": "Merlin-Z-Core/2.16",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=12, context=ctx) as resp:
+            return 200 <= getattr(resp, "status", 200) < 300
+    except Exception:
+        # Windows Schannel TLS curl.exe 폴백
+        try:
+            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            res = subprocess.run(
+                [
+                    "curl.exe",
+                    "-sS",
+                    "-m",
+                    "12",
+                    "-X",
+                    "POST",
+                    "-H",
+                    "Content-Type: application/json",
+                    "-H",
+                    f"Authorization: Bearer {hub_token}",
+                    "--data-binary",
+                    "@-",
+                    url,
+                ],
+                input=body_bytes,
+                capture_output=True,
+                timeout=15,
+                creationflags=creation_flags,
+            )
+            return res.returncode == 0 and b'"ok":true' in (res.stdout or b"").replace(b" ", b"")
+        except Exception:
+            return False
+
+
+def run_standalone_host_photo_tunnel_heartbeat() -> Dict[str, Any]:
+    """브라우저가 완전히 닫혀 있어도 Z-Core 단독으로 활성 터널을 확보해 방장 소유·참여 공유방 전체에 등록·유지합니다."""
+    auth_file = _get_host_tunnel_auth_file()
+    with _HOST_TUNNEL_AUTH_LOCK:
+        if not auth_file.exists():
+            return {"ok": False, "reason": "NO_HOST_AUTH"}
+        try:
+            saved = json.loads(auth_file.read_text(encoding="utf-8"))
+        except Exception:
+            return {"ok": False, "reason": "INVALID_HOST_AUTH"}
+
+    hub_token = str(saved.get("hubToken") or "").strip()
+    api_url = str(
+        saved.get("apiBaseUrl") or "https://ghosti.sundreamer.app/.netlify/functions/hub-supabase-bridge"
+    ).strip()
+    raw_rooms = saved.get("roomIds") or []
+    room_ids = [str(r).strip() for r in raw_rooms if str(r or "").strip()]
+    if not hub_token or not room_ids:
+        return {"ok": False, "reason": "MISSING_TOKEN_OR_ROOMS"}
+
+    tunnel_res = ensure_photo_room_outbound_tunnel({"roomId": room_ids[0]})
+    tunnel_url = str(tunnel_res.get("tunnelUrl") or "").strip()
+    photo_key = str(tunnel_res.get("photoTunnelKey") or "").strip()
+    if not tunnel_url or not photo_key:
+        return {"ok": False, "reason": "TUNNEL_NOT_READY"}
+
+    ok_count = 0
+    for rid in room_ids[:16]:
+        if _post_json_to_bridge_ssl_safe(
+            api_url,
+            {
+                "action": "photo_register_room_tunnel",
+                "roomId": rid,
+                "tunnelUrl": tunnel_url,
+                "photoTunnelKey": photo_key,
+            },
+            hub_token,
+        ):
+            ok_count += 1
+    return {"ok": ok_count > 0, "registered": ok_count, "total": len(room_ids), "tunnelUrl": tunnel_url}
+
+
+def register_host_photo_tunnel_auth(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """신뢰된 귀신같이 웹에서 로그인 시 허브 토큰과 내 공유방 ID 목록을 Z-Core에 보관해
+    브라우저 종료 후에도 24시간 직통 터널 자동 유지가 작동하도록 연결합니다. 로그아웃 시 clear=True로 즉시 삭제합니다."""
+    payload = data or {}
+    auth_file = _get_host_tunnel_auth_file()
+    if payload.get("clear"):
+        with _HOST_TUNNEL_AUTH_LOCK:
+            try:
+                if auth_file.exists():
+                    auth_file.unlink()
+            except Exception:
+                pass
+        return {"ok": True, "cleared": True}
+
+    hub_token = str(payload.get("hubToken") or "").strip()
+    api_url = str(
+        payload.get("apiBaseUrl") or "https://ghosti.sundreamer.app/.netlify/functions/hub-supabase-bridge"
+    ).strip()
+    email = str(payload.get("email") or "").strip().lower()
+    raw_rooms = payload.get("roomIds") or []
+    room_ids = list(dict.fromkeys(str(r).strip() for r in raw_rooms if str(r or "").strip()))[:16]
+    if not hub_token or not room_ids:
+        return {"ok": False, "error": "MISSING_HUB_TOKEN_OR_ROOMS"}
+
+    record = {
+        "hubToken": hub_token,
+        "apiBaseUrl": api_url,
+        "email": email,
+        "roomIds": room_ids,
+        "updatedAt": int(time.time()),
+    }
+    with _HOST_TUNNEL_AUTH_LOCK:
+        try:
+            tmp = auth_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, auth_file)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    threading.Thread(target=run_standalone_host_photo_tunnel_heartbeat, daemon=True).start()
+    return {"ok": True, "roomCount": len(room_ids)}
+
+
+def start_host_photo_tunnel_keepalive_daemon() -> None:
+    """Z-Core 부팅 시 1회 기동: 브라우저 없이도 55초마다 방장 PC 사진 공유방 터널을 서버에 자동 등록·유지합니다."""
+    global _HOST_TUNNEL_KEEPALIVE_STARTED
+    if _HOST_TUNNEL_KEEPALIVE_STARTED:
+        return
+    _HOST_TUNNEL_KEEPALIVE_STARTED = True
+
+    def _loop() -> None:
+        time.sleep(12.0)
+        while True:
+            try:
+                if _get_host_tunnel_auth_file().exists():
+                    run_standalone_host_photo_tunnel_heartbeat()
+            except Exception:
+                pass
+            time.sleep(55.0)
+
+    threading.Thread(target=_loop, daemon=True, name="ghosti-host-photo-tunnel-keepalive").start()
+
+
 def _link_or_copy_local_original(src_p: Path, dest: Path) -> bool:
     """내 PC에 이미 존재하는 원본 사진은 윈도우 NTFS/OS 하드링크(os.link, 추가 디스크 용량 0 Byte)를 최우선 생성하고,
     다른 드라이브 간 이동(EXDEV) 등 하드링크 불가 환경에서만 안전하게 copy2로 폴백합니다."""
