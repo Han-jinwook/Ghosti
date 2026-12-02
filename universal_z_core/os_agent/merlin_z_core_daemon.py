@@ -2077,7 +2077,7 @@ _SELF_UPDATE_IN_PROGRESS = False
 def _normalize_self_update_download_url(raw_url: str) -> str:
     url = (raw_url or "").strip()
     if not url:
-        return "https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip"
+        return "https://ghosti.sundreamer.app/Merlin_Z_Core.zip"
     # window.location.origin + Z_CORE_ZIP_URL 이중 결합("https://...https://...") 자동 정화
     second_https = url.find("https://", 8)
     if second_https > 0:
@@ -2193,7 +2193,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
     data = body or {}
     target_version = str(data.get("targetVersion") or "").strip()
     download_url = _normalize_self_update_download_url(
-        str(data.get("downloadUrl") or "https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip")
+        str(data.get("downloadUrl") or "https://ghosti.sundreamer.app/Merlin_Z_Core.zip")
     )
 
     # [핑퐁 다운그레이드 자살 루프 원천 차단]: targetVersion이 없거나 현재 실행 중인 CORE_VERSION보다 엄격히 높지 않으면 절대 종료·교체하지 않음!
@@ -2980,7 +2980,7 @@ def start_periodic_remote_version_watcher() -> None:
         is_tester_manual = _is_tester_manual_update_machine()
         poll_interval_sec = 300.0 if is_tester_manual else 3600.0
         time.sleep(15.0)
-        gh_zip_url = "https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip"
+        gh_zip_url = "https://ghosti.sundreamer.app/Merlin_Z_Core.zip"
         version_check_urls = (
             "https://raw.githubusercontent.com/Han-jinwook/Ghosti/main/public/z_core_version.json",
             "https://ghosti.sundreamer.app/z_core_version.json",
