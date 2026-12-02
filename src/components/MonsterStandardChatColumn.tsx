@@ -1686,8 +1686,13 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         }
 
         if (isEngineOnCommand) {
-          const ok = await zCoreBridge.checkHealth(true);
+          let ok = await zCoreBridge.checkHealth(true);
           if (ok || zCoreBridge.isConnected) {
+            try {
+              void fetch(getZCoreUrl('/__merlin/ping-toast')).catch(() => {});
+            } catch {
+              /* ignore */
+            }
             setSharedMonsterMessages((prev) => [
               ...prev,
               {
@@ -1695,7 +1700,34 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 role: 'assistant',
                 timestamp: nowTimeKo(),
                 sourceTab,
-                text: `✅ ${nickLabel}, 내 컴퓨터 연결(멀린 Z-코어)이 켜져 있습니다!\n이제 PC 점검이나 사진 정리를 바로 말씀해 주세요.`,
+                text: `✅ ${nickLabel}, 내 컴퓨터 연결(멀린 Z-코어)이 이미 켜져 있습니다!\n이제 PC 점검이나 사진 정리를 바로 말씀해 주세요.`,
+              },
+            ]);
+            setSharedMonsterBusy(false);
+            return;
+          }
+          // 꺼진 PC 엔진을 merlinzcore://start 커스텀 프로토콜로 자동 재기동 시도
+          try {
+            const protoLink = document.createElement('a');
+            protoLink.href = 'merlinzcore://start';
+            protoLink.style.display = 'none';
+            document.body.appendChild(protoLink);
+            protoLink.click();
+            document.body.removeChild(protoLink);
+          } catch {
+            /* ignore */
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 2200));
+          ok = await zCoreBridge.checkHealth(true);
+          if (ok || zCoreBridge.isConnected) {
+            setSharedMonsterMessages((prev) => [
+              ...prev,
+              {
+                id: `secretary_engine_on_woke_${Date.now()}`,
+                role: 'assistant',
+                timestamp: nowTimeKo(),
+                sourceTab,
+                text: `✅ ${nickLabel}, 꺼져 있던 PC 엔진(멀린 Z-코어)을 다시 켰습니다!\n이제 PC 점검이나 사진 정리를 바로 말씀해 주세요.`,
               },
             ]);
           } else {
@@ -1707,8 +1739,8 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 timestamp: nowTimeKo(),
                 sourceTab,
                 text:
-                  `${nickLabel}, 현재 PC에서 멀린 Z-코어가 실행되어 있지 않아 바로 연결되지 않았습니다.\n` +
-                  `아래 **PC 엔진(Merlin_Z_Core.zip) 내려받기**를 눌러 설치·실행하신 뒤 **내 컴퓨터 연결 다시 확인**을 눌러주세요.`,
+                  `${nickLabel}, PC 엔진(멀린 Z-코어) 실행을 요청했습니다.\n` +
+                  `브라우저 상단에 확인 창이 떴다면 **[열기]**를 눌러주시고, 아직 PC에 엔진을 설치하지 않으셨다면 아래 **PC 엔진 내려받기**를 눌러 설치·실행해 주세요.`,
                 followUpSuggestions: [
                   'PC 엔진(Merlin_Z_Core.zip) 내려받기',
                   '내 컴퓨터 연결 다시 확인',

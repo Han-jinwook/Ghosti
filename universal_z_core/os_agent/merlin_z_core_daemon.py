@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.53"
+CORE_VERSION = "2.16.54"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -522,6 +522,33 @@ def _release_active_http_server_socket() -> None:
         pass
     try:
         srv.server_close()
+    except Exception:
+        pass
+
+
+_TRAY_BALLOON_FN = None
+
+
+def register_merlinzcore_url_protocol() -> None:
+    """HKCU\\Software\\Classes\\merlinzcore 커스텀 프로토콜 자동 등록 (트레이 완전 종료 후 웹 '엔진 켜줘'로 재기동)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import winreg
+
+        installed_exe = Path(os.path.expandvars(r"%LOCALAPPDATA%\Programs\MerlinFamily\Merlin_Z_Core_Setup.exe"))
+        if installed_exe.is_file():
+            cmd = f'"{installed_exe}" --from-protocol "%1"'
+        elif getattr(sys, "frozen", False):
+            cmd = f'"{Path(sys.executable).resolve()}" --from-protocol "%1"'
+        else:
+            cmd = f'"{sys.executable}" "{Path(__file__).resolve()}" --from-protocol "%1"'
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\merlinzcore") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:Merlin Z-Core Protocol")
+            winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\merlinzcore\shell\open\command") as k2:
+            winreg.SetValueEx(k2, "", 0, winreg.REG_SZ, cmd)
     except Exception:
         pass
 
@@ -1136,6 +1163,18 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         _mark_user_api_activity()
 
+        if path == "/__merlin/ping-toast":
+            try:
+                if callable(_TRAY_BALLOON_FN):
+                    _TRAY_BALLOON_FN(
+                        f"👻 귀신같이 엔진 v{CORE_VERSION} 실행 중",
+                        "멀린 Z-코어가 이미 켜져 있습니다! (Ctrl+0으로 바로 검색)",
+                    )
+            except Exception:
+                pass
+            self._send_json({"ok": True, "version": CORE_VERSION})
+            return
+
         if path in ("/__merlin/shutdown", "/__zcore/shutdown"):
             if self._reject_untrusted():
                 return
@@ -1524,6 +1563,18 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             if self._reject_untrusted():
                 return
             self._send_json(plugin_ghosti_os.sync_and_open_shared_room_originals(body))
+            return
+
+        if path == "/__merlin/ping-toast":
+            try:
+                if callable(_TRAY_BALLOON_FN):
+                    _TRAY_BALLOON_FN(
+                        f"👻 귀신같이 엔진 v{CORE_VERSION} 실행 중",
+                        "멀린 Z-코어가 이미 켜져 있습니다! (Ctrl+0으로 바로 검색)",
+                    )
+            except Exception:
+                pass
+            self._send_json({"ok": True, "version": CORE_VERSION})
             return
 
         if path in ("/__merlin/shutdown", "/__zcore/shutdown"):
@@ -3584,6 +3635,8 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
                 except Exception:
                     pass
 
+            global _TRAY_BALLOON_FN
+            _TRAY_BALLOON_FN = _push_tray_balloon
             try:
                 import plugin_ghosti_care_suite
 
@@ -3667,7 +3720,8 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=STANDARD_PORT, help="단일 표준 포트 (기본 5199)")
     parser.add_argument("--enable-autostart", action="store_true", help="윈도우 시작 시 자동실행 등록")
     parser.add_argument("--replace", action="store_true", help="자가 업데이트 등 기존 프로세스를 강제 교체할 때 사용")
-    args = parser.parse_args()
+    parser.add_argument("--from-protocol", type=str, default="", help="merlinzcore:// 커스텀 프로토콜 기동 인자")
+    args, _unknown = parser.parse_known_args()
 
     if args.enable_autostart:
         w32.set_autostart_enabled(True)
@@ -3701,6 +3755,12 @@ def main() -> None:
                     with urllib.request.urlopen(f"http://127.0.0.1:{args.port}/__merlin/health", timeout=1.5) as resp:
                         hdata = json.loads(resp.read().decode("utf-8", errors="replace"))
                         if hdata.get("ok") and hdata.get("version") == CORE_VERSION:
+                            try:
+                                urllib.request.urlopen(
+                                    f"http://127.0.0.1:{args.port}/__merlin/ping-toast", timeout=1.2
+                                ).close()
+                            except Exception:
+                                pass
                             os._exit(0)
                 except Exception:
                     os._exit(0)
@@ -3708,6 +3768,7 @@ def main() -> None:
             pass
 
     replaced_pids = ensure_port_free(args.port, force_replace=bool(getattr(args, "replace", False)))
+    register_merlinzcore_url_protocol()
 
     # 2) --replace 기동 시에도 기존 트리 종료 직후 단일 인스턴스 Mutex를 반드시 확보하여 후속 이중 기동 원천 차단
     if os.name == "nt" and _single_mutex is None:
