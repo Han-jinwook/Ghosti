@@ -133,7 +133,7 @@ def shutdown_superpower_daemon_for_update() -> None:
 def ensure_superpower_daemon_running() -> bool:
     """
     [프로세스 완전 분리 모드 + 0순위 병렬 기동 + PING/PONG 활성 검증 (Z-Core v2.8.69)]:
-    - 귀신창 데몬(seq_paste_daemon, 포트 51988)은 Tkinter/WH_MOUSE_LL/COM과 메인 5199 HTTP 서버 간
+    - 귀신검색/귀신Key 데몬(seq_paste_daemon, 포트 51988)은 Tkinter/WH_MOUSE_LL/COM과 메인 5199 HTTP 서버 간
       GIL·GUI 동반 데드락(Hang)을 물리적으로 0% 차단하기 위해 반드시 독립 프로세스로 완전 분리합니다.
     - 대신 merlin_z_core_daemon.py 기동 0순위(_self_purge_legacy_conflicts 이전)에 즉시 병렬 스폰하여
       10초 앞단 지연을 제거하고, 45초 유예로 중복 스폰(Fork-Stampede)을 원천 차단합니다.
@@ -181,7 +181,12 @@ def ensure_superpower_daemon_running() -> bool:
             try:
                 import core_win32 as _cw32
 
-                target_exe = _cw32.ensure_persistent_frozen_install()
+                persist_exe = _cw32.get_persistent_zcore_exe_path()
+                cur_exe_abs = os.path.abspath(sys.executable)
+                if os.path.normcase(cur_exe_abs) == os.path.normcase(persist_exe) and os.path.exists(persist_exe):
+                    target_exe = persist_exe
+                else:
+                    target_exe = cur_exe_abs if os.path.exists(cur_exe_abs) else _cw32.ensure_persistent_frozen_install()
                 _LAST_SPAWNED_PROC = subprocess.Popen(
                     [target_exe, "--seq-paste-daemon"],
                     env=clean_env,
@@ -449,13 +454,29 @@ def get_superpower_status(params: Dict[str, Any] | None = None) -> Dict[str, Any
     prev_sub = bool(m_entry.get("isSubscribed", False))
 
     # [누수 봉쇄] 웹 서버 원장(entitlement)에서 isSubscribed=false가 명시 전달되면 즉시 해제 동기화하고,
-    # true 요청은 검증된 원장/Hub 토큰(_resolve_verified_subscription)으로만 신뢰합니다.
+    # 무료 계정/개인 무료 모드 전환 시 구버전/타 계정의 30일 체험 타임스탬프(trialOptInTs)로 Pro 기능(OCR·라벨링)이
+    # 계속 열려 있는 누수를 차단합니다. (명시적 trialActive=true 전달 시에만 체험 유지)
+    explicit_trial_active = bool(data.get("trialActive") is True or data.get("isTrialActive") is True)
     if has_explicit_sub_flag and not explicit_sub_val:
         is_subscribed = False
-        if prev_sub or prev_verified or m_entry.get("accountId") != account_id:
+        need_save_free = (
+            prev_sub
+            or prev_verified
+            or m_entry.get("accountId") != account_id
+            or (not explicit_trial_active and (
+                float(m_entry.get("trialOptInTs") or 0) > 0
+                or float(m_entry.get("startedAtTs") or 0) > 0
+                or str(m_entry.get("trialOptInStatus") or "").upper() != "FREE_LOCKED"
+            ))
+        )
+        if need_save_free:
             m_entry["accountId"] = account_id
             m_entry["isSubscribed"] = False
             m_entry["isSubscribedVerified"] = False
+            if not explicit_trial_active:
+                m_entry["trialOptInTs"] = 0
+                m_entry["startedAtTs"] = 0
+                m_entry["trialOptInStatus"] = "FREE_LOCKED"
             m_entry["updatedAt"] = datetime.datetime.now().isoformat()
             _save_trial_ledger(ledger)
     else:
@@ -951,6 +972,31 @@ def consume_superpower_action(body: Dict[str, Any] | None = None) -> Dict[str, A
         }
 
     # Case C: 30일 무제한이 만료된 🔒 유료 티어 기능 ➔ 즉시 깔끔하게 유료 잠금(EXPIRED_LOCKED)
+    # [확정 ⑤] 2. 귀신검색 Pro(월 3,900원) 유료 기능별(사진·표 OCR, 귀신 라벨링) 특정 손실회피 성적표 반환
+    # 실제 1회 이상 사용한 기능만 동적으로 노출 (0회 사용한 기능은 숨김 처리, 둘 다 0회면 1줄 기능 안내만 표시)
+    ocr_cnt = 0
+    lbl_cnt = 0
+    try:
+        ft_info = m_entry.get("featureTrials", {})
+        ocr_cnt = int(ft_info.get("feat_6_screen_ocr", {}).get("successCount", 0))
+        lbl_cnt = int(ft_info.get("feat_ghost_labeler", {}).get("successCount", 0))
+    except Exception:
+        pass
+
+    report_lines: list[str] = []
+    if ocr_cnt > 0:
+        report_lines.append(f"• 📝 사진·표 OCR: {ocr_cnt}회 사용 (약 {ocr_cnt * 2}분 절약)")
+    if lbl_cnt > 0:
+        report_lines.append(f"• 🏷️ 귀신 라벨링: {lbl_cnt}회 사용 (약 {lbl_cnt * 3}분 절약)")
+
+    if report_lines:
+        tot_min = (ocr_cnt * 2) + (lbl_cnt * 3)
+        h_str = f"{tot_min // 60}시간 " if tot_min >= 60 else ""
+        m_str = f"{tot_min % 60}분"
+        score_msg = f"📊 [30일 무료체험 만료 성적표]\n그동안 {', '.join(report_lines)}으로 총 약 {h_str}{m_str}의 노가다 시간을 아끼셨습니다!\n커피 한 잔 값(월 3,900원)으로 무제한 해금되며, 기본 검색은 평생 무료입니다."
+    else:
+        score_msg = f"🔒 [{feature_name}] 30일 무료체험이 만료되었습니다. [내 기기 통합 Pro · 월 3,900원]에서 무제한 해금되며, 기본 검색은 평생 0원입니다."
+
     return {
         "ok": False,
         "allowed": False,
@@ -964,7 +1010,10 @@ def consume_superpower_action(body: Dict[str, Any] | None = None) -> Dict[str, A
         "daily_free_remaining": 0,
         "daily_free_limit": 0,
         "error": "TRIAL_EXPIRED_LOCKED",
-        "message": "🔒 30일 무료체험이 만료되었습니다. [5번 내 기기 통합 · 월 3,900원]에서 무제한 해금되며, 무료 기본기 검색은 평생 0원입니다.",
+        "ocr_used_count": ocr_cnt,
+        "labeler_used_count": lbl_cnt,
+        "report_summary": score_msg,
+        "message": score_msg,
     }
 
 
@@ -1036,6 +1085,7 @@ def open_ghost_search_window_api(params: Dict[str, Any] | None = None) -> Dict[s
     }
 
 
+_DAEMON_BOOT_MONO_TS = time.monotonic()
 _LAST_WEB_ENTER_GIGGLE_TS = 0.0
 _WEB_ENTER_GIGGLE_LOCK = threading.Lock()
 _SEEN_GHOSTI_BROWSER_HWNDS: set[int] = set()
@@ -1050,8 +1100,12 @@ def play_web_enter_giggle_api(params: Dict[str, Any] | None = None) -> Dict[str,
     - 크롬 게스트 모드 / 시크릿 모드 / 첫 새 탭 접속 시 브라우저 Autoplay Policy(MEI=0) 및
       Chrome Local Network Access(LNA) 권한 팝업 대기 중에도 무클릭 즉시 1회 재생합니다.
     - 1.2초 디바운스로 브라우저 워처·웹 fetch 동시 호출 및 StrictMode 중복 재생을 원천 차단합니다.
+    - [자가업데이트·데몬 재기동 무소음 보장]: 데몬이 기동/재기동된 직후 15초 이내에는 백그라운드 업데이트나
+      부팅 재기동으로 인한 효과음이 절대 울리지 않도록 원천 차단합니다.
     """
     global _LAST_WEB_ENTER_GIGGLE_TS
+    if (time.monotonic() - _DAEMON_BOOT_MONO_TS) < 15.0:
+        return {"ok": True, "played": False, "reason": "boot_or_self_update_silence_guard"}
     data = params or {}
     cfg = spd.get_superpower_settings()
     if not cfg.get("sound_enabled", True):

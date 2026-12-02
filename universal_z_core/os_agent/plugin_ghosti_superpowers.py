@@ -454,13 +454,29 @@ def get_superpower_status(params: Dict[str, Any] | None = None) -> Dict[str, Any
     prev_sub = bool(m_entry.get("isSubscribed", False))
 
     # [누수 봉쇄] 웹 서버 원장(entitlement)에서 isSubscribed=false가 명시 전달되면 즉시 해제 동기화하고,
-    # true 요청은 검증된 원장/Hub 토큰(_resolve_verified_subscription)으로만 신뢰합니다.
+    # 무료 계정/개인 무료 모드 전환 시 구버전/타 계정의 30일 체험 타임스탬프(trialOptInTs)로 Pro 기능(OCR·라벨링)이
+    # 계속 열려 있는 누수를 차단합니다. (명시적 trialActive=true 전달 시에만 체험 유지)
+    explicit_trial_active = bool(data.get("trialActive") is True or data.get("isTrialActive") is True)
     if has_explicit_sub_flag and not explicit_sub_val:
         is_subscribed = False
-        if prev_sub or prev_verified or m_entry.get("accountId") != account_id:
+        need_save_free = (
+            prev_sub
+            or prev_verified
+            or m_entry.get("accountId") != account_id
+            or (not explicit_trial_active and (
+                float(m_entry.get("trialOptInTs") or 0) > 0
+                or float(m_entry.get("startedAtTs") or 0) > 0
+                or str(m_entry.get("trialOptInStatus") or "").upper() != "FREE_LOCKED"
+            ))
+        )
+        if need_save_free:
             m_entry["accountId"] = account_id
             m_entry["isSubscribed"] = False
             m_entry["isSubscribedVerified"] = False
+            if not explicit_trial_active:
+                m_entry["trialOptInTs"] = 0
+                m_entry["startedAtTs"] = 0
+                m_entry["trialOptInStatus"] = "FREE_LOCKED"
             m_entry["updatedAt"] = datetime.datetime.now().isoformat()
             _save_trial_ledger(ledger)
     else:
