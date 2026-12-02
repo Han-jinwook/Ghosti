@@ -2540,7 +2540,9 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                     : 'bg-white text-slate-700 border-slate-200'
                 }`}
               >
-                🗑️ Windows 휴지통으로 안전 이동
+                {card.items.every((it) => it.cat === 'SAFE_CACHE' || it.cat === 'DESKTOP_HIBERFIL')
+                  ? '🧹 순수 캐시 즉시 비우기 (휴지통 오염 없음)'
+                  : '🗑️ Windows 휴지통으로 안전 이동'}
               </button>
               {card.availableMoveDrives.map((dv) => (
                 <button
@@ -3105,6 +3107,12 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                         return `📦 ${selectedCount}건 ${card.moveDestinationDrive} 보관함으로 안전 이사${sizeLabel}`;
                       }
                       if (allSelectedAreFileOrCache) {
+                        const allSelectedArePureCache = selectedItemsList.every(
+                          (it) => it.cat === 'SAFE_CACHE' || it.cat === 'DESKTOP_HIBERFIL'
+                        );
+                        if (allSelectedArePureCache) {
+                          return `🧹 ${selectedCount}건 안전 캐시 즉시 비우기${sizeLabel} (휴지통 오염 없음)`;
+                        }
                         return `🗑️ ${selectedCount}건 ${card.executed ? '추가 삭제·정리' : '삭제·정리 실행'}${sizeLabel} (휴지통 이동)`;
                       }
                       if (allSelectedAreApps) {
