@@ -765,7 +765,10 @@ export const App: React.FC = () => {
           : isCleanNativeBoot
           ? 'trash'
           : savedNav?.mobileTab || desktopTabToMobileTab(targetDesktopTab);
-      const urlRoomId = (params.get('roomId') || '').trim() || null;
+      const urlRoomId =
+        (params.get('roomId') || '').trim() ||
+        (typeof savedNav?.joinedRoomId === 'string' ? savedNav.joinedRoomId.trim() : '') ||
+        null;
       const targetRoom: FamilyRoomId =
         urlRoom ||
         normalizeFamilyRoomParam(savedNav?.familyRoom) ||
@@ -829,12 +832,23 @@ export const App: React.FC = () => {
       if (urlRoomId) {
         storeSharedRefs.activeSharedRoomId = urlRoomId;
       }
+      const curStore = useSaySeeStore.getState();
+      const restoredJoinedMeta = urlRoomId
+        ? curStore.activeJoinedRoomMeta?.roomId === urlRoomId
+          ? curStore.activeJoinedRoomMeta
+          : curStore.joinedSharedRooms.find((r) => r.roomId === urlRoomId) || null
+        : null;
       useSaySeeStore.setState({
         activeLoungeType: targetLounge,
         desktopTab: targetDesktopTab,
         mobileTab: targetMobileTab,
         activeFamilyRoom: targetRoom,
-        ...(urlRoomId ? { activeSharedRoomId: urlRoomId } : {}),
+        ...(urlRoomId
+          ? {
+              activeSharedRoomId: urlRoomId,
+              ...(restoredJoinedMeta ? { activeJoinedRoomMeta: restoredJoinedMeta } : {}),
+            }
+          : {}),
       });
 
       const initialNav = {
@@ -980,7 +994,12 @@ export const App: React.FC = () => {
     if (!isHistoryInitializedRef.current) return;
     if (isApplyingPopStateRef.current) return;
 
-    const nextJoinedRoomId = activeJoinedRoomMeta?.roomId || null;
+    const currentUrlRoomId = (new URLSearchParams(window.location.search).get('roomId') || '').trim();
+    const nextJoinedRoomId =
+      activeJoinedRoomMeta?.roomId ||
+      (activeSharedRoomId && currentUrlRoomId && activeSharedRoomId === currentUrlRoomId
+        ? activeSharedRoomId
+        : null);
     const nextNav = {
       viewMode,
       lounge: activeLoungeType,

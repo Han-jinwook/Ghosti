@@ -379,8 +379,23 @@ export function stripConsumedInviteParamsFromLoggedInUrl(opts?: {
       params.delete('roomId');
     }
     const qs = params.toString();
-    const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash || ''}`;
-    window.history.replaceState(window.history.state || {}, '', cleanUrl);
+    const normPathname = /^\/p\/[A-Za-z0-9_-]{8,64}/i.test(window.location.pathname)
+      ? '/'
+      : window.location.pathname;
+    const cleanUrl = `${normPathname}${qs ? `?${qs}` : ''}${window.location.hash || ''}`;
+    const prevState = window.history.state || {};
+    const nextState = prevState.ghostiNav
+      ? {
+          ...prevState,
+          ghostiNav: {
+            ...prevState.ghostiNav,
+            ...(opts?.loungeType ? { lounge: opts.loungeType, desktopTab: 'dashboard' } : {}),
+            ...(opts?.familyRoom ? { familyRoom: opts.familyRoom } : {}),
+            joinedRoomId: wantsJoinedRoomId ? opts?.joinedRoomId?.trim() || null : null,
+          },
+        }
+      : prevState;
+    window.history.replaceState(nextState, '', cleanUrl);
   } catch {
     /* ignore history error */
   }

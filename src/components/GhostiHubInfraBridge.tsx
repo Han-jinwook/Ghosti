@@ -43,7 +43,10 @@ import {
   purgeAllGhostiLocalAuthArtifacts,
   resolveHubSupabaseBridgeEndpoint,
 } from '../services/supabaseClient';
-import { clearCachedSharedRoomTokens } from '../services/sharedPhotoRoomSupabase';
+import {
+  clearCachedSharedRoomTokens,
+  getCachedJoinedSharedRoomsSync,
+} from '../services/sharedPhotoRoomSupabase';
 import {
   clearWorkRoomLocalCachesOnLogout,
   ensureLocalHostOutboundTunnelAndRegister,
@@ -498,6 +501,17 @@ const GhostiHubGlobalModals: React.FC = () => {
 
       const cachedDevSnap = loadCachedDeviceIntegrationSnapshot(cleanUserEmail);
       const isAccountTransition = didTransitionFromGuest || didSwitchAccountDirectly;
+      const urlRoomIdOnBoot =
+        !didSwitchAccountDirectly && typeof window !== 'undefined'
+          ? (new URLSearchParams(window.location.search).get('roomId') || '').trim()
+          : '';
+      const cachedJoinedOnBoot = urlRoomIdOnBoot ? getCachedJoinedSharedRoomsSync() : [];
+      const matchedJoinedMetaOnBoot = urlRoomIdOnBoot
+        ? cachedJoinedOnBoot.find((r) => r.roomId === urlRoomIdOnBoot) || null
+        : null;
+      if (urlRoomIdOnBoot) {
+        storeSharedRefs.activeSharedRoomId = urlRoomIdOnBoot;
+      }
       useSaySeeStore.setState((state) => ({
         pcAgentPairedMobile: false,
         connectedDevices: [],
@@ -511,9 +525,14 @@ const GhostiHubGlobalModals: React.FC = () => {
         ...(isAccountTransition
           ? {
               lastPhoneBackupFolderPath: null,
-              activeSharedRoomId: null,
-              activeJoinedRoomMeta: null,
-              joinedSharedRooms: [],
+              activeSharedRoomId: urlRoomIdOnBoot || null,
+              activeJoinedRoomMeta:
+                urlRoomIdOnBoot
+                  ? state.activeJoinedRoomMeta?.roomId === urlRoomIdOnBoot
+                    ? state.activeJoinedRoomMeta
+                    : matchedJoinedMetaOnBoot
+                  : null,
+              joinedSharedRooms: urlRoomIdOnBoot ? cachedJoinedOnBoot : [],
               sharedRoomAddedPhotos: [],
               sharedRoomHostPhotos: [],
               searchResults: [],

@@ -2526,9 +2526,9 @@ export async function extractOriginalPhotoBase64ForRoomTunnel(
 ): Promise<{ base64Data: string; fileName: string; byteSize: number } | null> {
   if (!photo) return null;
   const MAX_ORIGINAL_BYTES = 34 * 1024 * 1024;
-  const MIN_ORIGINAL_BYTES = 15_500;
+  const MIN_ORIGINAL_BYTES = 512;
 
-  // 1) 브라우저/앱 <input type="file"> 원본 File 디스크립터 핸들 (무손실 100% 카메라 원본)
+  // 1) 브라우저/앱 <input type="file"> 원본 File 디스크립터 핸들 (무손실 100% 원본)
   const fileHandle =
     mobileOriginalFileHandleMap.get(photo.id) ||
     (photo.name && photo.size ? mobileOriginalFileHandleMap.get(`${photo.name}__${photo.size}`) : undefined);
@@ -2576,9 +2576,14 @@ export async function extractOriginalPhotoBase64ForRoomTunnel(
     }
   }
 
-  // 3) photo.fullUrl (blob: 또는 >15.5KB data:image/ 고화질 프리뷰, 13KB 썸네일 제외)
+  // 3) photo.fullUrl (blob:, 로컬 Z-코어 원본 스트림, Capacitor 로컬 파일, 원본 data:image/)
   const fullUrl = String(photo.fullUrl || '').trim();
-  if (fullUrl.startsWith('blob:')) {
+  const isRemoteSharedThumb = photoIdStr.startsWith('shared_sb_') && fullUrl.startsWith('data:image/webp');
+  if (
+    fullUrl.startsWith('blob:') ||
+    ((fullUrl.startsWith('http://127.0.0.1:') || fullUrl.startsWith('http://localhost:') || fullUrl.startsWith('capacitor://')) &&
+      !fullUrl.includes('thumb=1'))
+  ) {
     try {
       const resp = await fetch(fullUrl);
       if (resp.ok) {
@@ -2597,7 +2602,7 @@ export async function extractOriginalPhotoBase64ForRoomTunnel(
     } catch {
       /* ignore */
     }
-  } else if (fullUrl.startsWith('data:image/') && fullUrl.length > 22_000) {
+  } else if (fullUrl.startsWith('data:image/') && !isRemoteSharedThumb) {
     const commaIdx = fullUrl.indexOf(',');
     if (commaIdx > 0) {
       const b64Len = fullUrl.length - commaIdx - 1;

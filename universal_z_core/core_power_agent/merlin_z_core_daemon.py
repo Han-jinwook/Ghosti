@@ -1,19 +1,19 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-??Merlin_Z_Core Unified PC Daemon (merlin_z_core_daemon.py)
-- 硫由??⑤?由?16媛??뱀빋(洹?좉컳?는?紐ъ뒪?걔룹꽱?ㅽ넚쨌?닿렇濡쒗븘?걔룹뜫?쒕━癒??????⑥씪 ?쒖? ?ы듃(127.0.0.1:5199)?
-  '?댁옣 ?뚰봽?몄썾???뚮윭洹몄씤(Built-in Software Plugins)' ?꾪궎?띿쿂濡??듯빀 援щ룞?섎뒗 留덉뒪??PC ?곸＜ ?곕が?낅땲??
-- ?좎????ㅼ쭅 [Merlin_Z_Core_Setup.exe] ??1媛쒕쭔 ?ㅼ튂?섎㈃ ?섎ŉ, 異붽? ?ㅼ튂?뚯씪(0媛??대굹 ?щ＼ ?뺤옣??0媛????꾩슂 ?놁뒿?덈떎.
-- ?쒓났 湲곕뒫:
-  1. ?쒓퀎 ???쒖뒪???몃젅???곸＜ (pystray 吏?????먮룞 ?쒖꽦?? 誘몄꽕移???諛깃렇?쇱슫???곕が ?숈옉)
-  2. ?덈룄???쒖옉 ???먮룞 ?ㅽ뻾 (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Merlin_Z_Core)
-  3. ?⑥씪 ?쒖? ?ы듃 127.0.0.1:5199 HTTP/JSON 釉뚮┸吏:
-     - GET  /__merlin/health        : 肄붿뼱 踰꾩쟾, ?먮룞?ㅽ뻾 ?곹깭, ?댁옣 ?뚮윭洹몄씤 3醫?ghosti_os, senstalk, aggrofilter) ?곹깭 諛섑솚
-     - POST /__merlin/query         : ?⑥씪 ?쒖? 寃뚯씠?몄썾??(plugin: "ghosti" | "senstalk" | "aggrofilter")
-     - GET/POST /__zcore/*          : 洹?좉컳??& 3紐ъ뒪??OS ?쒖뼱/?щ젋???ㅻ쾭?덉씠 ?뚮윭洹몄씤 吏곴껐
-     - GET/POST /api/senstalk/*     : ?쇱뒪??6? 硫붿떊? 由대젅??諛쒖넚 ?뚮윭洹몄씤 吏곴껐 (援?28888 ?ы듃 ?꾩쟾 ?먭린 ??5199 ?⑥씪??
-     - GET/POST /api/aggrofilter/*  : ?닿렇濡쒗븘??濡쒖뺄 IP ?좏뒠釉??먮쭑 異붿텧 ?뚮윭洹몄씤 吏곴껐 (?щ＼ ?뺤옣??遺덊븘??
+❖ Merlin_Z_Core Unified PC Daemon (merlin_z_core_daemon.py)
+- 멀린 패밀리 16개 웹앱(귀신같이·3몬스터·센스톡·어그로필터·썬드리머 등)을 단일 표준 포트(127.0.0.1:5199)와
+  '내장 소프트웨어 플러그인(Built-in Software Plugins)' 아키텍처로 통합 구동하는 마스터 PC 상주 데몬입니다.
+- 유저는 오직 [Merlin_Z_Core_Setup.exe] 단 1개만 설치하면 되며, 추가 설치파일(0개)이나 크롬 확장팩(0개)이 필요 없습니다.
+- 제공 기능:
+  1. 시계 옆 시스템 트레이 상주 (pystray 지원 시 자동 활성화, 미설치 시 백그라운드 데몬 동작)
+  2. 윈도우 시작 시 자동 실행 (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Merlin_Z_Core)
+  3. 단일 표준 포트 127.0.0.1:5199 HTTP/JSON 브릿지:
+     - GET  /__merlin/health        : 코어 버전, 자동실행 상태, 내장 플러그인 3종(ghosti_os, senstalk, aggrofilter) 상태 반환
+     - POST /__merlin/query         : 단일 표준 게이트웨이 (plugin: "ghosti" | "senstalk" | "aggrofilter")
+     - GET/POST /__zcore/*          : 귀신같이 & 3몬스터 OS 제어/포렌식/오버레이 플러그인 직결
+     - GET/POST /api/senstalk/*     : 센스톡 6대 메신저 릴레이 발송 플러그인 직결 (구 28888 포트 완전 폐기 ➔ 5199 단일화)
+     - GET/POST /api/aggrofilter/*  : 어그로필터 로컬 IP 유튜브 자막 추출 플러그인 직결 (크롬 확장팩 불필요)
 """
 
 from __future__ import annotations
@@ -32,9 +32,9 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict
 
-# [PyInstaller C-Bootloader ?곸냽 ?ㅼ뿼 ?먯쿇 李⑤떒]:
-# 遺紐?.exe 醫낅즺 ????젣??_MEIxxxx\python312.dll 李몄“ ?앹뾽 ?щ옒??諛?醫낅즺 ??_MEI ??젣 ?ㅽ뙣 Warning ?앹뾽??留됯린 ?꾪빐
-# 湲곕룞 利됱떆 ?섍꼍蹂?섏뿉??_MEIPASS2 / _MEIPASS ?뚭굅 + PYINSTALLER_RESET_ENVIRONMENT=1 媛뺤젣 ?ㅼ젙
+# [PyInstaller C-Bootloader 상속 오염 원천 차단]:
+# 부모 .exe 종료 후 삭제된 _MEIxxxx\python312.dll 참조 팝업 크래시 및 종료 시 _MEI 삭제 실패 Warning 팝업을 막기 위해
+# 기동 즉시 환경변수에서 _MEIPASS2 / _MEIPASS 소거 + PYINSTALLER_RESET_ENVIRONMENT=1 강제 설정
 for _pyi_env_key in ("_MEIPASS2", "_MEIPASS"):
     os.environ.pop(_pyi_env_key, None)
 os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
@@ -42,8 +42,8 @@ os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
 
 def _is_mei_dir_in_use(mei_dir: Path) -> bool:
     """
-    ?뺤젣 ?꾨줈?몄뒪(--seq-paste-daemon ??媛 ?대떦 _MEI ?대뜑??DLL/PYD瑜?硫붾え由ъ뿉 留ㅽ븨???ㅽ뻾 以묒씤吏 ?먮퀎?⑸땲??
-    ??1媛쒕씪???좉꺼 ?덉쑝硫??대뜑 ?대???鍮꾩옞湲??뚯씪(.tcl/.tk/.py/.png/.wav)???덈? ??젣?섏? ?딅룄濡?蹂댄샇?⑸땲??
+    형제 프로세스(--seq-paste-daemon 등)가 해당 _MEI 폴더의 DLL/PYD를 메모리에 매핑해 실행 중인지 판별합니다.
+    단 1개라도 잠겨 있으면 폴더 내부의 비잠금 파일(.tcl/.tk/.py/.png/.wav)을 절대 삭제하지 않도록 보호합니다!
     """
     try:
         for probe in mei_dir.iterdir():
@@ -61,8 +61,8 @@ def _is_mei_dir_in_use(mei_dir: Path) -> bool:
 
 def cleanup_stale_mei_runtime_dirs() -> int:
     """
-    湲곕룞 ?쒖젏(startup)??%LOCALAPPDATA%\\Merlin\\zcore_rt\\ ???꾩옱 ?ㅽ뻾 以묒씤 ?꾨줈?몄뒪?ㅼ쓽 _MEI ?대뜑瑜??쒖쇅??
-    怨쇨굅 怨좎븘 _MEI* ?꾩떆 ?대뜑?ㅻ쭔 ?덉쟾?섍쾶 泥?냼?⑸땲??(?ㅽ뻾 以묒씤 ?뺤젣 ?꾨줈?몄뒪 ?대뜑??100% ?먰삎 蹂댁〈).
+    기동 시점(startup)에 %LOCALAPPDATA%\\Merlin\\zcore_rt\\ 내 현재 실행 중인 프로세스들의 _MEI 폴더를 제외한
+    과거 고아 _MEI* 임시 폴더들만 안전하게 청소합니다 (실행 중인 형제 프로세스 폴더는 100% 원형 보존).
     """
     cleaned = 0
     try:
@@ -197,14 +197,14 @@ if "--pdf-worker" in sys.argv:
         os._exit(0)
     os._exit(1)
 
-# [珥덇퀬???쒕툕?곕が 吏곹뻾 遺꾧린]: --seq-paste-daemon / ?뺤텞 CLI / GUI ?щ꼫 ?ㅽ뻾 ??
-# 臾닿굅???쒕쾭 ?뚮윭洹몄씤 8醫?plugin_ghosti_os, plugin_senstalk, plugin_aggrofilter ?? import瑜?100% ?앸왂?섏뿬 珥덇린 湲곕룞 吏?곗쓣 ?먯쿇 李⑤떒!
+# [초고속 서브데몬 직행 분기]: --seq-paste-daemon / 압축 CLI / GUI 러너 실행 시
+# 무거운 서버 플러그인 8종(plugin_ghosti_os, plugin_senstalk, plugin_aggrofilter 등) import를 100% 생략하여 초기 기동 지연을 원천 차단!
 _early_argv = sys.argv[1:]
 if "--seq-paste-daemon" in _early_argv:
-    # [?곴뎄 異⑸룎 諛⑹? + Hang ?먰룺 臾댁쨷???밴퀎] --seq-paste-daemon ?⑥씪 ?몄뒪?댁뒪 Windows Named Mutex
-    # - 湲곗〈 ?댁븘?덈뒗 ?뺤긽(PONG) ?곕が???덉쑝硫?以묐났 ?ㅽ뻾??利됱떆 李⑤떒(os._exit(0))
-    # - 諛섎?濡?吏곸쟾 ?곕が??Hang ?먰룺쨌援먯껜 以?PONG 遺덉쓳 ?먮뒗 --replace)?대㈃ 利됱떆 ?먯궡?섏? ?딄퀬
-    #   理쒕? 2.5珥?WaitForSingleObject濡?裕ㅽ뀓??諛섎궔??湲곕떎??0珥?怨듬갚?쇰줈 ?밴퀎?⑸땲??
+    # [영구 충돌 방지 + Hang 자폭 무중단 승계] --seq-paste-daemon 단일 인스턴스 Windows Named Mutex
+    # - 기존 살아있는 정상(PONG) 데몬이 있으면 중복 실행을 즉시 차단(os._exit(0))
+    # - 반대로 직전 데몬이 Hang 자폭·교체 중(PONG 불응 또는 --replace)이면 즉시 자살하지 않고
+    #   최대 2.5초 WaitForSingleObject로 뮤텍스 반납을 기다려 0초 공백으로 승계합니다.
     _seq_paste_mutex = None
     if os.name == "nt":
         try:
@@ -239,10 +239,10 @@ if "--seq-paste-daemon" in _early_argv:
                         except Exception:
                             pass
                         os._exit(0)
-                    # 吏곸쟾 ?꾨줈?몄뒪媛 ?먰룺/醫낅즺 以묒씠硫?理쒕? 2.5珥??湲???裕ㅽ뀓???밴퀎
+                    # 직전 프로세스가 자폭/종료 중이면 최대 2.5초 대기 후 뮤텍스 승계
                     _w_res2 = _k32_sp.WaitForSingleObject(_seq_paste_mutex, 2500)
                     if _w_res2 not in (0, 0x80):
-                        # 2.5珥??꾩뿉???ъ쟾???뺤긽 PONG 以묒씠硫?以묐났 吏꾩엯 ?ш린
+                        # 2.5초 후에도 여전히 정상 PONG 중이면 중복 진입 포기
                         try:
                             with _sock_sp.create_connection(("127.0.0.1", 51988), timeout=0.45) as _sc_sp2:
                                 _sc_sp2.settimeout(0.55)
@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.59"
+CORE_VERSION = "2.16.69"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -380,9 +380,9 @@ _ALLOWED_ORIGIN_EXACT = {
     "ionic://localhost",
 }
 
-# 硫由??⑤?由?怨듭떇 Netlify ?ъ씠???대쫫 (?뺥솗???쇱튂?섍굅??`<branch>--<site>.netlify.app` 怨듭떇 釉뚮옖移??꾨━酉곕쭔 ?덉슜)
-# ?좑툘 援щ쾭?꾩쓽 遺遺?臾몄옄??留ㅼ묶(`any(k in host ...)`)? ?꾧뎄??臾대즺濡?留뚮뱾 ???덈뒗 `evil-ghosti.netlify.app`??
-# 濡쒖뺄 PC ?붿쭊(:5199) ?꾩껜 沅뚰븳???댁뼱二쇰?濡??곴뎄 湲덉??⑸땲??
+# 멀린 패밀리 공식 Netlify 사이트 이름 (정확히 일치하거나 `<branch>--<site>.netlify.app` 공식 브랜치 프리뷰만 허용)
+# ⚠️ 구버전의 부분 문자열 매칭(`any(k in host ...)`)은 누구나 무료로 만들 수 있는 `evil-ghosti.netlify.app`에
+# 로컬 PC 엔진(:5199) 전체 권한을 열어주므로 영구 금지합니다.
 _ALLOWED_NETLIFY_SITES = {
     "ghosti",
     "ghosti-app",
@@ -401,8 +401,8 @@ _ALLOWED_NETLIFY_SITES = {
 
 
 def is_trusted_origin(origin: str | None) -> bool:
-    """?뚯씪????린嫄곕굹 留뚮뱶???붿껌? 硫由??⑤?由?怨듭떇 ?꾨찓?맞룰났??Netlify ?ъ씠?맞룸줈而?媛쒕컻 ?붾㈃(localhost)?먯꽌留??덉슜?쒕떎.
-    (Origin ?ㅻ뜑媛 ?녿뒗 ?붿껌? 釉뚮씪?곗?媛 ?꾨땶 濡쒖뺄 ?꾨줈洹몃옩?대?濡??덉슜?섎릺, 釉뚮씪?곗???Sec-Fetch-Site濡?援먯감 寃利?"""
+    """파일을 옮기거나 만드는 요청은 멀린 패밀리 공식 도메인·공식 Netlify 사이트·로컬 개발 화면(localhost)에서만 허용한다.
+    (Origin 헤더가 없는 요청은 브라우저가 아닌 로컬 프로그램이므로 허용하되, 브라우저는 Sec-Fetch-Site로 교차 검증)"""
     if not origin:
         return True
     o = origin.strip().lower().rstrip("/")
@@ -419,15 +419,15 @@ def is_trusted_origin(origin: str | None) -> bool:
     host = (u.hostname or "").lower()
     if not host:
         return False
-    # 濡쒖뺄 媛쒕컻 猷⑦봽諛깅쭔 ?덉슜 (怨듭슜 Wi-Fi쨌移댄럹 怨듭쑀湲곗뿉??媛숈? ?????몄씠 怨듦꺽?????덈뒗 192.168.*/10.*/172.16.* ? ?덉슜?섏? ?딆쓬)
+    # 로컬 개발 루프백만 허용 (공용 Wi-Fi·카페 공유기에서 같은 대역 타인이 공격할 수 있는 192.168.*/10.*/172.16.* 은 허용하지 않음)
     if host in ("localhost", "127.0.0.1"):
         return True
-    # 硫由??⑤?由?怨듭떇 ?꾨찓??(sundreamer.app, merlincode.com) ??諛섎뱶??https
+    # 멀린 패밀리 공식 도메인 (sundreamer.app, merlincode.com) — 반드시 https
     if u.scheme == "https" and (host.endswith(".sundreamer.app") or host == "sundreamer.app"):
         return True
     if u.scheme == "https" and (host.endswith(".merlincode.com") or host == "merlincode.com"):
         return True
-    # 硫由??⑤?由?怨듭떇 Netlify ?ъ씠??(exact ?먮뒗 `<deploy-id>--<site>.netlify.app`)
+    # 멀린 패밀리 공식 Netlify 사이트 (exact 또는 `<deploy-id>--<site>.netlify.app`)
     if u.scheme == "https" and host.endswith(".netlify.app"):
         sub = host[: -len(".netlify.app")]
         site_name = sub.split("--")[-1] if "--" in sub else sub
@@ -447,7 +447,7 @@ def _mark_user_api_activity() -> None:
 
 
 def _get_user_idle_seconds() -> float:
-    """Windows GetLastInputInfo濡?留덉?留??ㅻ낫?쑣룸쭏?곗뒪 ?낅젰 ?댄썑 ?좏쑕 寃쎄낵 ?쒓컙(珥???諛섑솚?⑸땲??"""
+    """Windows GetLastInputInfo로 마지막 키보드·마우스 입력 이후 유휴 경과 시간(초)을 반환합니다."""
     if sys.platform != "win32":
         return 9999.0
     try:
@@ -475,7 +475,7 @@ def _is_zcore_busy_with_user_activity(quiet_window_sec: float = 30.0) -> bool:
 
 
 def _self_update_diag_log(msg: str) -> None:
-    """[?먭? ?낅뜲?댄듃 釉붾옓諛뺤뒪 濡쒓렇]: %LOCALAPPDATA%\\Ghosti\\data\\self_update_diag.log???④퀎蹂??ㅼ륫 湲곕줉"""
+    """[자가 업데이트 블랙박스 로그]: %LOCALAPPDATA%\\Ghosti\\data\\self_update_diag.log에 단계별 실측 기록"""
     try:
         base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
         log_dir = Path(base) / "Ghosti" / "data"
@@ -497,11 +497,11 @@ def _self_update_diag_log(msg: str) -> None:
 
 
 def _release_active_http_server_socket() -> None:
-    """[GoogleDriveFS / 而ㅻ꼸 I/O ?湲?以?醫鍮??ы듃 5199 ?먯쑀 ?먯쿇 李⑤떒]:
-    ?꾨줈?몄뒪媛 醫낅즺(os._exit)?섍굅???먭? ?낅뜲?댄듃(--replace)濡??몃뱶?ㅽ봽?섍린 吏곸쟾??
-    媛??癒쇱? HTTP 由ъ뒪???뚯폆(5199)??紐낆떆?곸쑝濡?shutdown & close?섏뿬,
-    ?ㅻ졊 媛???쒕씪?대툕(drivefs.sys) 而ㅻ꼸 IRP媛 ?꾨줈?몄뒪 猿띾뜲湲곕? ?↔퀬 ?덈뜑?쇰룄
-    5199踰??ы듃??0.01珥?留뚯뿉 OS??利됱떆 諛섎궔?섎룄濡?蹂댁옣?⑸땲??"""
+    """[GoogleDriveFS / 커널 I/O 대기 중 좀비 포트 5199 점유 원천 차단]:
+    프로세스가 종료(os._exit)되거나 자가 업데이트(--replace)로 핸드오프되기 직전에
+    가장 먼저 HTTP 리스닝 소켓(5199)을 명시적으로 shutdown & close하여,
+    설령 가상 드라이브(drivefs.sys) 커널 IRP가 프로세스 껍데기를 잡고 있더라도
+    5199번 포트는 0.01초 만에 OS에 즉시 반납되도록 보장합니다."""
     global _ACTIVE_HTTP_SERVER
     srv = _ACTIVE_HTTP_SERVER
     _ACTIVE_HTTP_SERVER = None
@@ -526,8 +526,35 @@ def _release_active_http_server_socket() -> None:
         pass
 
 
+_TRAY_BALLOON_FN = None
+
+
+def register_merlinzcore_url_protocol() -> None:
+    """HKCU\\Software\\Classes\\merlinzcore 커스텀 프로토콜 자동 등록 (트레이 완전 종료 후 웹 '엔진 켜줘'로 재기동)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import winreg
+
+        installed_exe = Path(os.path.expandvars(r"%LOCALAPPDATA%\Programs\MerlinFamily\Merlin_Z_Core_Setup.exe"))
+        if installed_exe.is_file():
+            cmd = f'"{installed_exe}" --from-protocol "%1"'
+        elif getattr(sys, "frozen", False):
+            cmd = f'"{Path(sys.executable).resolve()}" --from-protocol "%1"'
+        else:
+            cmd = f'"{sys.executable}" "{Path(__file__).resolve()}" --from-protocol "%1"'
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\merlinzcore") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:Merlin Z-Core Protocol")
+            winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\merlinzcore\shell\open\command") as k2:
+            winreg.SetValueEx(k2, "", 0, winreg.REG_SZ, cmd)
+    except Exception:
+        pass
+
+
 def remove_win32_tray_icon() -> None:
-    """?곗븘??醫낅즺(/__merlin/shutdown) ?먮뒗 ?꾨줈?몄뒪 援먯껜 ???좊졊(Ghost) ?몃젅???꾩씠肄섏씠 ?⑥? ?딅룄濡?利됱떆 ??젣?⑸땲??"""
+    """우아한 종료(/__merlin/shutdown) 또는 프로세스 교체 시 유령(Ghost) 트레이 아이콘이 남지 않도록 즉시 삭제합니다."""
     global _TRAY_HWND
     if sys.platform != "win32" or not _TRAY_HWND:
         return
@@ -542,8 +569,8 @@ def remove_win32_tray_icon() -> None:
 
 class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    # [CloseWait ?뚯폆 ?섎갚 媛??꾩쟻 & 而ㅻ꼸 醫鍮??먯쿇 諛뺣㈇]:
-    # HTTP/1.1 Keep-Alive 臾닿린??釉붾줈?뱀쓣 李⑤떒???붿껌 ?꾨즺 利됱떆 ?뚯폆??OS??諛섎궔?섍퀬, ?좏쑕 ?뚯폆??15珥???媛뺤젣 ?뚯닔!
+    # [CloseWait 소켓 수백 개 누적 & 커널 좀비 원천 박멸]:
+    # HTTP/1.1 Keep-Alive 무기한 블로킹을 차단해 요청 완료 즉시 소켓을 OS에 반납하고, 유휴 소켓도 15초 내 강제 회수!
     timeout = 15.0
 
     def setup(self) -> None:
@@ -558,7 +585,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         return
 
     def _check_origin_and_fetch_site(self) -> tuple[bool, str | None]:
-        """Origin ?ㅻ뜑 諛?Sec-Fetch-Site ?ㅻ뜑瑜??숈떆??寃利앺븯???몃? ?낆꽦 ?뱁럹?댁???CSRF(<img src>, <form>, fetch)瑜??먯쿇 李⑤떒?⑸땲??"""
+        """Origin 헤더 및 Sec-Fetch-Site 헤더를 동시에 검증하여 외부 악성 웹페이지의 CSRF(<img src>, <form>, fetch)를 원천 차단합니다."""
         origin = self.headers.get("Origin")
         sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
         if origin:
@@ -572,9 +599,9 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                     return (True, ref_origin)
             except Exception:
                 pass
-        # 釉뚮씪?곗? <img>/<video>/<audio> ?쒓렇??HTTPS->HTTP(127.0.0.1) ?꾪솚 ??Origin/Referer ?놁씠
-        # Sec-Fetch-Site: cross-site + Sec-Fetch-Dest: image/video/audio 留??꾩넚?섎?濡?
-        # 諛섎뱶??cross-site 李⑤떒蹂대떎 癒쇱? ?쎄린 ?꾩슜 濡쒖뺄 誘몃뵒???쒕튃 寃쎈줈瑜??덉슜?댁빞 誘몃━蹂닿린媛 403?쇰줈 源⑥?吏 ?딆뒿?덈떎.
+        # 브라우저 <img>/<video>/<audio> 태그는 HTTPS->HTTP(127.0.0.1) 전환 시 Origin/Referer 없이
+        # Sec-Fetch-Site: cross-site + Sec-Fetch-Dest: image/video/audio 만 전송하므로
+        # 반드시 cross-site 차단보다 먼저 읽기 전용 로컬 미디어 서빙 경로를 허용해야 미리보기가 403으로 깨지지 않습니다.
         if getattr(self, "command", "") == "GET":
             req_path = urllib.parse.urlparse(getattr(self, "path", "") or "").path.rstrip("/")
             sec_dest = (self.headers.get("Sec-Fetch-Dest") or "").strip().lower()
@@ -588,8 +615,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 and self._is_external_tunnel_request()
                 and sec_dest in ("image", "document", "empty", "")
             ):
-                # ?몃? 吏곹넻 ?곕꼸 泥⑤??뚯씪 吏곸젒 ?ㅼ슫濡쒕뱶(<a target="_blank"> / ?쒖뒪??DownloadManager)??
-                # do_GET 理쒖긽??_reject_if_unauthorized_tunnel(path, qp)?먯꽌 ?대? 256-bit workKey 寃利앹쓣 ?듦낵???붿껌???쒗빐 ?덉슜?⑸땲??
+                # 외부 직통 터널 첨부파일 직접 다운로드(<a target="_blank"> / 시스템 DownloadManager)는
+                # do_GET 최상단 _reject_if_unauthorized_tunnel(path, qp)에서 이미 256-bit workKey 검증을 통과한 요청에 한해 허용합니다.
                 return (True, None)
             if (
                 req_path in (
@@ -607,7 +634,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 or req_path.startswith("/__tts/audio/")
             ) and sec_dest in ("image", "video", "audio", "empty", ""):
                 return (True, None)
-        # Referer ???좊ː ?꾨찓?몄씠 ?꾨땶??釉뚮씪?곗?媛 cross-site ?붿껌?쇰줈 ?쒖떆?덈떎硫??몃? ?낆꽦 ?ъ씠???묎렐?대?濡?利됱떆 李⑤떒!
+        # Referer 도 신뢰 도메인이 아닌데 브라우저가 cross-site 요청으로 표시했다면 외부 악성 사이트 접근이므로 즉시 차단!
         if sec_fetch_site == "cross-site":
             return (False, "sec-fetch-site:cross-site")
         return (True, None)
@@ -656,7 +683,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Private-Network", "true")
 
     def _is_external_tunnel_request(self) -> bool:
-        """?꾩썐諛붿슫???곕꼸(*.trycloudflare.com / os.sundreamer.app 臾댁???RAM ?뚯씠??/ CF-Connecting-IP / X-Forwarded-For)???듯빐 ?몃??먯꽌 ?ㅼ뼱???붿껌?몄? ?먮퀎?⑸땲??"""
+        """아웃바운드 터널(*.trycloudflare.com / os.sundreamer.app 무저장 RAM 파이프 / CF-Connecting-IP / X-Forwarded-For)을 통해 외부에서 들어온 요청인지 판별합니다."""
         host_hdr = (self.headers.get("Host") or "").strip().lower()
         if (
             ".trycloudflare.com" in host_hdr
@@ -708,8 +735,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
     }
 
     def _reject_if_unauthorized_tunnel(self, path: str, params_or_body: Dict[str, Any] | None = None) -> bool:
-        """?몃? ?곕꼸 寃쎌쑀 ?붿껌???? ???낅Т 怨듭쑀쨌?ъ쭊 怨듭쑀쨌??湲곌린 ?듯빀 吏곹넻 ?붾뱶?ъ씤????100% 李⑤떒,
-        ???꾩슜 256-bit 鍮꾨? ?묎렐 ??X-Ghosti-Work-Key / X-Ghosti-Photo-Key / X-Ghosti-Device-Key) 遺덉씪移???403 李⑤떒."""
+        """외부 터널 경유 요청일 때: ① 업무 공유·사진 공유·내 기기 통합 직통 엔드포인트 외 100% 차단,
+        ② 전용 256-bit 비밀 접근 키(X-Ghosti-Work-Key / X-Ghosti-Photo-Key / X-Ghosti-Device-Key) 불일치 시 403 차단."""
         if not self._is_external_tunnel_request():
             return False
         if path in ("/__webrtc/offer", "/api/webrtc/offer"):
@@ -760,7 +787,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         return False
 
     def _reject_untrusted(self) -> bool:
-        """?좊ː?????녿뒗 異쒖쿂(Untrusted Origin ?먮뒗 Cross-Site Fetch)硫?403 ?묐떟 ??True 諛섑솚"""
+        """신뢰할 수 없는 출처(Untrusted Origin 또는 Cross-Site Fetch)면 403 응답 후 True 반환"""
         trusted, origin = self._check_origin_and_fetch_site()
         if trusted:
             return False
@@ -810,7 +837,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _send_file_stream(self, file_path: Path, content_type: str = "application/octet-stream", cache_max_age: int = 3600) -> None:
-        """??⑸웾 ?숈쁺?겶룹씠誘몄?瑜??꾩껜 RAM 濡쒕뱶 ?놁씠 ?붿뒪??seek + 256KB 泥?겕(HTTP 206 Range)濡?利됱떆 ?ㅽ듃由щ컢?⑸땲??"""
+        """대용량 동영상·이미지를 전체 RAM 로드 없이 디스크 seek + 256KB 청크(HTTP 206 Range)로 즉시 스트리밍합니다."""
         try:
             total_len = os.path.getsize(file_path)
         except Exception:
@@ -833,10 +860,10 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                     start = int(start_s) if start_s else 0
                     if end_s:
                         end = int(end_s)
-                    elif content_type.startswith("video/") and total_len > 2 * 1024 * 1024:
-                        # ?ㅽ뵂 ?덉씤吏(bytes=0-) ??400MB ?꾩껜瑜???踰덉뿉 諛???ｌ뼱 ?щ＼ 6?뚯폆 ???
-                        # ?먯쑀?섎뒗 ?꾩긽??諛⑹??섍린 ?꾪빐 2MB ?덈룄???⑥쐞濡?206 利됱떆 諛섑솚?⑸땲??
-                        end = min(total_len - 1, start + 2 * 1024 * 1024 - 1)
+                    elif content_type.startswith("video/") and total_len > 8 * 1024 * 1024:
+                        # 오픈 레인지(bytes=0-) 시 400MB 전체를 한 번에 밀어 넣어 크롬 6소켓 풀을
+                        # 점유하는 현상을 방지하되, 8MB 윈도우 단위로 206 반환하여 2MB 반복 재요청 버벅임을 해소합니다.
+                        end = min(total_len - 1, start + 8 * 1024 * 1024 - 1)
                     else:
                         end = total_len - 1
                 if start >= total_len:
@@ -882,11 +909,11 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             pass
 
     def _send_transcoded_video_stream(self, file_path: Path, seek_sec: float = 0.0) -> None:
-        """Windows ?щ＼?먯꽌 肄붾뜳 誘몄??먯쑝濡??붾㈃??硫덉텛??HEVC(hvc1)쨌WMV쨌AVI ?곸긽??0.2珥???珥덇퀬??H.264 MP4濡?蹂?샕룹틦?깊븯??Range ?먯깋??媛?ν븳 ?꾩쟾???곸긽?쇰줈 ?ㅽ듃由щ컢?⑸땲??"""
+        """Windows 크롬에서 코덱 미지원으로 화면이 멈추는 HEVC(hvc1)·WMV·AVI 영상을 0.2초 내 초고속 H.264 MP4로 변환·캐싱하여 Range 탐색이 가능한 완전한 영상으로 스트리밍합니다."""
         ff = plugin_ghosti_os.find_ffmpeg_exe()
         ext = file_path.suffix.lower()
-        # FFmpeg 誘몄꽕移?PC?먯꽌 釉뚮씪?곗?媛 ?ㅼ씠?곕툕 ?ъ깮?????녿뒗 ??⑸웾 ?덇굅???щ㎎(.wmv/.avi ??>30MB)?
-        # 罹먯떆媛 ?놁쓣 ??12~25珥?WinRT ?숆린 釉붾줈?????0.005珥?留뚯뿉 415瑜?諛섑솚??PC 湲곕낯 ?뚮젅?댁뼱 利됱떆 ?ㅽ뻾???덈궡?⑸땲??
+        # FFmpeg 미설치 PC에서 브라우저가 네이티브 재생할 수 없는 대용량 레거시 포맷(.wmv/.avi 등 >30MB)은
+        # 캐시가 없을 때 12~25초 WinRT 동기 블로킹 대신 0.005초 만에 415를 반환해 PC 기본 플레이어 즉시 실행을 안내합니다.
         if not ff and ext in (".wmv", ".avi", ".mkv", ".3gp", ".flv", ".mts"):
             try:
                 st = file_path.stat()
@@ -926,7 +953,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_file_stream(file_path, content_type="video/mp4")
             return
 
-        # 2) ??⑸웾 ?ν렪 HEVC ?곸긽(罹먯떆 ?앹꽦 以?? 0.2珥?珥덇퀬??720p Fragmented ?뚯씠?꾨줈 利됱떆 泥??꾨젅?꾩쓣 ?≪텧?섍퀬 諛깃렇?쇱슫??罹먯떛 蹂묓뻾
+        # 2) 대용량 장편 HEVC 영상(캐시 생성 중)은 0.2초 초고속 720p Fragmented 파이프로 즉시 첫 프레임을 송출하고 백그라운드 캐싱 병행
         creationflags = 0x08000000 if os.name == "nt" else 0
         cmd = [
             ff,
@@ -990,7 +1017,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
-    _MAX_JSON_BODY_BYTES = 72 * 1024 * 1024  # 50MB ?뚯씪 Base64(~67MB) + ?ъ쑀
+    _MAX_JSON_BODY_BYTES = 72 * 1024 * 1024  # 50MB 파일 Base64(~67MB) + 여유
 
     def _read_body(self) -> Dict[str, Any]:
         transfer_enc = (self.headers.get("Transfer-Encoding") or "").lower()
@@ -1136,6 +1163,18 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         _mark_user_api_activity()
 
+        if path == "/__merlin/ping-toast":
+            try:
+                if callable(_TRAY_BALLOON_FN):
+                    _TRAY_BALLOON_FN(
+                        f"👻 귀신같이 엔진 v{CORE_VERSION} 실행 중",
+                        "멀린 Z-코어가 이미 켜져 있습니다! (Ctrl+0으로 바로 검색)",
+                    )
+            except Exception:
+                pass
+            self._send_json({"ok": True, "version": CORE_VERSION})
+            return
+
         if path in ("/__merlin/shutdown", "/__zcore/shutdown"):
             if self._reject_untrusted():
                 return
@@ -1152,7 +1191,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             threading.Thread(target=_graceful_exit_get, daemon=True).start()
             return
 
-        # ?몃? ?낆꽦 ?ъ씠??<img src>, <video src>, <script>, cross-site fetch)媛 ??PC ?뚯씪쨌?ъ쭊쨌蹂댁븞 API瑜?議고쉶/議곗옉?섎뒗 寃껋쓣 ?쇨큵 李⑤떒
+        # 외부 악성 사이트(<img src>, <video src>, <script>, cross-site fetch)가 내 PC 파일·사진·보안 API를 조회/조작하는 것을 일괄 차단
         if self._reject_untrusted():
             return
 
@@ -1160,7 +1199,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(plugin_paid_work_sdrive.handle_pc_account_owner({"action": "status", **qp}))
             return
 
-        # [洹?좉컳????PC ?꾩닔 ?몃뜳??API: ?ъ쭊 / ?쒕쪟 / ?숈쁺??
+        # [귀신같이 내 PC 전수 인덱싱 API: 사진 / 서류 / 동영상]
         if path in ("/__zcore/watch-sig", "/api/ghosti/watch-sig"):
             self._send_json(plugin_ghosti_os.get_local_watch_signature(qp))
             return
@@ -1189,7 +1228,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                         t_mime = "image/jpeg" if thumb_path.suffix.lower() in (".jpg", ".jpeg") else mime
                         self._send_file_stream(thumb_path, content_type=t_mime, cache_max_age=86400)
                         return
-                    # ?대씪?곕뱶 ?꾩슜(G: DriveFS쨌?⑤씪???꾩슜) ?ъ쭊? ???몃꽕???ㅽ뙣 ???먮낯 ?꾩껜 ?ㅽ듃由щ컢(????ㅼ슫濡쒕뱶)?쇰줈 ?대갚?섏? ?딆쓬
+                    # 클라우드 전용(G: DriveFS·온라인 전용) 사진은 셸 썸네일 실패 시 원본 전체 스트리밍(대량 다운로드)으로 폴백하지 않음
                     if plugin_ghosti_os._is_cloud_only_media_file(f_path):
                         self._send_json({"ok": False, "error": "CLOUD_UNPINNED_SKIP"}, status=404)
                         return
@@ -1257,7 +1296,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(plugin_ghosti_os.get_local_doc_full_text(qp))
             return
 
-        # [3洹???낅Т 怨듭쑀(S: ?쒕씪?대툕) ?ㅼ씠?곕툕 留덉슫??쨌 ?ㅼ떆媛??뚯씪/?좉툑(~$) ?ㅼ틪 쨌 ?먮낯 ?ㅼ슫濡쒕뱶 API]
+        # [3귀신 업무 공유(S: 드라이브) 네이티브 마운트 · 실시간 파일/잠금(~$) 스캔 · 원본 다운로드 API]
         if path in ("/__work/s-drive", "/api/work/s-drive"):
             self._send_json(plugin_paid_work_sdrive.inspect_s_drive_status(str(qp.get("driveLetter") or "S:")))
             return
@@ -1373,7 +1412,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
                 return
 
-        # [2洹???ㅻ쭏???뺤텞 ?꾩슜 吏곴껐 ?붾뱶?ъ씤??GET (`/__archive/*`)]
+        # [2귀신 스마트 압축 전용 직결 엔드포인트 GET (`/__archive/*`)]
         if path.startswith("/__archive/"):
             if self._reject_untrusted():
                 return
@@ -1396,7 +1435,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
                 return
 
-        # [諛⑹뼱 21쨌22] 援?3???泥숆껐 ?낅┰ 寃⑸━ ?뚮윭洹몄씤 (Try-Except Firewall + Lazy-Import + GET Read-Only 媛뺤젣)
+        # [방어 21·22] 구 3대장 척결 독립 격리 플러그인 (Try-Except Firewall + Lazy-Import + GET Read-Only 강제)
         if path.startswith("/api/care/"):
             try:
                 import plugin_ghosti_care_suite  # Lazy-Import
@@ -1462,7 +1501,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
             return
 
-        # [怨좎튂湲?蹂댁“ API ??媛쒕컻?쒕쾭 ?꾩슜?대뜕 湲곕뒫 ?곕が ?닿?]
+        # [고치기 보조 API — 개발서버 전용이던 기능 데몬 이관]
         if path == "/__setup-monster/tts-audio":
             audio, status = ghosti_setup_parity.tts_audio(qp.get("hash", ""))
             if audio is not None:
@@ -1496,7 +1535,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         if self._reject_if_unauthorized_tunnel(path, body):
             return
 
-        # [洹?좉컳???덈룄???댁???/ 寃⑸━ / ?대뜑?닿린]
+        # [귀신같이 윈도우 휴지통 / 격리 / 폴더열기]
         if path.startswith("/__quarantine/"):
             sub = path[len("/__quarantine/") :].strip("/")
             if sub.lower() in ("move", "restore") and self._reject_untrusted():
@@ -1510,7 +1549,15 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(plugin_ghosti_os.ensure_photo_room_outbound_tunnel(body))
             return
 
+        if path in ("/__club/register-host-auth", "/api/ghosti/club/register-host-auth"):
+            if self._reject_untrusted():
+                return
+            self._send_json(plugin_ghosti_os.register_host_photo_tunnel_auth(body))
+            return
+
         if path in ("/__club/upload-original", "/api/ghosti/club/upload-original"):
+            if not self._is_external_tunnel_request() and self._reject_untrusted():
+                return
             self._send_json(plugin_ghosti_os.receive_shared_room_uploaded_original(body))
             return
 
@@ -1518,6 +1565,24 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             if self._reject_untrusted():
                 return
             self._send_json(plugin_ghosti_os.sync_and_open_shared_room_originals(body))
+            return
+
+        if path in ("/__club/pick-sync-folder", "/api/ghosti/club/pick-sync-folder"):
+            if self._reject_untrusted():
+                return
+            self._send_json(plugin_ghosti_os.pick_shared_room_sync_folder(body))
+            return
+
+        if path == "/__merlin/ping-toast":
+            try:
+                if callable(_TRAY_BALLOON_FN):
+                    _TRAY_BALLOON_FN(
+                        f"👻 귀신같이 엔진 v{CORE_VERSION} 실행 중",
+                        "멀린 Z-코어가 이미 켜져 있습니다! (Ctrl+0으로 바로 검색)",
+                    )
+            except Exception:
+                pass
+            self._send_json({"ok": True, "version": CORE_VERSION})
             return
 
         if path in ("/__merlin/shutdown", "/__zcore/shutdown"):
@@ -1600,7 +1665,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
                 return
 
-        # [2洹???ㅻ쭏???뺤텞 ?꾩슜 吏곴껐 ?붾뱶?ъ씤??POST (`/__archive/extract`, `/__archive/create`, `/__archive/peek`)]
+        # [2귀신 스마트 압축 전용 직결 엔드포인트 POST (`/__archive/extract`, `/__archive/create`, `/__archive/peek`)]
         if path.startswith("/__archive/"):
             if self._reject_untrusted():
                 return
@@ -1614,7 +1679,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "isolatedFirewall": True, "error": str(exc)}, status=500)
                 return
 
-        # [諛⑹뼱 21쨌22] 援?3???泥숆껐 ?낅┰ 寃⑸━ ?뚮윭洹몄씤 POST (Try-Except Firewall + Lazy-Import)
+        # [방어 21·22] 구 3대장 척결 독립 격리 플러그인 POST (Try-Except Firewall + Lazy-Import)
         if path.startswith("/api/care/"):
             if self._reject_untrusted():
                 return
@@ -1670,9 +1735,9 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 fp_v = str((body or {}).get("filePath") or (body or {}).get("p") or "").strip()
                 if fp_v:
                     real_fp = plugin_ghosti_os.resolve_any_local_file_for_share(fp_v) or fp_v
-                    # ?슚 移댁뭅?ㅽ넚 RICHEDIT50W??CF_UNICODETEXT? CF_HDROP???숈떆 議댁옱?섎㈃ ?띿뒪?몃쭔 遺숈뿬?ｊ퀬 ?뚯씪??臾댁떆?섎?濡?
-                    #    ?ㅻЪ ?뚯씪??議댁옱???뚮뒗 ?먯깋湲?蹂듭궗 ?щ㎎(CF_HDROP + Shell IDList Array + Preferred DropEffect + FileNameW)留??⑤룆 ?μ쟾?섍퀬,
-                    #    ?ㅻЪ ?뚯씪 寃쎈줈瑜?李얠? 紐삵뻽???뚮쭔 textFallback???대┰蹂대뱶???ｌ뼱 鍮??대┰蹂대뱶 ?ш퀬瑜??먯쿇 李⑤떒?⑸땲??
+                    # 🚨 카카오톡 RICHEDIT50W는 CF_UNICODETEXT와 CF_HDROP이 동시 존재하면 텍스트만 붙여넣고 파일을 무시하므로
+                    #    실물 파일이 존재할 때는 탐색기 복사 포맷(CF_HDROP + Shell IDList Array + Preferred DropEffect + FileNameW)만 단독 장전하고,
+                    #    실물 파일 경로를 찾지 못했을 때만 textFallback을 클립보드에 넣어 빈 클립보드 사고를 원천 차단합니다!
                     ok_cp = bool(spd.set_clipboard_hdrop_files([real_fp], label_text=None)) if Path(real_fp).is_file() else False
                     if ok_cp:
                         self._send_json({"ok": True, "mode": "file", "filePath": str(Path(real_fp).resolve())})
@@ -1694,6 +1759,29 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         if path in ("/__videos/ocr-frames", "/api/ghosti/videos/ocr-frames"):
             self._send_json(plugin_ghosti_os.ingest_browser_video_ocr_frames(body))
+            return
+
+        if path in ("/__photos/sync-people-tags", "/api/ghosti/photos/sync-people-tags"):
+            try:
+                raw_tags = body.get("tags") if isinstance(body, dict) else {}
+                norm_tags: dict[str, list[str]] = {}
+                if isinstance(raw_tags, dict):
+                    for fk, nlist in raw_tags.items():
+                        fk_s = str(fk or "").strip().lower()
+                        if not fk_s:
+                            continue
+                        if isinstance(nlist, list):
+                            cleaned = [str(x).strip() for x in nlist if str(x).strip()]
+                            if cleaned:
+                                norm_tags[fk_s] = list(dict.fromkeys(cleaned))[:16]
+                pt_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Merlin" / "ghosti_people_tags.json"
+                pt_file.parent.mkdir(parents=True, exist_ok=True)
+                tmp_pt = pt_file.with_name(f"{pt_file.name}.tmp.{os.getpid()}")
+                tmp_pt.write_text(json.dumps({"updatedAt": time.time(), "tags": norm_tags}, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp_pt, pt_file)
+                self._send_json({"ok": True, "count": len(norm_tags)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
             return
 
         if path in ("/__photos/ocr", "/api/ghosti/photos/ocr"):
@@ -1755,7 +1843,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(ghosti_setup_parity.docs_search(body))
             return
 
-        # [3洹???낅Т 怨듭쑀(S: ?쒕씪?대툕) 留덉슫???댁젣 쨌 ?뚯씪 ?낅줈??쨌 諛⑹옣?뷀????ㅼ떆媛??숆린??쨌 ?④린湲?API]
+        # [3귀신 업무 공유(S: 드라이브) 마운트/해제 · 파일 업로드 · 방장↔팀원 실시간 동기화 · 숨기기 API]
         if path in ("/__work/s-drive", "/api/work/s-drive"):
             self._send_json(plugin_paid_work_sdrive.mount_or_unmount_s_drive(body))
             return
@@ -1827,7 +1915,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "conflictHandled": bool(handled)})
             return
 
-        # [5. ??湲곌린 ?듯빀 ?ㅼ씠?곕툕 ?대┰蹂대뱶 二쇱엯 쨌 0.2珥?吏곹넻 E2EE 而⑦뀓?ㅽ듃 & ?먮낯 誘몃윭留????API]
+        # [5. 내 기기 통합 네이티브 클립보드 주입 · 0.2초 직통 E2EE 컨텍스트 & 원본 미러링 저장 API]
         if path in ("/__sync/clipboard", "/api/sync/clipboard"):
             self._send_json(plugin_paid_sync_ghostwin.set_os_clipboard_text(body))
             return
@@ -1878,7 +1966,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(ghosti_setup_parity.faces_register(body))
             return
 
-        # [怨좎튂湲?蹂댁“ API ??媛쒕컻?쒕쾭 ?꾩슜?대뜕 湲곕뒫 ?곕が ?닿?]
+        # [고치기 보조 API — 개발서버 전용이던 기능 데몬 이관]
         if path.startswith("/__setup-monster/"):
             sub = path[len("/__setup-monster/") :].strip("/").lower()
             if sub == "tts":
@@ -1893,29 +1981,29 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
 
 def run_selftest(live: bool = False) -> Dict[str, Any]:
-    """?댁옣 ?뚮윭洹몄씤 3醫?ghosti_os, senstalk, aggrofilter) 諛?[蹂듭썝 湲곕줉] Pre-Check ?듯빀 ?먭?吏꾨떒"""
+    """내장 플러그인 3종(ghosti_os, senstalk, aggrofilter) 및 [복원 기록] Pre-Check 통합 자가진단"""
     h = get_unified_health()
     st_sync = plugin_senstalk.handle_post(
         "sync",
         {
             "queue": [
-                {"name": "?뚯뒪?멸퀬媛쒪", "channel": "kakao", "msg": "?덈뀞?섏꽭?? ?쇱뒪??5199 ?⑥씪?ы듃 ?듯빀 ?뚯뒪?몄엯?덈떎."},
-                {"name": "?뚯뒪?멸퀬媛쒫", "channel": "line", "msg": "??踰덉㎏ 諛쒖넚 ?뚯뒪??硫붿떆吏?낅땲??"},
+                {"name": "테스트고객A", "channel": "kakao", "msg": "안녕하세요! 센스톡 5199 단일포트 통합 테스트입니다."},
+                {"name": "테스트고객B", "channel": "line", "msg": "두 번째 발송 테스트 메시지입니다."},
             ]
         },
     )
     ag_vid = plugin_aggrofilter.extract_video_id("https://youtu.be/dQw4w9WgXcQ?si=test")
-    srv3_sample = '<timedtext format="3"><body><p t="1000" d="2000"><s>?덈뀞</s><s> ?섏꽭??/s></p><p t="3500" d="1000">?섏㎏ 以?/p></body></timedtext>'
+    srv3_sample = '<timedtext format="3"><body><p t="1000" d="2000"><s>안녕</s><s> 하세요</s></p><p t="3500" d="1000">둘째 줄</p></body></timedtext>'
     fmt1_sample = '<transcript><text start="0.5" dur="1.2">first &amp; line</text></transcript>'
     ag_srv3 = plugin_aggrofilter._parse_timedtext_xml(srv3_sample)
     ag_fmt1 = plugin_aggrofilter._parse_timedtext_xml(fmt1_sample)
     ag_invalid = plugin_aggrofilter.handle_post("v1/extract-subtitles", {"url": "not a youtube link"})
     ag_parser_ok = (
-        len(ag_srv3) == 2 and ag_srv3[0]["text"] == "?덈뀞 ?섏꽭?? and ag_srv3[0]["startSec"] == 1.0
+        len(ag_srv3) == 2 and ag_srv3[0]["text"] == "안녕 하세요" and ag_srv3[0]["startSec"] == 1.0
         and len(ag_fmt1) == 1 and ag_fmt1[0]["text"] == "first & line"
         and ag_invalid.get("ok") is False
     )
-    ag_live: Dict[str, Any] = {"skipped": True, "hint": "--selftest-live 濡??ㅼ젣 ?좏뒠釉?2醫??ㅼ륫"}
+    ag_live: Dict[str, Any] = {"skipped": True, "hint": "--selftest-live 로 실제 유튜브 2종 실측"}
     if live:
         live_rows = []
         for v in ("dQw4w9WgXcQ", "jNQXAC9IVRw"):
@@ -1924,8 +2012,8 @@ def run_selftest(live: bool = False) -> Dict[str, Any]:
         ag_live = {"skipped": False, "results": live_rows, "allOk": all(x["ok"] and (x["segmentCount"] or 0) > 0 for x in live_rows)}
     ghosti_status = plugin_ghosti_os.handle_request("health")
     restore_precheck = plugin_ghosti_os.handle_request("restore-points-list")
-    # ?먭?吏꾨떒?먯꽌???ㅼ젣 ?뚯씪???섎룎由щ뒗 濡ㅻ갚???ㅽ뻾?섏? ?딅뒗??(?좎? ?뚯씪 蹂댄샇)
-    rollback_res = {"message": "?먭?吏꾨떒?먯꽌???ㅼ젣 濡ㅻ갚???ㅽ뻾?섏? ?딆뒿?덈떎 (?좎? ?뚯씪 蹂댄샇)"}
+    # 자가진단에서는 실제 파일을 되돌리는 롤백을 실행하지 않는다 (유저 파일 보호)
+    rollback_res = {"message": "자가진단에서는 실제 롤백을 실행하지 않습니다 (유저 파일 보호)"}
     tree_summary = plugin_ghosti_os.handle_request("folder-tree-summary")
     sp_telemetry = plugin_ghosti_superpowers.get_telemetry()
     ocr_guard = plugin_ghosti_os.extract_photo_winrt_ocr({})
@@ -1984,7 +2072,7 @@ def _normalize_self_update_download_url(raw_url: str) -> str:
     url = (raw_url or "").strip()
     if not url:
         return "https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip"
-    # window.location.origin + Z_CORE_ZIP_URL ?댁쨷 寃고빀("https://...https://...") ?먮룞 ?뺥솕
+    # window.location.origin + Z_CORE_ZIP_URL 이중 결합("https://...https://...") 자동 정화
     second_https = url.find("https://", 8)
     if second_https > 0:
         url = url[second_https:]
@@ -1992,8 +2080,8 @@ def _normalize_self_update_download_url(raw_url: str) -> str:
 
 
 def _build_secure_ssl_context():
-    """PyInstaller ?⑦궎吏??섍꼍?먯꽌 certifi ?몄쬆??踰덈뱾???꾨씫?섏뼱 SSL: CERTIFICATE_VERIFY_FAILED媛
-    諛쒖깮?섎뒗 ?꾩긽??諛⑹??섍린 ?꾪빐 certifi.where() 湲곕컲 SSL 而⑦뀓?ㅽ듃瑜??곗꽑 ?앹꽦?⑸땲??"""
+    """PyInstaller 패키징 환경에서 certifi 인증서 번들이 누락되어 SSL: CERTIFICATE_VERIFY_FAILED가
+    발생하는 현상을 방지하기 위해 certifi.where() 기반 SSL 컨텍스트를 우선 생성합니다."""
     import ssl as _ssl_mod
     try:
         import certifi as _certifi_mod
@@ -2006,7 +2094,7 @@ def _build_secure_ssl_context():
 
 
 def _download_with_win_curl_fallback(url: str, dest_path: Path, timeout_sec: int = 180) -> bool:
-    """urllib SSL 寃利??ㅽ뙣 ??Windows ?댁옣 curl.exe(OS ?ㅼ씠?곕툕 Schannel TLS)濡??먮룞 ?대갚 ?ㅼ슫濡쒕뱶?⑸땲??"""
+    """urllib SSL 검증 실패 시 Windows 내장 curl.exe(OS 네이티브 Schannel TLS)로 자동 폴백 다운로드합니다."""
     if sys.platform != "win32":
         return False
     curl_exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe"
@@ -2033,7 +2121,7 @@ def _download_with_win_curl_fallback(url: str, dest_path: Path, timeout_sec: int
 
 
 def _fetch_json_with_ssl_fallback(url: str, headers: Dict[str, str], timeout_sec: float = 8.0) -> Dict[str, Any]:
-    """踰꾩쟾 JSON 議고쉶 ??certifi SSL ?곗꽑 ???ㅽ뙣 ??Windows ?댁옣 curl.exe(Schannel TLS)濡??대갚?⑸땲??"""
+    """버전 JSON 조회 시 certifi SSL 우선 ➔ 실패 시 Windows 내장 curl.exe(Schannel TLS)로 폴백합니다."""
     req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout_sec, context=_build_secure_ssl_context()) as resp:
@@ -2066,7 +2154,7 @@ def _get_self_update_staging_dir() -> Path:
 
 
 def _get_staged_update_meta() -> Dict[str, Any]:
-    """?ъ쟾 ?ㅼ슫濡쒕뱶쨌?뺤텞?댁젣쨌--selftest 寃利앹씠 ?꾨즺?섏뼱 利됱떆 1珥?援먯껜 媛?ν븳 ?ㅽ뀒?댁쭠 硫뷀?瑜?諛섑솚?⑸땲??"""
+    """사전 다운로드·압축해제·--selftest 검증이 완료되어 즉시 1초 교체 가능한 스테이징 메타를 반환합니다."""
     try:
         meta_path = _get_self_update_staging_dir() / "staged_meta.json"
         if not meta_path.exists():
@@ -2091,10 +2179,10 @@ _MANUAL_HANDOVER_REQUESTED = False
 
 
 def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """[?붾㈃ 爰쇱쭚 ?녿뒗 臾댁냼???낅뜲?댄듃 (Pre-stage + 1珥?援먯껜)]
-    - 1~4?몄뺨(?щ궡 ?뚯뒪??PC): 5遺?二쇨린 stageOnly=True ?ъ쟾 ?ㅼ슫濡쒕뱶쨌寃利앷퉴吏留??섑뻾(?덈? ?먮룞 ?ш린??湲덉?),
-      ???ㅻ뜑 [?봽 ?붿쭊 ?낅뜲?댄듃] ?섎룞 ?대┃(manualClick=True) ?쒖뿉留?1~2珥?利됱떆 援먯껜.
-    - 5쨌6?몄뺨 諛??쇰컲 ?몃? ?좎? PC: 1?쒓컙 二쇨린 ?ъ쟾 ?ㅼ슫濡쒕뱶 + 3遺??좏쑕 ??1珥?臾댁냼???먮룞 援먯껜."""
+    """[화면 꺼짐 없는 무소음 업데이트 (Pre-stage + 1초 교체)]
+    - 1~4호컴(사내 테스터 PC): 5분 주기 stageOnly=True 사전 다운로드·검증까지만 수행(절대 자동 재기동 금지),
+      웹 헤더 [🔄 엔진 업데이트] 수동 클릭(manualClick=True) 시에만 1~2초 즉시 교체.
+    - 5·6호컴 및 일반 외부 유저 PC: 1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 자동 교체."""
     global _SELF_UPDATE_IN_PROGRESS, _MANUAL_HANDOVER_REQUESTED
     data = body or {}
     target_version = str(data.get("targetVersion") or "").strip()
@@ -2102,7 +2190,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
         str(data.get("downloadUrl") or "https://github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip")
     )
 
-    # [?묓릟 ?ㅼ슫洹몃젅?대뱶 ?먯궡 猷⑦봽 ?먯쿇 李⑤떒]: targetVersion???녾굅???꾩옱 ?ㅽ뻾 以묒씤 CORE_VERSION蹂대떎 ?꾧꺽???믪? ?딆쑝硫??덈? 醫낅즺쨌援먯껜?섏? ?딆쓬!
+    # [핑퐁 다운그레이드 자살 루프 원천 차단]: targetVersion이 없거나 현재 실행 중인 CORE_VERSION보다 엄격히 높지 않으면 절대 종료·교체하지 않음!
     if not target_version or not _is_remote_version_newer(target_version, CORE_VERSION):
         return {
             "ok": True,
@@ -2110,7 +2198,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             "version": CORE_VERSION,
         }
 
-    # [?먭꺽 ?ㅽ뀒?댁쭠 諛고룷 以??곹샇 諛곗젣]: SSH 臾댁쨷??諛고룷(staging.zip / staging.exe 議댁옱 & 180珥??대궡) 以묒씠硫??먭??낅뜲?댄듃 ?묐낫
+    # [원격 스테이징 배포 중 상호 배제]: SSH 무중단 배포(staging.zip / staging.exe 존재 & 180초 이내) 중이면 자가업데이트 양보
     try:
         _exe_dir = Path(sys.executable).resolve().parent
         for _st_name in ("Merlin_Z_Core.staging.zip", "Merlin_Z_Core_Setup.staging.exe"):
@@ -2142,9 +2230,9 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             "targetVersion": target_version,
         }
 
-    # PyInstaller ?⑥씪 ?ㅽ뻾?뚯씪(.exe)濡??ㅽ뻾 以묒씪 ?뚮쭔 諛붿씠?덈━ ?먭? 援먯껜 ?섑뻾
-    # (媛쒕컻??Python ?ㅽ겕由쏀듃濡??ㅽ뻾 以묒씠?붾씪???곴뎄 ?ㅼ튂 寃쎈줈 %LOCALAPPDATA%\Programs\MerlinFamily\Merlin_Z_Core_Setup.exe 媛 議댁옱?섎㈃
-    #  ?ㅼ쑀?? ?숈씪?섍쾶 ?대떦 ?곴뎄 ?ㅼ튂 ?대뜑瑜?GitHub Releases ?⑦궎吏濡?援먯껜?섍퀬 .exe 紐⑤뱶濡??ш린?숉빀?덈떎!)
+    # PyInstaller 단일 실행파일(.exe)로 실행 중일 때만 바이너리 자가 교체 수행
+    # (개발용 Python 스크립트로 실행 중이더라도 영구 설치 경로 %LOCALAPPDATA%\Programs\MerlinFamily\Merlin_Z_Core_Setup.exe 가 존재하면
+    #  실유저와 동일하게 해당 영구 설치 폴더를 GitHub Releases 패키지로 교체하고 .exe 모드로 재기동합니다!)
     is_frozen_exe = bool(getattr(sys, "frozen", False))
     fallback_installed_exe = Path(os.path.expandvars(r"%LOCALAPPDATA%\Programs\MerlinFamily\Merlin_Z_Core_Setup.exe"))
     if not is_frozen_exe and not fallback_installed_exe.exists():
@@ -2152,17 +2240,17 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             "ok": True,
             "status": "DEV_SCRIPT_MODE_SKIPPED",
             "version": CORE_VERSION,
-            "message": "媛쒕컻??Python ?ㅽ겕由쏀듃 紐⑤뱶?먯꽌??諛붿씠?덈━ ?먭? 援먯껜瑜?嫄대꼫?곷땲??",
+            "message": "개발용 Python 스크립트 모드에서는 바이너리 자가 교체를 건너뜁니다.",
         }
 
     stage_only = bool(data.get("stageOnly") or data.get("prestageOnly"))
-    # [1~4?몄뺨 ?먮룞 ?ш린??100% 李⑤떒 媛??:
-    # ?뚯뒪??PC(1~4?몄뺨)?먯꽌??manualClick=True(?ㅻ뜑 踰꾪듉 ?섎룞 ?대┃)媛 ?꾨땶 紐⑤뱺 ?먮룞 ?몄텧??stageOnly=True濡?媛뺤젣 寃⑺븯?⑸땲??
+    # [1~4호컴 자동 재기동 100% 차단 가드]:
+    # 테스터 PC(1~4호컴)에서는 manualClick=True(헤더 버튼 수동 클릭)가 아닌 모든 자동 호출을 stageOnly=True로 강제 격하합니다.
     if _is_tester_manual_update_machine() and not manual_click:
         stage_only = True
     _MANUAL_HANDOVER_REQUESTED = bool(manual_click)
 
-    # ?대? target_version ?댁긽???ъ쟾 ?ㅽ뀒?댁쭠 ?꾨즺?섏뼱 ?덇퀬 stage_only ?붿껌?대㈃ 以묐났 ?ㅼ슫濡쒕뱶 ?놁씠 利됱떆 諛섑솚
+    # 이미 target_version 이상이 사전 스테이징 완료되어 있고 stage_only 요청이면 중복 다운로드 없이 즉시 반환
     pre_meta = _get_staged_update_meta()
     pre_ver = str(pre_meta.get("version") or "").strip()
     if stage_only and pre_ver and not _is_remote_version_newer(target_version, pre_ver):
@@ -2219,8 +2307,8 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             is_onedir_update = False
             extracted_ver = ""
 
-            # [?ъ쟾 ?ㅽ뀒?댁쭠 ?ъ궗??(1~2珥?利됱떆 援먯껜)]:
-            # ?대? ?ㅼ슫濡쒕뱶쨌?뺤텞?댁젣쨌--selftest源뚯? 留덉튇 理쒖떊 踰꾩쟾??staging???덉쑝硫??ㅼ슫濡쒕뱶瑜?嫄대꼫?곷땲??
+            # [사전 스테이징 재사용 (1~2초 즉시 교체)]:
+            # 이미 다운로드·압축해제·--selftest까지 마친 최신 버전이 staging에 있으면 다운로드를 건너뜁니다.
             cached_meta = _get_staged_update_meta()
             cached_ver = str(cached_meta.get("version") or "").strip()
             if cached_ver and not _is_remote_version_newer(target_version, cached_ver):
@@ -2268,7 +2356,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                                     while True:
                                         if (time.monotonic() - dl_started_mono) > 180.0:
                                             raise TimeoutError("ZCORE_ZIP_STREAM_TIMEOUT_180S")
-                                        chunk = resp.read(262144)  # 256KB ?ㅽ듃由щ컢 泥?겕 湲곕줉 (RAM 71MB ?쇳겕 ?쒓굅)
+                                        chunk = resp.read(262144)  # 256KB 스트리밍 청크 기록 (RAM 71MB 피크 제거)
                                         if not chunk:
                                             break
                                         out_fp.write(chunk)
@@ -2337,7 +2425,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 extracted_internal = extracted_exe.parent / "_internal"
                 is_onedir_update = extracted_internal.is_dir()
 
-                # [臾댄븳 ?먯궡 猷⑦봽 諛⑹뼱 1]: 援ы삎 ?⑥씪 exe 紐⑤뱶?????숈씪 諛붿씠?몃㈃ 利됱떆 以묐떒
+                # [무한 자살 루프 방어 1]: 구형 단일 exe 모드일 때 동일 바이트면 즉시 중단
                 if not is_onedir_update:
                     try:
                         import hashlib
@@ -2353,9 +2441,9 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                     except Exception as hash_err:
                         _self_update_diag_log(f"HASH_CHECK_WARN err={type(hash_err).__name__}: {hash_err}")
 
-                # [臾댄븳 ?먯궡 & 源⑥쭊 諛붿씠?덈━ 諛⑹뼱 2]: 援먯껜 ??extracted_exe --selftest瑜??ㅽ뻾?섏뿬
-                # 1) NameError ???щ옒???놁씠 ?뺤긽 ?ㅽ뻾?섎뒗吏 ?뺤씤?섍퀬,
-                # 2) CDN 罹먯떆濡?援щ쾭??ZIP???대젮?붿쓣 ???ㅼ슫洹몃젅?대뱶?섏? ?딅룄濡??ㅼ젣 ?댁옣 踰꾩쟾???꾩옱 踰꾩쟾蹂대떎 ?믪쓣 ?뚮쭔 援먯껜 ?덉슜!
+                # [무한 자살 & 깨진 바이너리 방어 2]: 교체 전 extracted_exe --selftest를 실행하여
+                # 1) NameError 등 크래시 없이 정상 실행되는지 확인하고,
+                # 2) CDN 캐시로 구버전 ZIP이 내려왔을 때 다운그레이드되지 않도록 실제 내장 버전이 현재 버전보다 높을 때만 교체 허용!
                 try:
                     st_res = subprocess.run(
                         [str(extracted_exe), "--selftest"],
@@ -2386,7 +2474,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                     _SELF_UPDATE_IN_PROGRESS = False
                     return
 
-                # ?ъ쟾 ?ㅽ뀒?댁쭠 硫뷀? ???(1~4?몄뺨 ?섎룞 ?대┃ ???ㅼ슫濡쒕뱶쨌寃利??앸왂?섍퀬 1~2珥?利됱떆 援먯껜)
+                # 사전 스테이징 메타 저장 (1~4호컴 수동 클릭 시 다운로드·검증 생략하고 1~2초 즉시 교체)
                 try:
                     meta_path.write_text(
                         json.dumps(
@@ -2403,17 +2491,17 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 except Exception as meta_err:
                     _self_update_diag_log(f"STAGED_META_WRITE_WARN err={type(meta_err).__name__}: {meta_err}")
 
-            # [1~4?몄뺨 ?ъ쟾 ?ㅼ슫濡쒕뱶(Pre-stage) ?꾩슜 醫낅즺 吏??:
-            # ZIP ?ㅼ슫濡쒕뱶쨌?뺤텞?댁젣쨌--selftest 寃利앷퉴吏留?留덉튂怨??덈? ?ㅼ뒪濡??ш린?숉븯吏 ?딆뒿?덈떎.
-            # ?? ?ㅼ슫濡쒕뱶 吏꾪뻾 以??ъ슜?먭? ?ㅻ뜑 ?섎룞 ?낅뜲?댄듃 踰꾪듉???뚮윭 _MANUAL_HANDOVER_REQUESTED媛 ?밴꺽?섎㈃ 利됱떆 援먯껜濡?吏곹뻾?⑸땲??
+            # [1~4호컴 사전 다운로드(Pre-stage) 전용 종료 지점]:
+            # ZIP 다운로드·압축해제·--selftest 검증까지만 마치고 절대 스스로 재기동하지 않습니다.
+            # 단, 다운로드 진행 중 사용자가 헤더 수동 업데이트 버튼을 눌러 _MANUAL_HANDOVER_REQUESTED가 승격되면 즉시 교체로 직행합니다.
             if stage_only and not _MANUAL_HANDOVER_REQUESTED:
                 _self_update_diag_log(f"PRESTAGE_READY_WAIT_MANUAL version={extracted_ver}")
                 _SELF_UPDATE_IN_PROGRESS = False
                 return
 
-            # [?ㅼ쑀? PC (5쨌6?몄뺨 諛??몃? ?좎?) ?좏쑕 媛먯? 臾댁냼??援먯껜 寃뚯씠??:
-            # 71MB ?ㅼ슫濡쒕뱶쨌寃利앹쓣 諛깃렇?쇱슫?쒖뿉??誘몃━ ?앸궡?????ㅻ낫?쑣룸쭏?곗뒪 臾댁엯??湲곕낯 3遺? 諛?
-            # 理쒓렐 30珥????묒뾽 ?놁쓬???뺤씤???좏쑕 ?쒖젏?먮쭔 1珥?臾댁냼??援먯껜瑜??ㅽ뻾?⑸땲??
+            # [실유저 PC (5·6호컴 및 외부 유저) 유휴 감지 무소음 교체 게이트]:
+            # 71MB 다운로드·검증을 백그라운드에서 미리 끝내둔 뒤 키보드·마우스 무입력(기본 3분) 및
+            # 최근 30초 내 작업 없음이 확인된 유휴 시점에만 1초 무소음 교체를 실행합니다.
             if wait_for_idle and not _MANUAL_HANDOVER_REQUESTED:
                 _self_update_diag_log(
                     f"IDLE_WAIT_BEGIN target={extracted_ver} min_idle_sec={min_idle_sec:.0f}"
@@ -2435,8 +2523,8 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 pass
 
             # [Zero-Batch Direct Signed-Exe Handoff]:
-            # ?쒕챸 ?녿뒗 ?꾩떆 諛곗튂?뚯씪(updater.bat / cmd.exe / taskkill)? Windows Defender ?ㅽ깘(0 Byte 鍮꾩?)???좊컻?섎?濡??꾩쟾 ?먯??섍퀬,
-            # ?뚯씠???대??먯꽌 吏곸젒 Rename-Aside(?먮뒗 援먮? ?쇱씠釉??대뜑 諛곗튂) ??MS 怨듭씤 ?쒕챸????Merlin_Z_Core_Setup.exe --replace 瑜?吏곴껐 ?ㅽ뻾?⑸땲??
+            # 서명 없는 임시 배치파일(updater.bat / cmd.exe / taskkill)은 Windows Defender 오탐(0 Byte 비움)을 유발하므로 완전 폐지하고,
+            # 파이썬 내부에서 직접 Rename-Aside(또는 교대 라이브 폴더 배치) 후 MS 공인 서명된 새 Merlin_Z_Core_Setup.exe --replace 를 직결 실행합니다.
             try:
                 old_bat = update_dir / "updater.bat"
                 if old_bat.exists():
@@ -2449,7 +2537,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             cur_internal = cur_dir / "_internal"
             launch_exe: Path | None = None
 
-            # 1?쒖쐞: ?꾩옱 ?대뜑?먯꽌 ?먯옄??Rename-Aside 利됱떆 援먯껜 ?쒕룄 (?ㅽ뙣 ??100% 利됱떆 濡ㅻ갚?섏뿬 .exe 利앸컻 ?먯쿇 李⑤떒!)
+            # 1순위: 현재 폴더에서 원자적 Rename-Aside 즉시 교체 시도 (실패 시 100% 즉시 롤백하여 .exe 증발 원천 차단!)
             zombie_int: Path | None = None
             zombie_exe: Path | None = None
             try:
@@ -2491,9 +2579,9 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 except Exception as rb2_err:
                     _self_update_diag_log(f"ROLLBACK_INT_WARN err={type(rb2_err).__name__}: {rb2_err}")
 
-            # 2?쒖쐞: ?ㅽ뻾 以묒씤 ?꾨줈?몄뒪媛 _internal ?대뜑 ?몃뱾???↔퀬 ?덉뼱 ?대뜑 rename??嫄곕???寃쎌슦,
-            # 援먮? ?뺤떇 ?대뜑(MerlinFamily <-> MerlinFamily_live)???쒕챸????諛붿씠?덈━瑜?諛곗튂??利됱떆 湲곕룞?섍퀬
-            # 湲곕룞 吏곹썑 援??꾨줈?몄뒪 醫낅즺 ???뺤떇 ?대뜑(MerlinFamily)濡?臾닿꼍???숆린?뷀빀?덈떎.
+            # 2순위: 실행 중인 프로세스가 _internal 폴더 핸들을 잡고 있어 폴더 rename이 거부된 경우,
+            # 교대 정식 폴더(MerlinFamily <-> MerlinFamily_live)에 서명된 새 바이너리를 배치해 즉시 기동하고
+            # 기동 직후 구 프로세스 종료 뒤 정식 폴더(MerlinFamily)로 무경합 동기화합니다.
             if launch_exe is None or not launch_exe.exists():
                 programs_root = cur_dir.parent
                 alt_dir_name = "MerlinFamily" if cur_dir.name.lower() != "merlinfamily" else "MerlinFamily_live"
@@ -2528,8 +2616,8 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
                 plugin_ghosti_superpowers.shutdown_superpower_daemon_for_update()
             except Exception as sp_err:
                 _self_update_diag_log(f"SUPERPOWER_SHUTDOWN_WARN err={type(sp_err).__name__}: {sp_err}")
-            # ???꾨줈?몄뒪(--replace)瑜??꾩슦湲?吏곸쟾????5199 ?ы듃 ?뚯폆遺??癒쇱? ?レ븘 而ㅻ꼸 醫鍮??ы듃 ?먯쑀瑜??먯쿇 李⑤떒!
-            # (二쇱쓽: 硫붿씤 ?ㅻ젅??serve_forever 猷⑦봽媛 _SELF_UPDATE_IN_PROGRESS=True瑜?蹂닿퀬 ?湲고븯誘濡??ㅻ젅?쒓? 議곌린 醫낅즺?섏? ?딆뒿?덈떎.)
+            # 새 프로세스(--replace)를 띄우기 직전에 내 5199 포트 소켓부터 먼저 닫아 커널 좀비 포트 점유를 원천 차단!
+            # (주의: 메인 스레드 serve_forever 루프가 _SELF_UPDATE_IN_PROGRESS=True를 보고 대기하므로 스레드가 조기 종료되지 않습니다.)
             _self_update_diag_log(f"RELEASE_SOCKET_AND_SPAWN launch_exe={launch_exe} expected_ver={extracted_ver}")
             _release_active_http_server_socket()
             remove_win32_tray_icon()
@@ -2542,9 +2630,9 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             if handover_ok:
                 _self_update_diag_log(f"HANDOVER_VERIFIED_EXIT old_ver={CORE_VERSION} new_ver={extracted_ver}")
                 os._exit(0)
-            # [臾댄뙣 ?덉쟾?μ튂 ???몃뱶?ㅻ쾭 ?ㅽ뙣 ???덈? ?먯궡 湲덉?!]:
-            # ???꾨줈?몄뒪媛 :5199???ㅼ젣 ?덉갑?섏? 紐삵뻽?ㅻ㈃ 援??꾨줈?몄뒪媛 os._exit(0)?쇰줈 ?먯궡?섏? ?딄퀬,
-            # _SELF_UPDATE_IN_PROGRESS=False濡??꾪솚?섏뿬 硫붿씤 ?ㅻ젅?쒓? :5199 HTTP ?쒕쾭? ?몃젅?대? 利됱떆 ?щ컮?몃뵫??臾댁쨷???앹〈?⑸땲??
+            # [무패 안전장치 — 핸드오버 실패 시 절대 자살 금지!]:
+            # 새 프로세스가 :5199에 실제 안착하지 못했다면 구 프로세스가 os._exit(0)으로 자살하지 않고,
+            # _SELF_UPDATE_IN_PROGRESS=False로 전환하여 메인 스레드가 :5199 HTTP 서버와 트레이를 즉시 재바인딩해 무중단 생존합니다!
             _self_update_diag_log("HANDOVER_FAILED_SELF_RECOVERING_NO_SUICIDE")
             try:
                 plugin_ghosti_superpowers.ensure_superpower_daemon_running()
@@ -2555,7 +2643,7 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             _self_update_diag_log(f"BG_SWAP_WORKER_FATAL err={type(fatal_err).__name__}: {fatal_err}")
             _SELF_UPDATE_IN_PROGRESS = False
 
-    # daemon=False: 硫붿씤 ?ㅻ젅?쒓? ?뚯폆 close 吏곹썑 醫낅즺?섎뜑?쇰룄 ?먭? ?낅뜲?댄듃 ?뚯빱媛 以묎컙??媛뺤젣 ?덈떒?섏? ?딅룄濡?蹂댁옣!
+    # daemon=False: 메인 스레드가 소켓 close 직후 종료하더라도 자가 업데이트 워커가 중간에 강제 절단되지 않도록 보장!
     threading.Thread(target=_bg_swap_worker, name="zcore-self-update-worker", daemon=False).start()
     return {
         "ok": True,
@@ -2573,13 +2661,13 @@ def _spawn_detached_zcore_replacement(
     port: int = STANDARD_PORT,
 ) -> bool:
     """
-    [Job Object ?꾩쟾 ?덉텧 3以?臾댄뙣 ?몃뱶?ㅻ쾭 + ?ы듃 5199 ?ъ뒪 ?ㅼ륫 寃利?:
-    1?쒖쐞(Windows): explorer.exe ?곗뒪?ы넲 COM(IShellWindows -> Document.Application.ShellExecute)?쇰줈
-        Task Scheduler(RunLevel Limited) Job Object 諛붽묑 Session 1(Normal Priority)??吏곸젒 湲곕룞?⑸땲??
-    2?쒖쐞(Windows): CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-    3?쒖쐞(Windows): schtasks ?⑤컻 ?ㅽ뻾(MerlinZCoreHandover, /IT ?곗꽑)?쇰줈 ?낅┰ ?몄뀡 湲곕룞
-    - 紐⑤뱺 ?④퀎??紐낅졊?는톜c쨌stdout/stderr쨌?덉쇅 ?먮Ц??self_update_diag.log??湲곕줉?섎ŉ,
-      ??踰꾩쟾??:5199/__merlin/health???ㅼ젣 ?묐떟???뚮쭔 True瑜?諛섑솚?⑸땲??
+    [Job Object 완전 탈출 3중 무패 핸드오버 + 포트 5199 헬스 실측 검증]:
+    1순위(Windows): explorer.exe 데스크톱 COM(IShellWindows -> Document.Application.ShellExecute)으로
+        Task Scheduler(RunLevel Limited) Job Object 바깥 Session 1(Normal Priority)에 직접 기동합니다.
+    2순위(Windows): CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+    3순위(Windows): schtasks 단발 실행(MerlinZCoreHandover, /IT 우선)으로 독립 세션 기동
+    - 모든 단계의 명령어·rc·stdout/stderr·예외 원문을 self_update_diag.log에 기록하며,
+      새 버전이 :5199/__merlin/health에 실제 응답할 때만 True를 반환합니다.
     """
     env_copy = dict(child_env)
     my_pid = os.getpid()
@@ -2645,7 +2733,7 @@ def _spawn_detached_zcore_replacement(
                 "/ST",
                 "00:00",
             ]
-            # 1?쒖쐞: /IT(Interactive Session 1) ?곗꽑 ?곸슜?쇰줈 ?몃젅???꾩씠肄?媛?쒖꽦 100% 蹂댁옣
+            # 1순위: /IT(Interactive Session 1) 우선 적용으로 트레이 아이콘 가시성 100% 보장
             c_res = subprocess.run(
                 [*base_create_cmd, "/IT", "/F"],
                 capture_output=True,
@@ -2695,11 +2783,11 @@ def _spawn_detached_zcore_replacement(
             _self_update_diag_log(f"SCHTASKS_CLEANUP_EXC err={type(cl_err).__name__}: {cl_err}")
 
     if sys.platform == "win32":
-        # 1?쒖쐞: explorer.exe COM ShellExecute (Job Object ?꾩쟾 諛붽묑, Session 1, Normal Priority, cwd 蹂댁옣)
+        # 1순위: explorer.exe COM ShellExecute (Job Object 완전 바깥, Session 1, Normal Priority, cwd 보장)
         if _try_explorer_com_launch():
             used_external_launcher = True
         else:
-            # 2?쒖쐞: CREATE_BREAKAWAY_FROM_JOB
+            # 2순위: CREATE_BREAKAWAY_FROM_JOB
             try:
                 proc = subprocess.Popen(
                     [str(launch_exe), "--replace"],
@@ -2711,7 +2799,7 @@ def _spawn_detached_zcore_replacement(
                 _self_update_diag_log(f"SPAWN_2_BREAKAWAY_OK pid={proc.pid}")
             except OSError as brk_err:
                 _self_update_diag_log(f"SPAWN_2_BREAKAWAY_FAIL err={type(brk_err).__name__}: {brk_err}")
-                # 3?쒖쐞: schtasks /IT ?낅┰ ?몄뀡 湲곕룞
+                # 3순위: schtasks /IT 독립 세션 기동
                 if _try_schtasks_launch():
                     used_schtasks = True
                     used_external_launcher = True
@@ -2729,7 +2817,7 @@ def _spawn_detached_zcore_replacement(
 
     poll_started = time.monotonic()
     last_health_err = ""
-    for attempt in range(48):  # 理쒕? 12珥??湲?(PyInstaller onedir ?명뙥 + 紐⑤뱢 濡쒕뱶 異⑸텇 蹂댁옣)
+    for attempt in range(48):  # 최대 12초 대기 (PyInstaller onedir 언팩 + 모듈 로드 충분 보장)
         time.sleep(0.25)
         if proc is not None and proc.poll() is not None and not used_external_launcher:
             _self_update_diag_log(f"SPAWN_2_CHILD_EXITED_EARLY rc={proc.returncode} -> TRY_SCHTASKS")
@@ -2738,7 +2826,7 @@ def _spawn_detached_zcore_replacement(
                 used_external_launcher = True
                 proc = None
         if attempt == 16 and used_external_launcher and not used_schtasks:
-            # explorer.exe COM ?몄텧 ??4珥?寃쎄낵?먮룄 :5199 ?묐떟???놁쑝硫?schtasks /IT 諛깆뾽 諛쒖궗
+            # explorer.exe COM 호출 후 4초 경과에도 :5199 응답이 없으면 schtasks /IT 백업 발사
             _self_update_diag_log("HEALTH_WAIT_4S_NO_RESPONSE_YET -> TRY_SCHTASKS_BACKUP")
             if _try_schtasks_launch():
                 used_schtasks = True
@@ -2778,9 +2866,9 @@ def _is_remote_version_newer(remote_ver: str, local_ver: str) -> bool:
 
 
 def _is_tester_manual_update_machine() -> bool:
-    """?щ궡 ?섎룞 ?낅뜲?댄듃 ???PC(1~5?몄뺨)?몄? ?먮퀎?⑸땲?? (硫由곕떂 ?뺤젙)
-    - 1~5?몄뺨: 5遺?二쇨린 ?ъ쟾 ?ㅼ슫濡쒕뱶(stageOnly=True)留??섑뻾, ?먮룞 ?ш린??100% 湲덉? (???ㅻ뜑 踰꾪듉 ?섎룞 ?대┃ ??1~2珥?援먯껜).
-    - 6?몄뺨(OFFICE-MERLINCO / merlincode) 諛??쇰컲 ?몃? ?ㅼ쑀? PC: False (1?쒓컙 二쇨린 ?ъ쟾 ?ㅼ슫濡쒕뱶 + 3遺??좏쑕 ??1珥?臾댁냼??援먯껜).
+    """사내 수동 업데이트 대상 PC(1~5호컴)인지 판별합니다. (멀린님 확정)
+    - 1~5호컴: 5분 주기 사전 다운로드(stageOnly=True)만 수행, 자동 재기동 100% 금지 (웹 헤더 버튼 수동 클릭 시 1~2초 교체).
+    - 6호컴(OFFICE-MERLINCO / merlincode) 및 일반 외부 실유저 PC: False (1시간 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 교체).
     """
     try:
         comp = (os.environ.get("COMPUTERNAME") or "").strip().upper()
@@ -2788,11 +2876,11 @@ def _is_tester_manual_update_machine() -> bool:
         if comp in ("OFFICE-MERLINCO",) or user == "merlincode":
             return False
         if comp in (
-            "DESKTOP-TRRSPRP",  # 1?몄뺨
-            "DESKTOP-F8LTVPR",  # 2?몄뺨
-            "DESKTOP-IEJJ5OL",  # 3?몄뺨
-            "DESKTOP-BPS5LKU",  # 4?몄뺨
-            "HOME-MERLIN",      # 5?몄뺨 (吏?硫由?PC)
+            "DESKTOP-TRRSPRP",  # 1호컴
+            "DESKTOP-F8LTVPR",  # 2호컴
+            "DESKTOP-IEJJ5OL",  # 3호컴
+            "DESKTOP-BPS5LKU",  # 4호컴
+            "HOME-MERLIN",      # 5호컴 (집 멀린 PC)
         ):
             return True
         if user == "wd" and (Path(r"D:\Ghosti").is_dir() or Path(r"D:\Secretary").is_dir()):
@@ -2803,7 +2891,7 @@ def _is_tester_manual_update_machine() -> bool:
 
 
 def _is_internal_dev_or_qa_machine() -> bool:
-    """?щ궡 媛쒕컻쨌QA PC(1~6?몄뺨) ?먮퀎 (?섏쐞 ?명솚??."""
+    """사내 개발·QA PC(1~6호컴) 판별 (하위 호환용)."""
     if _is_tester_manual_update_machine():
         return True
     try:
@@ -2819,10 +2907,10 @@ def _is_internal_dev_or_qa_machine() -> bool:
 
 
 def start_periodic_ram_watchdog() -> None:
-    """[?곸떆 60珥?二쇨린 硫붾え由?RAM) ?뚯튂????3?멸린 4.93GB 怨쇱젏???먯쿇 諛⑹?]
-    - WorkingSet / PrivateUsage媛 600MB瑜??섏쑝硫?利됱떆 ??⑸웾 ?몃찓紐⑤━ 罹먯떆(?묐떟쨌?ㅼ틪쨌OCR)瑜?
-      ?덉쟾 ?댁젣?섍퀬 ???몃? gc.collect() + SetProcessWorkingSetSize(-1, -1)???ㅽ뻾?⑸땲??
-    - 300MB ?댁긽?대㈃??理쒓렐 3遺꾧컙 API 鍮꾪솢???좏쑕) ?곹깭?대㈃ 寃쎈웾 ?몃┝???섑뻾?⑸땲??"""
+    """[상시 60초 주기 메모리(RAM) 워치독 — 3호기 4.93GB 과점유 원천 방지]
+    - WorkingSet / PrivateUsage가 600MB를 넘으면 즉시 대용량 인메모리 캐시(응답·스캔·OCR)를
+      안전 해제하고 전 세대 gc.collect() + SetProcessWorkingSetSize(-1, -1)을 실행합니다.
+    - 300MB 이상이면서 최근 3분간 API 비활성(유휴) 상태이면 경량 트림을 수행합니다."""
     if sys.platform != "win32":
         return
 
@@ -2875,9 +2963,9 @@ def start_periodic_ram_watchdog() -> None:
 
 
 def start_periodic_remote_version_watcher() -> None:
-    """?ㅼ튂???곸＜ Z-肄붿뼱(.exe)媛 ?먭꺽 理쒖떊 踰꾩쟾??二쇨린 媛먯??⑸땲??
-    - ?щ궡 ?뚯뒪??PC (1~4?몄뺨): 5遺?300珥? 二쇨린 ?ъ쟾 ?ㅼ슫濡쒕뱶쨌--selftest 寃利앷퉴吏留?stageOnly=True), ?덈? ?먮룞 ?ш린??湲덉?.
-    - 5쨌6?몄뺨 諛??쇰컲 ?몃? ?ㅼ쑀? PC: 1?쒓컙(3600珥? 二쇨린 ?ъ쟾 ?ㅼ슫濡쒕뱶 + 3遺??좏쑕 ??1珥?臾댁냼???먮룞 援먯껜.
+    """설치된 상주 Z-코어(.exe)가 원격 최신 버전을 주기 감지합니다.
+    - 사내 테스터 PC (1~4호컴): 5분(300초) 주기 사전 다운로드·--selftest 검증까지만(stageOnly=True), 절대 자동 재기동 금지.
+    - 5·6호컴 및 일반 외부 실유저 PC: 1시간(3600초) 주기 사전 다운로드 + 3분 유휴 시 1초 무소음 자동 교체.
     """
     if not getattr(sys, "frozen", False):
         return
@@ -2942,7 +3030,7 @@ def start_periodic_remote_version_watcher() -> None:
 
 
 def _collect_protected_self_pids() -> set[int]:
-    """?먭린 ?먯떊 諛?PyInstaller onefile 遺紐?遺?몄뒪?몃옒??PID 泥댁씤??蹂댄샇 紐⑸줉?쇰줈 ?섏쭛?⑸땲??"""
+    """자기 자신 및 PyInstaller onefile 부모 부트스트래퍼 PID 체인을 보호 목록으로 수집합니다."""
     protected: set[int] = {os.getpid()}
     try:
         handover_ppid = int(os.environ.get("MERLIN_ZCORE_HANDOVER_FROM_PID") or 0)
@@ -2970,8 +3058,8 @@ def _collect_protected_self_pids() -> set[int]:
 
 
 def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], timeout_sec: float = 3.0) -> list[int]:
-    """???PID? 洹?紐⑤뱺 ?먯떇 ?꾨줈?몄뒪 ?몃━瑜?醫낅즺?섍퀬 ?꾩쟾???щ씪吏??뚭퉴吏 理쒕? timeout_sec ?湲고빀?덈떎.
-    (?덈? ?먯튃: SenseTalk_Engine.exe ??蹂꾨룄 遺꾨━ ?댁쁺?대?濡??덈? 嫄대뱶由ъ? ?딆뒿?덈떎.)
+    """대상 PID와 그 모든 자식 프로세스 트리를 종료하고 완전히 사라질 때까지 최대 timeout_sec 대기합니다.
+    (절대 원칙: SenseTalk_Engine.exe 는 별도 분리 운영이므로 절대 건드리지 않습니다.)
     """
     killed_pids: list[int] = []
     safe_targets: set[int] = set()
@@ -2989,7 +3077,7 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
                 pname = (p.name() or "").lower()
                 if "sensetalk_engine" in pname:
                     continue
-                # ?먯떇 ?꾨줈?몄뒪 ?몃━源뚯? 紐⑤몢 ?섏쭛 (protected_pids???랁븳 ??援먯껜 ?꾨줈?몄뒪???꾧꺽??蹂댄샇!)
+                # 자식 프로세스 트리까지 모두 수집 (protected_pids에 속한 새 교체 프로세스는 엄격히 보호!)
                 for child in p.children(recursive=True):
                     if child.pid > 4 and child.pid not in protected_pids:
                         cname = (child.name() or "").lower()
@@ -3043,16 +3131,16 @@ def _kill_pids_tree_and_wait(target_pids: set[int], protected_pids: set[int], ti
 
 
 def _self_purge_legacy_conflicts() -> None:
-    """[湲곕룞 吏곹썑 諛깃렇?쇱슫??1???ㅽ뻾 ???쇰컲?붾맂 援щ쾭?꽷룻? 寃쎈줈 Z-肄붿뼱 ?붿옱 ?먮룞 ?뺣━ SSOT (?섎뱶肄붾뵫 紐⑸줉 0嫄?]
-    1) ?꾨줈?몄뒪 ?⑥씪?? ?꾩옱 ?ㅽ뻾 以묒씤 ?뺤떇 Z-肄붿뼱(protected PID ?몃━ 諛??뺤떇 寃쎈줈)瑜??쒖쇅?섍퀬,
-       ?ㅻⅨ 寃쎈줈(Downloads ?꾩떆?대뜑, 援щ쾭???대뜑 ???먯꽌 ?ㅽ뻾 以묒씤 紐⑤뱺 ?댁쟾 踰꾩쟾 Z-肄붿뼱/蹂댁“ ?곕が ?꾨줈?몄뒪瑜?醫낅즺?⑸땲??
-       (?? 蹂꾨룄 遺꾨━ ?댁쁺 以묒씤 SenseTalk_Engine.exe??蹂댄샇)
-    2) ?ㅼ튂쨌?낅뜲?댄듃 ?대뜑 援щ쾭??諛깆뾽쨌?꾩떆 ?붿옱 ?먮룞 泥?냼: ??踰꾩쟾???뺤긽 湲곕룞??吏곹썑?대?濡?
-       ?뺤떇 ?ㅼ튂 ?대뜑(%LOCALAPPDATA%\\Programs\\MerlinFamily)? ?꾩떆 ?낅뜲?댄듃 ?대뜑(%TEMP%\\merlin_zcore_silent_update)??
-       ?⑥븘 ?덈뒗 ?댁쟾 踰꾩쟾 諛깆뾽(_bak_dir), ?ㅽ뀒?댁쭠(_staging_dir, *.staging.*), 援먯껜??援щ쾭???뚯씪(*.zombie_*, *.old.*, *.bak.*)??
-       踰꾩쟾쨌?대쫫 遺덈Ц?섍퀬 ?쇨큵 ?뺣━?⑸땲??
-    3) ?먮룞?ㅽ뻾(HKCU Run 쨌 Startup ?대뜑) ?⑥씪 SSOT ?좎?: ?뺤떇 寃쎈줈(%LOCALAPPDATA%\\Programs\\MerlinFamily\\Merlin_Z_Core_Setup.exe)媛
-       ?꾨땶 ?ㅻⅨ 寃쎈줈??Z-肄붿뼱??援ы삎 ?ㅽ겕由쏀듃瑜?媛由ы궎???먮룞?ㅽ뻾 ??ぉ???쇰컲??洹쒖튃?쇰줈 ?뺣━?⑸땲??
+    """[기동 직후 백그라운드 1회 실행 — 일반화된 구버전·타 경로 Z-코어 잔재 자동 정리 SSOT (하드코딩 목록 0건)]
+    1) 프로세스 단일화: 현재 실행 중인 정식 Z-코어(protected PID 트리 및 정식 경로)를 제외하고,
+       다른 경로(Downloads 임시폴더, 구버전 폴더 등)에서 실행 중인 모든 이전 버전 Z-코어/보조 데몬 프로세스를 종료합니다.
+       (단, 별도 분리 운영 중인 SenseTalk_Engine.exe는 보호)
+    2) 설치·업데이트 폴더 구버전 백업·임시 잔재 자동 청소: 새 버전이 정상 기동된 직후이므로,
+       정식 설치 폴더(%LOCALAPPDATA%\\Programs\\MerlinFamily)와 임시 업데이트 폴더(%TEMP%\\merlin_zcore_silent_update)에
+       남아 있는 이전 버전 백업(_bak_dir), 스테이징(_staging_dir, *.staging.*), 교체된 구버전 파일(*.zombie_*, *.old.*, *.bak.*)을
+       버전·이름 불문하고 일괄 정리합니다.
+    3) 자동실행(HKCU Run · Startup 폴더) 단일 SSOT 유지: 정식 경로(%LOCALAPPDATA%\\Programs\\MerlinFamily\\Merlin_Z_Core_Setup.exe)가
+       아닌 다른 경로의 Z-코어나 구형 스크립트를 가리키는 자동실행 항목을 일반화 규칙으로 정리합니다.
     """
     if sys.platform != "win32":
         return
@@ -3084,7 +3172,7 @@ def _self_purge_legacy_conflicts() -> None:
                     continue
                 pexe = os.path.normcase(os.path.abspath(str(proc.info.get("exe") or ""))) if proc.info.get("exe") else ""
                 cmdline = " ".join(str(x) for x in (proc.info.get("cmdline") or [])).lower()
-                # ?뺤떇 ?ㅼ튂 寃쎈줈(?먮뒗 ?꾩옱 ?쒖꽦 援먮? ?대뜑)媛 ?꾨땶 ? 寃쎈줈?먯꽌 ?ㅽ뻾 以묒씤 ?댁쟾/以묐났 Merlin_Z_Core ?먮뒗 ?낅┰ seq_paste_daemon ?뺣━
+                # 정식 설치 경로(또는 현재 활성 교대 폴더)가 아닌 타 경로에서 실행 중인 이전/중복 Merlin_Z_Core 또는 독립 seq_paste_daemon 정리
                 if ("merlin_z_core" in pname or "merlin_z_core" in cmdline) and pexe not in (canonical_exe_norm, active_exe_norm):
                     legacy_pids.add(pid)
                 elif "seq_paste_daemon" in cmdline and "merlin_z_core_setup" not in pname:
@@ -3099,7 +3187,7 @@ def _self_purge_legacy_conflicts() -> None:
     if legacy_pids:
         _kill_pids_tree_and_wait(legacy_pids, protected, timeout_sec=2.5)
 
-    # 2) ?뺤떇 ?ㅼ튂 ?대뜑 臾닿껐??蹂듦뎄 諛??댁쟾 踰꾩쟾 ?붿옱(_bak_dir, _staging_dir, _internal.staging, *.zombie_*, *.tmp) 臾닿꼍??泥?냼
+    # 2) 정식 설치 폴더 무결성 복구 및 이전 버전 잔재(_bak_dir, _staging_dir, _internal.staging, *.zombie_*, *.tmp) 무경합 청소
     try:
         try:
             subprocess.run(
@@ -3116,8 +3204,8 @@ def _self_purge_legacy_conflicts() -> None:
         active_dir_norm = os.path.normcase(str(active_exe_dir))
         canonical_dir_norm = os.path.normcase(str(canonical_dir.resolve())) if canonical_dir.exists() else os.path.normcase(str(canonical_dir))
 
-        # 援먮? ?대뜑(MerlinFamily_live)?먯꽌 湲곕룞?섏뿀嫄곕굹 ?뺤떇 ?대뜑(MerlinFamily)??exe媛 鍮꾩뼱 ?덈뒗 寃쎌슦,
-        # 援??꾨줈?몄뒪 醫낅즺 吏곹썑 INSTALL_SYNC_LOCK 蹂댄샇 ?섏뿉 ?뺤떇 ?대뜑(MerlinFamily)瑜?癒쇱? ?꾩쟾 ?숆린?붋룸났援ы빀?덈떎!
+        # 교대 폴더(MerlinFamily_live)에서 기동되었거나 정식 폴더(MerlinFamily)에 exe가 비어 있는 경우,
+        # 구 프로세스 종료 직후 INSTALL_SYNC_LOCK 보호 하에 정식 폴더(MerlinFamily)를 먼저 완전 동기화·복구합니다!
         if getattr(sys, "frozen", False) and (
             active_dir_norm != canonical_dir_norm or not (canonical_dir / "Merlin_Z_Core_Setup.exe").exists()
         ):
@@ -3129,7 +3217,7 @@ def _self_purge_legacy_conflicts() -> None:
         with w32.INSTALL_SYNC_LOCK:
             if canonical_dir.is_dir():
                 canonical_main_exe = canonical_dir / "Merlin_Z_Core_Setup.exe"
-                # 留뚯씪 ?댁쟾 ?μ븷濡??뺤떇 exe媛 鍮꾩뼱 ?덇퀬 .zombie_*.tmp留??⑥븘 ?덈떎硫???젣 ???먮났 ?쒕룄
+                # 만일 이전 장애로 정식 exe가 비어 있고 .zombie_*.tmp만 남아 있다면 삭제 전 원복 시도
                 if not canonical_main_exe.exists():
                     zombies = sorted(canonical_dir.glob("Merlin_Z_Core_Setup.exe.zombie_*"), reverse=True)
                     if zombies:
@@ -3159,8 +3247,8 @@ def _self_purge_legacy_conflicts() -> None:
         if upd_tmp_dir.is_dir():
             _sh_clean.rmtree(upd_tmp_dir, ignore_errors=True)
 
-        # 2-A) %LOCALAPPDATA%\Programs ??踰꾨젮吏???吏?MerlinFamily.old_*, MerlinFamily_v2, MerlinFamily_live ?? ?먮룞 泥좉굅
-        # ?슚 ?덈? ?먯튃: ?뺤떇 ?곴뎄 寃쎈줈(canonical_dir = Programs\MerlinFamily)? ?꾩옱 ?ㅽ뻾 ?대뜑(active_exe_dir)???덈? 泥좉굅 ??곸뿉 ?ｌ? ?딆쓬!
+        # 2-A) %LOCALAPPDATA%\Programs 내 버려진 헌 집(MerlinFamily.old_*, MerlinFamily_v2, MerlinFamily_live 등) 자동 철거
+        # 🚨 절대 원칙: 정식 영구 경로(canonical_dir = Programs\MerlinFamily)와 현재 실행 폴더(active_exe_dir)는 절대 철거 대상에 넣지 않음!
         if programs_parent.is_dir():
             for sib in programs_parent.iterdir():
                 if not sib.is_dir():
@@ -3184,7 +3272,7 @@ def _self_purge_legacy_conflicts() -> None:
                 except Exception:
                     pass
 
-        # 2-B) %LOCALAPPDATA%\Merlin ?곗씠???대뜑 ?꾩뿭 ?ㅽ궎留???援щ쾭???먭린 ?뚯씪/?꾩떆 李뚭볼湲??먮룞 泥?냼 (?곴뎄 ?꾩쟻 ?먯쿇 李⑤떒)
+        # 2-B) %LOCALAPPDATA%\Merlin 데이터 폴더 현역 스키마 외 구버전 폐기 파일/임시 찌꺼기 자동 청소 (영구 누적 원천 차단)
         merlin_data_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "Merlin"
         if merlin_data_dir.is_dir():
             _ACTIVE_MERLIN_DATA_NAMES = {
@@ -3196,7 +3284,7 @@ def _self_purge_legacy_conflicts() -> None:
                 "video_thumbs",
                 "video_stream_cache",
                 "zcore_rt",
-                "?낅Т怨듭쑀?대뜑_s",
+                "업무공유폴더_s",
                 "doc_text_cache_v1.json",
                 "photo_ocr_cache_v1.json",
                 "video_duration_fast_cache.json",
@@ -3225,7 +3313,7 @@ def _self_purge_legacy_conflicts() -> None:
     except Exception:
         pass
 
-    # 3) ?먮룞?ㅽ뻾(HKCU Run 諛??쒖옉?꾨줈洹몃옩 ?대뜑) ?쇰컲???뺣━ ???뺤떇 MerlinZCoreDaemon ??援ы삎/? 寃쎈줈 ??ぉ ?먮룞 ?쒓굅
+    # 3) 자동실행(HKCU Run 및 시작프로그램 폴더) 일반화 정리 — 정식 MerlinZCoreDaemon 외 구형/타 경로 항목 자동 제거
     try:
         import winreg
 
@@ -3268,13 +3356,13 @@ def _self_purge_legacy_conflicts() -> None:
 
 
 def ensure_port_free(port: int, force_replace: bool = False) -> list[int]:
-    """?ы듃(湲곕낯 5199)瑜??먯쑀 以묒씤 援щ쾭??Z-肄붿뼱 諛?怨좎븘 ?먯떇 ?꾨줈?몄뒪 ?몃━瑜?100% ?뺣━?섍퀬 ?ы듃瑜??멸퀎諛쏆뒿?덈떎."""
+    """포트(기본 5199)를 점유 중인 구버전 Z-코어 및 고아 자식 프로세스 트리를 100% 정리하고 포트를 인계받습니다."""
     killed_pids: list[int] = []
     my_pid = os.getpid()
     protected_pids = _collect_protected_self_pids()
 
-    # Fast-path: 媛뺤젣 援먯껜(--replace)媛 ?꾨땲怨??ы듃媛 ?대? 鍮꾩뼱 ?덈떎硫?1ms 留뚯뿉 利됱떆 諛섑솚!
-    # (--replace ?쒖뿉???ы듃媛 鍮꾩뼱 ?덈뜑?쇰룄 怨좎븘 ?먯떇(--seq-paste-daemon, --ppocr-worker) ?꾩닔 泥?냼瑜??섑뻾?⑸땲??)
+    # Fast-path: 강제 교체(--replace)가 아니고 포트가 이미 비어 있다면 1ms 만에 즉시 반환!
+    # (--replace 시에는 포트가 비어 있더라도 고아 자식(--seq-paste-daemon, --ppocr-worker) 전수 청소를 수행합니다.)
     if not force_replace:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -3285,7 +3373,7 @@ def ensure_port_free(port: int, force_replace: bool = False) -> list[int]:
         except OSError:
             pass
 
-    # 0) ?대? ?숈씪 踰꾩쟾??Z-肄붿뼱媛 ?뺤긽 ?ㅽ뻾 以묒씠怨?媛뺤젣 援먯껜(--replace)媛 ?꾨땲?쇰㈃ 以묐났 ?ㅽ뻾 諛⑹?瑜??꾪빐 利됱떆 醫낅즺!
+    # 0) 이미 동일 버전의 Z-코어가 정상 실행 중이고 강제 교체(--replace)가 아니라면 중복 실행 방지를 위해 즉시 종료!
     if not force_replace:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/__merlin/health", timeout=0.6) as resp:
@@ -3295,7 +3383,7 @@ def ensure_port_free(port: int, force_replace: bool = False) -> list[int]:
         except Exception:
             pass
 
-    # 1) ?곗븘??醫낅즺 ?붿껌 ?쒕룄 (?댁쟾 ?꾨줈?몄뒪媛 ?ㅼ뒪濡?Shell_NotifyIcon(NIM_DELETE)濡??몃젅???꾩씠肄섏쓣 吏?곌퀬 醫낅즺?섎룄濡??좊룄)
+    # 1) 우아한 종료 요청 시도 (이전 프로세스가 스스로 Shell_NotifyIcon(NIM_DELETE)로 트레이 아이콘을 지우고 종료하도록 유도)
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/__merlin/shutdown", timeout=0.6) as _:
             pass
@@ -3303,7 +3391,7 @@ def ensure_port_free(port: int, force_replace: bool = False) -> list[int]:
     except Exception:
         pass
 
-    # 2) ?ы듃 ?먯쑀 PID + (--replace ?? 湲곗〈 Merlin_Z_Core_Setup.exe 諛?怨좎븘 ?먯떇(--seq-paste-daemon, --ppocr-worker) ?꾩닔 ?섏쭛
+    # 2) 포트 점유 PID + (--replace 시) 기존 Merlin_Z_Core_Setup.exe 및 고아 자식(--seq-paste-daemon, --ppocr-worker) 전수 수집
     target_pids: set[int] = set()
     try:
         import psutil
@@ -3357,7 +3445,7 @@ def ensure_port_free(port: int, force_replace: bool = False) -> list[int]:
     if target_pids:
         killed_pids = _kill_pids_tree_and_wait(target_pids, protected_pids, timeout_sec=3.0)
 
-    # 3) ?ы듃媛 ?꾩쟾???由??뚭퉴吏 理쒕? 2.5珥??湲?
+    # 3) 포트가 완전히 풀릴 때까지 최대 2.5초 대기
     for _ in range(16):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -3372,7 +3460,7 @@ def ensure_port_free(port: int, force_replace: bool = False) -> list[int]:
 
 
 def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> None:
-    """?덈룄???쒓퀎 ???쒖뒪???몃젅?댁뿉 洹?좉컳???꾩씠肄섏쓣 ?쒖떆?섍퀬 ?고겢由??대┃ [醫낅즺] 硫붾돱瑜??쒓났?⑸땲??"""
+    """윈도우 시계 옆 시스템 트레이에 귀신같이 아이콘을 표시하고 우클릭/클릭 [종료] 메뉴를 제공합니다."""
     if sys.platform != "win32":
         return
 
@@ -3393,27 +3481,27 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
                         menu,
                         win32con.MF_STRING | win32con.MF_GRAYED,
                         1001,
-                        f"[?ㅽ뻾 以? 洹?좉컳??硫由?Z-肄붿뼱 v{CORE_VERSION} (?ы듃 {port})",
+                        f"[실행 중] 귀신같이 멀린 Z-코어 v{CORE_VERSION} (포트 {port})",
                     )
                     win32gui.AppendMenu(menu, win32con.MF_SEPARATOR, 0, "")
                     win32gui.AppendMenu(
                         menu,
                         win32con.MF_STRING,
                         1003,
-                        "?룱 ??됀룰껐??蹂댁븞?꾨줈洹몃옩 利됱떆 源⑥슦湲?,
+                        "🏦 은행·결제 보안프로그램 즉시 깨우기",
                     )
                     win32gui.AppendMenu(
                         menu,
                         win32con.MF_STRING,
                         1004,
-                        "?⑼툘 ??됀룸낫?덊봽濡쒓렇???꾨? ?먮옒 ?ㅼ젙?쇰줈 蹂듦뎄",
+                        "↩️ 은행·보안프로그램 전부 원래 설정으로 복구",
                     )
                     win32gui.AppendMenu(menu, win32con.MF_SEPARATOR, 0, "")
                     win32gui.AppendMenu(
                         menu,
                         win32con.MF_STRING,
                         1002,
-                        "[醫낅즺] 硫由?Z-肄붿뼱 ?앸궡湲?(Exit)",
+                        "[종료] 멀린 Z-코어 끝내기 (Exit)",
                     )
                     pos = win32gui.GetCursorPos()
                     win32gui.SetForegroundWindow(hwnd)
@@ -3437,11 +3525,11 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
                                     or (int(wres.get("wokenServicesCount") or 0) + int(wres.get("wokenBridgesCount") or 0))
                                 )
                                 msg_txt = (
-                                    f"?좎옄??蹂댁븞 ?꾨줈洹몃옩 {wcnt}媛쒕? 利됱떆 源⑥썱?듬땲?? ?붾㈃???ㅼ튂 ?덈궡媛 蹂댁씠硫?F5(?덈줈怨좎묠)瑜??뚮윭二쇱꽭??"
+                                    f"잠자던 보안 프로그램 {wcnt}개를 즉시 깨웠습니다! 화면에 설치 안내가 보이면 F5(새로고침)를 눌러주세요."
                                     if wcnt > 0
-                                    else "?꾩옱 ?좎옄怨??덈뒗 ??됀룰껐??蹂댁븞 ?쒕퉬?ㅺ? ?놁뒿?덈떎 (紐⑤몢 ?뺤긽 ?湲?以?."
+                                    else "현재 잠자고 있는 은행·결제 보안 서비스가 없습니다 (모두 정상 대기 중)."
                                 )
-                                _push_tray_balloon("?뫛 洹?좉컳????됀룰껐??紐⑤뱶 湲곗긽 ?꾨즺", msg_txt)
+                                _push_tray_balloon("👻 귀신같이 은행·결제 모드 기상 완료", msg_txt)
                             except Exception:
                                 pass
                         threading.Thread(target=_wake_from_tray, daemon=True).start()
@@ -3452,14 +3540,17 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
                                 rres = plugin_ghosti_care_suite.restore_security_services_default(allow_uac_prompt=True)
                                 msg_txt = str(
                                     rres.get("toastMessage") or rres.get("message")
-                                    or "紐⑤뱺 ??됀룸낫???쒕퉬?ㅻ? ?먮옒 ?먮룞?ㅽ뻾 ?ㅼ젙?쇰줈 蹂듦뎄?덉뒿?덈떎."
+                                    or "모든 은행·보안 서비스를 원래 자동실행 설정으로 복구했습니다."
                                 )
-                                _push_tray_balloon("?⑼툘 ??됀룸낫?덊봽濡쒓렇???먯긽蹂듦뎄 ?꾨즺", msg_txt)
+                                _push_tray_balloon("↩️ 은행·보안프로그램 원상복구 완료", msg_txt)
                             except Exception:
                                 pass
                         threading.Thread(target=_restore_from_tray, daemon=True).start()
                     elif cmd == 1002:
-                        # [트레이 종료 시 5199 커널 좀비·CLOSE_WAIT 영구 점유 원천 차단]
+                        # [트레이 종료 시 5199 커널 좀비·CLOSE_WAIT 영구 점유 원천 차단]:
+                        # 1) HTTP 리스닝 소켓(5199) 즉시 shutdown/close 반납
+                        # 2) 단일 인스턴스 Mutex 핸들 즉시 해제
+                        # 3) 자식 워커(--seq-paste-daemon, --ppocr-worker) 정리 후 트레이 아이콘 삭제·종료
                         try:
                             _release_active_http_server_socket()
                         except Exception:
@@ -3469,6 +3560,20 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
                             if _SINGLE_INSTANCE_MUTEX_HANDLE:
                                 ctypes.windll.kernel32.CloseHandle(_SINGLE_INSTANCE_MUTEX_HANDLE)
                                 _SINGLE_INSTANCE_MUTEX_HANDLE = None
+                        except Exception:
+                            pass
+                        try:
+                            my_pid_t = os.getpid()
+                            for c_p in _collect_zcore_family_pids(exclude_pids={my_pid_t}):
+                                try:
+                                    subprocess.run(
+                                        ["taskkill", "/F", "/T", "/PID", str(c_p)],
+                                        capture_output=True,
+                                        timeout=2,
+                                        creationflags=0x08000000 if os.name == "nt" else 0,
+                                    )
+                                except Exception:
+                                    pass
                         except Exception:
                             pass
                         try:
@@ -3518,7 +3623,7 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
             if not hicon:
                 hicon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
 
-            tip = f"洹?좉컳??硫由?Z-肄붿뼱 v{CORE_VERSION} (?ы듃 {port} ?ㅽ뻾 以?- ?대┃ ??醫낅즺 硫붾돱)"
+            tip = f"귀신같이 멀린 Z-코어 v{CORE_VERSION} (포트 {port} 실행 중 - 클릭 시 종료 메뉴)"
 
             def _push_tray_balloon(title_txt: str, body_txt: str) -> None:
                 try:
@@ -3531,13 +3636,15 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
                         tip,
                         str(body_txt or "")[:250],
                         4000,
-                        str(title_txt or "?뫛 洹?좉컳??硫由?Z-肄붿뼱")[:60],
+                        str(title_txt or "👻 귀신같이 멀린 Z-코어")[:60],
                         win32gui.NIIF_INFO,
                     )
                     win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, nid_b)
                 except Exception:
                     pass
 
+            global _TRAY_BALLOON_FN
+            _TRAY_BALLOON_FN = _push_tray_balloon
             try:
                 import plugin_ghosti_care_suite
 
@@ -3547,9 +3654,9 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
 
             if port == STANDARD_PORT:
                 info_msg = (
-                    f"援щ쾭??PID {replaced_pids})???먮룞 醫낅즺?섍퀬 理쒖떊 v{CORE_VERSION} ?붿쭊?쇰줈 援먯껜?섏뿀?듬땲??"
+                    f"구버전(PID {replaced_pids})을 자동 종료하고 최신 v{CORE_VERSION} 엔진으로 교체되었습니다."
                     if replaced_pids
-                    else f"?쒓퀎 ???몃젅???꾩씠肄섏뿉???몄젣??醫낅즺?????덉뒿?덈떎. (?ы듃 {port})"
+                    else f"시계 옆 트레이 아이콘에서 언제든 종료할 수 있습니다. (포트 {port})"
                 )
                 nid = (
                     hwnd,
@@ -3560,7 +3667,7 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
                     tip,
                     info_msg,
                     4000,
-                    f"洹?좉컳??硫由?Z-肄붿뼱 v{CORE_VERSION} ?ㅽ뻾 ?꾨즺",
+                    f"귀신같이 멀린 Z-코어 v{CORE_VERSION} 실행 완료",
                     win32gui.NIIF_INFO,
                 )
             else:
@@ -3582,7 +3689,7 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
 
 def main() -> None:
     raw_argv = sys.argv[1:]
-    # 0-A) ?⑦궎吏뺣맂 ?⑥씪 Z-肄붿뼱(.exe)?먯꽌 珥덈뒫??洹?좏샇異?Ctrl+0 / Ctrl+?고겢由? ?곕が ?쒕툕?꾨줈?몄뒪 吏곸젒 援щ룞
+    # 0-A) 패키징된 단일 Z-코어(.exe)에서 초능력 귀신호출(Ctrl+0 / Ctrl+우클릭) 데몬 서브프로세스 직접 구동
     if "--seq-paste-daemon" in raw_argv:
         sys.argv = [sys.argv[0]] + [a for a in raw_argv if a != "--seq-paste-daemon"]
         import seq_paste_daemon
@@ -3590,7 +3697,7 @@ def main() -> None:
         seq_paste_daemon.main()
         return
 
-    # 0-B) ?붾툝?대┃쨌?먯깋湲??고겢由??뺤텞 ?湲?臾띔린 諛?沅뚰븳 ?ы띁 ?⑤컻??CLI 怨좎냽 ?ㅽ뻾 (?ы듃 諛붿씤?㈑룸??띿뒪 媛꾩꽠 0%)
+    # 0-B) 더블클릭·탐색기 우클릭 압축 풀기/묶기 및 권한 헬퍼 단발성 CLI 고속 실행 (포트 바인딩·뮤텍스 간섭 0%)
     _care_cli_flags = {
         "--smart-unzip",
         "--smart-zip",
@@ -3605,7 +3712,7 @@ def main() -> None:
         plugin_ghosti_care_suite.handle_care_cli_args(raw_argv)
         return
 
-    # 0-C) ?먯깋湲??대뜑/?뚯씪 ?닿린 諛??몘 理쒖긽???붿궡???ㅻ쾭?덉씠 ?꾩슜 遺꾨━ ?뚯빱 (Tcl/Tk 硫?곗뒪?덈뱶 異⑸룎 0%, 裕ㅽ뀓??媛꾩꽠 0%)
+    # 0-C) 탐색기 폴더/파일 열기 및 👆 최상단 화살표 오버레이 전용 분리 워커 (Tcl/Tk 멀티스레드 충돌 0%, 뮤텍스 간섭 0%)
     if "--gui-task-runner" in raw_argv or "gui-task-runner" in raw_argv:
         import merlin_z_core_os
 
@@ -3613,15 +3720,16 @@ def main() -> None:
         return
 
     parser = argparse.ArgumentParser(description="Merlin_Z_Core Unified PC Daemon (Port 5199)")
-    parser.add_argument("--selftest", action="store_true", help="?댁옣 ?뚰봽?몄썾???뚮윭洹몄씤 3醫??듯빀 ?먭?吏꾨떒")
-    parser.add_argument("--selftest-live", action="store_true", help="?먭?吏꾨떒 + ?ㅼ젣 ?좏뒠釉?4醫??먮쭑 ?ㅼ륫(?ㅽ듃?뚰겕 ?꾩슂)")
-    parser.add_argument("--plugin", type=str, default="", help="?⑤컻 ?ㅽ뻾???댁옣 ?뚮윭洹몄씤紐?(ghosti|senstalk|aggrofilter)")
-    parser.add_argument("--action", type=str, default="health", help="?뚮윭洹몄씤 ?≪뀡紐?)
-    parser.add_argument("--payload", type=str, default="{}", help="JSON ?섏씠濡쒕뱶 臾몄옄??)
-    parser.add_argument("--port", type=int, default=STANDARD_PORT, help="?⑥씪 ?쒖? ?ы듃 (湲곕낯 5199)")
-    parser.add_argument("--enable-autostart", action="store_true", help="?덈룄???쒖옉 ???먮룞?ㅽ뻾 ?깅줉")
-    parser.add_argument("--replace", action="store_true", help="?먭? ?낅뜲?댄듃 ??湲곗〈 ?꾨줈?몄뒪瑜?媛뺤젣 援먯껜?????ъ슜")
-    args = parser.parse_args()
+    parser.add_argument("--selftest", action="store_true", help="내장 소프트웨어 플러그인 3종 통합 자가진단")
+    parser.add_argument("--selftest-live", action="store_true", help="자가진단 + 실제 유튜브 4종 자막 실측(네트워크 필요)")
+    parser.add_argument("--plugin", type=str, default="", help="단발 실행할 내장 플러그인명 (ghosti|senstalk|aggrofilter)")
+    parser.add_argument("--action", type=str, default="health", help="플러그인 액션명")
+    parser.add_argument("--payload", type=str, default="{}", help="JSON 페이로드 문자열")
+    parser.add_argument("--port", type=int, default=STANDARD_PORT, help="단일 표준 포트 (기본 5199)")
+    parser.add_argument("--enable-autostart", action="store_true", help="윈도우 시작 시 자동실행 등록")
+    parser.add_argument("--replace", action="store_true", help="자가 업데이트 등 기존 프로세스를 강제 교체할 때 사용")
+    parser.add_argument("--from-protocol", type=str, default="", help="merlinzcore:// 커스텀 프로토콜 기동 인자")
+    args, _unknown = parser.parse_known_args()
 
     if args.enable_autostart:
         w32.set_autostart_enabled(True)
@@ -3640,8 +3748,8 @@ def main() -> None:
         print(json.dumps(res, ensure_ascii=False))
         return
 
-    # Windows Named Mutex 湲곕컲 ?⑥씪 ?몄뒪?댁뒪 蹂댁옣
-    # 1) ?쇰컲 湲곕룞(not --replace): ?대? ?ㅽ뻾 以묒씤 ?몄뒪?댁뒪媛 ?덉쑝硫?利됱떆 醫낅즺
+    # Windows Named Mutex 기반 단일 인스턴스 보장
+    # 1) 일반 기동(not --replace): 이미 실행 중인 인스턴스가 있으면 즉시 종료
     _single_mutex = None
     _mutex_name = f"Local\\Merlin_Z_Core_{args.port}_SingleInstance"
     if os.name == "nt" and not args.replace:
@@ -3655,6 +3763,12 @@ def main() -> None:
                     with urllib.request.urlopen(f"http://127.0.0.1:{args.port}/__merlin/health", timeout=1.5) as resp:
                         hdata = json.loads(resp.read().decode("utf-8", errors="replace"))
                         if hdata.get("ok") and hdata.get("version") == CORE_VERSION:
+                            try:
+                                urllib.request.urlopen(
+                                    f"http://127.0.0.1:{args.port}/__merlin/ping-toast", timeout=1.2
+                                ).close()
+                            except Exception:
+                                pass
                             os._exit(0)
                 except Exception:
                     os._exit(0)
@@ -3662,8 +3776,9 @@ def main() -> None:
             pass
 
     replaced_pids = ensure_port_free(args.port, force_replace=bool(getattr(args, "replace", False)))
+    register_merlinzcore_url_protocol()
 
-    # 2) --replace 湲곕룞 ?쒖뿉??湲곗〈 ?몃━ 醫낅즺 吏곹썑 ?⑥씪 ?몄뒪?댁뒪 Mutex瑜?諛섎뱶???뺣낫?섏뿬 ?꾩냽 ?댁쨷 湲곕룞 ?먯쿇 李⑤떒
+    # 2) --replace 기동 시에도 기존 트리 종료 직후 단일 인스턴스 Mutex를 반드시 확보하여 후속 이중 기동 원천 차단
     if os.name == "nt" and _single_mutex is None:
         try:
             import ctypes as _ct
@@ -3678,9 +3793,9 @@ def main() -> None:
             import ctypes as _ct
             from ctypes import wintypes as _wt
 
-            # [64鍮꾪듃 ctypes ?몃뱾 ?덈떒 踰꾧렇 洹쇰낯 ?섏젙 ??Task Scheduler prio=7(BelowNormal+LowMem+LowIO) ?꾩쟾 ?덉텧]:
-            # argtypes/restype 誘몄?????GetCurrentProcess()(-1)媛 32鍮꾪듃 int濡??섎젮 SetPriorityClass媛 ERROR_INVALID_HANDLE(6)濡?
-            # 100% ?ㅽ뙣?섍퀬 BelowNormal + Low Memory(WorkingSet 0~6MB ?ㅼ솑?꾩썐) + Low I/O ?곹깭濡?湲곗븘?섎뜕 ?먯씤??洹쇰낯 ?쒓굅?⑸땲??
+            # [64비트 ctypes 핸들 절단 버그 근본 수정 — Task Scheduler prio=7(BelowNormal+LowMem+LowIO) 완전 탈출]:
+            # argtypes/restype 미지정 시 GetCurrentProcess()(-1)가 32비트 int로 잘려 SetPriorityClass가 ERROR_INVALID_HANDLE(6)로
+            # 100% 실패하고 BelowNormal + Low Memory(WorkingSet 0~6MB 스왑아웃) + Low I/O 상태로 기아되던 원인을 근본 제거합니다.
             _k32 = _ct.WinDLL("kernel32", use_last_error=True)
             _k32.GetCurrentProcess.restype = _wt.HANDLE
             _k32.SetPriorityClass.argtypes = [_wt.HANDLE, _wt.DWORD]
@@ -3732,31 +3847,31 @@ def main() -> None:
                 except Exception:
                     pass
 
-    # [5199 CLOSE_WAIT ?곸껜쨌/health 癒뱁넻 洹쇰낯 泥섎갑 ??4?멸린 py-spy ?ㅼ륫]:
-    # ?붿뒪???ㅼ틪 ?ㅻ젅???щ윭 媛쒓? GIL??5ms??踰덇컝???먯쑀?섎㈃(GIL Convoy) accept ?ㅻ젅?쒓? ?곌껐 1嫄??섎씫???섎갚 ms瑜?湲곕떎??
-    # 諛깅줈洹?128)媛 媛??李④퀬 ?щ＼???ш린???곌껐??CLOSE_WAIT濡??볦엯?덈떎. ?ㅼ쐞移?媛꾧꺽??1ms濡???떠 I/O ?묐떟 ?ㅻ젅???湲곕? 1/5濡??⑥텞?⑸땲??
+    # [5199 CLOSE_WAIT 적체·/health 먹통 근본 처방 — 4호기 py-spy 실측]:
+    # 디스크 스캔 스레드 여러 개가 GIL을 5ms씩 번갈아 점유하면(GIL Convoy) accept 스레드가 연결 1건 수락에 수백 ms를 기다려
+    # 백로그(128)가 가득 차고 크롬이 포기한 연결이 CLOSE_WAIT로 쌓입니다. 스위치 간격을 1ms로 낮춰 I/O 응답 스레드 대기를 1/5로 단축합니다.
     try:
         sys.setswitchinterval(0.001)
     except Exception:
         pass
 
-    # 1) ?ы듃 5199 HTTP ?쒕쾭瑜?媛??癒쇱? 利됱떆 諛붿씤?⑺븯???뱀빋??'?ㅽ뻾?덉뼱??(利됱떆 ?뺤씤)' ?ъ뒪泥댄겕媛 0.1珥?留뚯뿉 ?깃났?섍쾶 蹂댁옣
+    # 1) 포트 5199 HTTP 서버를 가장 먼저 즉시 바인딩하여 웹앱의 '실행했어요 (즉시 확인)' 헬스체크가 0.1초 만에 성공하게 보장
     global _ACTIVE_HTTP_SERVER
     srv = ReusableThreadingHTTPServer(("127.0.0.1", args.port), MerlinUnifiedHTTPHandler)
     _ACTIVE_HTTP_SERVER = srv
 
-    # 2) ?몃젅???꾩씠肄?諛?遺媛 ?곕が(Ctrl+0 珥덈뒫?? 諛뷀깢?붾㈃ ??꾨㉧??? 諛깃렇?쇱슫???ㅻ젅?쒖뿉??鍮꾨룞湲곕줈 湲곕룞 (HTTP 諛붿씤??釉붾줈???먯쿇 李⑤떒)
+    # 2) 트레이 아이콘 및 부가 데몬(Ctrl+0 초능력, 바탕화면 타임머신)은 백그라운드 스레드에서 비동기로 기동 (HTTP 바인딩 블로킹 원천 차단)
     start_win32_tray_icon(args.port, replaced_pids=replaced_pids)
 
     def _start_auxiliary_watchers() -> None:
-        # [吏꾩쭨 0?쒖쐞 0.1珥?利됱떆 湲곕룞]: 洹?좎갹 ?곕が(51988, In-Process)??_self_purge_legacy_conflicts(10珥?WMI ?ㅼ틪)蹂대떎
-        # 媛??癒쇱? 0.1珥?留뚯뿉 湲곕룞?섏뿬 Z-肄붿뼱 ?ㅽ뻾 吏곹썑 泥?Ctrl+0 / Ctrl+?고겢由??湲곗떆媛꾩쓣 0珥덈?濡??⑥텞!
+        # [진짜 0순위 0.1초 즉시 기동]: 귀신창 데몬(51988, In-Process)을 _self_purge_legacy_conflicts(10초 WMI 스캔)보다
+        # 가장 먼저 0.1초 만에 기동하여 Z-코어 실행 직후 첫 Ctrl+0 / Ctrl+우클릭 대기시간을 0초대로 단축!
         try:
             plugin_ghosti_superpowers.ensure_superpower_daemon_running()
             plugin_ghosti_superpowers.start_superpower_daemon_watchdog(lambda: _SELF_UPDATE_IN_PROGRESS)
         except Exception:
             pass
-        # ??釉뚮씪?곗?瑜??댁? ?딄퀬 Ctrl+0留??뚮윭??G: 媛???쒕씪?대툕 怨듭쑀 諛붾줈媛湲??대뜑源뚯? ?먮룞 ?섏쭛쨌?붿뒪??怨듭쑀?섎룄濡?湲곕룞 吏곹썑 ?덉빟
+        # 웹 브라우저를 열지 않고 Ctrl+0만 눌러도 G: 가상 드라이브 공유 바로가기 폴더까지 자동 수집·디스크 공유되도록 기동 직후 예약
         try:
             plugin_ghosti_os._start_bg_full_drive_scan_once()
         except Exception:
@@ -3766,7 +3881,7 @@ def main() -> None:
                 w32.ensure_persistent_frozen_install()
             except Exception:
                 pass
-        # [援ы삎 李뚭볼湲??먮룞 ?숈껌]: 援ы삎 seq_paste_daemon.py 諛?以묐났 ?묒뾽 ?ㅼ?以꾨윭 ?뺣━ (SenseTalk_Engine.exe ?쒖쇅)
+        # [구형 찌꺼기 자동 숙청]: 구형 seq_paste_daemon.py 및 중복 작업 스케줄러 정리 (SenseTalk_Engine.exe 제외)
         try:
             _self_purge_legacy_conflicts()
         except Exception:
@@ -3809,6 +3924,10 @@ def main() -> None:
             plugin_paid_sync_ghostwin.start_native_clipboard_e2ee_daemon()
         except Exception:
             pass
+        try:
+            plugin_ghosti_os.start_host_photo_tunnel_keepalive_daemon()
+        except Exception:
+            pass
 
     if args.port == STANDARD_PORT:
         threading.Thread(target=_start_auxiliary_watchers, daemon=True).start()
@@ -3841,10 +3960,10 @@ def main() -> None:
             _self_update_diag_log(f"HTTP_SERVE_PAUSED_FOR_HANDOVER err={type(_srv_err).__name__}: {_srv_err}")
         if not _SELF_UPDATE_IN_PROGRESS:
             break
-        # ?먭? ?낅뜲?댄듃 ?몃뱶?ㅻ쾭 吏꾪뻾 以묒뿉??硫붿씤 ?ㅻ젅?쒓? ?덈? 癒쇱? 醫낅즺?섏? ?딄퀬 ?湲고빀?덈떎!
+        # 자가 업데이트 핸드오버 진행 중에는 메인 스레드가 절대 먼저 종료하지 않고 대기합니다!
         while _SELF_UPDATE_IN_PROGRESS:
             time.sleep(0.2)
-        # ?몃뱶?ㅻ쾭媛 ?ㅽ뙣??援??꾨줈?몄뒪媛 ?앹〈 蹂듦뎄?섍린濡?寃곗젙??寃쎌슦 :5199 ?뚯폆쨌?몃젅??利됱떆 ?щ컮?몃뵫!
+        # 핸드오버가 실패해 구 프로세스가 생존 복구하기로 결정된 경우 :5199 소켓·트레이 즉시 재바인딩!
         if _ACTIVE_HTTP_SERVER is None:
             try:
                 srv = ReusableThreadingHTTPServer(("127.0.0.1", args.port), MerlinUnifiedHTTPHandler)

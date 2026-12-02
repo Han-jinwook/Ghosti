@@ -1875,9 +1875,9 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
   const uploadedPhotos = [...upgradedItems, ...insertedPhotos];
   await upsertMemberLocalRoomPhotos(cleanEmail, opts.roomId, uploadedPhotos);
 
-  // [스마트폰·웹(비-Z코어) 업로더 ➔ 동기화 PC 터널 고화질 원본 무클라우드 직송 & 오프라인 대기큐]:
-  // 클라우드 서버 스토리지 비용 0원을 지키면서 스마트폰 단독 업로더의 고화질 원본도 방장·동기화 PC 전용 폴더에 즉시 안착!
-  if (!opts.preserveOriginalUploader && !zCoreBridge.isConnected && mobileOriginalUploadPairs.length > 0) {
+  // [모든 멤버(스마트폰 앱 · 초대 멤버 PC · 방장 PC) 업로더 ➔ 동기화 PC 터널 고화질 원본 무클라우드 직송 & 오프라인 대기큐]:
+  // PC에서 Z-Core가 켜져 있더라도 타 멤버(방장 등)의 동기화 폴더 및 본인 Z-Core 캐시에 원본이 100% 안착하도록 직송 수행!
+  if (!opts.preserveOriginalUploader && mobileOriginalUploadPairs.length > 0) {
     const roomFolderLabel =
       opts.loungeType === 'family'
         ? `${opts.familyRoom}_가족방`
@@ -2822,13 +2822,36 @@ function collectActiveRoomTunnelTargets(
 
 async function postOriginalToRoomTunnelTargets(opts: {
   targets: Array<{ tunnelUrl: string; photoTunnelKey: string }>;
+  roomId?: string;
   roomLabel: string;
   sharedPhotoId: string;
   fileName: string;
   base64Data: string;
 }): Promise<boolean> {
-  if (opts.targets.length === 0 || !opts.base64Data) return false;
-  let deliveredCount = 0;
+  if (!opts.base64Data) return false;
+  let deliveredRemoteCount = 0;
+
+  // 업로더 본인 PC에 Z-Core가 켜져 있으면 로컬 캐시(room_originals_cache) 및 본인 동기화 폴더에 즉시 보관
+  if (zCoreBridge.isConnected) {
+    try {
+      await fetch(getZCoreUrl('/__club/upload-original'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomId: opts.roomId || '',
+          roomLabel: opts.roomLabel,
+          sharedPhotoId: opts.sharedPhotoId,
+          photoId: opts.sharedPhotoId,
+          fileName: opts.fileName,
+          base64Data: opts.base64Data,
+        }),
+      });
+    } catch {
+      /* ignore local cache failure */
+    }
+  }
+
+  if (opts.targets.length === 0) return false;
   for (const target of opts.targets) {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 25_000) : null;
@@ -2840,6 +2863,7 @@ async function postOriginalToRoomTunnelTargets(opts: {
           'X-Ghosti-Photo-Key': target.photoTunnelKey,
         },
         body: JSON.stringify({
+          roomId: opts.roomId || '',
           roomLabel: opts.roomLabel,
           sharedPhotoId: opts.sharedPhotoId,
           photoId: opts.sharedPhotoId,
@@ -2851,7 +2875,7 @@ async function postOriginalToRoomTunnelTargets(opts: {
       if (resp.ok) {
         const json = (await resp.json().catch(() => null)) as { ok?: boolean } | null;
         if (json?.ok) {
-          deliveredCount += 1;
+          deliveredRemoteCount += 1;
         }
       }
     } catch {
@@ -2860,7 +2884,7 @@ async function postOriginalToRoomTunnelTargets(opts: {
       if (timer) clearTimeout(timer);
     }
   }
-  return deliveredCount > 0;
+  return deliveredRemoteCount > 0;
 }
 
 async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
@@ -2883,6 +2907,7 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
     const queueKey = `${cleanRoomId}::${sharedId}`;
     const delivered = await postOriginalToRoomTunnelTargets({
       targets,
+      roomId: cleanRoomId,
       roomLabel: opts.roomLabel,
       sharedPhotoId: sharedId,
       fileName: extracted.fileName,
@@ -2912,12 +2937,11 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
 }
 
 /**
- * [스마트폰 오프라인 대기열 ➔ 동기화 PC 온라인 복귀 시 자동 직송 플러시]
- * - 스마트폰에서 업로드할 당시 방장·가족 PC가 모두 꺼져 있어 로컬 IndexedDB에 보관된 고화질 원본을,
- *   추후 공유방 진입 또는 포커스 복귀 시 온라인 터널을 감지해 자동으로 이어 보냅니다.
+ * [오프라인 대기열 ➔ 동기화 PC 온라인 복귀 시 자동 직송 플러시]
+ * - 업로드 당시 방장·동기화 PC가 꺼져 있어 로컬 IndexedDB에 보관된 원본을 온라인 터널 복귀 시 자동으로 이어 보냅니다.
  */
 export async function flushPendingRoomTunnelOriginals(targetRoomId?: string): Promise<number> {
-  if (isFlushingPendingOriginals || zCoreBridge.isConnected || !hasAuthenticatedHubAccountSession()) {
+  if (isFlushingPendingOriginals || !hasAuthenticatedHubAccountSession()) {
     return 0;
   }
   isFlushingPendingOriginals = true;
@@ -2947,6 +2971,7 @@ export async function flushPendingRoomTunnelOriginals(targetRoomId?: string): Pr
       for (const item of items) {
         const ok = await postOriginalToRoomTunnelTargets({
           targets,
+          roomId: rId,
           roomLabel: item.roomLabel,
           sharedPhotoId: item.sharedPhotoId,
           fileName: item.fileName,

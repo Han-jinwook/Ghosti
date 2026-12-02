@@ -33,6 +33,7 @@ import {
 import {
   ensureMyRoomAndInviteToken,
   fetchSharedPhotoRoomTunnel,
+  flushPendingRoomTunnelOriginals,
   getPrewarmedRoomInviteTokenSync,
   kickMemberFromSupabaseSharedPhotoRoom,
   registerSharedPhotoRoomTunnel,
@@ -85,6 +86,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
     isGuestPreviewMode,
     setIsGuestPreviewMode,
     triggerGuestJoinWall,
+    isLoadingSharedRoomPhotos,
   } = useSaySeeStore();
 
   const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
@@ -113,6 +115,8 @@ export const LoungeFeedContextBanner: React.FC = () => {
     `내 PC [사진]\\Ghosti_Shared_Rooms\\${defaultRoomFolderLabel}`
   );
   const [openingOriginalDir, setOpeningOriginalDir] = useState(false);
+  const [pickingOriginalDir, setPickingOriginalDir] = useState(false);
+  const [zCoreConnected, setZCoreConnected] = useState(() => zCoreBridge.isConnected);
   const [pendingHostOriginalCount, setPendingHostOriginalCount] = useState(0);
   const [waitingForHostPcNotice, setWaitingForHostPcNotice] = useState(false);
   const [hostTunnelOnlineState, setHostTunnelOnlineState] = useState<boolean>(true);
@@ -125,6 +129,13 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const [editingClubTitle, setEditingClubTitle] = useState(false);
   const [clubTitleDraft, setClubTitleDraft] = useState(clubBannerTitle);
   const [clubInviteCopied, setClubInviteCopied] = useState(false);
+
+  useEffect(() => {
+    setZCoreConnected(zCoreBridge.isConnected);
+    return zCoreBridge.subscribe((connected) => {
+      setZCoreConnected(connected);
+    });
+  }, []);
 
   useEffect(() => {
     const fallbackDisplay = `내 PC [사진]\\Ghosti_Shared_Rooms\\${defaultRoomFolderLabel}`;
@@ -143,15 +154,18 @@ export const LoungeFeedContextBanner: React.FC = () => {
         const isLegacyPlaceholder =
           savedDir.toLowerCase() === 'd:\\ghosti\\다운로드_원본' ||
           savedDir.toLowerCase() === 'd:/ghosti/다운로드_원본';
-        setP2pOriginalSummoned(Boolean(parsed.enabled));
+        const enabled = Boolean(parsed.enabled);
+        setP2pOriginalSummoned(enabled);
+        // 원본 동기화 ON 상태인 공유방은 새로고침(F5) 후에도 저장 경로 안내창이 사라지지 않도록 유지
+        setShowStorageCheckBanner(enabled);
         setDownloadDirPath(savedDir && !isLegacyPlaceholder ? savedDir : fallbackDisplay);
         return;
       }
     } catch {
       /* ignore */
     }
-    // 사용자가 원본 동기화를 켜지 않은 공유방은 기본 OFF 유지 (꺼둔 방에 폴더 강제 생성·대기 배지 표시 원천 차단)
     setP2pOriginalSummoned(false);
+    setShowStorageCheckBanner(false);
     setDownloadDirPath(fallbackDisplay);
   }, [roomSyncStorageKey, legacyRoomSyncStorageKey, activeJoinedRoomMeta, defaultRoomFolderLabel]);
 
@@ -304,25 +318,44 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const callZCoreSharedRoomOriginals = async (opts: {
     openExplorer: boolean;
     customDirOverride?: string;
+    syncEnabledOverride?: boolean;
   }): Promise<{ ok: boolean; downloadDir?: string; pendingHostCount?: number }> => {
     const reqSyncKey = roomSyncStorageKey;
+    const effectiveSyncEnabled = opts.syncEnabledOverride ?? p2pOriginalSummoned;
     const rawDir = (opts.customDirOverride ?? downloadDirPath).trim();
     const effectiveCustomDir = rawDir.startsWith('내 PC [사진]') ? '' : rawDir;
-    const itemsPayload = visibleRoomPhotos.slice(0, 300).map((p) => ({
-      id: p.id,
-      name: p.name,
-      originalName: p.name,
-      originalByteSize: p.size || 0,
-      fullPath: p.fullPath || '',
-      fullUrl: p.fullUrl || '',
-      thumbUrl: p.thumbUrl || '',
-    }));
+
+    const localByDhash = new Map<string, string>();
+    const localBySize = new Map<number, string>();
+    for (const lp of photos) {
+      if (!lp.fullPath) continue;
+      if (lp.dhash) localByDhash.set(lp.dhash, lp.fullPath);
+      if (lp.size && lp.size >= 512) localBySize.set(lp.size, lp.fullPath);
+    }
+
+    const itemsPayload = visibleRoomPhotos.slice(0, 300).map((p) => {
+      const matchedLocalPath =
+        p.fullPath ||
+        (p.dhash ? localByDhash.get(p.dhash) : undefined) ||
+        (p.size && p.size >= 512 ? localBySize.get(p.size) : undefined) ||
+        '';
+      return {
+        id: p.id,
+        name: p.name,
+        originalName: p.name,
+        originalByteSize: p.size || 0,
+        fullPath: matchedLocalPath,
+        fullUrl: p.fullUrl || '',
+        thumbUrl: p.thumbUrl || '',
+      };
+    });
 
     // 서버에서 방장/업로더 PC의 활성 듀얼 엔진 직통 HTTPS 터널 정보 조회 (정식 멤버 인증 통과 시에만 반환)
-    const tunnelInfo = activeTargetRoomId
-      ? await fetchSharedPhotoRoomTunnel(activeTargetRoomId)
-      : { ok: false, tunnelUrl: '', photoTunnelKey: '', hostOnline: false, peers: [] };
-    if (activeRoomSyncKeyRef.current === reqSyncKey) {
+    const tunnelInfo =
+      activeTargetRoomId && (effectiveSyncEnabled || opts.openExplorer)
+        ? await fetchSharedPhotoRoomTunnel(activeTargetRoomId)
+        : { ok: false, tunnelUrl: '', photoTunnelKey: '', hostOnline: false, peers: [] };
+    if (activeRoomSyncKeyRef.current === reqSyncKey && (effectiveSyncEnabled || opts.openExplorer)) {
       setHostTunnelOnlineState(
         Boolean((!activeJoinedRoomMeta && zCoreBridge.isConnected) || tunnelInfo.hostOnline)
       );
@@ -333,6 +366,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          roomId: activeTargetRoomId,
+          syncEnabled: effectiveSyncEnabled,
+          mirrorCleanup: !isLoadingSharedRoomPhotos,
           openExplorer: opts.openExplorer,
           roomLabel: defaultRoomFolderLabel,
           customDir: effectiveCustomDir,
@@ -353,21 +389,25 @@ export const LoungeFeedContextBanner: React.FC = () => {
           waitingForHostPc?: boolean;
         } | null;
         if (data?.ok) {
-          // 비동기 응답 도착 시 이미 다른 방으로 이동했다면 이전 방 상태 덮어쓰기 차단
           if (activeRoomSyncKeyRef.current !== reqSyncKey) {
             return { ok: true, downloadDir: data.downloadDir };
           }
           if (data.downloadDir) {
             setDownloadDirPath(data.downloadDir);
-            persistRoomSyncSetting(true, data.downloadDir);
+            persistRoomSyncSetting(effectiveSyncEnabled, data.downloadDir);
           }
-          const pend = Number(data.pendingHostCount || 0);
-          const syncedCnt = Number(data.savedCount || 0) + Number(data.alreadySyncedCount || 0);
-          setPendingHostOriginalCount(pend);
-          setWaitingForHostPcNotice(pend > 0);
-          setSyncedOriginalFileCount(syncedCnt || Number(data.fileCount || 0));
-          setHasCheckedOriginalSyncForRoom(true);
-          return { ok: true, downloadDir: data.downloadDir, pendingHostCount: pend };
+          if (effectiveSyncEnabled) {
+            const pend = Number(data.pendingHostCount || 0);
+            const syncedCnt = Number(data.savedCount || 0) + Number(data.alreadySyncedCount || 0);
+            setPendingHostOriginalCount(pend);
+            setWaitingForHostPcNotice(pend > 0);
+            setSyncedOriginalFileCount(syncedCnt || Number(data.fileCount || 0));
+            setHasCheckedOriginalSyncForRoom(true);
+            return { ok: true, downloadDir: data.downloadDir, pendingHostCount: pend };
+          }
+          setPendingHostOriginalCount(0);
+          setWaitingForHostPcNotice(false);
+          return { ok: true, downloadDir: data.downloadDir, pendingHostCount: 0 };
         }
       }
     } catch {
@@ -402,171 +442,282 @@ export const LoungeFeedContextBanner: React.FC = () => {
     return { ok: false };
   };
 
-  // [원본 동기화 ON 상태 자동 실행 — "며칠 지나도 동기화 안 됨" 근본 해결]:
-  // 1) 원본 동기화가 켜진 방에 진입하거나 새 사진(activeRoomPhotoCount 증가)이 감지되면 즉시 누락 원본 자동 동기화 실행
-  // 2) 방장 PC 대기 중이거나 새 사진이 들어올 수 있으므로 탭 가시 상태에서 60초마다 자동 이어받기 재시도
-  const lastAutoSyncedSigRef = React.useRef('');
-  useEffect(() => {
-    if (!p2pOriginalSummoned || !activeTargetRoomId || !zCoreBridge.isConnected || activeRoomPhotoCount === 0) {
+  const handleToggleOriginalSyncPower = (nextEnabled?: boolean) => {
+    if (isGuestPreviewMode) {
+      triggerGuestJoinWall('고화질 원본 내 기기에 자동 저장');
       return;
     }
-    const sig = `${activeTargetRoomId}|${activeRoomPhotoCount}|${visibleRoomPhotos[0]?.id || ''}`;
+    const next = typeof nextEnabled === 'boolean' ? nextEnabled : !p2pOriginalSummoned;
+    setP2pOriginalSummoned(next);
+    if (next) {
+      setShowStorageCheckBanner(true);
+    }
+    persistRoomSyncSetting(next, downloadDirPath);
+    void callZCoreSharedRoomOriginals({ openExplorer: false, syncEnabledOverride: next });
+  };
+
+  const handlePickSyncFolderDialog = async () => {
+    if (pickingOriginalDir) return;
+    if (!zCoreBridge.isConnected) {
+      useSaySeeStore
+        .getState()
+        .showToast('저장 폴더 선택은 귀신같이 PC 엔진(Z-Core) 연결 상태에서 바로 사용할 수 있습니다.');
+      return;
+    }
+    setPickingOriginalDir(true);
+    try {
+      const rawCur = downloadDirPath.trim().startsWith('내 PC [사진]') ? '' : downloadDirPath.trim();
+      const resp = await fetch(getZCoreUrl('/__club/pick-sync-folder'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomId: activeTargetRoomId,
+          roomLabel: defaultRoomFolderLabel,
+          currentDir: rawCur,
+          syncEnabled: p2pOriginalSummoned,
+        }),
+      });
+      if (!resp.ok) {
+        useSaySeeStore
+          .getState()
+          .showToast('폴더 선택 기능을 사용하려면 최신 귀신같이 PC 엔진 업데이트가 필요합니다.');
+        return;
+      }
+      const data = (await resp.json().catch(() => null)) as {
+        ok?: boolean;
+        cancelled?: boolean;
+        selectedDir?: string;
+        error?: string;
+      } | null;
+      if (data?.cancelled) return;
+      if (data?.ok && data.selectedDir) {
+        setDownloadDirPath(data.selectedDir);
+        persistRoomSyncSetting(p2pOriginalSummoned, data.selectedDir);
+        if (p2pOriginalSummoned) {
+          await callZCoreSharedRoomOriginals({
+            openExplorer: false,
+            customDirOverride: data.selectedDir,
+            syncEnabledOverride: true,
+          });
+        }
+        useSaySeeStore
+          .getState()
+          .showToast(
+            `[원본 저장 폴더 변경 완료] '${data.selectedDir}' 폴더가 지정되었습니다.`
+          );
+      } else if (data?.error) {
+        useSaySeeStore.getState().showToast(data.error);
+      }
+    } catch {
+      useSaySeeStore
+        .getState()
+        .showToast('폴더 선택창을 여는 중 일시적인 오류가 발생했습니다.');
+    } finally {
+      setPickingOriginalDir(false);
+    }
+  };
+
+  // 공유방 진입 시 내 기기에 대기 중인 업로드 원본이 있으면 즉시 터널 직송 플러시
+  useEffect(() => {
+    if (!activeTargetRoomId || isGuestPreviewMode || !hasAuthenticatedHubAccountSession()) return;
+    void flushPendingRoomTunnelOriginals(activeTargetRoomId).catch(() => {});
+  }, [activeTargetRoomId, isGuestPreviewMode]);
+
+  // [원본 동기화 ON 상태 자동 실행 — Z-Core 연결 시점·방 전환·사진 목록 변경 즉시 반영]:
+  const lastAutoSyncedSigRef = React.useRef('');
+  useEffect(() => {
+    if (!p2pOriginalSummoned || !activeTargetRoomId || !zCoreConnected || isLoadingSharedRoomPhotos) {
+      return;
+    }
+    const sig = `${activeTargetRoomId}|${activeRoomPhotoCount}|${visibleRoomPhotos[0]?.id || ''}|${downloadDirPath}`;
     if (lastAutoSyncedSigRef.current !== sig) {
       lastAutoSyncedSigRef.current = sig;
-      void callZCoreSharedRoomOriginals({ openExplorer: false });
+      void callZCoreSharedRoomOriginals({ openExplorer: false, syncEnabledOverride: true });
     }
     const intervalMs = waitingForHostPcNotice ? 45_000 : 60_000;
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      void callZCoreSharedRoomOriginals({ openExplorer: false });
+      void callZCoreSharedRoomOriginals({ openExplorer: false, syncEnabledOverride: true });
     }, intervalMs);
     return () => window.clearInterval(timer);
   }, [
     p2pOriginalSummoned,
+    zCoreConnected,
+    isLoadingSharedRoomPhotos,
     waitingForHostPcNotice,
     activeTargetRoomId,
     activeRoomPhotoCount,
     visibleRoomPhotos,
+    downloadDirPath,
   ]);
 
   const renderOriginalAutoSyncControl = () => (
     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 max-w-full">
-      {/* 실제 공유 사진이 있고 사용자가 원본 동기화를 켰을 때: 첫 실측 확인 완료 전에는 거짓 완료 깜빡임 차단 */}
       {p2pOriginalSummoned && activeRoomPhotoCount > 0 && hasCheckedOriginalSyncForRoom && (
         waitingForHostPcNotice && pendingHostOriginalCount > 0 ? (
           <span
-            title="방장 PC가 꺼져 있어 13KB 미리보기 대신 고화질 원본 자동 다운로드를 대기 중입니다"
-            className="px-2 sm:px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-200 font-label-sm text-[11px] font-extrabold flex items-center gap-1 shadow-xs shrink-0"
+            title="업로더 또는 방장 기기 연결 시 고화질 원본을 자동으로 이어받습니다"
+            className="px-2 sm:px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-800 font-label-sm text-[11px] font-extrabold flex items-center gap-1 shadow-2xs shrink-0"
           >
             <span className="sm:hidden">원본 대기 ({pendingHostOriginalCount}장)</span>
             <span className="hidden sm:inline">
-              방장 PC 연결 시 고화질 원본 자동 다운로드 대기 ({pendingHostOriginalCount}장)
+              원본 자동 수신 대기 ({pendingHostOriginalCount}장)
             </span>
           </span>
         ) : (
-          <span className="px-2 sm:px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 font-label-sm text-[11px] font-extrabold flex items-center gap-1 shadow-xs shrink-0">
+          <span className="px-2 sm:px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 font-label-sm text-[11px] font-extrabold flex items-center gap-1 shadow-2xs shrink-0">
             <span className="sm:hidden">동기화 ({syncedOriginalFileCount || activeRoomPhotoCount}장)</span>
             <span className="hidden sm:inline">
-              고화질 원본 동기화 완료 ({syncedOriginalFileCount || activeRoomPhotoCount}장)
+              원본 동기화 완료 ({syncedOriginalFileCount || activeRoomPhotoCount}장)
             </span>
           </span>
         )
       )}
 
-      <button
-        type="button"
-        onClick={() => {
-          if (isGuestPreviewMode) {
-            triggerGuestJoinWall('고화질 원본 내 폰에 일괄 저장');
-            return;
-          }
-          setShowStorageCheckBanner(true);
-          const next = !p2pOriginalSummoned;
-          setP2pOriginalSummoned(next);
-          persistRoomSyncSetting(next, downloadDirPath);
-          if (next) {
-            void callZCoreSharedRoomOriginals({ openExplorer: false });
-          }
-        }}
-        className={`w-full sm:w-auto h-9 px-2.5 rounded-lg font-label-sm text-[11.5px] font-bold transition-all border flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shadow-2xs ${
-          p2pOriginalSummoned
-            ? 'bg-teal-600 text-white border-teal-700'
-            : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
-        }`}
-        style={
-          p2pOriginalSummoned
-            ? { backgroundColor: '#0d9488', color: '#ffffff', borderColor: '#0f766e' }
-            : undefined
-        }
-        title="공유방의 고화질 원본 사진을 내 기기 폴더에 자동 동기화합니다"
-      >
-        <span
-          className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-            p2pOriginalSummoned ? 'bg-emerald-300' : 'bg-slate-300'
-          }`}
-          aria-hidden="true"
-        />
-        <span>{p2pOriginalSummoned ? '원본 동기화 ON' : '원본 동기화 OFF'}</span>
-      </button>
+      {/* 상태 표시 영역(클릭 시 경로 설정창 열기/닫기)과 전원 스위치(ON/OFF 조작)를 명확히 분리 */}
+      <div className="inline-flex items-center h-9 rounded-lg border border-slate-300 bg-white shadow-2xs overflow-hidden shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            if (isGuestPreviewMode) {
+              triggerGuestJoinWall('고화질 원본 내 기기에 자동 저장');
+              return;
+            }
+            setShowStorageCheckBanner((prev) => !prev);
+          }}
+          className="h-full px-2.5 flex items-center gap-1.5 hover:bg-slate-50 transition-colors cursor-pointer border-r border-slate-200"
+          title="클릭하여 원본 동기화 저장 경로를 확인하거나 변경합니다"
+        >
+          <span
+            className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+              p2pOriginalSummoned ? 'bg-emerald-500' : 'bg-slate-400'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="text-[11.5px] font-bold text-slate-700 whitespace-nowrap">
+            원본 동기화
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded text-[10.5px] font-extrabold whitespace-nowrap ${
+              p2pOriginalSummoned
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-slate-100 text-slate-500'
+            }`}
+          >
+            {p2pOriginalSummoned ? '상태: ON' : '상태: OFF'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={p2pOriginalSummoned}
+          aria-label="원본 자동 동기화 전원 스위치"
+          onClick={() => handleToggleOriginalSyncPower()}
+          className="h-full px-2.5 flex items-center gap-1.5 hover:bg-slate-50 transition-colors cursor-pointer"
+          title={p2pOriginalSummoned ? '원본 자동 동기화 끄기' : '원본 자동 동기화 켜기'}
+        >
+          <span className="text-[10.5px] font-bold text-slate-500 whitespace-nowrap">전원</span>
+          <span
+            className="relative inline-flex h-5 w-9 items-center rounded-full transition-colors shrink-0"
+            style={{ backgroundColor: p2pOriginalSummoned ? '#0d9488' : '#cbd5e1' }}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                p2pOriginalSummoned ? 'translate-x-4.5' : 'translate-x-0.5'
+              }`}
+            />
+          </span>
+        </button>
+      </div>
     </div>
   );
 
   const renderStorageCheckAndSyncDetail = () => {
     if (!showStorageCheckBanner) return null;
     return (
-      <div className="px-4 py-3.5 rounded-2xl bg-[#18181B] border border-slate-200/50 shadow-sm flex flex-col gap-3">
+      <div className="px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-            <span className="px-2.5 py-1 rounded-lg font-extrabold text-[11px] bg-teal-600 text-white">
-              {p2pOriginalSummoned
-                ? '✓ 내 기기 원본 자동 동기화 ON'
-                : 'ℹ️ 내 기기 원본 동기화 안내'}
+            <span
+              className="px-2.5 py-1 rounded-lg font-extrabold text-[11px]"
+              style={
+                p2pOriginalSummoned
+                  ? { backgroundColor: '#0d9488', color: '#ffffff' }
+                  : { backgroundColor: '#e2e8f0', color: '#334155' }
+              }
+            >
+              {p2pOriginalSummoned ? '● 현재 상태: 켜짐 (ON)' : '○ 현재 상태: 꺼짐 (OFF)'}
             </span>
-            <span className="text-white font-bold">
-              현재 공유방 사진 <strong className="text-emerald-300">{estimatedOriginalSizeLabel}</strong>
+            <span className="text-slate-700 font-bold">
+              현재 공유방 사진 <strong className="text-teal-700">{estimatedOriginalSizeLabel}</strong>
               {estimatedFreeStorageGb ? (
                 <>
-                  {' '}· 내 기기 가용 여유 공간{' '}
-                  <strong className="text-emerald-300">{estimatedFreeStorageGb}</strong>
+                  {' '}· 여유 공간 <strong className="text-teal-700">{estimatedFreeStorageGb}</strong>
                 </>
               ) : null}{' '}
-              — {waitingForHostPcNotice && pendingHostOriginalCount > 0
-                ? !activeJoinedRoomMeta && zCoreBridge.isConnected
-                  ? `내 PC 폴더에 아직 도착하지 않은 타 기기 원본 ${pendingHostOriginalCount}장이 있습니다. 해당 스마트폰에서 공유방을 열면 고화질 원본이 자동으로 이어 저장됩니다.`
-                  : hostTunnelOnlineState
-                  ? `업로더 기기에서 전송 대기 중인 원본 ${pendingHostOriginalCount}장이 있습니다. 해당 기기가 연결되면 고화질 원본이 자동으로 이어 저장됩니다.`
-                  : `방장 PC가 현재 오프라인입니다. 13KB 미리보기는 원본 폴더에 저장하지 않으며, 방장 PC 연결 시 고화질 원본 ${pendingHostOriginalCount}장을 자동으로 이어받습니다.`
+              —{' '}
+              {!p2pOriginalSummoned
+                ? '우측 전원 스위치를 켜면 방장·초대 멤버가 올린 원본 사진이 아래 지정 폴더에 자동으로 저장됩니다.'
+                : waitingForHostPcNotice && pendingHostOriginalCount > 0
+                ? hostTunnelOnlineState
+                  ? `업로더 기기에서 전송 대기 중인 원본 ${pendingHostOriginalCount}장이 연결 시 자동으로 이어 저장됩니다.`
+                  : `방장·업로더 기기가 현재 오프라인입니다. 연결 시 원본 ${pendingHostOriginalCount}장을 자동으로 이어받습니다.`
                 : activeRoomPhotoCount === 0
-                ? '새 사진이 올라오면 내 기기 원본 동기화 폴더에 고화질 원본이 자동으로 저장됩니다.'
-                : '방장 PC 직통 터널을 통해 내 기기 동기화 폴더에 고화질 원본 사진을 안전하게 자동 보관합니다.'}
+                ? '방장이나 초대 멤버가 사진을 올리면 아래 저장 폴더에 원본이 자동 저장됩니다.'
+                : '방장·초대 멤버가 올린 원본 사진을 아래 지정 폴더와 1:1 일치하도록 자동 보관합니다.'}
             </span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setShowStorageCheckBanner(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white text-[11.5px] font-bold cursor-pointer"
+              role="switch"
+              aria-checked={p2pOriginalSummoned}
+              onClick={() => handleToggleOriginalSyncPower()}
+              className="px-3 py-1.5 rounded-xl border text-[11.5px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors"
+              style={
+                p2pOriginalSummoned
+                  ? { backgroundColor: '#f0fdfa', borderColor: '#14b8a6', color: '#0f766e' }
+                  : { backgroundColor: '#ffffff', borderColor: '#cbd5e1', color: '#334155' }
+              }
             >
-              ✕ 닫기
+              <span>{p2pOriginalSummoned ? '전원 끄기 (OFF 전환)' : '전원 켜기 (ON 전환)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowStorageCheckBanner(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-800 text-[11.5px] font-bold cursor-pointer"
+              title="안내 접기"
+            >
+              접기
             </button>
           </div>
         </div>
 
-        {/* 원본 동기화 저장 경로 지정 */}
-        <div className="p-3 rounded-xl bg-zinc-950 border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-[12px]">
-          <span className="text-emerald-300 font-extrabold">
-            원본 동기화 저장 경로
-          </span>
-          <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
-            <input
-              type="text"
-              value={downloadDirPath}
-              onChange={(e) => setDownloadDirPath(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/15 text-white font-mono text-[11.5px] font-bold w-full sm:w-60 min-w-0"
-              aria-label="원본 동기화 저장 경로"
-            />
-            <button
-              type="button"
-              onClick={async () => {
-                setP2pOriginalSummoned(true);
-                persistRoomSyncSetting(true, downloadDirPath);
-                const res = await callZCoreSharedRoomOriginals({
-                  openExplorer: false,
-                  customDirOverride: downloadDirPath,
-                });
-                const confirmedDir = res.downloadDir || downloadDirPath;
-                useSaySeeStore
-                  .getState()
-                  .showToast(
-                    `[원본 동기화 경로 저장 완료] 앞으로 이 방의 원본 사진은 '${confirmedDir}' 폴더에 자동 동기화됩니다.`
-                  );
-              }}
-              className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/15 text-zinc-200 font-label-sm text-[11.5px] font-bold cursor-pointer"
+        {/* 원본 동기화 저장 경로 (수기 텍스트 입력칸 대신 읽기 전용 경로 표시 + 탐색기 폴더 선택창) */}
+        <div className="p-3 rounded-xl bg-white border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+            <span className="text-slate-700 font-extrabold shrink-0">
+              원본 동기화 저장 경로
+            </span>
+            <div
+              className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 font-mono text-[11.5px] font-bold truncate max-w-full flex-1 min-w-[200px]"
+              title={downloadDirPath}
             >
-              경로 지정 확인
-            </button>
-            {!isNativeAppRuntime && (
+              📁 {downloadDirPath}
+            </div>
+          </div>
+          {!isNativeAppRuntime && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={pickingOriginalDir}
+                onClick={handlePickSyncFolderDialog}
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-label-sm text-[11.5px] font-bold cursor-pointer disabled:opacity-60"
+              >
+                {pickingOriginalDir ? '폴더 선택 중...' : '저장 폴더 변경'}
+              </button>
               <button
                 type="button"
                 disabled={openingOriginalDir}
@@ -582,7 +733,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
                         .getState()
                         .showToast(
                           zCoreBridge.isConnected
-                            ? '원본 동기화 폴더를 여는 중 오류가 발생했습니다. 경로를 확인해 주세요.'
+                            ? '원본 동기화 폴더를 여는 중 오류가 발생했습니다.'
                             : '윈도우 탐색기 폴더 열기는 귀신같이 PC 엔진(Z-Core) 실행 시 바로 작동합니다.'
                         );
                     }
@@ -590,12 +741,13 @@ export const LoungeFeedContextBanner: React.FC = () => {
                     setOpeningOriginalDir(false);
                   }
                 }}
-                className="inline-flex px-3 py-1.5 rounded-xl bg-primary-container text-zinc-950 hover:opacity-90 font-label-sm text-[11.5px] font-extrabold cursor-pointer disabled:opacity-60"
+                className="inline-flex px-3 py-1.5 rounded-xl text-white hover:opacity-90 font-label-sm text-[11.5px] font-extrabold cursor-pointer disabled:opacity-60"
+                style={{ backgroundColor: '#0d9488' }}
               >
-                {openingOriginalDir ? '열기 중...' : '내 기기 원본 폴더 열기'}
+                {openingOriginalDir ? '열기 중...' : '폴더 열기'}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     );

@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.59"
+CORE_VERSION = "2.16.70"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1556,6 +1556,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             return
 
         if path in ("/__club/upload-original", "/api/ghosti/club/upload-original"):
+            if not self._is_external_tunnel_request() and self._reject_untrusted():
+                return
             self._send_json(plugin_ghosti_os.receive_shared_room_uploaded_original(body))
             return
 
@@ -1563,6 +1565,12 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             if self._reject_untrusted():
                 return
             self._send_json(plugin_ghosti_os.sync_and_open_shared_room_originals(body))
+            return
+
+        if path in ("/__club/pick-sync-folder", "/api/ghosti/club/pick-sync-folder"):
+            if self._reject_untrusted():
+                return
+            self._send_json(plugin_ghosti_os.pick_shared_room_sync_folder(body))
             return
 
         if path == "/__merlin/ping-toast":
