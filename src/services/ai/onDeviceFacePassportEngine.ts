@@ -10,7 +10,7 @@ import type { WorkerDetectedFace } from './facePassportWorker';
 
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
-export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v15';
+export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v16';
 
 let activeFaceAccountScopeOverride = '';
 
@@ -59,11 +59,10 @@ export function getScopedFaceStorageKey(baseKey: string): string {
   return `${baseKey}::${resolveActiveFaceAccountScope()}`;
 }
 const MAX_SCAN_PHOTOS_MOBILE = 260;
-const MAX_SCAN_PHOTOS_DESKTOP = 4000;
 /** 인물별 시기 바구니(성인 10년 / 미성년 5년) 1개당 5대 스타일 슬롯 최대 선별 장수 (전 생애 누적 장수·인물 수는 무제한) */
 const MAX_CUTS_PER_TIMELINE_BUCKET = 5;
-/** 1~2장 등장 인물 보조 클러스터 상한 — 타 기기(PC↔모바일) 여권 벡터 매칭 시 소수 등장 사진도 빠짐없이 포착하도록 충분히 보존 */
-const MAX_SUB_THRESHOLD_FALLBACK_CLUSTERS = 200;
+/** 1~2장 등장 인물 보조 클러스터 상한 — 소수 등장·다른 각도 사진 누락 방지를 위해 무제한 보존 */
+const MAX_SUB_THRESHOLD_FALLBACK_CLUSTERS = Number.MAX_SAFE_INTEGER;
 /** OpenCV SFace 공식 5점 정렬(ArcFace 112x112) 기준 초기 시드 결합 임계치 (공식 기준 0.363 대비 안전 마진 확보) */
 const SIMILARITY_THRESHOLD = 0.40;
 /** 동일인 다각도·연도별 서브클러스터 1차 순수 벡터 재병합 임계치 */
@@ -1209,8 +1208,10 @@ export async function runOnDeviceFacePassportScan(
   const isMobileRuntime =
     typeof window !== 'undefined' &&
     (/android|iphone|ipad|ipod/i.test(navigator.userAgent || '') || Boolean((window as unknown as { Capacitor?: unknown }).Capacitor));
-  const effectiveMaxScanPhotos = isMobileRuntime ? MAX_SCAN_PHOTOS_MOBILE : MAX_SCAN_PHOTOS_DESKTOP;
-  const candidates = selectStratifiedFaceScanCandidates(prioritizedBasePool, effectiveMaxScanPhotos);
+  // [멀린님 확정 대원칙]: PC 데스크톱은 인위적 상한 없이 수만 장이라도 전수 스캔(IndexedDB 벡터 캐시 히트 시 0ms 스킵)
+  const candidates = isMobileRuntime
+    ? selectStratifiedFaceScanCandidates(prioritizedBasePool, MAX_SCAN_PHOTOS_MOBILE)
+    : prioritizedBasePool;
 
   if (candidates.length === 0) {
     return { clusters: existingClusters, latestCorpusYear: new Date().getFullYear() };

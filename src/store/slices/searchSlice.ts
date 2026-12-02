@@ -1832,7 +1832,7 @@ export const createSearchSlice: StateCreator<
       candidateResults: SearchResultItem[],
       clustersNow: FaceMemberCluster[]
     ): SearchResultItem[] => {
-      if (isWorkLounge || candidateResults.length === 0) return candidateResults;
+      if (isWorkLounge) return candidateResults;
       const secGuard = loadGhostSecretaryState();
       const bookGuard = loadGhostPassportBook();
       const regGuard = loadPassportRegState();
