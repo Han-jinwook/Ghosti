@@ -3209,6 +3209,119 @@ def write_uploaded_work_file(data: Dict[str, Any] | None = None) -> Dict[str, An
     }
 
 
+def write_uploaded_work_file_chunk(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """외부망(LTE/5G) 2~50MB 대용량 사진·문서를 768KB 이하 안전 청크로 분할 수신하여
+    os.sundreamer.app 3단 RAM 파이프 단일 요청 크기 제한(502 PIPE_SOCKET_ERROR)을 100% 회피하고 원자적으로 저장합니다."""
+    payload = data or {}
+    vault_dir = get_work_vault_dir(ensure_dirs=True)
+    upload_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(payload.get("uploadId") or "").strip())[:64]
+    raw_name = os.path.basename(str(payload.get("fileName") or "").strip())
+    rel_path = str(payload.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
+    folder_id = str(payload.get("folderId") or "").strip()
+    uploader = str(payload.get("author") or payload.get("uploaderNickname") or "").strip()
+    b64_chunk = str(payload.get("chunkBase64") or "").strip()
+    try:
+        chunk_index = int(payload.get("chunkIndex", -1))
+        total_chunks = int(payload.get("totalChunks", 0))
+    except Exception:
+        return {"ok": False, "error": "INVALID_CHUNK_INDEX"}
+
+    if not upload_id or chunk_index < 0 or total_chunks <= 0 or chunk_index >= total_chunks or total_chunks > 200:
+        return {"ok": False, "error": "INVALID_CHUNK_PARAMS"}
+
+    if not rel_path:
+        if not raw_name:
+            return {"ok": False, "error": "EMPTY_FILE_NAME"}
+        sub_map = dict(SUBFOLDER_SPECS)
+        if folder_id.startswith("dir:") and folder_id[4:].strip():
+            rel_path = f"{folder_id[4:].strip()}/{raw_name}"
+        elif folder_id in sub_map and (vault_dir / sub_map[folder_id]).is_dir():
+            rel_path = f"{sub_map[folder_id]}/{raw_name}"
+        else:
+            rel_path = raw_name
+
+    target = _safe_resolve_inside_vault(vault_dir, rel_path)
+    if target is None:
+        return {"ok": False, "error": "INVALID_RELATIVE_PATH"}
+    if target.suffix.lower() in _BLOCKED_EXEC_EXTS:
+        return {"ok": False, "error": "BLOCKED_EXECUTABLE_EXTENSION"}
+    if not b64_chunk:
+        return {"ok": False, "error": "EMPTY_CHUNK_CONTENT"}
+    if b64_chunk.startswith("data:") and "," in b64_chunk:
+        b64_chunk = b64_chunk.split(",", 1)[1]
+    try:
+        chunk_bytes = base64.b64decode(b64_chunk)
+    except Exception as exc:
+        return {"ok": False, "error": f"INVALID_BASE64: {exc}"}
+
+    chunks_dir = _get_merlin_appdata_dir() / "_work_upload_chunks"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    part_path = chunks_dir / f"{upload_id}.part"
+
+    try:
+        if chunk_index == 0:
+            part_path.write_bytes(chunk_bytes)
+        else:
+            if not part_path.is_file():
+                return {"ok": False, "error": "CHUNK_SESSION_MISSING"}
+            if part_path.stat().st_size + len(chunk_bytes) > WORK_MAX_FILE_BYTES:
+                part_path.unlink(missing_ok=True)
+                return {"ok": False, "error": "EXCEEDS_50MB_LIMIT"}
+            with open(part_path, "ab") as fp:
+                fp.write(chunk_bytes)
+    except Exception as exc:
+        return {"ok": False, "error": f"CHUNK_WRITE_FAILED: {exc}"}
+
+    if chunk_index < total_chunks - 1:
+        return {
+            "ok": True,
+            "completed": False,
+            "uploadId": upload_id,
+            "chunkIndex": chunk_index,
+            "totalChunks": total_chunks,
+        }
+
+    # 마지막 청크 수신 완료 -> 원자적으로 S:\ 정본 위치에 저장
+    if detect_file_lock_owner(target):
+        part_path.unlink(missing_ok=True)
+        return {"ok": False, "error": "FILE_CURRENTLY_LOCKED_OPEN"}
+
+    final_size = part_path.stat().st_size
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_p = target.with_name(f".{target.name}.{upload_id[:8]}.ghosti_sync_tmp")
+    try:
+        shutil.move(str(part_path), str(tmp_p))
+        os.replace(tmp_p, target)
+    except Exception as exc:
+        tmp_p.unlink(missing_ok=True)
+        part_path.unlink(missing_ok=True)
+        return {"ok": False, "error": f"CHUNK_COMMIT_FAILED: {exc}"}
+
+    def _apply_upload(cur: Dict[str, Any]) -> None:
+        if uploader:
+            up_map = dict(cur.get("uploaderByRelPath") or {})
+            up_map[rel_path] = uploader
+            cur["uploaderByRelPath"] = up_map
+        tombs_up = dict(cur.get("deletedTombstones") or {})
+        for tk in list(tombs_up.keys()):
+            if str(tk or "").strip().replace("\\", "/").lstrip("/").lower() == rel_path.lower():
+                tombs_up.pop(tk, None)
+        cur["deletedTombstones"] = tombs_up
+
+    _mutate_sdrive_config(_apply_upload)
+    mount_res = mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
+    letter = mount_res.get("driveLetter") if mount_res.get("mounted") else None
+    return {
+        "ok": True,
+        "completed": True,
+        "relPath": rel_path,
+        "savedPath": str(target),
+        "sDrivePath": (_drive_root(letter) + rel_path.replace("/", "\\")) if letter else str(target),
+        "driveLetter": letter or WORK_DRIVE_PREFERRED,
+        "size": final_size,
+    }
+
+
 def _parse_iso_mtime_sec(raw_iso: Any) -> float:
     s = str(raw_iso or "").strip()
     if not s:

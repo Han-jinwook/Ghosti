@@ -2053,6 +2053,88 @@ export async function uploadWorkFileToNativeSDrive(opts: {
         tunnelHost = ep.tunnelUrl.slice(0, 60);
       }
       try {
+        // 900KB 초과 파일(Base64 1.02MB 초과)은 os.sundreamer.app 3단 RAM 파이프 단일 POST 한도(502 PIPE_SOCKET_ERROR)를
+        // 100% 회피하기 위해 750KB(Base64 1,024,000자, 4의 배수 무손실 슬라이스) 안전 청크로 분할 전송합니다!
+        const pureB64 =
+          base64Data.startsWith('data:') && base64Data.includes(',')
+            ? base64Data.slice(base64Data.indexOf(',') + 1)
+            : base64Data;
+        const CHUNK_B64_CHARS = 1_024_000;
+        if (pureB64.length > CHUNK_B64_CHARS) {
+          const totalChunks = Math.ceil(pureB64.length / CHUNK_B64_CHARS);
+          const uploadId = `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+          const chunkPath = withWorkRoomQuery('/__work/upload-chunk', ep.roomId);
+          let chunkUnsupported = false;
+          let finalResp: { ok?: boolean; relPath?: string; sDrivePath?: string; error?: string } | null = null;
+
+          for (let ci = 0; ci < totalChunks; ci += 1) {
+            const chunkBase64 = pureB64.slice(ci * CHUNK_B64_CHARS, (ci + 1) * CHUNK_B64_CHARS);
+            const chunkBody = JSON.stringify({
+              uploadId,
+              fileName: safeFileName,
+              relPath: resolvedRelPath,
+              folderId: cleanFolderId,
+              chunkIndex: ci,
+              totalChunks,
+              chunkBase64,
+              author: opts.author || '',
+              ...(roomId ? { workRoom: roomId } : {}),
+            });
+            let chunkOk = false;
+            for (let cTry = 0; cTry < 2; cTry += 1) {
+              try {
+                const cRes = await fetchViaWebRtcOrHttpFallback(
+                  ep.tunnelUrl,
+                  chunkPath,
+                  {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      ...(ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {}),
+                    },
+                    body: chunkBody,
+                  },
+                  18000
+                );
+                if (cRes.status === 404 || cRes.status === 405) {
+                  chunkUnsupported = true;
+                  break;
+                }
+                const cText = await cRes.text().catch(() => '');
+                let cj: { ok?: boolean; relPath?: string; sDrivePath?: string; error?: string } = {};
+                try {
+                  cj = JSON.parse(cText);
+                } catch {
+                  /* non-json */
+                }
+                if (cRes.ok && cj?.ok) {
+                  chunkOk = true;
+                  if (ci === totalChunks - 1) finalResp = cj;
+                  break;
+                }
+                if (cTry === 0) await new Promise((r) => setTimeout(r, 450));
+              } catch {
+                if (cTry === 0) await new Promise((r) => setTimeout(r, 450));
+              }
+            }
+            if (chunkUnsupported) break;
+            if (!chunkOk) {
+              attempts.push({
+                attempt: `${attemptTag}:chunk_${ci}/${totalChunks}`,
+                tunnelHost,
+                sessionRoomId: ep.roomId,
+                httpStatus: 502,
+                serverError: 'CHUNK_UPLOAD_FAILED',
+                ms: Date.now() - t0,
+              });
+              return null;
+            }
+          }
+          if (!chunkUnsupported && finalResp?.ok) {
+            return finalResp as { ok: boolean; relPath?: string; sDrivePath?: string; error?: string };
+          }
+        }
+
         const uploadPath = withWorkRoomQuery('/__work/upload', ep.roomId);
         const tRes = await fetchViaWebRtcOrHttpFallback(
           ep.tunnelUrl,

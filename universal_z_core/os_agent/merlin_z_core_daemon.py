@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.71"
+CORE_VERSION = "2.16.72"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -712,6 +712,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         "/api/work/download",
         "/__work/upload",
         "/api/work/upload",
+        "/__work/upload-chunk",
+        "/api/work/upload-chunk",
         "/__work/delete-file",
         "/api/work/delete-file",
         "/__work/restore-deleted",
@@ -1850,6 +1852,10 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         if path in ("/__work/upload", "/api/work/upload"):
             self._send_json(plugin_paid_work_sdrive.write_uploaded_work_file(body))
+            return
+
+        if path in ("/__work/upload-chunk", "/api/work/upload-chunk"):
+            self._send_json(plugin_paid_work_sdrive.write_uploaded_work_file_chunk(body))
             return
 
         if path in ("/__work/pull-sync", "/api/work/pull-sync"):
