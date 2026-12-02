@@ -43,7 +43,7 @@ import urllib.request
 import webbrowser
 import zipfile
 
-SWITCHER_VERSION = "2.0.0"
+SWITCHER_VERSION = "2.0.1"
 WINDOW_TITLE = f"귀신같이 4대 모드 전환기 v{SWITCHER_VERSION}"
 
 GHOSTI_ORIGIN = "https://ghosti.sundreamer.app"
@@ -1013,7 +1013,45 @@ def backup_mode3_browser_session_if_active(
         )
 
     if found_active_auth and profiles_dump:
-        (vault / "browser_localstorage_mode3.json").write_text(
+        snap_path = vault / "browser_localstorage_mode3.json"
+        # [치명적 금고 덮어쓰기 방어]: 3. 프로 모드(업무방 키 제거, 로그인 유지)에서 2. 개인/1. 백지 모드로 전환 시
+        # 기존 4. 팀 모드 금고에 보관된 업무방 키(work_room/workroom/ghosti_my_work_room_meta_v1)가 증발하지 않도록
+        # 기존 금고의 업무방 키가 새 스냅샷에 빠졌다면 자동 병합·보존합니다!
+        def _has_work_keys(entries_list: List[Dict[str, str]]) -> bool:
+            for it in entries_list:
+                try:
+                    jk_c = (parse_ghosti_js_key(bytes.fromhex(it["k"])) or "").lower()
+                    if any(t in jk_c for t in ("work_room", "workroom", "work_sdrive", "ghosti_my_work_room")):
+                        return True
+                except Exception:
+                    pass
+            return False
+
+        if snap_path.is_file():
+            try:
+                old_profiles = json.loads(snap_path.read_text(encoding="utf-8")).get("profiles") or {}
+                for pk, old_entries in old_profiles.items():
+                    if not isinstance(old_entries, list) or not _has_work_keys(old_entries):
+                        continue
+                    cur_entries = profiles_dump.get(pk)
+                    if cur_entries is None:
+                        profiles_dump[pk] = old_entries
+                    elif not _has_work_keys(cur_entries):
+                        existing_k = {it["k"] for it in cur_entries}
+                        for oit in old_entries:
+                            try:
+                                jk_o = (parse_ghosti_js_key(bytes.fromhex(oit["k"])) or "").lower()
+                                if (
+                                    any(t in jk_o for t in ("work_room", "workroom", "work_sdrive", "ghosti_my_work_room"))
+                                    and oit["k"] not in existing_k
+                                ):
+                                    cur_entries.append(oit)
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+
+        snap_path.write_text(
             json.dumps(
                 {"savedAt": datetime.now().isoformat(), "profiles": profiles_dump},
                 ensure_ascii=False,
@@ -1308,16 +1346,17 @@ def apply_browser_mode4_team_restore(custom_roots: Optional[List[Tuple[str, Path
                     uk = bytes.fromhex(item["k"])
                     uv = bytes.fromhex(item["v"])
                     jk = parse_ghosti_js_key(uk)
-                    if jk == "merlin_logged_out":
+                    if jk in ("merlin_logged_out", "ghosti_pending_logout_lock_until"):
                         continue
                     if jk == "ghosti_my_work_room_meta_v1" and decode_blink_ls_bytes(uv).strip():
                         restored_host_room = True
                     ops.append((1, uk, uv))
             else:
-                # 스냅샷에 해당 프로필이 없던 경우: merlin_logged_out만 해제하여 즉시 로그인 가능 상태로 정리
-                lo_key = make_ghosti_ls_key("merlin_logged_out")
-                if lo_key in kv:
-                    ops.append((0, lo_key, b""))
+                # 스냅샷에 해당 프로필이 없던 경우: merlin_logged_out 및 로그아웃 락 해제
+                for clear_k in ("merlin_logged_out", "ghosti_pending_logout_lock_until"):
+                    ck = make_ghosti_ls_key(clear_k)
+                    if ck in kv:
+                        ops.append((0, ck, b""))
                 ops.append((1, make_ghosti_ls_key("ghosti_onboarding_completed"), encode_blink_ls_str("true")))
 
             if ops:
