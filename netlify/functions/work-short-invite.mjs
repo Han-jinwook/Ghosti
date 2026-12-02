@@ -21,12 +21,108 @@ function extractShortCode(event) {
   return '';
 }
 
+function renderInvalidInviteHtml(reason) {
+  const isExpired = reason === 'expired';
+  const title = isExpired
+    ? '만료된 업무방 초대 링크입니다'
+    : '유효하지 않은 업무방 초대 링크입니다';
+  const desc = isExpired
+    ? '초대 링크의 유효기간이 지났습니다.<br/>방장님께 새로운 초대 링크를 요청해 주세요.'
+    : '링크 주소가 잘못되었거나 이미 취소된 초대장입니다.<br/>방장님께 새로운 초대 링크를 요청해 주세요.';
+
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} - 귀신같이</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Malgun Gothic", sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 20px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+      max-width: 420px;
+      width: 100%;
+      padding: 32px 24px;
+      text-align: center;
+    }
+    .badge {
+      display: inline-block;
+      background: #fef2f2;
+      color: #dc2626;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: 20px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 12px;
+      line-height: 1.4;
+    }
+    p {
+      font-size: 14px;
+      color: #475569;
+      line-height: 1.65;
+      margin-bottom: 24px;
+    }
+    .btn {
+      display: inline-block;
+      width: 100%;
+      padding: 13px 18px;
+      border-radius: 12px;
+      background: #0d9488;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .btn:hover { background: #0f766e; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">${isExpired ? '초대 기간 만료' : '초대 링크 확인 필요'}</div>
+    <h1>${title}</h1>
+    <p>${desc}</p>
+    <a class="btn" href="https://ghosti.sundreamer.app/">귀신같이 홈으로 이동</a>
+  </main>
+</body>
+</html>`;
+}
+
+function invalidInviteResponse(reason) {
+  return {
+    statusCode: reason === 'expired' ? 410 : 404,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+    body: renderInvalidInviteHtml(reason),
+  };
+}
+
 export const handler = async (event) => {
   const code = extractShortCode(event);
 
   const fallbackWork = 'https://ghosti.sundreamer.app/?lounge=work&tab=work';
   if (!code) {
-    return { statusCode: 302, headers: { Location: fallbackWork, 'Cache-Control': 'no-store' }, body: '' };
+    return invalidInviteResponse('invalid');
   }
 
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
@@ -62,7 +158,13 @@ export const handler = async (event) => {
       }
     }
     if (!inv?.token || !inv?.room_id) {
-      return { statusCode: 302, headers: { Location: fallbackWork, 'Cache-Control': 'no-store' }, body: '' };
+      return invalidInviteResponse('invalid');
+    }
+    if (inv.expires_at) {
+      const expMs = Date.parse(String(inv.expires_at));
+      if (Number.isFinite(expMs) && expMs < Date.now()) {
+        return invalidInviteResponse('expired');
+      }
     }
 
     let roomTitle = '우리팀 업무 공유방 (S:)';

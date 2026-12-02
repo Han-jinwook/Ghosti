@@ -26,65 +26,84 @@ from typing import Any, Dict, Optional, Tuple
 
 
 def _install_av_stub_if_needed() -> None:
-    """DataChannel 전용 WebRTC는 오디오·비디오(PyAV/FFmpeg DLL)를 전혀 쓰지 않으므로,
-    Windows 11 Smart App Control이 미서명 av._core DLL을 차단하거나 PyInstaller에서 av를 제외한 환경에서도
+    """DataChannel 전용 WebRTC는 오디오·비디오(PyAV/FFmpeg DLL)와 SRTP를 전혀 쓰지 않으므로,
+    Windows 11 Smart App Control이 미서명 av._core / pylibsrtp DLL을 차단하거나 PyInstaller에서 제외한 환경에서도
     aiortc DataChannel이 100% 무오류 로드되도록 초경량 순수 파이썬 스텁을 제공합니다."""
-    if "av" in sys.modules:
-        return
-    try:
-        import av  # noqa: F401
-        return
-    except Exception:
-        pass
-    av_mod = types.ModuleType("av")
-    av_mod.__path__ = []  # type: ignore[attr-defined]
 
-    class _DummyFrame:
-        pass
+    class _DummyMeta(type):
+        def __getattr__(cls, _name: str) -> int:
+            return 0
 
-    class _DummyPacket:
-        pass
+    class _DummyFrame(metaclass=_DummyMeta):
+        def __init__(self, *_a: Any, **_kw: Any) -> None:
+            pass
 
-    av_mod.AudioFrame = _DummyFrame  # type: ignore[attr-defined]
-    av_mod.VideoFrame = _DummyFrame  # type: ignore[attr-defined]
-    av_mod.AudioResampler = _DummyFrame  # type: ignore[attr-defined]
-    av_mod.AudioLayout = _DummyFrame  # type: ignore[attr-defined]
-    av_mod.CodecContext = _DummyFrame  # type: ignore[attr-defined]
-    av_mod.Packet = _DummyPacket  # type: ignore[attr-defined]
+        def __getattr__(self, _name: str) -> int:
+            return 0
 
-    av_mod.__getattr__ = lambda _n: _DummyFrame  # type: ignore[attr-defined]
+    class _DummyPacket(metaclass=_DummyMeta):
+        def __init__(self, *_a: Any, **_kw: Any) -> None:
+            pass
 
-    for sub in (
-        "audio",
-        "audio.codeccontext",
-        "audio.frame",
-        "audio.resampler",
-        "audio.layout",
-        "codec",
-        "codec.context",
-        "frame",
-        "logging",
-        "packet",
-        "video",
-        "video.codeccontext",
-        "video.frame",
-    ):
-        sm = types.ModuleType(f"av.{sub}")
-        sm.__path__ = []  # type: ignore[attr-defined]
-        sm.set_level = lambda *_a, **_kw: None  # type: ignore[attr-defined]
-        sm.__getattr__ = lambda _n: _DummyFrame  # type: ignore[attr-defined]
-        sys.modules[f"av.{sub}"] = sm
-    sys.modules["av"] = av_mod
+        def __getattr__(self, _name: str) -> int:
+            return 0
+
+    if "av" not in sys.modules:
+        _av_loaded = False
+        try:
+            import av  # noqa: F401
+            _av_loaded = True
+        except Exception:
+            _av_loaded = False
+        if not _av_loaded:
+            av_mod = types.ModuleType("av")
+            av_mod.__path__ = []  # type: ignore[attr-defined]
+            av_mod.AudioFrame = _DummyFrame  # type: ignore[attr-defined]
+            av_mod.VideoFrame = _DummyFrame  # type: ignore[attr-defined]
+            av_mod.AudioResampler = _DummyFrame  # type: ignore[attr-defined]
+            av_mod.AudioLayout = _DummyFrame  # type: ignore[attr-defined]
+            av_mod.CodecContext = _DummyFrame  # type: ignore[attr-defined]
+            av_mod.Packet = _DummyPacket  # type: ignore[attr-defined]
+            av_mod.__getattr__ = lambda _n: _DummyFrame  # type: ignore[attr-defined]
+
+            for sub in (
+                "audio",
+                "audio.codeccontext",
+                "audio.frame",
+                "audio.resampler",
+                "audio.layout",
+                "codec",
+                "codec.context",
+                "frame",
+                "logging",
+                "packet",
+                "video",
+                "video.codeccontext",
+                "video.frame",
+            ):
+                sm = types.ModuleType(f"av.{sub}")
+                sm.__path__ = []  # type: ignore[attr-defined]
+                sm.set_level = lambda *_a, **_kw: None  # type: ignore[attr-defined]
+                sm.__getattr__ = lambda _n: _DummyFrame  # type: ignore[attr-defined]
+                sys.modules[f"av.{sub}"] = sm
+            sys.modules["av"] = av_mod
 
     if "pylibsrtp" not in sys.modules:
+        _srtp_loaded = False
         try:
             import pylibsrtp  # noqa: F401
+            _srtp_loaded = True
         except Exception:
+            _srtp_loaded = False
+        if not _srtp_loaded:
             srtp_mod = types.ModuleType("pylibsrtp")
 
-            class _DummySrtp:
+            class _DummySrtp(metaclass=_DummyMeta):
                 def __init__(self, *_a: Any, **_kw: Any) -> None:
                     pass
+
+                def __getattr__(self, _name: str) -> int:
+                    return 0
 
             srtp_mod.Policy = _DummySrtp  # type: ignore[attr-defined]
             srtp_mod.Session = _DummySrtp  # type: ignore[attr-defined]
