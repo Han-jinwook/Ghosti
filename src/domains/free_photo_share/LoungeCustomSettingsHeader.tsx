@@ -552,23 +552,35 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              const next = !showInlineQrPanel;
-              setShowInlineQrPanel(next);
-              if (next && isLoggedInUser) {
-                void refreshDeviceIntegrationState();
-              }
-            }}
-            className={`px-4 py-2.5 rounded-lg text-[13px] font-bold cursor-pointer border transition-all shrink-0 shadow-xs ${
-              showInlineQrPanel
-                ? 'bg-teal-600 text-white border-teal-700'
-                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
-            }`}
-          >
-            {showInlineQrPanel ? '모바일 연결 QR 닫기' : '모바일 연결 QR'}
-          </button>
+          {isLoggedInUser ? (
+            <button
+              type="button"
+              data-allow-secretary-jump="true"
+              onClick={() => {
+                const next = !showInlineQrPanel;
+                setShowInlineQrPanel(next);
+                if (next) {
+                  void refreshDeviceIntegrationState();
+                }
+              }}
+              className={`px-4 py-2.5 rounded-lg text-[13px] font-bold cursor-pointer border transition-all shrink-0 shadow-xs ${
+                showInlineQrPanel
+                  ? 'bg-teal-600 text-white border-teal-700'
+                  : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
+              }`}
+            >
+              {showInlineQrPanel ? '모바일 연결 QR 닫기' : '모바일 연결 QR'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-allow-secretary-jump="true"
+              onClick={openLoginModal}
+              className="px-4 py-2.5 rounded-lg text-[13px] font-bold cursor-pointer border transition-all shrink-0 shadow-xs bg-teal-600 hover:bg-teal-700 text-white border-teal-700"
+            >
+              이메일로 로그인하고 자동 연결
+            </button>
+          )}
         </div>
 
         {/* QR 패널 */}
@@ -696,7 +708,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                 ? '사진·문서 검색 및 클립보드 연동됨'
                 : isLoggedInUser
                 ? 'PC 엔진 실행 안내 보기 →'
-                : '로그인하여 연결하기 →'}
+                : '이메일 로그인 시 자동 연결'}
             </span>
           </div>
 
@@ -743,7 +755,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                   ? '사진 백업 및 원격 검색 연동됨'
                   : isLoggedInUser
                   ? '모바일 연결 방법 보기 →'
-                  : '로그인 후 연결하기 →'}
+                  : '같은 이메일 로그인 시 자동 연결'}
               </span>
               {realMobileConnected && mobilePeers[0] && (
                 <button

@@ -1168,6 +1168,17 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
   },
 
   setShowAddFamilyRoomModal: (showAddFamilyRoomModal) => {
+    if (showAddFamilyRoomModal && !hasAuthenticatedHubAccountSession()) {
+      set({
+        showAddFamilyRoomModal: false,
+        lastQuarantineToast:
+          '비로그인 상태에서는 새 공유방을 만들 수 없습니다. 먼저 이메일 로그인을 완료해 주세요!',
+      });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('openLoginModal'));
+      }
+      return;
+    }
     set({ showAddFamilyRoomModal });
   },
 

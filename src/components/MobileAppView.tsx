@@ -664,6 +664,18 @@ export const MobileAppView: React.FC = () => {
     !isLandscapeCompact && activeLoungeType !== 'work' && currentSubmenus.length > 0;
   const isCurrentLoungeSubscribed = Boolean(subscribedLounges[activeLoungeType]);
 
+  // [3귀신 QA 수정] URL ?lounge=family&tab=share 등 비유효 모바일 탭 진입 시 본문 백지 렌더링 방지
+  useEffect(() => {
+    if (
+      activeLoungeType !== 'personal' &&
+      mobileTab !== 'search' &&
+      mobileTab !== 'settings' &&
+      mobileTab !== 'trial'
+    ) {
+      setMobileTab('search');
+    }
+  }, [activeLoungeType, mobileTab, setMobileTab]);
+
   return (
     <div
       style={
@@ -1092,7 +1104,7 @@ export const MobileAppView: React.FC = () => {
               </div>
             )}
 
-            {currentSubmenus.length > 0 && (
+            {currentSubmenus.length > 0 && !hasBottomSubNav && (
               <div className="flex items-center gap-1 shrink-0 ml-auto">
                 {currentSubmenus.map((sub) => {
                   if (sub.id === 'trial' && isCurrentLoungeSubscribed) {
@@ -1132,7 +1144,9 @@ export const MobileAppView: React.FC = () => {
         </div>
       )}
 
-      {(activeLoungeType === 'personal' || mobileTab === 'search') && (
+      {(activeLoungeType === 'personal' ||
+        mobileTab === 'search' ||
+        (mobileTab !== 'settings' && mobileTab !== 'trial')) && (
         <main
           className={`flex-1 w-full px-safe flex flex-col ${
             isLandscapeCompact

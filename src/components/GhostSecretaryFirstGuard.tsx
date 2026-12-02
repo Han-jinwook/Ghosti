@@ -237,6 +237,18 @@ export const GhostSecretaryFirstModal: React.FC = () => {
     }
   }, [guardActive, openPayload]);
 
+  // [3귀신 QA 수정] 미리보기/PC 연결 안내 모달 ESC 키 닫기 지원
+  useEffect(() => {
+    if (!openPayload) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenPayload(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openPayload]);
+
   if (!openPayload) return null;
   const isSecretaryLeft = openPayload.context === 'secretary_left';
   const isSharedRoomUpload = openPayload.context === 'shared_room_upload';

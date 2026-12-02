@@ -972,6 +972,18 @@ const GhostiHubGlobalModals: React.FC = () => {
     };
   }, [hideCoin, performGhostiCleanLogout]);
 
+  // [3귀신 QA 수정] 로그인 모달 ESC 키 닫기 지원
+  useEffect(() => {
+    if (!isLoginOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsLoginOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLoginOpen]);
+
   return (
     <>
       <HubAuthModal

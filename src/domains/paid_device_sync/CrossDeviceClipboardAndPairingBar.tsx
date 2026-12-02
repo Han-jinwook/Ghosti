@@ -392,26 +392,29 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
         </div>
       )}
 
-      {/* 2. 6자리 연결 번호 (비로그인 게스트일 때는 명확한 로그인 필요 안내 배너 노출) */}
+      {/* 2. 6자리 연결 번호 (비로그인 게스트일 때는 이메일 계정 자동 연결 표준 안내) */}
       {!isLoggedIn ? (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg bg-amber-50/80 border border-amber-200 text-[12px]">
           <div className="flex flex-col gap-0.5 min-w-0">
             <span className="font-semibold text-amber-900">
-              로그인이 필요합니다 (현재 게스트 상태)
+              이메일 계정 하나로 자동 연결됩니다
             </span>
             <span className="text-amber-800/90 text-[11.5px] leading-snug break-keep">
               {isMobileDevice
-                ? 'PC와 같은 이메일로 먼저 로그인해야 기기 연결(6자리 번호 · QR)과 클립보드 공유를 사용할 수 있습니다.'
-                : '먼저 로그인해야 스마트폰과 기기 연결(QR · 6자리 번호) 및 클립보드 공유를 사용할 수 있습니다. (모바일 앱에서도 같은 이메일로 로그인하면 자동 연결됩니다)'}
+                ? 'PC와 같은 이메일 계정 하나로 로그인하면 별도 번호 입력 없이 내 기기가 자동 연결됩니다.'
+                : 'PC와 스마트폰에서 같은 이메일 계정 하나로 로그인하면 사진·문서 통합 검색과 클립보드 공유가 자동 연결됩니다.'}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={openLoginModal}
-            className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer shrink-0 whitespace-nowrap self-start sm:self-center"
-          >
-            {isMobileDevice ? 'PC와 같은 이메일로 로그인' : '로그인하기'}
-          </button>
+          {isMobileDevice && (
+            <button
+              type="button"
+              data-allow-secretary-jump="true"
+              onClick={openLoginModal}
+              className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer shrink-0 whitespace-nowrap self-start sm:self-center"
+            >
+              PC와 같은 이메일로 로그인
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80 text-[12px]">
