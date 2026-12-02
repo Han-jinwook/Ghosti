@@ -43,7 +43,7 @@ import urllib.request
 import webbrowser
 import zipfile
 
-SWITCHER_VERSION = "2.0.1"
+SWITCHER_VERSION = "2.0.2"
 WINDOW_TITLE = f"귀신같이 4대 모드 전환기 v{SWITCHER_VERSION}"
 
 GHOSTI_ORIGIN = "https://ghosti.sundreamer.app"
@@ -1366,7 +1366,7 @@ def apply_browser_mode4_team_restore(custom_roots: Optional[List[Tuple[str, Path
             pass
 
     url_file = vault / "work_room_url.json"
-    if not restored_host_room and url_file.is_file():
+    if url_file.is_file():
         try:
             u = str(json.loads(url_file.read_text(encoding="utf-8")).get("url") or "").strip()
             if u.startswith("https://ghosti.sundreamer.app") and "workRoom=" in u:
@@ -1835,6 +1835,11 @@ def restore_and_mount_work_sdrive() -> str:
     if os.name == "nt":
         subprocess.run(["subst", "S:", "/d"], capture_output=True, timeout=4, creationflags=CREATE_NO_WINDOW)
         subprocess.run(["subst", "S:", str(target_dir)], capture_output=True, timeout=4, creationflags=CREATE_NO_WINDOW)
+        if not os.path.exists("S:\\") and target_dir != live_work_dir:
+            target_dir = live_work_dir
+            target_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["subst", "S:", "/d"], capture_output=True, timeout=4, creationflags=CREATE_NO_WINDOW)
+            subprocess.run(["subst", "S:", str(target_dir)], capture_output=True, timeout=4, creationflags=CREATE_NO_WINDOW)
 
     try:
         req = urllib.request.Request(
@@ -2119,7 +2124,7 @@ def collect_live_diagnostics() -> Dict[str, Any]:
     if not z_alive and not installed_exe and personal_cnt == 0 and not s_mounted:
         current_mode = 1
         mode_label = "1. 백지 모드 (첫 방문자)"
-    elif s_mounted:
+    elif s_mounted or (saved_marker == 4 and z_alive):
         current_mode = 4
         mode_label = "4. 팀 모드 (Team · S:\\ 활성)"
     elif saved_marker == 3:
