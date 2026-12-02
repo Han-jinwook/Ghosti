@@ -6532,33 +6532,36 @@ def _create_and_open_new_named_work_copy(full_p: Path, vault_dir: Path) -> Optio
 
     _mutate_sdrive_config(_record_copy)
 
-    # 초대 팀원 PC인 경우 새로 만든 사본을 방장 PC 직통 터널로도 즉시 업로드해 전체 팀원 S:\에 자동 공유
+    # 초대 팀원 PC인 경우 새로 만든 사본을 방장 PC(1순위 LAN 0.01초 -> 2순위 터널)로 즉시 업로드해 전체 팀원 S:\에 자동 공유
     if not bool(cfg.get("isWorkHost")):
+        p_lan = str(cfg.get("peerLanUrl") or "").strip().rstrip("/")
         p_url = str(cfg.get("peerTunnelUrl") or "").strip().rstrip("/")
         p_key = str(cfg.get("peerTunnelAccessKey") or "").strip()
-        if p_url and len(raw_bytes) <= WORK_MAX_FILE_BYTES:
+        target_bases = [u for u in (p_lan, p_url) if u]
+        if target_bases and len(raw_bytes) <= WORK_MAX_FILE_BYTES:
             def _push_copy_bg() -> None:
-                try:
-                    b64 = base64.b64encode(raw_bytes).decode("ascii")
-                    body_b = json.dumps(
-                        {
-                            "fileName": cand.name,
-                            "relPath": new_rel,
-                            "base64Data": b64,
-                            "author": my_name,
-                        },
-                        ensure_ascii=False,
-                    ).encode("utf-8")
-                    headers = {
-                        "Content-Type": "application/json",
-                        "Origin": "https://ghosti.sundreamer.app",
-                        **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
-                    }
-                    req = urllib.request.Request(f"{p_url}/__work/upload", data=body_b, method="POST", headers=headers)
-                    with urllib.request.urlopen(req, timeout=25):
-                        pass
-                except Exception:
-                    pass
+                b64 = base64.b64encode(raw_bytes).decode("ascii")
+                body_b = json.dumps(
+                    {
+                        "fileName": cand.name,
+                        "relPath": new_rel,
+                        "base64Data": b64,
+                        "author": my_name,
+                    },
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                headers = {
+                    "Content-Type": "application/json",
+                    "Origin": "https://ghosti.sundreamer.app",
+                    **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                }
+                for base_u in target_bases:
+                    try:
+                        req = urllib.request.Request(f"{base_u}/__work/upload", data=body_b, method="POST", headers=headers)
+                        with urllib.request.urlopen(req, timeout=15):
+                            return
+                    except Exception:
+                        continue
 
             threading.Thread(target=_push_copy_bg, daemon=True).start()
 
@@ -7347,16 +7350,105 @@ def _autonomous_peer_mirror_sync_tick(
                     if _move_to_recycle_bin_safe(target_t):
                         removed_rels.add(clean_t)
 
+        # 1.5) 팀원 PC 탐색기(S:\)에서 직접 새로 저장한 파일(다른 이름으로 저장·붙여넣기 등)을 방장 PC로 즉시 역업로드
+        # (방장 폴더 전환으로 남은 과거 knownRelPaths나 삭제 Tombstone 파일은 절대 역업로드하지 않음)
+        known_rel_low = {
+            str(x or "").strip().replace("\\", "/").lstrip("/").lower()
+            for x in (cfg.get("knownRelPaths") or [])
+            if str(x or "").strip()
+        }
+        my_room_role = str(cfg.get("workRoomRole") or "").strip().lower()
+        my_uploader_name = _get_my_work_display_name(cfg)
+        auth_low = {
+            str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
+            for rf in r_files
+            if str(rf.get("relPath") or "").strip()
+        }
+        if my_room_role != "viewer" and active_base_url:
+            now_push_sec = time.time()
+            cur_push_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
+            for cur_full_p, cur_rel_p, cur_st in cur_push_entries:
+                rel_low = cur_rel_p.lower()
+                if rel_low in auth_low or rel_low in known_rel_low or rel_low in host_tomb_low:
+                    continue
+                if rel_low in {k.lower() for k in merged_tombs.keys()}:
+                    continue
+                if (now_push_sec - float(cur_st.st_mtime)) > 120.0:
+                    continue
+                if cur_st.st_size > WORK_MAX_FILE_BYTES or cur_full_p.suffix.lower() in _BLOCKED_EXEC_EXTS:
+                    continue
+                if detect_file_lock_owner(cur_full_p):
+                    continue
+                try:
+                    raw_up = read_work_file_bytes_safe(cur_full_p)
+                    b64_up = base64.b64encode(raw_up).decode("ascii")
+                    up_headers = {
+                        "Content-Type": "application/json",
+                        "Origin": "https://ghosti.sundreamer.app",
+                        **({"X-Ghosti-Work-Key": p_key} if p_key else {}),
+                    }
+                    pushed_ok = False
+                    if len(b64_up) > 700_000:
+                        chunk_sz = 700_000
+                        tot_c = (len(b64_up) + chunk_sz - 1) // chunk_sz
+                        up_id = f"peer_{int(now_push_sec)}_{abs(hash(cur_rel_p)) % 100000}"
+                        all_c_ok = True
+                        for ci in range(tot_c):
+                            c_body = json.dumps(
+                                {
+                                    "uploadId": up_id,
+                                    "fileName": cur_full_p.name,
+                                    "relPath": cur_rel_p,
+                                    "chunkIndex": ci,
+                                    "totalChunks": tot_c,
+                                    "chunkBase64": b64_up[ci * chunk_sz : (ci + 1) * chunk_sz],
+                                    "author": my_uploader_name,
+                                },
+                                ensure_ascii=False,
+                            ).encode("utf-8")
+                            c_req = urllib.request.Request(
+                                f"{active_base_url}/__work/upload-chunk",
+                                data=c_body,
+                                method="POST",
+                                headers=up_headers,
+                            )
+                            with urllib.request.urlopen(c_req, timeout=18.0) as c_resp:
+                                c_j = json.loads(c_resp.read().decode("utf-8", errors="ignore") or "{}")
+                                if not (c_resp.status == 200 and c_j.get("ok")):
+                                    all_c_ok = False
+                                    break
+                        pushed_ok = all_c_ok
+                    else:
+                        u_body = json.dumps(
+                            {
+                                "fileName": cur_full_p.name,
+                                "relPath": cur_rel_p,
+                                "base64Data": b64_up,
+                                "author": my_uploader_name,
+                            },
+                            ensure_ascii=False,
+                        ).encode("utf-8")
+                        u_req = urllib.request.Request(
+                            f"{active_base_url}/__work/upload",
+                            data=u_body,
+                            method="POST",
+                            headers=up_headers,
+                        )
+                        with urllib.request.urlopen(u_req, timeout=18.0) as u_resp:
+                            u_j = json.loads(u_resp.read().decode("utf-8", errors="ignore") or "{}")
+                            pushed_ok = bool(u_resp.status == 200 and u_j.get("ok"))
+                    if pushed_ok:
+                        auth_low.add(rel_low)
+                        added_rels.add(cur_rel_p)
+                        up_patch[cur_rel_p] = my_uploader_name
+                        last_synced_sig_box[0] = ""
+                except Exception:
+                    pass
+
         # 2) 방장 정본에 없어진 구 파일 정리 (방장 스캔이 100% 완전하고, 1개 이상 정상 목록이 수신된 경우에만!)
         # [0개 응답 전량 삭제 차단 가드]: 방장 PC 재부팅·업데이트·구글드라이브 재연결 순간 일시적 0개 응답으로
         # 팀원 PC S:\의 모든 공유 파일이 통째로 사라지는 사고를 원천 차단합니다 (실제 삭제는 1번 Tombstone이 처리).
         if r_scan_complete:
-            auth_low = {
-                str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
-                for rf in r_files
-                for _ in (0,)
-                if str(rf.get("relPath") or "").strip()
-            }
             if auth_low:
                 now_sec = time.time()
                 cur_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
