@@ -56,6 +56,7 @@ _UI2_FACE_CLUSTERS_PATH = (
     / "ghosti_face_clusters.json"
 )
 _UI2_PEOPLE_TAGS_CACHE: dict[str, Any] = {"mtime": (-1, -1), "map": {}}
+_UI2_INMEM_WINDOW_STATE: dict[str, Any] = {}
 
 
 def _load_ui2_people_tags_map() -> dict[str, str]:
@@ -1086,7 +1087,7 @@ def build_ui2_search_window(
     _local_names_cache = _UI2_LOCAL_NAMES_CACHE
     _ext_exists_cache: dict[str, tuple[float, bool]] = {}
 
-    _UI2_WIN_STATE_FILE = Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "Merlin" / "ui2_window_state.json"
+    _UI2_WIN_STATE_FILE = Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "Ghosti" / "data" / "ui2_window_state.json"
 
     def _get_os_boot_epoch() -> int:
         try:
@@ -1102,43 +1103,52 @@ def build_ui2_search_window(
     def _load_ui2_window_state() -> dict[str, Any]:
         cur_boot = _get_os_boot_epoch()
         out = {"same_boot": False, "mode": "compact", "width": None, "height": None, "pref_large_w": 900, "pref_large_h": 580}
+        raw: dict[str, Any] | None = None
+        if isinstance(_UI2_INMEM_WINDOW_STATE, dict) and _UI2_INMEM_WINDOW_STATE:
+            raw = dict(_UI2_INMEM_WINDOW_STATE)
+        else:
+            try:
+                if _UI2_WIN_STATE_FILE.exists():
+                    loaded = json.loads(_UI2_WIN_STATE_FILE.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        raw = loaded
+            except Exception:
+                raw = None
         try:
-            if _UI2_WIN_STATE_FILE.exists():
-                raw = json.loads(_UI2_WIN_STATE_FILE.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    pw = int(raw.get("pref_large_w") or 900)
-                    ph = int(raw.get("pref_large_h") or 580)
-                    if pw == 1060 and ph == 680:
-                        pw, ph = 900, 580
-                    out["pref_large_w"] = max(540, min(pw, 1800))
-                    out["pref_large_h"] = max(300, min(ph, 1020))
-                    saved_boot = int(raw.get("boot_epoch") or 0)
-                    # 같은 부팅 세션(±45초 오차 허용)일 때만 마지막 크기·모드 복원, 재부팅 후 최초 호출은 작은 놈으로 시작
-                    if cur_boot > 0 and saved_boot > 0 and abs(cur_boot - saved_boot) <= 45:
-                        out["same_boot"] = True
-                        out["mode"] = "large" if raw.get("mode") == "large" else "compact"
-                        if raw.get("width") and raw.get("height"):
-                            sw_v, sh_v = int(raw["width"]), int(raw["height"])
-                            if sw_v == 1060 and sh_v == 680:
-                                sw_v, sh_v = 900, 580
-                            out["width"] = max(500, min(sw_v, 1800))
-                            out["height"] = max(240, min(sh_v, 1020))
+            if isinstance(raw, dict):
+                pw = int(raw.get("pref_large_w") or 900)
+                ph = int(raw.get("pref_large_h") or 580)
+                if pw == 1060 and ph == 680:
+                    pw, ph = 900, 580
+                out["pref_large_w"] = max(480, min(pw, 1800))
+                out["pref_large_h"] = max(220, min(ph, 1020))
+                saved_boot = int(raw.get("boot_epoch") or 0)
+                is_inmem = bool(raw.get("_inmem"))
+                # 인메모리(동일 데몬 세션) 또는 같은 부팅 세션(절전/NTP 오차 포함 ±300초 허용)일 때 마지막 크기·모드 즉시 복원
+                if is_inmem or (cur_boot > 0 and saved_boot > 0 and abs(cur_boot - saved_boot) <= 300):
+                    out["same_boot"] = True
+                    out["mode"] = "large" if raw.get("mode") == "large" else "compact"
+                    if raw.get("width") and raw.get("height"):
+                        sw_v, sh_v = int(raw["width"]), int(raw["height"])
+                        if sw_v == 1060 and sh_v == 680:
+                            sw_v, sh_v = 900, 580
+                        out["width"] = max(480, min(sw_v, 1800))
+                        out["height"] = max(220, min(sh_v, 1020))
         except Exception:
             pass
         return out
 
     def _save_ui2_window_state(mode_v: str, w_v: int | None = None, h_v: int | None = None) -> None:
         try:
-            _UI2_WIN_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            prev: dict[str, Any] = {}
-            if _UI2_WIN_STATE_FILE.exists():
+            prev: dict[str, Any] = dict(_UI2_INMEM_WINDOW_STATE) if _UI2_INMEM_WINDOW_STATE else {}
+            if not prev and _UI2_WIN_STATE_FILE.exists():
                 try:
                     prev = json.loads(_UI2_WIN_STATE_FILE.read_text(encoding="utf-8")) or {}
                 except Exception:
                     prev = {}
             pref_w = int(prev.get("pref_large_w") or 900)
             pref_h = int(prev.get("pref_large_h") or 580)
-            if mode_v == "large" and w_v and h_v and w_v >= 540 and h_v >= 280:
+            if mode_v == "large" and w_v and h_v and int(w_v) >= 480 and int(h_v) >= 220:
                 pref_w, pref_h = int(w_v), int(h_v)
             payload = {
                 "boot_epoch": _get_os_boot_epoch(),
@@ -1149,6 +1159,10 @@ def build_ui2_search_window(
                 "pref_large_h": pref_h,
                 "updated_at": time.time(),
             }
+            _UI2_INMEM_WINDOW_STATE.clear()
+            _UI2_INMEM_WINDOW_STATE.update(payload)
+            _UI2_INMEM_WINDOW_STATE["_inmem"] = True
+            _UI2_WIN_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
             _UI2_WIN_STATE_FILE.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         except Exception:
             pass
