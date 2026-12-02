@@ -58,11 +58,12 @@ export function resolveActiveFaceAccountScope(): string {
 export function getScopedFaceStorageKey(baseKey: string): string {
   return `${baseKey}::${resolveActiveFaceAccountScope()}`;
 }
-const MAX_SCAN_PHOTOS = 260;
+const MAX_SCAN_PHOTOS_MOBILE = 260;
+const MAX_SCAN_PHOTOS_DESKTOP = 4000;
 /** 인물별 시기 바구니(성인 10년 / 미성년 5년) 1개당 5대 스타일 슬롯 최대 선별 장수 (전 생애 누적 장수·인물 수는 무제한) */
 const MAX_CUTS_PER_TIMELINE_BUCKET = 5;
 /** 1~2장 등장 인물 보조 클러스터 상한 — 타 기기(PC↔모바일) 여권 벡터 매칭 시 소수 등장 사진도 빠짐없이 포착하도록 충분히 보존 */
-const MAX_SUB_THRESHOLD_FALLBACK_CLUSTERS = 64;
+const MAX_SUB_THRESHOLD_FALLBACK_CLUSTERS = 200;
 /** OpenCV SFace 공식 5점 정렬(ArcFace 112x112) 기준 초기 시드 결합 임계치 (공식 기준 0.363 대비 안전 마진 확보) */
 const SIMILARITY_THRESHOLD = 0.40;
 /** 동일인 다각도·연도별 서브클러스터 1차 순수 벡터 재병합 임계치 */
@@ -1205,7 +1206,11 @@ export async function runOnDeviceFacePassportScan(
     ...basePool.filter((p) => !p.cloudOnly),
     ...basePool.filter((p) => p.cloudOnly),
   ];
-  const candidates = selectStratifiedFaceScanCandidates(prioritizedBasePool, MAX_SCAN_PHOTOS);
+  const isMobileRuntime =
+    typeof window !== 'undefined' &&
+    (/android|iphone|ipad|ipod/i.test(navigator.userAgent || '') || Boolean((window as unknown as { Capacitor?: unknown }).Capacitor));
+  const effectiveMaxScanPhotos = isMobileRuntime ? MAX_SCAN_PHOTOS_MOBILE : MAX_SCAN_PHOTOS_DESKTOP;
+  const candidates = selectStratifiedFaceScanCandidates(prioritizedBasePool, effectiveMaxScanPhotos);
 
   if (candidates.length === 0) {
     return { clusters: existingClusters, latestCorpusYear: new Date().getFullYear() };

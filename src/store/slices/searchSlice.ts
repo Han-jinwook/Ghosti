@@ -1868,6 +1868,21 @@ export const createSearchSlice: StateCreator<
       });
 
       if (matchedRegisteredClusters.length > 0) {
+        // [근본 수정]: 동일 인물(예: '은호')이 여러 날짜·각도의 분할 서브 클러스터로 나뉘어 있을 때
+        // 기존 `.every()`는 서브 클러스터 간 교집합(AND)을 강제해 다른 날짜·각도 사진을 서로 탈락시켰음.
+        // 인물 이름별 그룹을 묶어 서로 다른 인물 간에는 every(AND), 같은 인물의 서브 클러스터 간에는 some(OR 합집합)으로 판정!
+        const personClusterGroups = new Map<string, FaceMemberCluster[]>();
+        for (const mc of matchedRegisteredClusters) {
+          const isSelfMc = Boolean(regGuard.selfClusterId && mc.clusterId === regGuard.selfClusterId);
+          const groupKey =
+            String(mc.registeredName || '').trim().toLowerCase() ||
+            (isSelfMc ? '__self__' : mc.clusterId);
+          const bucket = personClusterGroups.get(groupKey) || [];
+          bucket.push(mc);
+          personClusterGroups.set(groupKey, bucket);
+        }
+        const groupedClusterLists = Array.from(personClusterGroups.values());
+
         return candidateResults.filter((item) => {
           const p = item.photo;
           const pTagsLow = new Set((p.tags || []).map((t) => String(t || '').trim().toLowerCase()));
@@ -1881,48 +1896,50 @@ export const createSearchSlice: StateCreator<
                 .toLowerCase()
             : '';
 
-          return matchedRegisteredClusters.every((mc) => {
-            const isSelfMc = Boolean(regGuard.selfClusterId && mc.clusterId === regGuard.selfClusterId);
-            const mcNames = Array.from(
-              new Set(
-                [
-                  mc.registeredName,
-                  ...Object.values(mc.roomPersonas || {}),
-                  ...(isSelfMc ? selfNames : []),
-                ]
-                  .map((v) => String(v || '').trim().toLowerCase())
-                  .filter((v) => v.length >= 2)
-              )
-            );
-            if (mcNames.some((nm) => pTagsLow.has(`#${nm}`))) return true;
+          return groupedClusterLists.every((groupClusters) =>
+            groupClusters.some((mc) => {
+              const isSelfMc = Boolean(regGuard.selfClusterId && mc.clusterId === regGuard.selfClusterId);
+              const mcNames = Array.from(
+                new Set(
+                  [
+                    mc.registeredName,
+                    ...Object.values(mc.roomPersonas || {}),
+                    ...(isSelfMc ? selfNames : []),
+                  ]
+                    .map((v) => String(v || '').trim().toLowerCase())
+                    .filter((v) => v.length >= 2)
+                )
+              );
+              if (mcNames.some((nm) => pTagsLow.has(`#${nm}`))) return true;
 
-            const rejForMc = new Set(
-              (regGuard.rejectedKeys || [])
-                .filter((k) => k.startsWith(`${mc.clusterId}::`))
-                .map((k) => k.split('::')[1])
-                .filter(Boolean)
-            );
-            const refFiles = new Set(
-              [
-                ...(mc.matchedPhotoFiles || []),
-                ...(mc.yearlyBestCuts || []).map((yc) => yc.representativePhoto).filter(Boolean),
-              ].filter((f) => f && !rejForMc.has(f))
-            );
-            if (p.id && refFiles.has(p.id)) return true;
-            if (!isMobileP && refFiles.has(p.name)) return true;
-            if (pDedup) {
-              for (const rf of refFiles) {
-                const rfDedup = String(rf || '')
-                  .split(/[\\/]/)
-                  .pop()!
-                  .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '')
-                  .trim()
-                  .toLowerCase();
-                if (rfDedup && rfDedup === pDedup) return true;
+              const rejForMc = new Set(
+                (regGuard.rejectedKeys || [])
+                  .filter((k) => k.startsWith(`${mc.clusterId}::`))
+                  .map((k) => k.split('::')[1])
+                  .filter(Boolean)
+              );
+              const refFiles = new Set(
+                [
+                  ...(mc.matchedPhotoFiles || []),
+                  ...(mc.yearlyBestCuts || []).map((yc) => yc.representativePhoto).filter(Boolean),
+                ].filter((f) => f && !rejForMc.has(f))
+              );
+              if (p.id && refFiles.has(p.id)) return true;
+              if (!isMobileP && refFiles.has(p.name)) return true;
+              if (pDedup) {
+                for (const rf of refFiles) {
+                  const rfDedup = String(rf || '')
+                    .split(/[\\/]/)
+                    .pop()!
+                    .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '')
+                    .trim()
+                    .toLowerCase();
+                  if (rfDedup && rfDedup === pDedup) return true;
+                }
               }
-            }
-            return false;
-          });
+              return false;
+            })
+          );
         });
       }
 
