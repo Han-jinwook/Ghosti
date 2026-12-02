@@ -125,7 +125,7 @@ export function resolveDefaultRoomTitle(
   if (loungeType === 'student') return '동창회 사진방';
   if (familyRoom === '본가(친가)') return '본가(친가) 가족 사진방';
   if (familyRoom === '처가(친정)') return '처가(친정) 가족 사진방';
-  return '우리집 가족 사진방';
+  return '가족 사진방';
 }
 
 export function normalizeInviteFamilyRoom(raw: string | null | undefined): FamilyRoomId {
@@ -199,8 +199,26 @@ export function parseShareInviteInput(rawInput: string | null | undefined): Pars
   const inviteToken = extractSafeRoomInviteToken(params) || pathShortToken || undefined;
   if (!inviteRaw && !inviteToken) return null;
 
-  const verified = inviteToken ? readVerifiedInviteRoomMeta(inviteToken) : null;
   const lowerInvite = inviteRaw.toLowerCase();
+  // 토큰이 없는 초대 링크(?invite=...)는 정식 허용 코드만 인정하고 임의·훼손 문자열은 즉시 차단
+  if (
+    !inviteToken &&
+    lowerInvite &&
+    !(
+      lowerInvite === 'family' ||
+      lowerInvite.startsWith('family_') ||
+      lowerInvite === 'club' ||
+      lowerInvite.startsWith('club_') ||
+      lowerInvite === 'student' ||
+      lowerInvite.startsWith('student_') ||
+      lowerInvite === 'alumni' ||
+      lowerInvite.startsWith('alumni_')
+    )
+  ) {
+    return null;
+  }
+
+  const verified = inviteToken ? readVerifiedInviteRoomMeta(inviteToken) : null;
   const loungeType: LoungeType = lowerInvite
     ? lowerInvite.startsWith('club')
       ? 'club'

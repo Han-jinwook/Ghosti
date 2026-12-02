@@ -1859,6 +1859,25 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
   applyShareInviteDeepLink: async (rawUrlOrToken, opts) => {
     const parsed = parseShareInviteInput(rawUrlOrToken);
     if (!parsed) {
+      // 잘못된/훼손된 사진 공유 초대 링크(?invite=...) 진입 시 가짜 공유방을 열지 않고
+      // 안내 알림과 함께 온보딩 3. 사진 공유 화면으로 안전하게 안내
+      const rawText = String(rawUrlOrToken || '');
+      if (/[?&](invite|inviteToken|token)=/i.test(rawText) && !/[?&](workRoom=|invite=work)/i.test(rawText)) {
+        clearStoredInviteSession();
+        stripConsumedInviteParamsFromLoggedInUrl();
+        storeSharedRefs.activeSharedRoomId = null;
+        set({
+          activeLoungeType: 'family',
+          activeSharedRoomId: null,
+          activeJoinedRoomMeta: null,
+          isGuestPreviewMode: false,
+          isLoadingSharedRoomPhotos: false,
+          desktopTab: 'dashboard',
+          mobileTab: 'search',
+          lastQuarantineToast:
+            '유효하지 않거나 만료된 초대 링크입니다. 방장님께 새 초대 링크를 요청해 주세요.',
+        });
+      }
       return false;
     }
     const reqSeq = ++sharedRoomSyncSeq;

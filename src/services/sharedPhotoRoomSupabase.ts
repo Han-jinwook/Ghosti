@@ -882,6 +882,8 @@ export async function ensureMyRoomAndInviteToken(opts: {
 
         if (bridgeRes.roomTokensByKey && typeof bridgeRes.roomTokensByKey === 'object') {
           const defaultServerTitleSet = new Set([
+            '🏠 가족 사진방',
+            '가족 사진방',
             '🏠 우리집 가족 사진방',
             '🏡 본가(친가) 가족 사진방',
             '🌸 처가(친정) 가족 사진방',
@@ -2653,7 +2655,7 @@ export async function syncAllMyHostPhotoTunnels(opts: {
       const ensured = await ensureMyRoomAndInviteToken({
         loungeType: 'family',
         familyRoom: '우리집',
-        roomTitle: '우리집 가족 사진방',
+        roomTitle: '가족 사진방',
         masterNickname: '방장',
       });
       if (ensured.ok && ensured.roomId) roomIds.add(ensured.roomId);
