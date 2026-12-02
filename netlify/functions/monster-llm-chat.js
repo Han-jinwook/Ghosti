@@ -163,7 +163,12 @@ export async function handler(event) {
     return reply(400, { ok: false, error: 'Empty prompt' });
   }
 
-  // 백엔드 하드 레이트리밋 검증 (비로그인 게스트 일 5회·분당 2회 / 로그인 일 50회·분당 8회)
+  // [안전 전환 스위치]: 서버 환경변수(GHOSTI_AI_ROUTER_MODE=legacy_fallback) 하나로 앱 업데이트 없이 즉시 안전 모드 복귀
+  if (process.env.GHOSTI_AI_ROUTER_MODE === 'legacy_fallback') {
+    return reply(503, { ok: false, fallbackSwitch: true, error: 'Legacy fallback mode active' });
+  }
+
+  // 백엔드 하드 레이트리밋 검증 (비로그인 게스트 일 5회·분당 2회 / 로그인 일 40회·분당 8회)
   const rl = checkBackendRateLimit(event, body);
   if (!rl.ok) {
     return reply(429, {
@@ -174,15 +179,44 @@ export async function handler(event) {
     });
   }
 
-  const structuredConfig = {
-    temperature: 0.25,
-    maxOutputTokens: 450,
-    thinkingConfig: { thinkingBudget: 0 },
+  const baseSchemaFields = {
     ...(body.responseMimeType ? { responseMimeType: String(body.responseMimeType) } : {}),
     ...(body.responseSchema && typeof body.responseSchema === 'object' ? { responseSchema: body.responseSchema } : {}),
   };
 
-  // 1순위: 중앙 멀린허브 Gemini 2.5 Flash 게이트웨이 (Structured Outputs + thinkingBudget: 0)
+  // 1순위: 초저원가·초고속 gemini-2.5-flash-lite (thinkingConfig 미포함 400 방지 실측 확인 · MAU당 월 8~21원)
+  try {
+    const resLite = await fetch(HUB_GEMINI_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-client-id': 'ghosti',
+        'x-ai-account': 'beakes',
+      },
+      body: JSON.stringify({
+        appId: 'ghosti',
+        account: 'beakes',
+        model: 'gemini-2.5-flash-lite',
+        messages: [{ role: 'user', content: prompt }],
+        config: {
+          temperature: 0.25,
+          maxOutputTokens: 420,
+          ...baseSchemaFields,
+        },
+      }),
+    });
+    if (resLite.ok) {
+      const dataLite = await resLite.json();
+      const textLite = String(dataLite?.text || '').trim();
+      if (textLite) {
+        return reply(200, { ok: true, model: 'gemini-2.5-flash-lite', text: textLite });
+      }
+    }
+  } catch {
+    // fallback to flash
+  }
+
+  // 2순위 폴백: gemini-2.5-flash (thinkingBudget: 0 강제)
   try {
     const res = await fetch(HUB_GEMINI_URL, {
       method: 'POST',
@@ -196,7 +230,12 @@ export async function handler(event) {
         account: 'beakes',
         model: 'gemini-2.5-flash',
         messages: [{ role: 'user', content: prompt }],
-        config: structuredConfig,
+        config: {
+          temperature: 0.25,
+          maxOutputTokens: 420,
+          thinkingConfig: { thinkingBudget: 0 },
+          ...baseSchemaFields,
+        },
       }),
     });
     if (res.ok) {

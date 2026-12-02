@@ -906,15 +906,15 @@ const MONSTER_LLM_RESPONSE_SCHEMA = {
   required: ['replyKo', 'intent', 'appAction', 'zCoreCommand', 'followUpSuggestions'],
 };
 
-// 🔴 [레드팀 #2] 2회 연속 앱 무관/장난 발화 0토큰 차단 + 3대 탈출구 상태 머신
+// 🔴 [레드팀 #2 · 딥리서치 확정] '1번 친절 안내, 2번 연속은 0원 30분 차단' + 3대 탈출구 상태 머신
 const OFF_TOPIC_GUARD_KEY = 'ghosti_off_topic_guard_v1';
-const OFF_TOPIC_COOLDOWN_MS = 3 * 60 * 1000; // 3분 경과 시 자동 해제
+const OFF_TOPIC_COOLDOWN_MS = 30 * 60 * 1000; // 2회 연속 딴소리 시 30분 차단 (버튼/정상 명령 시 즉시 해제)
 const OFF_TOPIC_FIXED_REPLY =
-  '저는 내 PC·스마트폰 정리와 귀신같이 앱 사용을 도와드리는 전담 비서예요! 아래 기능 중 필요한 항목을 골라주시면 바로 도와드릴게요.';
+  '그 주제는 단골 AI가 저보다 잘해요! 저는 내 PC·폰 정리와 1초 파일 찾기 전문이랍니다. 아래 기능 중 필요한 항목을 골라주세요!';
 const OFF_TOPIC_FIXED_CHIPS = [
   '내 PC 속도 원인 진단해줘',
   '중복·연사 사진 정리해줘',
-  '귀신같이 사용법·요금제 알려줘',
+  '귀신검색으로 내 파일 찾아볼래',
 ];
 const ON_TOPIC_ESCAPE_RE =
   /(?:pc|피씨|컴퓨터|컴터|노트북|윈도우|스마트폰|폰|아이폰|안드로이드|속도|느려|느린|버벅|렉|용량|캐시|바탕화면|시작\s*프로그램|부팅|백신|보안|광고|팝업|알약|v3|사진|중복|연사|스크린샷|얼굴|인식키|복원|되돌|휴지통|파일|문서|영상|검색|귀신|고스티|공유|가족방|동기화|클립보드|업무|s\s*드라이브|요금|가격|프로|pro|팀|team|환불|해지|구독|별명|닉네임|프로필|엔진|z[\s-]*core|설치|연결|업그레이드|사양|스펙|배그|롤|포토샵|프리미어)/i;
@@ -960,21 +960,58 @@ function recordOffTopicStrike(): number {
   return nextCount;
 }
 
-// 🔵 [블루팀 #2] & 🔴 [레드팀 #4] Aha Moment 젠틀 인앱 마케터 후킹 (7일 1회 쿨타임 · 실패/미연결 시 0% 하드 차단)
-const AHA_HOOK_LOG_KEY = 'ghosti_aha_hook_log_v1';
-const UPSELL_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 최소 7일당 최대 1회
+// 🔵 [1귀신 전담 홍보(PLG Upsell) & 피로도 방지 코드 강제 엔진]:
+// - 세션당 최대 1회 · 최소 72시간 간격 · 2번 무시 시 14일 휴지 · '가족 사진 공유' 상황 유료 제안 영구 금지 · 실패/미연결 0% 차단
+const UPSELL_STATE_KEY = 'ghosti_secretary_upsell_state_v2';
+const UPSELL_SESSION_SHOWN_KEY = 'ghosti_upsell_shown_session_v1';
+const UPSELL_MIN_INTERVAL_MS = 72 * 60 * 60 * 1000; // 최소 72시간 간격
+const UPSELL_SNOOZE_AFTER_2_IGNORES_MS = 14 * 24 * 60 * 60 * 1000; // 2회 무시 시 14일 휴지
 
-function canTriggerGentleUpsellNow(): boolean {
+interface SecretaryUpsellState {
+  lastShownAt: number;
+  ignoredCount: number;
+}
+
+function readUpsellState(): SecretaryUpsellState {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return { lastShownAt: 0, ignoredCount: 0 };
+    const parsed = JSON.parse(window.localStorage.getItem(UPSELL_STATE_KEY) || '{}');
+    return {
+      lastShownAt: Number(parsed?.lastShownAt || 0),
+      ignoredCount: Number(parsed?.ignoredCount || 0),
+    };
+  } catch {
+    return { lastShownAt: 0, ignoredCount: 0 };
+  }
+}
+
+export function markSecretaryUpsellClicked(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const prev = readUpsellState();
+    window.localStorage.setItem(UPSELL_STATE_KEY, JSON.stringify({ lastShownAt: prev.lastShownAt, ignoredCount: 0 }));
+  } catch {
+    /* ignore */
+  }
+}
+
+function canTriggerGentleUpsellNow(queryHint = ''): boolean {
   if (isIosMobileBrowserOrApp()) return false;
+  // 평생 무료가 핵심인 '가족·동호회·동창회 사진 공유' 상황에서는 유료 제안을 절대 금지
+  const activeLounge = useSaySeeStore.getState().activeLoungeType;
+  if (activeLounge === 'family' || activeLounge === 'club' || activeLounge === 'student') return false;
+  if (/가족\s*(?:사진|방|공유)|동호회|동창회|사진\s*공유방/i.test(queryHint)) return false;
+
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(UPSELL_SESSION_SHOWN_KEY) === '1') {
+      return false; // 세션당 최대 1회 강제
+    }
     const now = Date.now();
-    const cutoff = now - UPSELL_COOLDOWN_MS;
-    const raw = window.localStorage.getItem(AHA_HOOK_LOG_KEY);
-    const stamps: number[] = Array.isArray(JSON.parse(raw || '[]'))
-      ? (JSON.parse(raw || '[]') as number[]).filter((t) => typeof t === 'number' && t > cutoff)
-      : [];
-    return stamps.length === 0;
+    const st = readUpsellState();
+    if (!st.lastShownAt) return true;
+    const requiredWait = st.ignoredCount >= 2 ? UPSELL_SNOOZE_AFTER_2_IGNORES_MS : UPSELL_MIN_INTERVAL_MS;
+    return now - st.lastShownAt >= requiredWait;
   } catch {
     return false;
   }
@@ -982,8 +1019,15 @@ function canTriggerGentleUpsellNow(): boolean {
 
 function recordGentleUpsellStamp(): void {
   try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(UPSELL_SESSION_SHOWN_KEY, '1');
+    }
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(AHA_HOOK_LOG_KEY, JSON.stringify([Date.now()]));
+    const prev = readUpsellState();
+    window.localStorage.setItem(
+      UPSELL_STATE_KEY,
+      JSON.stringify({ lastShownAt: Date.now(), ignoredCount: prev.ignoredCount + 1 })
+    );
   } catch {
     /* ignore */
   }
@@ -1133,9 +1177,9 @@ async function callMonsterLlmGateway(
     clearTimeout(timer1);
   }
 
-  // 2순위: 중앙 멀린허브 Gemini 2.5 Flash 직통 게이트웨이 폴백 (로컬 dev 환경 등)
+  // 2순위: 중앙 멀린허브 gemini-2.5-flash-lite 직통 게이트웨이 폴백 (로컬 dev 환경 등)
   const controller2 = new AbortController();
-  const timer2 = setTimeout(() => controller2.abort(), 3800);
+  const timer2 = setTimeout(() => controller2.abort(), 3500);
   try {
     const hubRes = await fetch('https://os.sundreamer.app/api/ai/gemini', {
       method: 'POST',
@@ -1147,12 +1191,11 @@ async function callMonsterLlmGateway(
       body: JSON.stringify({
         appId: 'ghosti',
         account: 'beakes',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-2.5-flash-lite',
         messages: [{ role: 'user', content: prompt }],
         config: {
           temperature: 0.25,
-          maxOutputTokens: 450,
-          thinkingConfig: { thinkingBudget: 0 },
+          maxOutputTokens: 420,
           responseMimeType: 'application/json',
           responseSchema: MONSTER_LLM_RESPONSE_SCHEMA,
         },
@@ -1162,7 +1205,7 @@ async function callMonsterLlmGateway(
     if (hubRes.ok) {
       const data = await hubRes.json();
       const text = String(data?.text || '').trim();
-      if (text) return { ok: true, text, model: data?.model_used || 'gemini-2.5-flash' };
+      if (text) return { ok: true, text, model: data?.model_used || 'gemini-2.5-flash-lite' };
     }
   } catch {
     /* ignore */
@@ -1236,11 +1279,11 @@ export async function callMonsterLowCostLlmJson(params: {
   // 🔴 [레드팀 #5] Implicit Context Caching 100% 적중:
   // 변하지 않는 STATIC_SYSTEM_PROMPT_PREFIX를 최상단에 고정하고 동적 맥락만 하단에 배치
   const historyBlock = recentTurns
-    .slice(-6)
+    .slice(-4)
     .map((t) => `${t.role === 'user' ? '유저' : '귀신같이 비서'}: ${t.text.slice(0, 220)}`)
     .join('\n');
 
-  const allowUpsell = canTriggerGentleUpsellNow();
+  const allowUpsell = canTriggerGentleUpsellNow(query);
   const currentNick = (loadGhostSecretaryState().nickname || '').trim() || '회원';
 
   const dynamicParts = [
@@ -5096,7 +5139,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         }
 
         const pcCtxNow = await fetchRealtimePcContextForLlm();
-        const recentTurnsNow = sharedChatState.messages.slice(-6).map((m) => ({
+        const recentTurnsNow = sharedChatState.messages.slice(-4).map((m) => ({
           role: m.role,
           text: m.text,
         }));
@@ -6864,7 +6907,7 @@ export async function processUnifiedMonsterChatQuery(params: {
     ? []
     : sharedChatState.messages
         .filter((m) => m.id !== 'monster_welcome_init')
-        .slice(-6)
+        .slice(-4)
         .map((m) => ({ role: m.role, text: m.text }));
 
   const llmDecision = shouldSkipLlmForFastLocalAction
@@ -6923,6 +6966,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       });
     }
     if (act.type === 'openPricing' || llmDecision.intent === 'OPEN_PRICING') {
+      markSecretaryUpsellClicked();
       try {
         window.dispatchEvent(new CustomEvent('openPricingModal'));
       } catch {
