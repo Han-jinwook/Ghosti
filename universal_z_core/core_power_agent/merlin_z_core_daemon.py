@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.52"
+CORE_VERSION = "2.16.53"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -3459,6 +3459,18 @@ def start_win32_tray_icon(port: int, replaced_pids: list[int] | None = None) -> 
                                 pass
                         threading.Thread(target=_restore_from_tray, daemon=True).start()
                     elif cmd == 1002:
+                        # [트레이 종료 시 5199 커널 좀비·CLOSE_WAIT 영구 점유 원천 차단]
+                        try:
+                            _release_active_http_server_socket()
+                        except Exception:
+                            pass
+                        try:
+                            global _SINGLE_INSTANCE_MUTEX_HANDLE
+                            if _SINGLE_INSTANCE_MUTEX_HANDLE:
+                                ctypes.windll.kernel32.CloseHandle(_SINGLE_INSTANCE_MUTEX_HANDLE)
+                                _SINGLE_INSTANCE_MUTEX_HANDLE = None
+                        except Exception:
+                            pass
                         try:
                             win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (hwnd, 0))
                         except Exception:
