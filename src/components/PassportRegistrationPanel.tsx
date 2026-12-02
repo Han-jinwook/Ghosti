@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
-import { zCoreBridge } from '../services/zCoreBridge';
+import { hasActiveGhostiLoginSession, Z_CORE_ZIP_URL, zCoreBridge } from '../services/zCoreBridge';
 import { AutonomousCanvasFaceAvatar } from './FaceMemberRegistryModal';
 import { openRealGhostSearchWindowViaDaemon } from './ghostDojo/GhostSearchTrainingPage';
 import {
@@ -244,7 +244,59 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
     if (!embedded && nothingToShow) setMode(null);
   }, [embedded, nothingToShow, setMode]);
 
+  const [isEngineLive, setIsEngineLive] = useState<boolean>(zCoreBridge.isConnected);
+  useEffect(() => {
+    setIsEngineLive(zCoreBridge.isConnected);
+    return zCoreBridge.subscribe((conn) => setIsEngineLive(conn));
+  }, []);
+
   if (!effectiveMode || nothingToShow) return null;
+
+  const isMobileLayout = useSaySeeStore.getState().layout === 'mobile';
+  const isLoggedIn = hasActiveGhostiLoginSession();
+  if (!isMobileLayout && (!isEngineLive || !isLoggedIn)) {
+    return (
+      <div
+        data-allow-secretary-jump="true"
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <div className="flex items-start gap-3">
+          <span className="text-2xl leading-none">🔒</span>
+          <div className="min-w-0 flex-1 space-y-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              {!isEngineLive
+                ? 'PC 엔진(멀린 Z-코어) 설치·연결 후 얼굴 인식키를 등록할 수 있습니다'
+                : '로그인 후 나와 가족·지인 얼굴 인식키를 등록할 수 있습니다'}
+            </h3>
+            <p className="text-xs leading-relaxed text-slate-600">
+              {!isEngineLive
+                ? '아직 내 컴퓨터에 PC 엔진(멀린 Z-코어)이 연결되어 있지 않습니다. 먼저 PC 엔진을 내려받아 실행하고 로그인하시면 본인·가족·지인 얼굴 인식키를 안전하게 등록할 수 있습니다.'
+                : '얼굴 인식키는 로그인된 계정에 안전하게 보관됩니다. 상단에서 로그인하신 뒤 본인·가족·지인 얼굴 인식키를 등록해 주세요.'}
+            </p>
+            {!isEngineLive && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href={Z_CORE_ZIP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  ⬇️ PC 엔진(Merlin_Z_Core.zip) 내려받기
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void zCoreBridge.checkHealth(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  🔄 연결 다시 확인
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const toggleCut = (k: string) =>
     setUnchecked((prev) => {

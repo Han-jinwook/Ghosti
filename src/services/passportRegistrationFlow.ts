@@ -11,6 +11,7 @@
  * 화면 용어: 유저 화면에는 '여권' / '시기별 다양한 얼굴 인식키 사진 등록'만 쓴다 (슬롯·바구니 등 내부 용어 0건).
  */
 import { useSaySeeStore } from '../store/useSaySeeStore';
+import { hasActiveGhostiLoginSession } from './zCoreBridge';
 import type { FaceMemberCluster, PhotoItem, YearlyFaceBestCut } from '../types/saysee';
 import {
   loadGhostPassportBook,
@@ -2220,6 +2221,14 @@ export function isPassportDirectPickFollowUp(text: string, lastAssistantText?: s
 export function passportUnavailableReason(mode: PassportRegMode, nickname: string, engineConnected: boolean): string | null {
   const nick = nickname ? `${nickname}님, ` : '';
   const store = useSaySeeStore.getState();
+  if (store.layout !== 'mobile') {
+    if (!engineConnected) {
+      return `${nick}먼저 PC 엔진(멀린 Z-코어)을 설치·연결해 주셔야 나와 가족·지인 얼굴 인식키를 등록할 수 있습니다.`;
+    }
+    if (!hasActiveGhostiLoginSession()) {
+      return `${nick}로그인 후 나와 가족·지인 얼굴 인식키를 등록할 수 있습니다.`;
+    }
+  }
   const clusters = liveClusters();
   const qualifiedSelfCandidates = rankFaceClusters(clusters, MAX_FACES, PASSPORT_MIN_FACE_PHOTOS_FOR_ASK);
 
