@@ -1291,9 +1291,22 @@ export async function callMonsterLowCostLlmJson(params: {
 
   const allowUpsell = canTriggerGentleUpsellNow(query);
   const currentNick = (loadGhostSecretaryState().nickname || '').trim() || '회원';
+  const storeSnap = useSaySeeStore.getState();
+  const currentPageLabel =
+    storeSnap.activeLoungeType === 'work'
+      ? '5. 업무 공유 (S:) Team'
+      : storeSnap.desktopTab === 'sync'
+      ? '4. 내 기기 통합 Pro'
+      : storeSnap.activeLoungeType === 'family' ||
+        storeSnap.activeLoungeType === 'club' ||
+        storeSnap.activeLoungeType === 'student'
+      ? '3. 사진 공유 (가족·동호회·동창회 평생 무료)'
+      : storeSnap.desktopTab === 'dashboard'
+      ? '2. 귀신검색'
+      : '1. 귀신비서';
 
   const dynamicParts = [
-    `[CURRENT_CONTEXT]\nuserNickname=${currentNick} | sourceTab=${sourceTab} | zCoreConnected=${zCoreBridge.isConnected} | allowUpsell=${allowUpsell}`,
+    `[CURRENT_CONTEXT]\nuserNickname=${currentNick} | currentPage=${currentPageLabel} | sourceTab=${sourceTab} | zCoreConnected=${zCoreBridge.isConnected} | allowUpsell=${allowUpsell}`,
     pcContextText,
     isSpecOrPerformanceQuery(query) ? MONTHLY_PC_SPEC_BENCHMARK.compactRuleText : '',
     isIosMobileBrowserOrApp()

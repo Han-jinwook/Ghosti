@@ -4,6 +4,7 @@ import { computeGhostSearchWindowRect, DEFAULT_WORK_AREA } from '../services/gho
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import { markGhostDojoStep } from './ghostDojo/ghostSearchDojoShared';
 import { GhostPhotoOcrTeleportModal } from './GhostPhotoOcrTeleportModal';
+import { DockedMiniGhostiPanel } from './DockedMiniGhostiPanel';
 import {
   scrollAppToTop,
   useDashboardNavStore,
@@ -347,6 +348,8 @@ export const DesktopDashboard: React.FC = () => {
           </>
         )}
       </div>
+
+      <DockedMiniGhostiPanel ghostSearchWindowStage={ghostSearchWindowStage} />
 
       <GhostPhotoOcrTeleportModal
         photo={ocrModalPhoto}
