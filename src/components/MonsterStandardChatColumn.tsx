@@ -1664,7 +1664,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
                 role: 'assistant',
                 timestamp: nowTimeKo(),
                 sourceTab,
-                text: `🔌 ${nickLabel}, 내 컴퓨터 연결(멀린 Z-코어)을 껐습니다.\n다시 켜시려면 PC에서 \`Merlin_Z_Core.exe\`를 실행한 뒤 **"엔진 켜줘"**라고 말씀해 주세요.`,
+                text: `🔌 ${nickLabel}, 내 컴퓨터 연결(멀린 Z-코어)을 껐습니다.\n다시 켜시려면 **"엔진 켜줘"**라고 말씀해 주세요.`,
                 followUpSuggestions: ['엔진 켜줘'],
               },
             ]);
