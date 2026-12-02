@@ -6,9 +6,16 @@ import { MonsterStandardChatColumn } from './MonsterStandardChatColumn';
 
 interface DockedMiniGhostiPanelProps {
   ghostSearchWindowStage?: string | null;
+  mode?: 'workspace' | 'showroom';
+  onEnterWorkspace?: () => void;
 }
 
-function resolveCurrentPageBadge(activeLoungeType: string, desktopTab: string): string {
+function resolveCurrentPageBadge(
+  activeLoungeType: string,
+  desktopTab: string,
+  mode: 'workspace' | 'showroom'
+): string {
+  if (mode === 'showroom') return '👻 온보딩 체험관 도우미';
   if (activeLoungeType === 'work') return '💼 업무 공유 (S:) 도우미';
   if (desktopTab === 'sync') return '📱 내 기기 통합 도우미';
   if (activeLoungeType === 'family' || activeLoungeType === 'club' || activeLoungeType === 'student') {
@@ -19,6 +26,8 @@ function resolveCurrentPageBadge(activeLoungeType: string, desktopTab: string): 
 
 export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
   ghostSearchWindowStage,
+  mode = 'workspace',
+  onEnterWorkspace,
 }) => {
   const {
     activeLoungeType,
@@ -35,10 +44,12 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
   const didAutoCollapseRef = useRef<boolean>(false);
 
   // 1. 귀신비서 메인 탭 또는 독립 Ctrl+0 귀신검색창에서는 이미 본 채팅이 있거나 미니창이므로 비노출
-  const isSecretaryMainTab = activeLoungeType === 'personal' && desktopTab === 'trash';
+  const isShowroom = mode === 'showroom';
+  const isSecretaryMainTab = !isShowroom && activeLoungeType === 'personal' && desktopTab === 'trash';
   const shouldHideCompletely = Boolean(ghostSearchWindowStage) || isSecretaryMainTab;
 
   const restoreSidebarIfAutoCollapsed = () => {
+    if (isShowroom) return;
     if (didAutoCollapseRef.current) {
       if (!sidebarCollapsedBeforeDockRef.current) {
         setIsSidebarCollapsed(false);
@@ -48,12 +59,14 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
   };
 
   const handleOpen = () => {
-    sidebarCollapsedBeforeDockRef.current = isSidebarCollapsed;
-    if (!isSidebarCollapsed) {
-      setIsSidebarCollapsed(true);
-      didAutoCollapseRef.current = true;
-    } else {
-      didAutoCollapseRef.current = false;
+    if (!isShowroom) {
+      sidebarCollapsedBeforeDockRef.current = isSidebarCollapsed;
+      if (!isSidebarCollapsed) {
+        setIsSidebarCollapsed(true);
+        didAutoCollapseRef.current = true;
+      } else {
+        didAutoCollapseRef.current = false;
+      }
     }
     setIsOpen(true);
   };
@@ -66,6 +79,10 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
   const handleExpandToSecretary = () => {
     setIsOpen(false);
     restoreSidebarIfAutoCollapsed();
+    if (isShowroom && onEnterWorkspace) {
+      onEnterWorkspace();
+      return;
+    }
     setActiveLoungeType('personal');
     setDesktopTab('trash');
   };
@@ -101,7 +118,9 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
         onClick={handleOpen}
         data-allow-secretary-jump="true"
         title="현재 화면에서 궁금한 점을 아기귀신 고스티에게 바로 물어보세요"
-        className="fixed bottom-5 right-5 z-40 hidden lg:inline-flex items-center gap-2.5 pl-2.5 pr-4 py-2 rounded-full bg-[#0F1B24]/95 hover:bg-[#132634] text-white border border-teal-400/45 shadow-[0_8px_28px_rgba(13,148,136,0.28)] hover:shadow-[0_10px_32px_rgba(45,212,191,0.42)] transition-all duration-200 cursor-pointer group"
+        className={`fixed bottom-5 right-5 z-50 ${
+          isShowroom ? 'inline-flex' : 'hidden lg:inline-flex'
+        } items-center gap-2.5 pl-2.5 pr-4 py-2 rounded-full bg-[#0F1B24]/95 hover:bg-[#132634] text-white border border-teal-400/45 shadow-[0_8px_28px_rgba(13,148,136,0.28)] hover:shadow-[0_10px_32px_rgba(45,212,191,0.42)] transition-all duration-200 cursor-pointer group`}
       >
         <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-teal-400/20 border border-teal-300/40 shrink-0">
           <img
@@ -119,14 +138,19 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
     );
   }
 
-  const pageBadge = resolveCurrentPageBadge(activeLoungeType, desktopTab);
+  const pageBadge = resolveCurrentPageBadge(activeLoungeType, desktopTab, mode);
+
+  // 온보딩 쇼룸: 1280px+(xl)에서는 우측 336px 도킹, 1280px 미만에서는 찌그러짐 없는 우측 슬라이드 드로어(fixed)
+  const panelPositionClass = isShowroom
+    ? 'flex flex-col w-[336px] max-w-[92vw] shrink-0 h-screen fixed right-0 top-0 z-50 xl:sticky xl:right-auto xl:z-40 bg-[#0B141B] border-l border-teal-500/25 shadow-[-8px_0_24px_rgba(0,0,0,0.28)]'
+    : 'hidden lg:flex flex-col w-[336px] shrink-0 h-screen sticky top-0 z-30 bg-[#0B141B] border-l border-teal-500/25 shadow-[-8px_0_24px_rgba(0,0,0,0.22)]';
 
   return (
     <aside
       data-keep-dark="true"
       data-allow-secretary-jump="true"
       aria-label="아기귀신 고스티 도킹 도우미"
-      className="hidden lg:flex flex-col w-[336px] shrink-0 h-screen sticky top-0 z-30 bg-[#0B141B] border-l border-teal-500/25 shadow-[-8px_0_24px_rgba(0,0,0,0.22)]"
+      className={panelPositionClass}
     >
       <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0F1C26] border-b border-white/10 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">

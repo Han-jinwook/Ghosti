@@ -9,6 +9,7 @@ import { useSaySeeStore } from '../store/useSaySeeStore';
 import { Z_CORE_ZIP_URL, LATEST_Z_CORE_VERSION } from '../services/zCoreBridge';
 import { playBabyGhostChime } from './OnboardingModal';
 import { GhostiBrandLogo } from './GhostiBrandLogo';
+import { DockedMiniGhostiPanel } from './DockedMiniGhostiPanel';
 import { PhotoShareInfographicBriefing } from '../domains/free_photo_share/SampleSharedRoomExperienceCard';
 
 import {
@@ -387,10 +388,11 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
   const activeMeta = WEAPON_META[demoTab];
 
   return (
-    <div
-      style={{ overflowX: 'clip' }}
-      className="min-h-screen bg-[#D8E1EC] text-slate-900 font-sans selection:bg-blue-100 selection:text-slate-900 relative"
-    >
+    <div className="min-h-screen flex bg-[#D8E1EC] text-slate-900 font-sans selection:bg-blue-100 selection:text-slate-900 relative">
+      <div
+        style={{ overflowX: 'clip' }}
+        className="flex-1 min-w-0 min-h-screen relative"
+      >
       <style>{`
         html, body { overscroll-behavior-y: auto !important; }
       `}</style>
@@ -1523,6 +1525,8 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
           </div>
         }
       />
+      </div>
+      <DockedMiniGhostiPanel mode="showroom" onEnterWorkspace={() => onEnterWorkspace(true)} />
     </div>
   );
 };

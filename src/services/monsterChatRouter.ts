@@ -1292,9 +1292,16 @@ export async function callMonsterLowCostLlmJson(params: {
   const allowUpsell = canTriggerGentleUpsellNow(query);
   const currentNick = (loadGhostSecretaryState().nickname || '').trim() || '회원';
   const storeSnap = useSaySeeStore.getState();
-  const currentPageLabel =
-    storeSnap.activeLoungeType === 'work'
-      ? '5. 업무 공유 (S:) Team'
+  const isShowroomContext =
+    typeof window !== 'undefined' &&
+    (new URLSearchParams(window.location.search).get('view') === 'showroom' ||
+      (!new URLSearchParams(window.location.search).get('tab') &&
+        !new URLSearchParams(window.location.search).get('lounge') &&
+        sessionStorage.getItem('ghosti_entered_from_showroom') !== '1'));
+  const currentPageLabel = isShowroomContext
+    ? '온보딩 소개·체험관 (첫 방문자)'
+    : storeSnap.activeLoungeType === 'work'
+    ? '5. 업무 공유 (S:) Team'
       : storeSnap.desktopTab === 'sync'
       ? '4. 내 기기 통합 Pro'
       : storeSnap.activeLoungeType === 'family' ||
