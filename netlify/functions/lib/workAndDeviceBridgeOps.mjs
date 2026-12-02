@@ -446,6 +446,7 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
       {
         hostTunnelUrl: '',
         hostAccessKey: '',
+        previousHostAccessKey: '',
         hostUpdatedAt: null,
         masterServerName: '사내 방장 PC (S:)',
         promotedMasterEmail: '',
@@ -486,6 +487,7 @@ async function readWorkRoomP2pState(supabaseUrl, serviceKey, roomId) {
     state: {
       hostTunnelUrl: String(p2pState?.hostTunnelUrl || '').trim(),
       hostAccessKey: String(p2pState?.hostAccessKey || '').trim(),
+      previousHostAccessKey: String(p2pState?.previousHostAccessKey || '').trim(),
       hostUpdatedAt: p2pState?.hostUpdatedAt || null,
       masterServerName: String(p2pState?.masterServerName || '사내 방장 PC (S:)').slice(0, 48),
       promotedMasterEmail: String(p2pState?.promotedMasterEmail || '').trim().toLowerCase(),
@@ -830,10 +832,20 @@ function mapHubSummaryToEntitlementRaw(summary) {
   };
 }
 
+function resolveHubAppSecret(hubClientSecret) {
+  return String(
+    hubClientSecret ||
+      process.env.MERLIN_HUB_CLIENT_SECRET ||
+      process.env.VITE_MERLIN_CLIENT_SECRET ||
+      process.env.NEXT_PUBLIC_MERLIN_CLIENT_SECRET ||
+      'merlin-family-secret-key-2026'
+  ).trim();
+}
+
 async function loadHubCentralEntitlementRaw({ hubUrl, hubToken, hubClientSecret, userId, email }) {
   const base = String(hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app').replace(/\/+$/, '');
   const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanSecret = String(hubClientSecret || process.env.MERLIN_HUB_CLIENT_SECRET || '').trim();
+  const cleanSecret = resolveHubAppSecret(hubClientSecret);
   const headers = { 'Content-Type': 'application/json' };
   if (hubToken) {
     headers.Authorization = `Bearer ${String(hubToken).trim()}`;
@@ -865,7 +877,7 @@ async function loadHubCentralEntitlementRaw({ hubUrl, hubToken, hubClientSecret,
 
 async function startHubCentralTrial({ hubUrl, hubToken, hubClientSecret, userId, email, productCode = 'ghosti_pro' }) {
   const base = String(hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app').replace(/\/+$/, '');
-  const cleanSecret = String(hubClientSecret || process.env.MERLIN_HUB_CLIENT_SECRET || '').trim();
+  const cleanSecret = resolveHubAppSecret(hubClientSecret);
   const headers = { 'Content-Type': 'application/json' };
   if (hubToken) {
     headers.Authorization = `Bearer ${String(hubToken).trim()}`;
@@ -879,8 +891,10 @@ async function startHubCentralTrial({ hubUrl, hubToken, hubClientSecret, userId,
       method: 'POST',
       headers,
       body: JSON.stringify({
-        appId: 'ghosti',
-        productCode,
+        app_id: 'ghosti',
+        product_code: productCode,
+        trial_days: 30,
+        ...(productCode === 'ghosti_work' ? { seat_role: 'owner' } : {}),
         ...(userId ? { userId: String(userId) } : {}),
         ...(email ? { email: String(email).trim().toLowerCase() } : {}),
       }),
@@ -894,6 +908,42 @@ async function startHubCentralTrial({ hubUrl, hubToken, hubClientSecret, userId,
     /* ignore */
   }
   return null;
+}
+
+async function syncHubTeamSeat({
+  hubUrl,
+  hubClientSecret,
+  sponsorEmail,
+  memberEmail,
+  memberUserId,
+  grant = true,
+}) {
+  const cleanSponsor = String(sponsorEmail || '').trim().toLowerCase();
+  const cleanMember = String(memberEmail || '').trim().toLowerCase();
+  if (!cleanSponsor || !cleanMember || cleanSponsor === cleanMember) return false;
+  const base = String(hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app').replace(/\/+$/, '');
+  const cleanSecret = resolveHubAppSecret(hubClientSecret);
+  if (!cleanSecret) return false;
+  try {
+    const res = await fetch(`${base}/api/subscriptions/team-seat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-app-secret': cleanSecret,
+      },
+      body: JSON.stringify({
+        app_id: 'ghosti',
+        product_code: 'ghosti_work',
+        sponsorEmail: cleanSponsor,
+        memberEmail: cleanMember,
+        ...(memberUserId ? { memberUserId: String(memberUserId) } : {}),
+        grant: Boolean(grant),
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHash, hubCtx = null) {
@@ -1061,15 +1111,20 @@ export async function handleDaemonWorkTunnelRefreshAction({
     return { status: 403, body: { ok: false, reason: 'WORK_ROOM_MASTER_MISMATCH' } };
   }
   const savedKey = String(state.hostAccessKey || '').trim();
+  const prevSavedKey = String(state.previousHostAccessKey || '').trim();
   if (savedKey.length < 24) {
     return { status: 403, body: { ok: false, reason: 'HOST_ACCESS_KEY_NOT_BOUND_YET' } };
   }
   const bufProvided = Buffer.from(accessKey, 'utf8');
   const bufSaved = Buffer.from(savedKey, 'utf8');
-  if (
-    bufProvided.length !== bufSaved.length ||
-    !crypto.timingSafeEqual(bufProvided, bufSaved)
-  ) {
+  const matchesCurrent =
+    bufProvided.length === bufSaved.length && crypto.timingSafeEqual(bufProvided, bufSaved);
+  const bufPrev = prevSavedKey.length >= 24 ? Buffer.from(prevSavedKey, 'utf8') : null;
+  const matchesPrev =
+    Boolean(bufPrev) &&
+    bufProvided.length === bufPrev.length &&
+    crypto.timingSafeEqual(bufProvided, bufPrev);
+  if (!matchesCurrent && !matchesPrev) {
     return { status: 403, body: { ok: false, reason: 'HOST_ACCESS_KEY_MISMATCH' } };
   }
 
@@ -1127,6 +1182,7 @@ export async function handleDaemonWorkTunnelRefreshAction({
       ok: true,
       roomId,
       tunnelUrl: state.hostTunnelUrl,
+      accessKey: state.hostAccessKey,
       updatedAt: state.hostUpdatedAt,
     },
   };
@@ -1153,16 +1209,26 @@ export async function handleDaemonWorkTunnelResolveAction({ supabaseUrl, service
     return ownerGate.response;
   }
   const { state, tombstones } = await readWorkRoomP2pState(supabaseUrl, serviceKey, roomId);
+  const resolveMembers = sortAndMapWorkMembers(ctx.members, ctx.room.master_email, '', state.memberProfiles);
+  const myResolveMember = resolveMembers.find((m) => m.email === memberEmail);
+  if (!ctx.isMaster && myResolveMember?.approvalStatus === 'pending') {
+    return { status: 403, body: { ok: false, reason: 'WORK_APPROVAL_PENDING' } };
+  }
   const savedKey = String(state.hostAccessKey || '').trim();
+  const prevSavedKey = String(state.previousHostAccessKey || '').trim();
   if (savedKey.length < 24) {
     return { status: 403, body: { ok: false, reason: 'HOST_ACCESS_KEY_NOT_BOUND_YET' } };
   }
   const bufProvided = Buffer.from(accessKey, 'utf8');
   const bufSaved = Buffer.from(savedKey, 'utf8');
-  if (
-    bufProvided.length !== bufSaved.length ||
-    !crypto.timingSafeEqual(bufProvided, bufSaved)
-  ) {
+  const matchesCurrent =
+    bufProvided.length === bufSaved.length && crypto.timingSafeEqual(bufProvided, bufSaved);
+  const bufPrev = prevSavedKey.length >= 24 ? Buffer.from(prevSavedKey, 'utf8') : null;
+  const matchesPrev =
+    Boolean(bufPrev) &&
+    bufProvided.length === bufPrev.length &&
+    crypto.timingSafeEqual(bufProvided, bufPrev);
+  if (!matchesCurrent && !matchesPrev) {
     return { status: 403, body: { ok: false, reason: 'HOST_ACCESS_KEY_MISMATCH' } };
   }
   return {
@@ -1634,6 +1700,17 @@ export async function handleAuthedWorkAndDeviceAction({
       : verified.invite.default_role === 'viewer'
       ? 'viewer'
       : 'editor';
+
+    if (!isMaster && myApprovalStatus === 'approved') {
+      await syncHubTeamSeat({
+        hubUrl,
+        hubClientSecret,
+        sponsorEmail: cleanMasterEmail,
+        memberEmail: email,
+        memberUserId: userId,
+        grant: true,
+      });
+    }
 
     return {
       status: 200,
@@ -2610,6 +2687,7 @@ export async function handleAuthedWorkAndDeviceAction({
     // [퇴사자/추방 팀원 백도어 원천 차단]: 팀원 추방 시 방장 PC 직통 터널 256-bit hostAccessKey 즉시 회전
     let rotatedHostAccessKey = '';
     if (isKickingOther && ctx.isMaster && rmState.hostAccessKey) {
+      rmState.previousHostAccessKey = rmState.hostAccessKey;
       rotatedHostAccessKey = crypto.randomBytes(32).toString('hex');
       rmState.hostAccessKey = rotatedHostAccessKey;
       rmState.hostUpdatedAt = new Date().toISOString();
@@ -2641,6 +2719,13 @@ export async function handleAuthedWorkAndDeviceAction({
       '',
       rmState.memberProfiles
     );
+    await syncHubTeamSeat({
+      hubUrl,
+      hubClientSecret,
+      sponsorEmail: ctx.room.master_email,
+      memberEmail: targetEmail,
+      grant: false,
+    });
     return {
       status: 200,
       body: {
@@ -2649,7 +2734,12 @@ export async function handleAuthedWorkAndDeviceAction({
         removedEmail: targetEmail,
         members: sortedMembers,
         ...(rotatedInviteToken ? { inviteToken: rotatedInviteToken } : {}),
-        ...(rotatedHostAccessKey ? { hostAccessKeyRotated: true } : {}),
+        ...(rotatedHostAccessKey
+          ? {
+              hostAccessKeyRotated: true,
+              ...(ctx.isMaster ? { rotatedHostAccessKey } : {}),
+            }
+          : {}),
       },
     };
   }
@@ -2818,6 +2908,13 @@ export async function handleAuthedWorkAndDeviceAction({
     }
     state.memberProfiles = nextProf;
     await writeWorkRoomP2pState(supabaseUrl, serviceKey, roomId, state);
+    await syncHubTeamSeat({
+      hubUrl,
+      hubClientSecret,
+      sponsorEmail: ctx.room.master_email,
+      memberEmail: targetEmail,
+      grant: decision === 'approve',
+    });
     const sortedMembers = sortAndMapWorkMembers(
       nextRawMembers,
       ctx.room.master_email,

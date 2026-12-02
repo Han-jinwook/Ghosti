@@ -1146,6 +1146,9 @@ export async function acceptWorkRoomInvite(opts: {
   if (res.ok && res.roomId && res.hostTunnel?.tunnelUrl && res.myApprovalStatus !== 'pending') {
     setActiveHostTunnelSession(res.roomId, res.hostTunnel);
   }
+  if (res.ok && res.myApprovalStatus !== 'pending' && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('ghosti:subscription-updated'));
+  }
   const sortedMembers = Array.isArray(res.members)
     ? sortWorkRoomServerMembers(res.members)
     : undefined;
@@ -3293,7 +3296,18 @@ export async function removeWorkRoomMemberOnServer(opts: {
   const res = await callGhostiServerBridge<{
     members?: WorkRoomServerMemberDto[];
     inviteToken?: string;
+    rotatedHostAccessKey?: string;
   }>('work_remove_member', opts, { keepalive: true });
+  if (res.ok && typeof window !== 'undefined') {
+    if (res.rotatedHostAccessKey && res.rotatedHostAccessKey.length >= 24) {
+      fetch('http://127.0.0.1:5199/__work/tunnel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'rotate-key', accessKey: res.rotatedHostAccessKey }),
+      }).catch(() => null);
+    }
+    window.dispatchEvent(new Event('ghosti:subscription-updated'));
+  }
   if (res.ok && res.inviteToken && typeof window !== 'undefined') {
     try {
       const scopeEmail = resolveCurrentWorkAccountEmail();

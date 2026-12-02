@@ -31,6 +31,17 @@ export interface HubSubscriptionSummary {
   evaluatedAt: string;
 }
 
+/**
+ * 구독·체험·팀 좌석 변경 직후 우상단 프로필 배지를 쓰로틀 없이 즉시 갱신합니다. (SDK v2.27.1 표준)
+ */
+export function notifyHubSubscriptionUpdated(appId?: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('merlin:subscription-updated', { detail: { appId } }));
+  if (appId) {
+    window.dispatchEvent(new Event(`${appId.toLowerCase()}:subscription-updated`));
+  }
+}
+
 export function useHubSubscription(appId?: string, enabled = true) {
   const { isLoggedIn, token, appId: hubAppId } = useHub() as any;
   const targetAppId = (appId || hubAppId || 'ghosti').toLowerCase();
@@ -72,7 +83,8 @@ export function useHubSubscription(appId?: string, enabled = true) {
   useEffect(() => {
     if (!enabled || !isLoggedIn || !token || typeof window === 'undefined') return;
     let lastFocusRefreshMs = 0;
-    const onFocus = () => {
+    const onFocusOrVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const now = Date.now();
       if (now - lastFocusRefreshMs < 5000) return;
       lastFocusRefreshMs = now;
@@ -81,13 +93,17 @@ export function useHubSubscription(appId?: string, enabled = true) {
     const onSubUpdated = () => {
       refresh();
     };
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
     window.addEventListener('ghosti:subscription-updated', onSubUpdated);
     window.addEventListener('merlin:subscription-updated', onSubUpdated);
+    window.addEventListener('creditsUpdated', onSubUpdated);
     return () => {
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
       window.removeEventListener('ghosti:subscription-updated', onSubUpdated);
       window.removeEventListener('merlin:subscription-updated', onSubUpdated);
+      window.removeEventListener('creditsUpdated', onSubUpdated);
     };
   }, [enabled, isLoggedIn, token, refresh]);
 

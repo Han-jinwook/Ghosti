@@ -1306,6 +1306,9 @@ export async function activateDevicePlanPersistent(
     saveCachedDeviceIntegrationSnapshot({ entitlement: res.entitlement });
     broadcastDeviceIntegrationStateUpdate({ entitlement: res.entitlement });
     void syncEntitlementToLocalPcEngine(res.entitlement);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ghosti:subscription-updated'));
+    }
     return { ok: true, entitlement: res.entitlement };
   }
   if (res.entitlement) {

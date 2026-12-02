@@ -10,7 +10,7 @@
 // 1. Core Hooks (비즈니스 로직)
 export { HubProvider, useHub } from './HubProvider';
 export { useHubSession } from './Session/useHubSession';
-export { useHubSubscription } from './Session/useHubSubscription';
+export { useHubSubscription, notifyHubSubscriptionUpdated } from './Session/useHubSubscription';
 export type { HubSubscriptionSummary, HubSeatRole, HubBadgeVariant } from './Session/useHubSubscription';
 export { useHubAuth } from './Auth/useHubAuth';
 export { useHubPayment } from './Wallet/useHubPayment';

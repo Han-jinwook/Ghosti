@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.87"
+CORE_VERSION = "2.16.88"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1892,7 +1892,12 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         if path in ("/__work/tunnel", "/api/work/tunnel"):
             sub_act = str(body.get("action") or "start").strip().lower()
-            if sub_act == "stop":
+            if sub_act == "rotate-key":
+                if self._is_external_tunnel_request():
+                    self._send_json({"ok": False, "error": "LOCAL_ONLY"}, status=403)
+                    return
+                self._send_json(plugin_paid_work_sdrive.rotate_work_access_key(body))
+            elif sub_act == "stop":
                 self._send_json(plugin_paid_work_sdrive.stop_outbound_work_tunnel())
             elif sub_act == "status":
                 self._send_json(plugin_paid_work_sdrive.get_outbound_work_tunnel_status())

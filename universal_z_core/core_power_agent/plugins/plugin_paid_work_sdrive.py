@@ -4341,6 +4341,18 @@ def get_or_create_work_access_key(rotate: bool = False) -> str:
     return new_key
 
 
+def rotate_work_access_key(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """팀원 추방 시 서버가 회전한 새 256-bit hostAccessKey를 방장 PC 로컬 데몬에 0.01초 즉시 동기화합니다."""
+    payload = data or {}
+    explicit_key = str(payload.get("accessKey") or payload.get("rotatedHostAccessKey") or "").strip()
+    if len(explicit_key) >= 24:
+        _save_sdrive_config({"workRoomAccessKey": explicit_key})
+        final_key = explicit_key
+    else:
+        final_key = get_or_create_work_access_key(rotate=True)
+    return {"ok": True, "accessKey": final_key}
+
+
 def verify_tunnel_access_key(provided_key: Optional[str], is_external_tunnel_req: bool) -> bool:
     """외부 터널(*.trycloudflare.com / CF-Connecting-IP) 경유 요청은 반드시 방 전용 비밀 키가 일치해야만 통과합니다."""
     if not is_external_tunnel_req:
@@ -4609,6 +4621,9 @@ def _notify_server_bridge_tunnel_url(
                 body_raw = resp.read().decode("utf-8", errors="ignore")
                 parsed = json.loads(body_raw or "{}")
                 if resp.status == 200 and parsed.get("ok"):
+                    srv_key = str(parsed.get("accessKey") or "").strip()
+                    if len(srv_key) >= 24 and srv_key != access_key:
+                        _save_sdrive_config({"workRoomAccessKey": srv_key})
                     with _TUNNEL_LOCK:
                         _TUNNEL_STATE["lastBridgeNotifyMono"] = time.monotonic()
                         _TUNNEL_STATE["lastBridgeNotifiedUrl"] = clean_url

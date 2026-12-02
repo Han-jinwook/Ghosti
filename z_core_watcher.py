@@ -249,10 +249,18 @@ def scan_post_office_files(role: str = "all") -> Dict[str, str]:
             prefix = p.name.split("_", 1)[0].strip("[]").lower()
             parts = p.name.split("_")
             sender = parts[1].strip("[]").lower() if len(parts) > 1 else ""
-            if sender == "ghosti" or prefix not in ("ghosti", "all"):
+            # 파일명 맨 앞 받는이 접두사(Ghosti_N귀신_ 또는 GhostiN_)를 최우선으로 판별
+            fname_target_m = re.match(r"^(?:\(읽음\))?(?:Ghosti_([1-4])귀신_|Ghosti([1-4])_)", p.name, flags=re.IGNORECASE)
+            fname_target = (fname_target_m.group(1) or fname_target_m.group(2)) if fname_target_m else ""
+            if prefix not in ("ghosti", "ghosti1", "ghosti2", "ghosti3", "ghosti4", "all"):
                 continue
+            # 외부 프로젝트 발신이 아닌 Ghosti 단독 발신은 무시하되, 내부 귀신 간 핀셋 공문(fname_target 지정 또는 Ghosti1~4 발신)은 수신 허용
+            if sender == "ghosti" and not fname_target and prefix == "ghosti":
+                # Ghosti_Ghosti_... 형태라도 제목에 _N귀신전달_ 등 명시 타겟이 있으면 허용
+                if not re.search(r"_[1-4]귀신", p.name):
+                    continue
             head_text = ""
-            if prefix == "ghosti":
+            if prefix.startswith("ghosti"):
                 try:
                     head_text = p.read_text(encoding="utf-8", errors="ignore")[:500]
                 except Exception:
@@ -263,9 +271,6 @@ def scan_post_office_files(role: str = "all") -> Dict[str, str]:
                     # '(참조: ...)' 또는 '참조:' 뒷부분은 실제 수신인이 아니므로 제거하여 타 귀신 가로채기 방지
                     primary_part = re.split(r"[\(\[]?\s*참조\s*[:：]", line, maxsplit=1)[0]
                     recipient_line += " " + primary_part
-            # 파일명 맨 앞 받는이 접두사(Ghosti_N귀신_)를 최우선으로 판별
-            fname_target_m = re.match(r"^(?:\(읽음\))?Ghosti_([1-4])귀신_", p.name)
-            fname_target = fname_target_m.group(1) if fname_target_m else ""
             explicit_r1_target = (fname_target == "1") or (
                 not fname_target
                 and bool(
