@@ -2333,7 +2333,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         matchedLocalDocs: [],
         matchedVaultPhotos: [],
         activeQuery: `내 ${activeFamilyRoom} 패밀리 앨범 (${nextResults.length}장)`,
-        lastQuarantineToast: `[내 ${activeFamilyRoom}] 독립 공유방으로 전환되었습니다.`,
+        lastQuarantineToast: `[내 ${activeFamilyRoom}] 공유방으로 전환되었습니다.`,
       };
     });
     if (typeof window !== 'undefined') {
@@ -2421,7 +2421,7 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         matchedLocalDocs: [],
         matchedVaultPhotos: [],
         activeQuery: ` ${room.masterNickname} · ${room.roomTitle} (${nextResults.length}장)`,
-        lastQuarantineToast: `[${room.masterNickname} · ${room.roomTitle}] 초대받은 독립 공유방으로 이동했습니다. (내 공유방과 100% 분리)`,
+        lastQuarantineToast: `[${room.masterNickname} · ${room.roomTitle}] 초대받은 공유방으로 이동했습니다. (내 공유방과 100% 분리)`,
       };
     });
     if (typeof window !== 'undefined') {

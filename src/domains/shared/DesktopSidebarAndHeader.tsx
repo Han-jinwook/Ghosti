@@ -17,6 +17,7 @@ import {
   useDashboardNavStore,
 } from './dashboardNavState';
 import { readCurrentInviteDisplayMeta } from '../../services/shareInviteDeepLinkBridge';
+import { getCachedSharedPhotoRoomMembersSync } from '../../services/sharedPhotoRoomSupabase';
 import { hasAuthenticatedHubAccountSession } from '../../services/supabaseClient';
 import {
   AddFamilyRoomModal,
@@ -755,13 +756,51 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
     addFamilyRoomWithCustomLabel,
   } = useCustomFamilyRoomSlots();
   const [showAddFamilyRoomModal, setShowAddFamilyRoomModal] = useState(false);
+  const [roomMembersTick, setRoomMembersTick] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onMembersUpdated = () => setRoomMembersTick((t) => t + 1);
+    window.addEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
+    return () => window.removeEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
+  }, []);
   const isSharedPhotoLoungeHeader =
     activeLoungeType === 'family' ||
     activeLoungeType === 'club' ||
     activeLoungeType === 'student';
+  const hasInvitedMembersInOwnRoom = useMemo(() => {
+    if (!isSharedPhotoLoungeHeader || activeJoinedRoomMeta) return false;
+    void roomMembersTick;
+    const cachedMembers = getCachedSharedPhotoRoomMembersSync(activeSharedRoomId || '', {
+      loungeType: activeLoungeType,
+      familyRoom: activeFamilyRoom || '우리집',
+      isJoinedOtherRoom: false,
+    });
+    return Boolean(cachedMembers && cachedMembers.length > 1);
+  }, [
+    isSharedPhotoLoungeHeader,
+    activeJoinedRoomMeta,
+    activeSharedRoomId,
+    activeLoungeType,
+    activeFamilyRoom,
+    roomMembersTick,
+  ]);
+  const hasOwnRoomPhotosInStore =
+    isSharedPhotoLoungeHeader &&
+    !activeJoinedRoomMeta &&
+    sharedRoomAddedPhotos.some(
+      (p) =>
+        !p.quarantined &&
+        (p.sharedLoungeType ?? 'family') === activeLoungeType &&
+        (activeLoungeType !== 'family' ||
+          (p.sharedFamilyRoom ?? '우리집') === (activeFamilyRoom || '우리집'))
+    );
   const hasAnySharedRoomActivity =
     !isSharedPhotoLoungeHeader ||
     searchResults.length > 0 ||
+    isLoadingSharedRoomPhotos ||
+    hasInvitedMembersInOwnRoom ||
+    hasOwnRoomPhotosInStore ||
+    (activeLoungeType === 'family' && familyRoomSlots.length > 1) ||
     Boolean(activeJoinedRoomMeta) ||
     isGuestPreviewMode ||
     desktopTab !== 'dashboard' ||

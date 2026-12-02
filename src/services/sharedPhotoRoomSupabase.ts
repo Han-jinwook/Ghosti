@@ -746,10 +746,10 @@ export async function ensureMyRoomAndInviteToken(opts: {
     }
   }
   const authed = await ensureGhostiAuthedSupabaseClient();
-  if (!authed) {
+  const email = resolveCurrentAuthedEmail() || fastEmail;
+  if (!email) {
     return { ok: false, error: 'SUPABASE_AUTH_FAILED' };
   }
-  const email = resolveCurrentAuthedEmail();
   const cleanMasterNick = (opts.masterNickname || '').trim() || '방장';
   const { dbLoungeType, dbSubType } = mapUiLoungeToDbRoom(opts.loungeType, opts.familyRoom);
   const cacheKey = `${email}:${dbLoungeType}:${dbSubType}`;
@@ -874,6 +874,9 @@ export async function ensureMyRoomAndInviteToken(opts: {
       }
 
       // 2순위 폴백: 직접 Supabase SECURITY DEFINER RPC 호출
+      if (!authed) {
+        return { ok: false, error: 'SUPABASE_AUTH_FAILED' };
+      }
       const { data, error } = await authed.rpc('ghosti_ensure_room_and_invite', {
         p_lounge_type: dbLoungeType,
         p_sub_type: dbSubType,
@@ -1174,25 +1177,6 @@ export async function fetchScopedSharedRoomPhotos(opts: {
   // 3. 로그인 상태: [안 A 절대 보안 격리] 오직 단 1개의 targetRoomId(내 방 또는 선택한 타인 초대방)만 독립 조회!
   const authed = await ensureGhostiAuthedSupabaseClient();
   const currentEmail = resolveCurrentAuthedEmail();
-  if (!authed) {
-    if (currentEmail && matchedInvitedRoomMeta?.roomId) {
-      const cached = await upsertMemberLocalRoomPhotos(
-        currentEmail,
-        matchedInvitedRoomMeta.roomId,
-        matchedInvitedRoomPhotos
-      );
-      return {
-        roomId: matchedInvitedRoomMeta.roomId,
-        inviteToken: cleanInviteToken || null,
-        photos: cached,
-      };
-    }
-    return {
-      roomId: matchedInvitedRoomMeta?.roomId || null,
-      inviteToken: cleanInviteToken || null,
-      photos: matchedInvitedRoomPhotos,
-    };
-  }
 
   const ensured = await ensureMyRoomAndInviteToken({
     loungeType: opts.loungeType,
@@ -1238,26 +1222,68 @@ export async function fetchScopedSharedRoomPhotos(opts: {
 
   const baseSelectCols =
     'id, room_id, uploader_email, uploader_nickname, dhash_64, thumb_webp_url, caption_ko, keywords_ko, face_person_names, shot_date_display, shot_place_display, width_px, height_px, original_byte_size, has_original_exif, created_at';
-  let queryRes = await authed
-    .from('ghosti_room_shared_photos')
-    .select(`${baseSelectCols}, feed_track`)
-    .eq('room_id', targetRoomId)
-    .eq('is_hidden_by_master', false)
-    .order('created_at', { ascending: false })
-    .limit(200);
-  if (queryRes.error && /feed_track/i.test(String(queryRes.error.message || ''))) {
-    queryRes = (await authed
+  let data: Array<Record<string, unknown>> | null = null;
+  let error: { message?: string } | null = null;
+
+  if (authed) {
+    let queryRes = await authed
       .from('ghosti_room_shared_photos')
-      .select(baseSelectCols)
+      .select(`${baseSelectCols}, feed_track`)
       .eq('room_id', targetRoomId)
       .eq('is_hidden_by_master', false)
       .order('created_at', { ascending: false })
-      .limit(200)) as unknown as typeof queryRes;
+      .limit(200);
+    if (queryRes.error && /feed_track/i.test(String(queryRes.error.message || ''))) {
+      queryRes = (await authed
+        .from('ghosti_room_shared_photos')
+        .select(baseSelectCols)
+        .eq('room_id', targetRoomId)
+        .eq('is_hidden_by_master', false)
+        .order('created_at', { ascending: false })
+        .limit(200)) as unknown as typeof queryRes;
+    }
+    data = (queryRes.data as Array<Record<string, unknown>> | null) ?? null;
+    error = queryRes.error;
   }
-  const { data, error } = queryRes;
+
+  // [PC 웹 ↔ 모바일 100% 정합 2차 교차 폴백]:
+  // Supabase Auth 세션 지연 또는 RLS 이메일/UID 불일치로 직접 SELECT가 실패하거나 0건이 반환된 경우,
+  // 확보된 방 초대 토큰으로 SECURITY DEFINER RPC(fetchGuestPreviewRoomByToken)를 1회 교차 조회하여
+  // 방장 본인 PC 웹에서도 기존 가족방('우리집') 사진이 누락되지 않도록 보장합니다.
+  const fallbackRoomToken = (
+    isJoinedOtherRoom
+      ? joinedMatch?.inviteToken || cleanInviteToken || ''
+      : ensured.inviteToken || ''
+  ).trim();
+  if ((!authed || error || !Array.isArray(data) || data.length === 0) && fallbackRoomToken) {
+    try {
+      const rpcFallback = await fetchGuestPreviewRoomByToken(fallbackRoomToken);
+      if (rpcFallback.ok && rpcFallback.room?.roomId === targetRoomId && rpcFallback.photos.length > 0) {
+        const recoveredPhotos = rpcFallback.photos.map((p) => ({
+          ...p,
+          sharedRoomId: targetRoomId,
+          sharedOwnerEmail: currentEmail || undefined,
+        }));
+        if (currentEmail) {
+          void saveMemberLocalRoomPhotos(currentEmail, targetRoomId, recoveredPhotos).catch(() => {});
+        }
+        return {
+          roomId: targetRoomId,
+          inviteToken: fallbackRoomToken,
+          hostNickname: joinedMatch?.masterNickname || matchedInvitedRoomMeta?.hostNickname,
+          roomTitle: joinedMatch?.roomTitle || matchedInvitedRoomMeta?.roomTitle,
+          joinedRooms,
+          isJoinedOtherRoom,
+          photos: recoveredPhotos,
+        };
+      }
+    } catch {
+      /* ignore fallback error */
+    }
+  }
 
   // 오프라인이거나 일시적 네트워크 장애 시에도 합류 멤버는 본인 기기 로컬 금고(IndexedDB)에서 해당 단일 room_id만 100% 열람!
-  if (error || !Array.isArray(data)) {
+  if (!authed || error || !Array.isArray(data)) {
     const localVaultPhotos = currentEmail
       ? await loadMemberLocalRoomPhotos(currentEmail, targetRoomId)
       : [];
@@ -1949,6 +1975,9 @@ function saveCachedSharedPhotoRoomMembers(
       }
     }
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ghostiRoomMembersUpdated'));
+  }
 }
 
 function pruneKickedMemberFromCache(
@@ -1984,6 +2013,9 @@ function pruneKickedMemberFromCache(
         /* ignore */
       }
     }
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ghostiRoomMembersUpdated'));
   }
 }
 

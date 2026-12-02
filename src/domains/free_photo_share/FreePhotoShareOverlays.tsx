@@ -1257,8 +1257,8 @@ export const FreePhotoShareOverlays: React.FC = () => {
                   className="px-4 sm:px-5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white font-label-md text-[12.5px] sm:text-[13px] font-semibold shadow-xs cursor-pointer"
                 >
                   {selectedSharedUploadIds.length > 0
-                    ? `확인한 ${selectedSharedUploadIds.length}장으로 공유 공간 정리하기`
-                    : '모아둘 사진을 선택해 주세요'}
+                    ? `선택한 ${selectedSharedUploadIds.length}장 공유방에 올리기`
+                    : '올릴 사진을 선택해 주세요'}
                 </button>
               </div>
             </div>

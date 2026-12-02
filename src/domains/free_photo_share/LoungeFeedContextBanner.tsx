@@ -654,7 +654,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="px-2.5 py-0.5 rounded-full bg-teal-600 text-white font-label-sm text-[11px] font-semibold shrink-0">
-            초대받은 독립 공유방
+            초대받은 공유방
           </span>
           <span className="font-label-sm text-[12.5px] font-extrabold break-keep">
             {activeJoinedRoomMeta.masterNickname}님이 초대한 『{activeJoinedRoomMeta.roomTitle}』
@@ -711,7 +711,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
               onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
               className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
             >
-              <span>자동 분류된 가족 사진 더 모으기</span>
+              <span>가족 사진 올리기</span>
             </button>
             <button
               type="button"
@@ -909,7 +909,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
               onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
               className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
             >
-              <span>자동 분류된 모임 사진 더 모으기</span>
+              <span>모임 사진 올리기</span>
             </button>
             <button
               type="button"
@@ -967,7 +967,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
             onClick={() => useSaySeeStore.getState().requestAddMyPhotosToSharedRoom()}
             className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-label-sm text-[12px] font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all"
           >
-            <span>자동 분류된 동창회 사진 더 모으기</span>
+            <span>동창회 사진 올리기</span>
           </button>
           <button
             type="button"

@@ -59,6 +59,7 @@ import {
   useCustomFamilyRoomSlots,
 } from '../domains/free_photo_share/customFamilyRoomSlots';
 import { getPhotoShareTheme } from '../domains/free_photo_share/photoShareTheme';
+import { getCachedSharedPhotoRoomMembersSync } from '../services/sharedPhotoRoomSupabase';
 
 type MainMenuId = 'personal' | 'photo_share' | 'work';
 
@@ -148,6 +149,8 @@ export const MobileAppView: React.FC = () => {
     activeFamilyRoom,
     activeSharedRoomId,
     activeJoinedRoomMeta,
+    isLoadingSharedRoomPhotos,
+    sharedRoomAddedPhotos,
     isGuestPreviewMode,
     joinedSharedRooms,
     selectOwnSharedRoom,
@@ -188,6 +191,57 @@ export const MobileAppView: React.FC = () => {
     getDisplayName: getFamilyRoomDisplayName,
   } = useCustomFamilyRoomSlots();
   const [showAddFamilyRoomModal, setShowAddFamilyRoomModal] = useState(false);
+  const [roomMembersTick, setRoomMembersTick] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onMembersUpdated = () => setRoomMembersTick((t) => t + 1);
+    window.addEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
+    return () => window.removeEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
+  }, []);
+  const hasOwnSharedRoomActivityMobile = useMemo(() => {
+    if (
+      activeLoungeType !== 'family' &&
+      activeLoungeType !== 'club' &&
+      activeLoungeType !== 'student'
+    ) {
+      return true;
+    }
+    if (
+      activeJoinedRoomMeta ||
+      isGuestPreviewMode ||
+      searchResults.length > 0 ||
+      isLoadingSharedRoomPhotos ||
+      (activeLoungeType === 'family' && familyRoomSlots.length > 1)
+    ) {
+      return true;
+    }
+    const hasOwnPhotos = sharedRoomAddedPhotos.some(
+      (p) =>
+        !p.quarantined &&
+        (p.sharedLoungeType ?? 'family') === activeLoungeType &&
+        (activeLoungeType !== 'family' ||
+          (p.sharedFamilyRoom ?? '우리집') === (activeFamilyRoom || '우리집'))
+    );
+    if (hasOwnPhotos) return true;
+    void roomMembersTick;
+    const cachedMembers = getCachedSharedPhotoRoomMembersSync(activeSharedRoomId || '', {
+      loungeType: activeLoungeType,
+      familyRoom: activeFamilyRoom || '우리집',
+      isJoinedOtherRoom: false,
+    });
+    return Boolean(cachedMembers && cachedMembers.length > 1);
+  }, [
+    activeLoungeType,
+    activeJoinedRoomMeta,
+    isGuestPreviewMode,
+    searchResults.length,
+    isLoadingSharedRoomPhotos,
+    familyRoomSlots.length,
+    sharedRoomAddedPhotos,
+    activeFamilyRoom,
+    activeSharedRoomId,
+    roomMembersTick,
+  ]);
 
   // [아이폰·모바일 파일 앱 문서 영구 복원]: 처음 1회 불러온 내 폰 문서를 재실행 시 자동 복원해 즉시 검색 가능하게 유지
   useEffect(() => {
@@ -791,9 +845,7 @@ export const MobileAppView: React.FC = () => {
                     activeLoungeType === 'club' ||
                     activeLoungeType === 'student') && (
                     <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                      {!activeJoinedRoomMeta &&
-                      !isGuestPreviewMode &&
-                      searchResults.length === 0 ? (() => {
+                      {!hasOwnSharedRoomActivityMobile ? (() => {
                         const activeTheme = getPhotoShareTheme(activeLoungeType);
                         return (
                           <button
@@ -857,7 +909,7 @@ export const MobileAppView: React.FC = () => {
 
                   {joinedSharedRooms.length > 0 && (
                     <div
-                      aria-label="초대받은 독립 공유방 목록"
+                      aria-label="초대받은 공유방 목록"
                       className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
                     >
                       <span className="text-[11px] font-semibold text-slate-500 shrink-0 whitespace-nowrap">
