@@ -51,6 +51,7 @@ let lastCompletedRoomSig = '';
 let lastCompletedRoomAt = 0;
 let inflightRoomSyncSig = '';
 let inflightRoomSyncAt = 0;
+const completedRoomSyncSigs = new Set<string>();
 
 const SHARED_ROOM_SOFT_DELETED_STORAGE_KEY = 'ghosti_shared_room_soft_deleted_v2';
 const SHARED_ROOM_STICK_OVERLAY_STORAGE_KEY = 'ghosti_shared_room_stickers_v1';
@@ -2185,10 +2186,18 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
             ...(stFast.hasExecutedUserSearch ? {} : { searchResults: fastResults }),
           });
         }
-      } else if (shouldLoadFromRemote && get().searchResults.length === 0) {
+      } else if (
+        shouldLoadFromRemote &&
+        get().searchResults.length === 0 &&
+        !completedRoomSyncSigs.has(candidateSig)
+      ) {
         set({ isLoadingSharedRoomPhotos: true });
       }
-    } else if (shouldLoadFromRemote && stBefore.searchResults.length === 0) {
+    } else if (
+      shouldLoadFromRemote &&
+      stBefore.searchResults.length === 0 &&
+      !completedRoomSyncSigs.has(candidateSig)
+    ) {
       set({ isLoadingSharedRoomPhotos: true });
     }
 
@@ -2290,6 +2299,8 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
     if (isStillOnSameView) {
       lastCompletedRoomSig = `${finalLounge}|${finalFamilyRoom}|${finalRoomId || ''}`;
       lastCompletedRoomAt = Date.now();
+      completedRoomSyncSigs.add(candidateSig);
+      completedRoomSyncSigs.add(lastCompletedRoomSig);
       storeSharedRefs.activeSharedRoomId = finalRoomId;
       const mergedShared = resolveLoungePhotoCorpus({
         activeLoungeType: finalLounge,

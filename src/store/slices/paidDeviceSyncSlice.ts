@@ -389,12 +389,11 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       const isSwitchingLounge = state.activeLoungeType !== activeLoungeType || Boolean(state.activeJoinedRoomMeta);
       const sharedMode = isSharedPhotoLounge(activeLoungeType);
       const invInfo = resolveInvitedHostLoungeAndRoom();
-      const nextFamilyRoom: FamilyRoomId =
-        isSwitchingLounge && activeLoungeType === 'family'
-          ? invInfo.hasActiveInvite && invInfo.hostLounge === 'family'
-            ? invInfo.hostFamilyRoom
-            : state.activeFamilyRoom || '우리집'
-          : state.activeFamilyRoom || '우리집';
+      const nextFamilyRoom: FamilyRoomId = isSwitchingLounge
+        ? activeLoungeType === 'family' && invInfo.hasActiveInvite && invInfo.hostLounge === 'family'
+          ? invInfo.hostFamilyRoom
+          : '우리집'
+        : state.activeFamilyRoom || '우리집';
       const nextClubFeedTrack =
         activeLoungeType === 'student'
           ? 'memories_1989'

@@ -256,41 +256,40 @@ export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
     };
   }, [loungeKey, clubBannerTitle, alumniBannerTitle]);
 
-  // 외부 초대 링크나 이미 사진이 등록된 슬롯으로 진입한 경우 해당 탭이 상단에 자동 노출되도록 보장
+  // 이미 사진이 실제로 존재하는 슬롯만 노출 보장 + 과거 탭 전환 버그로 자동 생성된 빈 유령 슬롯(모임방 2·3, 동창방 2, 가족방4 등) 1회 자동 정리
   useEffect(() => {
     let updated = false;
     let current = loadCustomSharedRoomSlots(loungeKey);
-    if (
-      activeLoungeType === loungeKey &&
-      activeFamilyRoom &&
-      !current.some((s) => s.id === activeFamilyRoom) &&
-      current.length < MAX_OWN_SHARED_ROOM_SLOTS
-    ) {
-      const fallbackLbl =
-        loungeKey === 'family'
-          ? activeFamilyRoom
-          : loungeKey === 'club'
-          ? `모임방 ${current.length + 1}`
-          : `동창방 ${current.length + 1}`;
-      current = [...current, { id: activeFamilyRoom, label: fallbackLbl }];
-      updated = true;
-    }
+    const hasPhotoInSlot = (slotId: FamilyRoomId) =>
+      sharedRoomAddedPhotos.some(
+        (p) =>
+          !p.quarantined &&
+          (p.sharedLoungeType ?? 'family') === loungeKey &&
+          p.sharedFamilyRoom === slotId
+      ) ||
+      sharedRoomHostPhotos.some(
+        (p) =>
+          !p.quarantined &&
+          (p.sharedLoungeType ?? 'family') === loungeKey &&
+          p.sharedFamilyRoom === slotId
+      );
+
+    // 1) 과거 자동 생성 유령 라벨('모임방 2', '모임방 3', '동창방 2', '가족방4', '가족방5') 중 사진이 0장인 빈 유령 탭 자동 정리
+    const autoGhostLabelRe = /^(?:모임방\s*[2-5]|동창방\s*[2-5]|가족방\s*[4-5])$/;
+    const pruned = current.filter((slot) => {
+      if (slot.id === '우리집') return true;
+      if (autoGhostLabelRe.test(slot.label.trim()) && !hasPhotoInSlot(slot.id)) {
+        updated = true;
+        return false;
+      }
+      return true;
+    });
+    current = pruned;
+
+    // 2) 실제 사진이 1장 이상 들어 있는 슬롯만 자동 복구 (단순 activeFamilyRoom 전환으로는 절대 유령 방을 생성하지 않음)
     for (const slotId of ['본가(친가)', '처가(친정)', '가족방4', '가족방5'] as FamilyRoomId[]) {
       if (current.some((s) => s.id === slotId) || current.length >= MAX_OWN_SHARED_ROOM_SLOTS) continue;
-      const hasPhotosInSlot =
-        sharedRoomAddedPhotos.some(
-          (p) =>
-            !p.quarantined &&
-            (p.sharedLoungeType ?? 'family') === loungeKey &&
-            p.sharedFamilyRoom === slotId
-        ) ||
-        sharedRoomHostPhotos.some(
-          (p) =>
-            !p.quarantined &&
-            (p.sharedLoungeType ?? 'family') === loungeKey &&
-            p.sharedFamilyRoom === slotId
-        );
-      if (hasPhotosInSlot) {
+      if (hasPhotoInSlot(slotId)) {
         const fallbackLbl =
           loungeKey === 'family'
             ? slotId
@@ -304,6 +303,13 @@ export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
     if (updated) {
       saveCustomSharedRoomSlots(loungeKey, current);
       setSlots(current);
+      if (
+        activeLoungeType === loungeKey &&
+        activeFamilyRoom &&
+        !current.some((s) => s.id === activeFamilyRoom)
+      ) {
+        useSaySeeStore.getState().selectOwnSharedRoom(loungeKey, '우리집');
+      }
     }
   }, [loungeKey, activeLoungeType, activeFamilyRoom, sharedRoomAddedPhotos, sharedRoomHostPhotos]);
 
