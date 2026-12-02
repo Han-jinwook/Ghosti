@@ -88,9 +88,15 @@ export const LoungeFeedContextBanner: React.FC = () => {
 
   const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
   const customFamilyRoomLabel = getFamilyRoomDisplayName(activeFamilyRoom || '우리집');
-  const roomSyncStorageKey = `ghosti_room_original_sync_v1::${activeLoungeType}::${
-    activeSharedRoomId || (activeLoungeType === 'family' ? activeFamilyRoom || '우리집' : 'main')
+  const stableRoomKeySuffix =
+    activeJoinedRoomMeta?.roomId ||
+    activeSharedRoomId ||
+    getPrewarmedRoomInviteTokenSync(activeLoungeType, activeFamilyRoom)?.roomId ||
+    (activeLoungeType === 'family' ? activeFamilyRoom || '우리집' : 'main');
+  const legacyRoomSyncStorageKey = `ghosti_room_original_sync_v1::${activeLoungeType}::${
+    activeLoungeType === 'family' ? activeFamilyRoom || '우리집' : 'main'
   }`;
+  const roomSyncStorageKey = `ghosti_room_original_sync_v1::${activeLoungeType}::${stableRoomKeySuffix}`;
   const defaultRoomFolderLabel =
     activeJoinedRoomMeta?.roomTitle ||
     (activeLoungeType === 'family'
@@ -108,6 +114,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const [openingOriginalDir, setOpeningOriginalDir] = useState(false);
   const [pendingHostOriginalCount, setPendingHostOriginalCount] = useState(0);
   const [waitingForHostPcNotice, setWaitingForHostPcNotice] = useState(false);
+  const [hostTunnelOnlineState, setHostTunnelOnlineState] = useState<boolean>(true);
   const [syncedOriginalFileCount, setSyncedOriginalFileCount] = useState(0);
   const [hasCheckedOriginalSyncForRoom, setHasCheckedOriginalSyncForRoom] = useState(false);
   const activeRoomSyncKeyRef = React.useRef(roomSyncStorageKey);
@@ -127,7 +134,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
     setSyncedOriginalFileCount(0);
     setHasCheckedOriginalSyncForRoom(false);
     try {
-      const raw = localStorage.getItem(roomSyncStorageKey);
+      const raw =
+        localStorage.getItem(roomSyncStorageKey) ||
+        (!activeJoinedRoomMeta ? localStorage.getItem(legacyRoomSyncStorageKey) : null);
       if (raw) {
         const parsed = JSON.parse(raw) as { enabled?: boolean; customDir?: string };
         const savedDir = String(parsed.customDir || '').trim();
@@ -144,14 +153,15 @@ export const LoungeFeedContextBanner: React.FC = () => {
     // 사용자가 원본 동기화를 켜지 않은 공유방은 기본 OFF 유지 (꺼둔 방에 폴더 강제 생성·대기 배지 표시 원천 차단)
     setP2pOriginalSummoned(false);
     setDownloadDirPath(fallbackDisplay);
-  }, [roomSyncStorageKey, defaultRoomFolderLabel]);
+  }, [roomSyncStorageKey, legacyRoomSyncStorageKey, activeJoinedRoomMeta, defaultRoomFolderLabel]);
 
   const persistRoomSyncSetting = (nextEnabled: boolean, nextDir: string) => {
     try {
-      localStorage.setItem(
-        roomSyncStorageKey,
-        JSON.stringify({ enabled: nextEnabled, customDir: nextDir.trim() })
-      );
+      const payload = JSON.stringify({ enabled: nextEnabled, customDir: nextDir.trim() });
+      localStorage.setItem(roomSyncStorageKey, payload);
+      if (!activeJoinedRoomMeta && legacyRoomSyncStorageKey !== roomSyncStorageKey) {
+        localStorage.setItem(legacyRoomSyncStorageKey, payload);
+      }
     } catch {
       /* ignore */
     }
@@ -312,6 +322,11 @@ export const LoungeFeedContextBanner: React.FC = () => {
     const tunnelInfo = activeTargetRoomId
       ? await fetchSharedPhotoRoomTunnel(activeTargetRoomId)
       : { ok: false, tunnelUrl: '', photoTunnelKey: '', hostOnline: false, peers: [] };
+    if (activeRoomSyncKeyRef.current === reqSyncKey) {
+      setHostTunnelOnlineState(
+        Boolean((!activeJoinedRoomMeta && zCoreBridge.isConnected) || tunnelInfo.hostOnline)
+      );
+    }
 
     try {
       const resp = await fetch(getZCoreUrl('/__club/download-originals'), {
@@ -453,19 +468,25 @@ export const LoungeFeedContextBanner: React.FC = () => {
             void callZCoreSharedRoomOriginals({ openExplorer: false });
           }
         }}
-        className={`w-full sm:w-auto h-9 px-2.5 rounded-lg font-label-sm text-[11.5px] font-bold transition-all border flex items-center justify-center whitespace-nowrap cursor-pointer shadow-2xs ${
+        className={`w-full sm:w-auto h-9 px-2.5 rounded-lg font-label-sm text-[11.5px] font-bold transition-all border flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shadow-2xs ${
           p2pOriginalSummoned
-            ? 'bg-teal-600 text-white border-teal-600'
-            : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200/90'
+            ? 'bg-teal-600 text-white border-teal-700'
+            : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
         }`}
+        style={
+          p2pOriginalSummoned
+            ? { backgroundColor: '#0d9488', color: '#ffffff', borderColor: '#0f766e' }
+            : undefined
+        }
         title="공유방의 고화질 원본 사진을 내 기기 폴더에 자동 동기화합니다"
       >
-        <span className="sm:hidden">
-          {p2pOriginalSummoned ? '원본 동기화 ON' : '원본 동기화'}
-        </span>
-        <span className="hidden sm:inline">
-          {p2pOriginalSummoned ? '원본 동기화 ON' : '원본 동기화'}
-        </span>
+        <span
+          className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+            p2pOriginalSummoned ? 'bg-emerald-300' : 'bg-slate-300'
+          }`}
+          aria-hidden="true"
+        />
+        <span>{p2pOriginalSummoned ? '원본 동기화 ON' : '원본 동기화 OFF'}</span>
       </button>
     </div>
   );
@@ -490,7 +511,11 @@ export const LoungeFeedContextBanner: React.FC = () => {
                 </>
               ) : null}{' '}
               — {waitingForHostPcNotice && pendingHostOriginalCount > 0
-                ? `방장 PC가 현재 오프라인입니다. 13KB 미리보기는 원본 폴더에 저장하지 않으며, 방장 PC 연결 시 고화질 원본 ${pendingHostOriginalCount}장을 자동으로 이어받습니다.`
+                ? !activeJoinedRoomMeta && zCoreBridge.isConnected
+                  ? `내 PC 폴더에 아직 도착하지 않은 타 기기 원본 ${pendingHostOriginalCount}장이 있습니다. 해당 스마트폰에서 공유방을 열면 고화질 원본이 자동으로 이어 저장됩니다.`
+                  : hostTunnelOnlineState
+                  ? `업로더 기기에서 전송 대기 중인 원본 ${pendingHostOriginalCount}장이 있습니다. 해당 기기가 연결되면 고화질 원본이 자동으로 이어 저장됩니다.`
+                  : `방장 PC가 현재 오프라인입니다. 13KB 미리보기는 원본 폴더에 저장하지 않으며, 방장 PC 연결 시 고화질 원본 ${pendingHostOriginalCount}장을 자동으로 이어받습니다.`
                 : activeRoomPhotoCount === 0
                 ? '새 사진이 올라오면 내 기기 원본 동기화 폴더에 고화질 원본이 자동으로 저장됩니다.'
                 : '방장 PC 직통 터널을 통해 내 기기 동기화 폴더에 고화질 원본 사진을 안전하게 자동 보관합니다.'}
@@ -524,6 +549,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
             <button
               type="button"
               onClick={async () => {
+                setP2pOriginalSummoned(true);
                 persistRoomSyncSetting(true, downloadDirPath);
                 const res = await callZCoreSharedRoomOriginals({
                   openExplorer: false,
