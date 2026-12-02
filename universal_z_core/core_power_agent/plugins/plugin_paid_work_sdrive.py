@@ -3530,18 +3530,21 @@ def _pull_sync_work_files_locked(data: Dict[str, Any] | None = None) -> Dict[str
         for item_in in incoming:
             if isinstance(item_in, dict) and item_in.get("relPath"):
                 auth_low_set.add(str(item_in["relPath"]).strip().replace("\\", "/").lstrip("/").lower())
-        now_sec = time.time()
-        cur_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
-        for cur_full_p, cur_rel_p, cur_st in cur_entries:
-            if cur_rel_p.lower() in auth_low_set:
-                continue
-            if (now_sec - float(cur_st.st_mtime)) < 12.0:
-                continue
-            if detect_file_lock_owner(cur_full_p):
-                continue
-            if _move_to_recycle_bin_safe(cur_full_p):
-                removed_rel_set.add(cur_rel_p)
-                removed_by_tombstone += 1
+        # [0개 응답 전량 삭제 차단 가드]: 방장 PC 재기동/드라이브 재연결 중 일시적으로 0개 목록이 왔을 때
+        # 팀원 PC의 모든 공유 파일이 한꺼번에 사라지는 사고를 원천 차단 (실제 마지막 파일 삭제는 Tombstone으로 처리)
+        if auth_low_set:
+            now_sec = time.time()
+            cur_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
+            for cur_full_p, cur_rel_p, cur_st in cur_entries:
+                if cur_rel_p.lower() in auth_low_set:
+                    continue
+                if (now_sec - float(cur_st.st_mtime)) < 12.0:
+                    continue
+                if detect_file_lock_owner(cur_full_p):
+                    continue
+                if _move_to_recycle_bin_safe(cur_full_p):
+                    removed_rel_set.add(cur_rel_p)
+                    removed_by_tombstone += 1
 
     synced = 0
     skipped = 0
@@ -7193,7 +7196,9 @@ def _autonomous_peer_mirror_sync_tick(
                     if _move_to_recycle_bin_safe(target_t):
                         removed_rels.add(clean_t)
 
-        # 2) 방장 정본에 없어진 구 파일 정리 (방장 스캔이 100% 완전할 때만)
+        # 2) 방장 정본에 없어진 구 파일 정리 (방장 스캔이 100% 완전하고, 1개 이상 정상 목록이 수신된 경우에만!)
+        # [0개 응답 전량 삭제 차단 가드]: 방장 PC 재부팅·업데이트·구글드라이브 재연결 순간 일시적 0개 응답으로
+        # 팀원 PC S:\의 모든 공유 파일이 통째로 사라지는 사고를 원천 차단합니다 (실제 삭제는 1번 Tombstone이 처리).
         if r_scan_complete:
             auth_low = {
                 str(rf.get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
@@ -7201,17 +7206,18 @@ def _autonomous_peer_mirror_sync_tick(
                 for _ in (0,)
                 if str(rf.get("relPath") or "").strip()
             }
-            now_sec = time.time()
-            cur_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
-            for cur_full_p, cur_rel_p, cur_st in cur_entries:
-                if cur_rel_p.lower() in auth_low:
-                    continue
-                if (now_sec - float(cur_st.st_mtime)) < 15.0:
-                    continue
-                if detect_file_lock_owner(cur_full_p):
-                    continue
-                if _move_to_recycle_bin_safe(cur_full_p):
-                    removed_rels.add(cur_rel_p)
+            if auth_low:
+                now_sec = time.time()
+                cur_entries, _, _ = _scan_work_vault(vault_dir, set(), include_hidden=True)
+                for cur_full_p, cur_rel_p, cur_st in cur_entries:
+                    if cur_rel_p.lower() in auth_low:
+                        continue
+                    if (now_sec - float(cur_st.st_mtime)) < 15.0:
+                        continue
+                    if detect_file_lock_owner(cur_full_p):
+                        continue
+                    if _move_to_recycle_bin_safe(cur_full_p):
+                        removed_rels.add(cur_rel_p)
 
         # 3) 누락되었거나 SHA-256 해시가 깨진(손상) 파일 4병렬 바이너리 직통 다운로드
         dl_jobs: List[Tuple[str, Path, int, str, float, str]] = []
