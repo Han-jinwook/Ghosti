@@ -10,7 +10,7 @@ import type { WorkerDetectedFace } from './facePassportWorker';
 
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
-export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v16';
+export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v17';
 
 let activeFaceAccountScopeOverride = '';
 
@@ -63,11 +63,11 @@ const MAX_SCAN_PHOTOS_MOBILE = 260;
 const MAX_CUTS_PER_TIMELINE_BUCKET = 5;
 /** 1~2장 등장 인물 보조 클러스터 상한 — 소수 등장·다른 각도 사진 누락 방지를 위해 무제한 보존 */
 const MAX_SUB_THRESHOLD_FALLBACK_CLUSTERS = Number.MAX_SAFE_INTEGER;
-/** OpenCV SFace 공식 5점 정렬(ArcFace 112x112) 기준 초기 시드 결합 임계치 (공식 기준 0.363 대비 안전 마진 확보) */
-const SIMILARITY_THRESHOLD = 0.40;
+/** OpenCV SFace 공식 5점 정렬(ArcFace 112x112) 기준 초기 시드 결합 임계치 (혈연 가족·타인 혼입 원천 차단을 위해 0.45 정밀 기준 적용) */
+const SIMILARITY_THRESHOLD = 0.45;
 /** 동일인 다각도·연도별 서브클러스터 1차 순수 벡터 재병합 임계치 */
-const MERGE_CENTROID_THRESHOLD = 0.40;
-const MERGE_TOP3_PAIR_THRESHOLD = 0.42;
+const MERGE_CENTROID_THRESHOLD = 0.46;
+const MERGE_TOP3_PAIR_THRESHOLD = 0.48;
 /**
  * [특허 제3호 — 시공간 연속성(동일 촬영일) + 동반 등장 가족(Companion) 맥락 족쇄]
  * 선글라스·챙모자·역광으로 눈이 가려진 서브 묶음에 한해서만(맨얼굴 혈연 가족끼리의 오병합 원천 차단!),

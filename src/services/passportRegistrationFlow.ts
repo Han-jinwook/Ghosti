@@ -1254,7 +1254,7 @@ function matchesExclusiveRegisteredPerson(
   targetPhotoFiles: string[] | undefined,
   candidate: FaceMemberCluster,
   allRegisteredClusters: FaceMemberCluster[],
-  minSim = 0.38,
+  minSim = 0.44,
   minMargin = 0.04
 ): boolean {
   if (!Array.isArray(targetVec) || targetVec.length !== 128) return false;
@@ -1319,7 +1319,7 @@ export function reconcileLiveRegisteredClustersWithScan(
         regC.matchedPhotoFiles,
         sc,
         liveRegistered,
-        0.38,
+        0.44,
         0.04
       );
     });
@@ -1538,7 +1538,7 @@ export async function registerManualSelfPassportPhotoFile(
         existingFamilyByName?.matchedPhotoFiles,
         c,
         allRegisteredForFamily,
-        0.38,
+        0.44,
         0.04
       );
     });

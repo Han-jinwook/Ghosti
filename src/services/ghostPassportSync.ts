@@ -216,7 +216,7 @@ export function reconcileCloudPassportsWithFaceClusters(
     }
     const targetVec = row.vector128d!;
     let bestCluster: FaceMemberCluster | null = null;
-    let bestSim = 0.38;
+    let bestSim = 0.44;
     for (const c of clusters) {
       if (c.excludedAsPasserby || assignedClusterIds.has(c.clusterId)) continue;
       if (!Array.isArray(c.seedVecPreview) || c.seedVecPreview.length !== 128) continue;
@@ -267,7 +267,7 @@ export function reconcileCloudPassportsWithFaceClusters(
         secondSim = sim;
       }
     }
-    if (!bestRow || bestSim < 0.38) continue;
+    if (!bestRow || bestSim < 0.44) continue;
     if (cloudRows.length > 1 && bestSim - secondSim < 0.04) continue;
 
     const targetPrimaryId = primaryClusterIdByRowName.get(bestRow.realName);
