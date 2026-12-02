@@ -3490,6 +3490,61 @@ export async function handleAuthedWorkAndDeviceAction({
     };
   }
 
+  if (action === 'device_qa_sync_mode_entitlement') {
+    const qaAllowlist = new Set(['redygoo@naver.com', 'sundream7879@gmail.com']);
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!qaAllowlist.has(cleanEmail)) {
+      return {
+        status: 403,
+        body: { ok: false, reason: 'QA_ALLOWLIST_ONLY', message: 'QA 테스터 계정 전용 모드 전환 API입니다.' },
+      };
+    }
+    const targetMode = String(body.mode || '').trim().toLowerCase();
+    const nowIso = new Date().toISOString();
+    const entRaw = await loadMergedEntitlementRaw(supabaseUrl, serviceKey, cleanEmail, emailHash);
+
+    if (targetMode === 'free') {
+      entRaw.planId = 'free_trial';
+      entRaw.trialOptInStartedAt = null;
+      entRaw.paidExpiresAt = null;
+      entRaw.updatedAt = nowIso;
+    } else if (targetMode === 'pro_trial') {
+      const prevStartMs = entRaw.trialOptInStartedAt ? Date.parse(entRaw.trialOptInStartedAt) : NaN;
+      const keepExistingTrial =
+        Number.isFinite(prevStartMs) && prevStartMs + 30 * 24 * 3600 * 1000 > Date.now();
+      entRaw.planId = 'free_trial';
+      entRaw.paidExpiresAt = null;
+      entRaw.trialOptInStartedAt = keepExistingTrial ? entRaw.trialOptInStartedAt : nowIso;
+      entRaw.updatedAt = nowIso;
+    } else {
+      return {
+        status: 400,
+        body: { ok: false, reason: 'INVALID_QA_MODE', message: 'mode는 free 또는 pro_trial이어야 합니다.' },
+      };
+    }
+
+    await Promise.all([
+      writeStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, `${emailHash}/entitlement_v1.json`, entRaw),
+      syncProductSubscriptionRow(supabaseUrl, serviceKey, {
+        email: cleanEmail,
+        userId,
+        productCode: 'ghosti_pro',
+        planId: entRaw.planId || 'free_trial',
+        trialStartedAt: entRaw.trialOptInStartedAt,
+        paidExpiresAt: entRaw.paidExpiresAt,
+      }),
+    ]);
+    deviceSyncUnlockCache.delete(emailHash);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        mode: targetMode,
+        entitlement: computeEntitlementView(entRaw, 1),
+      },
+    };
+  }
+
   if (action === 'device_purchase_plan') {
     const requestedPlanId = String(body.planId || '').trim();
     const spec = SERVER_SUBSCRIPTION_PLANS[requestedPlanId];

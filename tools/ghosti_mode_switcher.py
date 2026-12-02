@@ -43,7 +43,7 @@ import urllib.request
 import webbrowser
 import zipfile
 
-SWITCHER_VERSION = "2.0.4"
+SWITCHER_VERSION = "2.0.5"
 WINDOW_TITLE = f"귀신같이 4대 모드 전환기 v{SWITCHER_VERSION}"
 
 GHOSTI_ORIGIN = "https://ghosti.sundreamer.app"
@@ -1993,6 +1993,60 @@ if ($me) {{
 # =====================================================================
 # 5. 4대 모드 오케스트레이터 (1: 백지 / 2: 개인 / 3: 프로 / 4: 팀)
 # =====================================================================
+def _read_saved_qa_hub_token() -> str:
+    """금고(mode4/mode3 백업)에 저장된 귀신같이 허브 세션 토큰(merlin_session_token)을 조회합니다."""
+    cand_paths = [
+        VAULT_ROOT / "mode3_session_backup.json",
+        VAULT_ROOT / "mode4_session_backup.json",
+        VAULT_ROOT / "browser_vault_meta.json",
+    ]
+    for p in cand_paths:
+        if not p.exists():
+            continue
+        try:
+            raw = p.read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r'"merlin_session_token"\s*:\s*"([^"]{16,})"', raw)
+            if m:
+                return m.group(1).strip()
+        except Exception:
+            pass
+    try:
+        for _prof in _iter_chromium_profiles():
+            kv = _read_leveldb_ghosti_kv(_prof)
+            if isinstance(kv, dict):
+                tok_b = kv.get(make_ghosti_ls_key("merlin_session_token"))
+                if tok_b:
+                    tok_s = _decode_ls_value(tok_b).strip()
+                    if len(tok_s) >= 16:
+                        return tok_s
+    except Exception:
+        pass
+    return ""
+
+
+def _sync_qa_db_entitlement_for_mode(mode_num: int, hub_token: str) -> None:
+    """4대 모드 전환 시 서버 DB(ghosti_product_subscriptions)의 QA 테스터 30일 무료체험을 자동으로 넣거나 뺍니다."""
+    tok = str(hub_token or "").strip()
+    if len(tok) < 16:
+        return
+    target_mode = "pro_trial" if mode_num in (3, 4) else "free"
+    try:
+        req = urllib.request.Request(
+            "https://ghosti.sundreamer.app/.netlify/functions/hub-supabase-bridge",
+            data=json.dumps({"action": "device_qa_sync_mode_entitlement", "mode": target_mode}).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {tok}",
+                "User-Agent": f"GhostiModeSwitcher/{SWITCHER_VERSION}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=6.0) as resp:
+            _ = resp.read()
+    except Exception:
+        pass
+
+
 def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Optional[Callable[[str], None]] = None) -> Dict[str, Any]:
     def step(msg: str) -> None:
         if progress_cb:
@@ -2050,11 +2104,15 @@ def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Option
         ensure_zcore_installed_and_running()
 
         step("3/4 · 브라우저에서 귀신같이 웹만 로그아웃(무료 개인 모드) 전환 중...")
+        qa_tok_before_m2 = _read_saved_qa_hub_token()
         closed_browsers = close_running_chromium_browsers_gracefully()
         backup_mode3_browser_session_if_active()
+        if not qa_tok_before_m2:
+            qa_tok_before_m2 = _read_saved_qa_hub_token()
         if _list_running_chromium_browsers():
             close_running_chromium_browsers_gracefully()
         b_stats = apply_browser_mode2_pure_personal()
+        _sync_qa_db_entitlement_for_mode(2, qa_tok_before_m2)
         save_active_mode_marker(2)
 
         opened = False
@@ -2084,6 +2142,7 @@ def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Option
         if _list_running_chromium_browsers():
             close_running_chromium_browsers_gracefully()
         b_stats = apply_browser_mode3_pro_devices()
+        _sync_qa_db_entitlement_for_mode(3, _read_saved_qa_hub_token())
         save_active_mode_marker(3)
 
         opened = False
@@ -2112,6 +2171,7 @@ def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Option
         if _list_running_chromium_browsers():
             close_running_chromium_browsers_gracefully()
         target_url = apply_browser_mode4_team_restore()
+        _sync_qa_db_entitlement_for_mode(4, _read_saved_qa_hub_token())
         save_active_mode_marker(4)
 
         opened = False
