@@ -1,12 +1,20 @@
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 구독 총괄 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-03 00:21 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **최종 갱신 일시**: 2026-12-03 16:00 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 Team (S:)` 전담 + **Ghosti 구독·권한 총괄(`MerlinHub` 중앙 원장 연동)** + 귀신비서 제미니 에이전트 PC 자가케어)
-- **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.16.88+`** (MS 공인 코드서명 `CN=썬드림주식회사` · WebRTC 2단 직통 복구 & 추방 키회전 양단 동기화) · Netlify 웹 배포 최신(`9d61ff5c`, `merlin-hub-sdk v2.27.2`) · 양대 모바일 스토어 **`v1.0.180`** · **`4대 모드 전환기 v2.0.6`**
+- **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정 · 1~5호컴 Windows 10 / 6호컴 Windows 11)
+- **최신 배포 버전**: **`Merlin Z-Core v2.16.98`** (MS 공인 코드서명 `CN=썬드림주식회사` · 0.25초 충돌 즉시 닫기 & 64비트 읽기전용 뷰어 · 가상드라이브 휴지통 복원 1.2초 자동 `S:\` 회수) · Netlify 웹 배포 최신(`fc046041`, **`merlin-hub-sdk v2.27.3`**) · 양대 모바일 스토어 **`v1.0.180`** · **`4대 모드 전환기 v2.0.7`**
 - **세션 창 제목**: `4귀신`
 
-## 1. 금일(2026-12-02 ~ 2026-12-03 새벽) 주요 확정 정책 및 해결 내역
+## 1. 금일(2026-12-03) 주요 확정 정책 및 해결 내역
+0-00. **금일(2026-12-03) `[4귀신]` 실전 QA 4건 완결 & `merlin-hub-sdk v2.27.3` 공용 `[구독 관리 · 1클릭 해지]` 2중 정산 구축 (`ac7dee99` ~ `fc046041`, `Z-Core v2.16.98`)**
+   - **`[4귀신-1.멀린]` (`4대 모드 전환기 v2.0.7`, `ac7dee99`)**: `tools/ghosti_mode_switcher.py` `_read_saved_qa_hub_token()`의 미정의 `VAULT_ROOT` NameError를 `get_vault_root()`로 교정·`SELFTEST_OK` 통과 후 1~6호컴 전 클러스터(3호컴 달나라님 PC 포함 6/6) 재배포 및 `재테스트 대기` 전환 완료.
+   - **`[4귀신-2.멀린]` (`Z-Core v2.16.93` ➔ `v2.16.97`, `715670e7`, `699a2674`)**: 탐색기 동시열기 충돌 감지를 네트워크/미러링과 분리된 `0.25초` 전용 스레드로 분리하고, 충돌 감지 즉시 방금 연 원본 편집기 창(메모장·워드패드 등 Win10/11 공용)을 먼저 닫아 팝업 중 수정·저장 가능성을 `0%`로 차단. `.txt` 등 텍스트 파일은 `[읽기전용]` 새 파일 생성 없이 64비트 Win32 `argtypes`/`restype` 완벽 지정 + 실측 검증(`READONLY_VIEWER_HWND OK: True`)된 수정 불가 `ES_READONLY` 전용 읽기 창으로 개편 완료.
+   - **`[4귀신-4]` (`Z-Core v2.16.98`, `032bcf39`)**: 3호컴 SSH 실측으로 네이버 MYBOX(`N:\`) 삭제 경유 브리지(`_recycle_bin_bridge\b80260e5ab00\delete_test.jpeg`)에 휴지통 복원 파일이 갇히는 근본 원인을 특정 ➔ `_manifest.json` 경로 기록 + 1.2초 자동 `S:\` 복귀(`_reclaim_restored_recycle_bridge_files`) + `deletedTombstones` 즉시 해제·팀원 PC 실시간 전파 구현·단위 검증(`RECLAIMED OK`)·배포 완료.
+   - **`[4귀신.멀린]` `[내 프로필]` 공용 `[구독 관리 · 1클릭 해지]` 2중 정산 (`merlin-hub-sdk v2.27.3`, `5c2a7cd5`, `fc046041`, `MerlinHub` 협업 완결)**: [HubSubscriptionCard.tsx](file:///d:/Ghosti/src/services/merlin-hub-sdk/Session/HubSubscriptionCard.tsx) 및 [useHubSubscription.ts](file:///d:/Ghosti/src/services/merlin-hub-sdk/Session/useHubSubscription.ts)에 `POST /api/subscriptions/cancel` (`preview: true` 할인 배제 일할 환급 코인 사전 조회 ➔ `1클릭 해지 확정` ➔ 지갑 코인 자동 환급·프로필 배지 0ms 동시 갱신 + `[현금 환불 요청(1:1 고객센터)]`)을 구현·배포하고 `MerlinHub` 공식 SDK `v2.27.3` 편입 및 최종 회신(`2118a9a`) 완료.
+   - **SSOT 문서 동기화**: `docs/기능명세.md` 동시열기(`v2.16.97`)·가상드라이브 휴지통 1.2초 자동 복귀(`v2.16.98`)·내 프로필 공용 구독 관리(`v2.27.3`) In-Place 반영 완료.
+
+## 1-1. 전일(2026-12-02 ~ 2026-12-03 새벽) 주요 확정 정책 및 해결 내역
 0-0A. **Ghosti 구독·권한 총괄 `[4귀신]` 이관 · `MerlinHub` 중앙 원장 단일화 및 유저 생애주기 7대 경계 완결 (`97e0a8a7`, `1fe28cae`, `022413f3`, `9d61ff5c`, `MerlinHub 79b8982`, `Z-Core v2.16.88`)**
    - **서버 문지기 2곳 허브 중앙 원장 단일화 (`workAndDeviceBridgeOps.mjs`)**: `assertDeviceSyncUnlocked`(11곳)·`assertWorkOwnerUnlocked`(16곳) 및 기기 페어링(`device_register`·`device_consume_pairing_code`)에서 폐기된 `entitlement_v1.json`과 `ghosti_product_subscriptions`를 100% 제거(`잔존 0건`), `MerlinHub` `/api/subscriptions/me`(이메일 단독 서버간 조회 포함)·`/trial/start`(`snake_case` 정합화)·`/purchase`(`subscription || summary` 양방향 수용)·`/team-seat`(합류·승인·추방 실시간 부여/회수)로 단일화 완료.
    - **우상단 프로필 배지 실시간 갱신 & 계정 전환 잔상 `0ms` 차단 (`useHubSubscription.ts` `v2.27.2`, `deviceIntegrationService.ts`, `workRoomSyncService.ts`)**: 체험 시작·유료 결제·팀 합류/추방 직후 `ghosti:subscription-updated` 즉시 발행, `focus`/`visibilitychange`(5초 쓰로틀) 및 `user.id`/`user.email` 기준 스코프 동기 초기화로 계정 전환 잔상 0% 및 동일 유저 토큰 롤링 깜빡임 방지 적용.
