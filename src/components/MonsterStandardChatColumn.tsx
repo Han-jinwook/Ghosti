@@ -1476,9 +1476,11 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       }
     }
 
-    // [온보딩 출시 후 스틱 클릭 ➔ 본 앱으로 데리고 이동 + 방금 대화 자동 이어가기]
-    if (ghostScope === 'showroom' && raw.startsWith('__SHOWROOM_ENTER_APP__::')) {
-      const carryQuery = raw.slice('__SHOWROOM_ENTER_APP__::'.length).trim();
+    // [온보딩 출시 후 스틱 클릭 ➔ 본 앱으로 데리고 이동 + 직전 대화 자동 이어가기]
+    if (ghostScope === 'showroom' && raw === '🚀 본 앱으로 가서 바로 해보기') {
+      const prevMsgs = getSharedMonsterChatState().messages;
+      const lastUserMsg = [...prevMsgs].reverse().find((m) => m.role === 'user');
+      const carryQuery = (lastUserMsg?.text || '').trim();
       if (typeof window !== 'undefined' && carryQuery) {
         (window as unknown as { __ghostiPendingJumpUtterance?: { query: string; ts: number } }).__ghostiPendingJumpUtterance = {
           query: carryQuery,
@@ -1537,7 +1539,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     if (ghostScope === 'showroom' && isSecretaryActionUtterance) {
       const showroomReply: MonsterChatMessage = {
         id: `monster_showroom_guard_${Date.now()}`,
-        role: 'monster',
+        role: 'assistant',
         timestamp: new Date().toLocaleTimeString('ko-KR', {
           hour: '2-digit',
           minute: '2-digit',
@@ -1547,14 +1549,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
           ? '여기는 귀신같이 기능을 미리 둘러보는 온보딩 체험관이에요! 😊\n실제 내 PC 손보기·사진 정리·얼굴 인식키 등록은 정식 출시 후 본 앱에서 바로 해드릴 수 있어요. 지금은 화면의 샘플 체험을 먼저 구경해 보세요!'
           : '여기는 기능을 미리 구경하는 체험관이에요! 😊\n실제 작업은 본 앱으로 제가 데리고 가서 바로 이어서 해드릴게요.',
         sourceTab,
-        followUpSuggestions: isPreLaunchView
-          ? []
-          : [
-              {
-                label: '🚀 본 앱으로 가서 바로 해보기',
-                query: `__SHOWROOM_ENTER_APP__::${raw}`,
-              },
-            ],
+        followUpSuggestions: isPreLaunchView ? [] : ['🚀 본 앱으로 가서 바로 해보기'],
       };
       setSharedMonsterMessages((prev) => [...prev, showroomReply]);
       setSharedMonsterBusy(false);
@@ -1581,7 +1576,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
           : 'PC 손보기';
       const escortMsg: MonsterChatMessage = {
         id: `monster_escort_${Date.now()}`,
-        role: 'monster',
+        role: 'assistant',
         timestamp: new Date().toLocaleTimeString('ko-KR', {
           hour: '2-digit',
           minute: '2-digit',
