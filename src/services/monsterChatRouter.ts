@@ -3090,35 +3090,38 @@ async function handleSecretaryCareBriefingAndSuperpowersIfMatched(
       ? stRes.sleepingServices
       : [];
     const sleepingCnt = sleepingLabels.length;
-    const detailLines: string[] = [];
-    if (activeLabels.length > 0) {
-      detailLines.push(`• **절전 가능 보안 모듈 (${activeLabels.length}종)**: ${activeLabels.join(', ')}`);
-    }
-    if (selfDefenseLabels.length > 0) {
-      detailLines.push(
-        `• **커널 자가보호 보안 모듈 (${selfDefenseLabels.length}종 — 완전 삭제 권장)**: ${selfDefenseLabels.join(', ')}`
-      );
-    }
-    if (sleepingLabels.length > 0) {
-      detailLines.push(`• **절전 수면 중인 모듈 (${sleepingLabels.length}종)**: ${sleepingLabels.join(', ')}`);
-    }
-    const detailBlock = detailLines.length > 0 ? `\n${detailLines.join('\n')}` : '';
-    const selfDefenseHint =
-      selfDefenseLabels.length > 0
-        ? `\n\n🛡️ **안내**: \`${selfDefenseLabels.join(', ')}\` 등은 커널 자가보호가 걸려 있어 절전보다 **[안 쓰는 보안앱 완전 삭제]**로 깔끔히 제거하는 것을 권장합니다.`
-        : '';
-    const msgKo =
-      ` **[내 PC 은행·관공서 보안프로그램 실시간 점검 결과]**\n` +
-      `• **현재 뒤에서 켜져 있는 보안 모듈**: **총 ${totalDetectedCnt}종** (절전 가능 ${activeCnt}종 · 자가보호 ${selfDefenseCnt}종 / 점유 메모리 약 ${ramMb}MB)\n` +
-      `• **현재 절전(잠자는 중) 보안 모듈**: **${sleepingCnt}종**${detailBlock}\n` +
-      `• **자동 절전·기상 관리**: **${stRes.autoSleepEnabled ? '켜짐 (은행 접속 시 1초 자동 기상)' : '꺼짐'}**${selfDefenseHint}\n\n` +
-      (stRes.honestBriefing || '');
+    const parseSecModuleLabel = (raw: string, defaultRole: string): { name: string; role: string } => {
+      const m = String(raw || '').match(/^([^(]+)\(([^)]+)\)\s*$/);
+      if (m) return { name: m[1].trim(), role: m[2].trim() };
+      return { name: String(raw || '').trim(), role: defaultRole };
+    };
+    const combinedSleepingAndActive = [
+      ...activeLabels.map((l) => parseSecModuleLabel(l, '실행 중 · 절전 가능')),
+      ...sleepingLabels.map((l) => parseSecModuleLabel(l, '절전 수면 중')),
+    ];
+    const parsedSelfDefense = selfDefenseLabels.map((l) =>
+      parseSecModuleLabel(l, '자가보호 보안모듈 · 완전 삭제 권장')
+    );
+    const shortChatSummary =
+      totalDetectedCnt > 0
+        ? `은행·관공서 보안 모듈 ${totalDetectedCnt}종이 실행 중이고 ${sleepingCnt}종이 절전 중입니다. 왼쪽 [② 광고·보안앱] 화면에서 전체 목록과 정리 옵션을 확인해 보세요!`
+        : sleepingCnt > 0
+        ? `현재 실행 중인 보안 모듈은 없고, ${sleepingCnt}종이 안전하게 절전 중입니다. 왼쪽 [② 광고·보안앱] 화면에서 목록을 확인해 보세요!`
+        : `현재 PC에 뒤에서 켜져 있는 미사용 은행·관공서 보안 모듈이 0종입니다.`;
     speak(
       totalDetectedCnt > 0
         ? `현재 미사용 은행 보안프로그램 총 ${totalDetectedCnt}종이 실행 중입니다. 안 지우고 잠재우거나 완전 삭제할 수 있어요.`
         : `현재 뒤에서 켜져 있는 미사용 은행 보안프로그램은 0종입니다.`
     );
-    return reply(sourceTab, msgKo, {
+    return reply(sourceTab, shortChatSummary, {
+      cardKind: 'SECURITY_SLEEP_RESULT_CARD',
+      securitySleepPayload: {
+        mode: totalDetectedCnt > 0 ? 'slept_now' : sleepingCnt > 0 ? 'already_sleeping' : 'clean_zero',
+        stoppedCount: activeCnt + sleepingCnt,
+        reclaimedMb: ramMb,
+        sleepingModules: combinedSleepingAndActive,
+        selfDefenseModules: parsedSelfDefense,
+      },
       followUpSuggestions:
         totalDetectedCnt > 0
           ? ['안 지우고 잠재우기', '안 쓰는 보안앱 완전 삭제', '최근 [복원 기록] 보여줘']
