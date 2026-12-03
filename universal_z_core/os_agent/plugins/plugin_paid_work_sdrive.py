@@ -6623,8 +6623,40 @@ def _open_native_readonly_text_viewer_async(file_name: str, text_content: str) -
                     ("hIconSm", wintypes.HICON),
                 ]
 
+            k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+            k32.GetModuleHandleW.restype = wintypes.HMODULE
             u32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
             u32.DefWindowProcW.restype = ctypes.c_ssize_t
+            u32.CreateWindowExW.argtypes = [
+                wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+            ]
+            u32.CreateWindowExW.restype = wintypes.HWND
+            u32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            u32.SendMessageW.restype = ctypes.c_ssize_t
+            u32.LoadCursorW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+            u32.LoadCursorW.restype = wintypes.HICON
+            u32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            u32.MoveWindow.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.BOOL]
+            u32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
+            u32.RegisterClassExW.restype = wintypes.ATOM
+            u32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+            u32.UnregisterClassW.restype = wintypes.BOOL
+            u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            u32.UpdateWindow.argtypes = [wintypes.HWND]
+            u32.SetForegroundWindow.argtypes = [wintypes.HWND]
+            u32.DestroyWindow.argtypes = [wintypes.HWND]
+            u32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+            u32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            u32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            g32.CreateFontW.argtypes = [
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR,
+            ]
+            g32.CreateFontW.restype = wintypes.HFONT
+            g32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
 
             def _wnd_proc(hwnd, msg, wparam, lparam):
                 if msg == 0x0005:  # WM_SIZE
@@ -6647,8 +6679,8 @@ def _open_native_readonly_text_viewer_async(file_name: str, text_content: str) -
             wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
             wc.lpfnWndProc = wnd_proc_cb
             wc.hInstance = h_inst
-            wc.hCursor = u32.LoadCursorW(None, 32512)
-            wc.hbrBackground = 6  # COLOR_WINDOW + 1
+            wc.hCursor = u32.LoadCursorW(None, ctypes.c_void_p(32512))
+            wc.hbrBackground = wintypes.HBRUSH(6)  # COLOR_WINDOW + 1
             wc.lpszClassName = cls_name
             if not u32.RegisterClassExW(ctypes.byref(wc)):
                 return
@@ -6787,29 +6819,28 @@ def _show_work_conflict_choice_toast_async(
             return
         _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = now_m
 
-    # 충돌 감지 즉시 원본 편집기 창 입력 잠금(EnableWindow=False)으로 팝업 중 수정 원천 차단
+    # 정공법: Win11 메모장(WinUI)/워드패드는 EnableWindow만으로는 키보드 입력·자동저장이 차단되지 않으므로,
+    # 충돌 감지 즉시 방금 연 원본 편집기 창을 먼저 닫아버려 수정·저장 가능성을 0%로 원천 차단합니다.
     if editor_hwnd:
         try:
-            ctypes.windll.user32.EnableWindow(int(editor_hwnd), False)
+            _close_editor_window_for_file(full_p, editor_hwnd)
         except Exception:
             pass
 
     def _run_action(choice: str) -> None:
         try:
-            if editor_hwnd:
-                try:
-                    ctypes.windll.user32.EnableWindow(int(editor_hwnd), True)
-                except Exception:
-                    pass
             if choice == "close":
-                _close_editor_window_for_file(full_p, editor_hwnd)
+                if editor_hwnd:
+                    _close_editor_window_for_file(full_p, editor_hwnd)
             elif choice == "readonly":
-                _close_editor_window_for_file(full_p, editor_hwnd)
-                time.sleep(0.12)
+                if editor_hwnd:
+                    _close_editor_window_for_file(full_p, editor_hwnd)
+                time.sleep(0.08)
                 _open_work_file_readonly_safe(full_p)
             elif choice == "copy":
-                _close_editor_window_for_file(full_p, editor_hwnd)
-                time.sleep(0.12)
+                if editor_hwnd:
+                    _close_editor_window_for_file(full_p, editor_hwnd)
+                time.sleep(0.08)
                 _create_and_open_new_named_work_copy(full_p, vault_dir)
         finally:
             with _PEER_LOCK_HUB_LOCK:
