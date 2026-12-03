@@ -279,7 +279,11 @@ const PcCareFourSubTabsSection: React.FC<{
           )}
 
           {/* 해당 카테고리의 고스티 실행 결과 카드 */}
-          {catProjectedMsg && renderProjectedStagePanel(catProjectedMsg, activeMeta.title)}
+          {catProjectedMsg &&
+            renderProjectedStagePanel(
+              catProjectedMsg,
+              catProjectedMsg.cardKind === 'AGENT_CARE_BATCH_CARD' ? 'PC 4대 종합 점검' : activeMeta.title
+            )}
 
           {/* 카테고리별 빠른 실행 액션 (카드 전체 비클릭 · 하단 번호 스틱만 액션) */}
           {activePcCareCat === 'speed' && (

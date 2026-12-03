@@ -314,7 +314,20 @@ function summarizeProjectedChatMent(raw: string): string {
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && !/^[•\-*]/.test(l) && !/^🛡️/.test(l));
   if (lines.length === 0) return String(raw ?? '');
-  return lines.slice(0, 2).join('\n');
+  const compact = lines
+    .slice(0, 2)
+    .map((line) => {
+      // 좌측 중앙 도표에 이미 상세 표시되는 긴 괄호 나열(예: "(감지된 보안모듈: CROSSCERT ... 외 16건)")은 우측 채팅창에서 제거
+      const stripped = line
+        .replace(/\s*\((?:감지된|상세|포함|목록)[^)]*(?:\([^)]*\)[^)]*)*\)/g, '')
+        .replace(/\s*\([^)]{28,}\)/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      return stripped.length > 90 ? `${stripped.slice(0, 87).trim()}…` : stripped;
+    })
+    .filter(Boolean);
+  const joined = compact.join('\n');
+  return joined.length > 110 ? `${joined.slice(0, 107).trim()}…` : joined;
 }
 
 function nowTimeKo(): string {
