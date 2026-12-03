@@ -1552,7 +1552,19 @@ export async function registerManualSelfPassportPhotoFile(
     const existingFamilyByName = allClusters.find(
       (c) => (c.registeredName || '').trim().toLowerCase() === familyName.toLowerCase()
     );
-    const existingFamilyCuts = existingFamilyByName ? confirmedCutsFor(existingFamilyByName, st) : [];
+    const rawExistingFamCuts = existingFamilyByName ? confirmedCutsFor(existingFamilyByName, st) : [];
+    const existingFamilyCuts =
+      rawExistingFamCuts.length > 0
+        ? rawExistingFamCuts
+        : existingFamilyByName
+          ? enforceTimelineBucketCap(
+              clusterCuts(existingFamilyByName),
+              existingFamilyByName.timelineBucket?.bucketSpanYears === 5 ? 5 : 10,
+              existingFamilyByName.timelineBucket?.anchorCreationYear ||
+                existingFamilyByName.representativeYear ||
+                new Date().getFullYear()
+            )
+          : [];
     const existingFamilyProtos = extractClusterPrototypes(existingFamilyByName, 20);
     if (existingFamilyByName && existingFamilyCuts.length > 0 && existingFamilyProtos.length > 0) {
       const simWithExistingFamily = maxPrototypeCosineSim([extracted.embedding128], existingFamilyProtos);
