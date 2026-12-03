@@ -4770,7 +4770,31 @@ def _run_ondemand_winrt_image_ocr(img_path: Path | str) -> dict:
     if cached is not None:
         return cached
 
-    # 1) 5199 Z-Core API 우선 호출
+    # [2귀신-1.멀린 근본 수정] 1순위: 동일 프로세스 내 plugin_ghosti_os.extract_photo_winrt_ocr 직접 호출
+    # (HTTP 402/타임아웃으로 구형 간격 분리 폴백에 빠져 15초 지연 + 10열 1칸 뭉침이 발생하던 현상 원천 제거)
+    try:
+        import plugin_ghosti_os as _pgo_ocr
+
+        payload = _pgo_ocr.extract_photo_winrt_ocr({"p": str(p.resolve())})
+        if isinstance(payload, dict) and payload.get("ok"):
+            ft = str(payload.get("fullText") or "").strip()
+            tsv = str(payload.get("tsvTable") or ft).strip()
+            raw_chips = [str(c).strip() for c in (payload.get("chips") or []) if str(c).strip()]
+            merged_chips = list(dict.fromkeys(raw_chips + _extract_word_chips_from_text(ft)))[:18]
+            out = {
+                "ok": True,
+                "hasText": bool(payload.get("hasText")) and bool(ft),
+                "fullText": ft,
+                "tsvTable": tsv,
+                "chips": merged_chips,
+            }
+            with _ONDEMAND_IMG_OCR_LOCK:
+                _ONDEMAND_IMG_OCR_MEM_CACHE[sig] = out
+            return out
+    except Exception:
+        pass
+
+    # 2) 5199 Z-Core HTTP API 폴백 (단독 실행 시)
     try:
         qp = urllib.parse.quote(str(p.resolve()))
         req = urllib.request.Request(

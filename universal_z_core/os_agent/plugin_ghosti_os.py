@@ -3363,14 +3363,14 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
                     and not merged_entries[-1]["outside"]
                     and len(merged_entries[-1]["cells"]) == n_cols
                     and not merged_entries[-1]["cells"][0]
-                    and abs(cur_e["cy"] - merged_entries[-1]["cy"]) <= med_h * 2.2
+                    and abs(cur_e["cy"] - merged_entries[-1]["cy"]) <= med_h * 3.2
                 )
                 next_ok = (
                     idx_e + 1 < len(raw_grid_entries)
                     and not raw_grid_entries[idx_e + 1]["outside"]
                     and len(raw_grid_entries[idx_e + 1]["cells"]) == n_cols
                     and not raw_grid_entries[idx_e + 1]["cells"][0]
-                    and abs(raw_grid_entries[idx_e + 1]["cy"] - cur_e["cy"]) <= med_h * 2.2
+                    and abs(raw_grid_entries[idx_e + 1]["cy"] - cur_e["cy"]) <= med_h * 3.2
                 )
                 if prev_ok and (not next_ok or abs(cur_e["cy"] - merged_entries[-1]["cy"]) <= abs(raw_grid_entries[idx_e + 1]["cy"] - cur_e["cy"])):
                     merged_entries[-1]["cells"][0] = cur_e["cells"][0]

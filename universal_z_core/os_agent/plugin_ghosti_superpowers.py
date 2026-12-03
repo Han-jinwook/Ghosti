@@ -61,7 +61,7 @@ def _get_core_version_tag() -> str:
             return ver
     except Exception:
         pass
-    return "2.16.92"
+    return "2.16.94"
 
 
 def _verify_hub_entitlements(hub_token: str) -> Dict[str, bool]:
