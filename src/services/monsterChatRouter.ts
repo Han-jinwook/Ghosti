@@ -2262,15 +2262,24 @@ export async function executeDeepUninstallApproval(
       userApprovalTypedText: userTypedText,
       selectedFolders: payload.selectedFolderPaths,
     }),
-    95000
+    360000
   );
 
   if (!r.ok || !r.data?.ok) {
+    let fallbackErr =
+      '내 PC 엔진(멀린 Z-코어) 응답이 없거나 연결이 끊겨 실제 제거를 진행하지 않았습니다. 엔진 실행 상태를 확인해 주세요.';
+    if (!r.ok) {
+      const aliveNow = await zCoreBridge.checkHealth(false).catch(() => false);
+      if (aliveNow) {
+        fallbackErr =
+          '제거할 프로그램이 많아 Windows 공식 제거창 대기가 길어졌습니다. 뜬 제거창을 모두 완료하셨다면 잠시 후 다시 점검해 결과를 확인해 주세요.';
+      }
+    }
     const errMsg = r.ok
       ? r.data?.message ||
         r.data?.reportKo ||
         `제거 실행 중 확인이 필요합니다 (${r.data?.error || 'UNKNOWN_ERROR'}).`
-      : '내 PC 엔진(멀린 Z-코어) 응답이 없거나 연결이 끊겨 실제 제거를 진행하지 않았습니다. 엔진 실행 상태를 확인해 주세요.';
+      : fallbackErr;
     return {
       ok: false,
       reportKo: errMsg,
@@ -2282,20 +2291,28 @@ export async function executeDeepUninstallApproval(
   const reclaimedRamMb = Number(d.reclaimedRamMb ?? 0);
   const totalTriggers = Number(d.totalRemovedTriggers ?? 0);
   const snapshotFile = d.snapshotFile;
-  const reportKo =
+  const targetLabelClean = d.targetAppLabel || payload.targetAppLabel;
+  const rawReport =
     d.reportKo ||
-    ` **[${d.targetAppLabel || payload.targetAppLabel} — 심층 제거 완료 보고]**\n` +
-      `• **정리된 상주 프로세스·스케줄러·서비스**: 총 **${totalTriggers}개**\n` +
-      `• **Windows [휴지통]으로 안전 이동한 잔여 캐시 폴더**: **${reclaimedMb}MB** · 상주 메모리 **${reclaimedRamMb}MB** 회수\n` +
-      `• **안심 복구 안내**: 지운 잔여 폴더는 바탕화면 **[휴지통]**에 그대로 들어 있어 언제든 우클릭 \`[복원]\`으로 되살릴 수 있습니다!`;
+    `${targetLabelClean} 심층 제거를 완료했습니다.\n` +
+      `• 정리된 상주 프로세스·서비스: 총 ${totalTriggers}개\n` +
+      `• 휴지통으로 안전 이동한 잔여 폴더: ${reclaimedMb}MB · 메모리 ${reclaimedRamMb}MB 회수\n` +
+      `• 복구 안내: 지운 잔여 폴더는 Windows 휴지통에서 언제든 [복원]할 수 있습니다.`;
+  // 생 마크다운 기호(**, `, 🔥) 제거해 깔끔한 평문 줄바꿈 리포트로 정돈
+  const reportKo = String(rawReport)
+    .replace(/🔥\s*/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/`/g, '')
+    .trim();
+  const compactRecordSummary = `${targetLabelClean} 심층 제거 완료 (휴지통 이동 ${reclaimedMb}MB · 상주 항목 ${totalTriggers}개 정리)`;
 
   const healthRecord = appendLocalHealthCheckRecord({
     category: '귀신비서',
-    title: `[심층 제거] ${d.targetAppLabel || payload.targetAppLabel} (승인: "${userTypedText}")`,
-    reclaimedSizeLabel: `휴지통 안전 이동 ${reclaimedMb}MB · 상주/스케줄러 ${totalTriggers}개 정리`,
+    title: `[심층 제거] ${targetLabelClean}`,
+    reclaimedSizeLabel: `휴지통 이동 ${reclaimedMb}MB · 상주 항목 ${totalTriggers}개 정리`,
     cleanedItemCount: (d.cleanedFolderCount ?? 0) + totalTriggers || 1,
     securityPluginsFrozen: totalTriggers,
-    speedUpSummary: reportKo,
+    speedUpSummary: compactRecordSummary,
     restoreId: '#1',
   });
 

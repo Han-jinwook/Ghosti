@@ -1082,8 +1082,12 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
             {message.healthRecordIssued.title}
           </div>
           <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-            <div className="text-[11px] text-slate-500">
-              {message.healthRecordIssued.speedUpSummary} (복원 번호: {message.healthRecordIssued.restoreId})
+            <div className="text-[11px] text-slate-600 leading-relaxed whitespace-pre-line">
+              {String(message.healthRecordIssued.speedUpSummary || '')
+                .replace(/🔥\s*/g, '')
+                .replace(/\*\*/g, '')
+                .replace(/`/g, '')}{' '}
+              (복원 번호: {message.healthRecordIssued.restoreId})
             </div>
             <button
               type="button"
@@ -1538,8 +1542,12 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                 제거 완료 (잔여 폴더는 시스템 휴지통으로 이동됨)
               </div>
               {message.deepUninstallPayload.executionReportKo && (
-                <div className="text-[11.5px] text-slate-700 font-normal whitespace-pre-line pt-1">
-                  {message.deepUninstallPayload.executionReportKo}
+                <div className="text-[12px] text-slate-700 font-normal leading-relaxed whitespace-pre-line pt-1.5 border-t border-emerald-200/70 mt-1">
+                  {String(message.deepUninstallPayload.executionReportKo)
+                    .replace(/🔥\s*/g, '')
+                    .replace(/\*\*/g, '')
+                    .replace(/`/g, '')
+                    .trim()}
                 </div>
               )}
             </div>

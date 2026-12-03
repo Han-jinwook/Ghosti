@@ -1778,7 +1778,7 @@ export async function executeAgentCareBatchCard(
         excludeNames: allExcluded.slice(0, 20),
         userApprovalTypedText: userApprovalText,
       },
-      120000
+      360000
     );
     if (rBatch.ok) anyOk = true;
     if (rBatch.data?.reportKo) {
