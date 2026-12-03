@@ -3827,6 +3827,16 @@ export async function startSilentRealMediaVisionIndexing(params: {
         });
 
         if (shouldRunOcr && decodedThumb && !alreadyOcrDone) {
+          // F5 새로고침 시 Pass 2 대기 중인 사진의 비전 벡터가 유실돼 카운트가 뒤로 감기지 않도록 즉시 영구 선저장
+          const interimMeta: CachedPhotoSemanticMeta = {
+            tags: item.tags,
+            keywordsKo: item.keywordsKo,
+            ontologyPrimaryTags: item.ontologyPrimaryTags,
+            ocrDone: false,
+            ocrSnippet: prevMeta?.ocrSnippet,
+          };
+          hydratedPhotoMetaMap.set(pKey, interimMeta);
+          void persistMediaCacheEntry(pKey, vec, undefined, interimMeta).catch(() => {});
           pendingOcrQueue.push({ item, pKey, vec, thumb: decodedThumb });
           queuedForPass2Ocr = true;
         } else {
