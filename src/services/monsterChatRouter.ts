@@ -30,6 +30,7 @@ import {
   submitStudioSupportTicket,
   buildStudioSupportJumpUrl,
 } from './merlin-hub-sdk/Support/blackbox';
+import { cancelHubSubscription } from './merlin-hub-sdk/Session/useHubSubscription';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import { computeLocalPhotoCleanupSummary } from './mobilePhotoPicker';
 import { validateClubSignboardName } from '../components/PricingModal';
@@ -1110,7 +1111,8 @@ const STATIC_SYSTEM_PROMPT_PREFIX = [
   '[1~4귀신 전 기능 공식 팩트 SSOT (추측·거짓·구버전 용어 금지)]:',
   '• [1귀신 귀신비서]: ①은행·관공서 실사용 보안모듈 무삭제 자동 절전·기상 vs 애드웨어·그리드·미사용 모듈 다중 취사선택 제거, ②C드라이브 공간 도둑 3초 스캔(4대 브라우저 순수 캐시[쿠키·로그인 보호]·CapCut·개발 캐시·최대절전 hiberfil.sys·D드라이브 안전 이사) 및 바탕화면 정돈, ③모든 정리는 확인 후 Windows [휴지통] 이동(영구 삭제 0%), ④[복원 기록]/"원래대로 돌려줘"로 1초 원복, ⑤Windows Defender 순정 백신 경호 및 탐색기·Ctrl+0 스마트 ZIP/암호압축 무료 내장, ⑥부품 쇼핑몰 링크 제공 금지.',
   '• [2귀신 귀신검색·얼굴 인식키·귀신키]: ①Ctrl+0(Ctrl+우클릭)으로 👻귀신검색창 즉시 소환 — 문서 본문(50,000자)·사진 글자(OCR)·동영상 한글 자막 구간(MM:SS) 1초 검색, ②사진·표 OCR 창과 귀신 라벨러(EXIF 보존)는 내 기기 통합 Pro(월 3,900원 · 30일 무료체험) 귀속(S: 업무 폴더 내 라벨러는 전 직원 무료), ③얼굴 인식키(반드시 "여권" 대신 "얼굴 인식키" 공식 용어 사용)는 성인 10년/미성년 5년 주기 바구니당 최대 5장씩 계속 중첩 합산(실제 사람 얼굴만 등록·인물 수 무제한·PC↔폰 128D 벡터 무료 자동동기화·업무 S: 미발동).',
-  '• [3귀신 사진공유·기기통합]: ①3.사진 공유(가족·동호회·동창회)는 인원·장수 무제한 평생 0원, 14일 마중물+로컬 영구 금고, ②4.내 기기 통합 Pro(월 3,900원/연 39,000원 · 30일 무료체험 · 7일 미사용 환불 · 언제든 1클릭 해지)는 이메일 계정 하나로 PC와 스토어 정식 모바일 앱 자동 연결 및 양방향 1초 암호화 클립보드 지원(모바일 앱 내 결제창 비노출).',
+  '• [3귀신 사진공유·기기통합]: ①3.사진 공유(가족·동호회·동창회)는 인원·장수 무제한 평생 0원, 14일 마중물+로컬 영구 금고, ②4.내 기기 통합 Pro(월 3,900원/연 39,000원 · 30일 무료체험 · 언제든 1클릭 해지)는 이메일 계정 하나로 PC와 스토어 정식 모바일 앱 자동 연결 및 양방향 1초 암호화 클립보드 지원(모바일 앱 내 결제창 비노출).',
+  '• [구독 해지 vs 현금·카드 환불 2중 정산 구조 (절대 혼동 금지)]: ①1단계 구독 해지는 스튜디오 무관하게 고스티 내부(우측 상단 [내 프로필 > 구독 관리] 또는 귀신비서 채팅)에서 멀린허브 API로 즉시 처리되며, 사용 기간은 할인 배제 정상가 기준 일할 차감 후 잔액이 내 지갑에 코인으로 즉시 환급(귀신같이·어그로필터·오토노트 등 패밀리 앱 자유 사용 가능), ②2단계 지갑 잔여 코인의 현금/카드 부분취소 환불만 스튜디오 1:1 고객센터(회사 스탭 처리)로 접수.',
   '• [4귀신 업무공유 S:·클라우드·NAS]: ①구글 드라이브(G:)·마이박스·원드라이브 폴더도 S:와 동시 반영, ②대표 1인 정액제(5인 9,900원/20인 19,000원/50인 29,000원, 30일 무료체험)로 초대 팀원 평생 0원, 만료 시 S: 연결만 해제되고 원본 100% 보존, 야간 초절전 모드 및 실시간 사용 중 잠금 지원.',
   '',
   '[칼같은 3갈래 경계 & 립서비스 0% 실행 규칙]:',
@@ -2552,19 +2554,199 @@ const RED_LINES_TEXT = DOCTOR_3_RED_LINES_NOTICE.join('\n');
 // 💁‍♂️ Role 2: 귀신같이 기능 · 요금 · 업데이트 인포메이션 데스크
 // ---------------------------------------------------------------------------
 
+let pendingHubCancelConfirm = false;
+
+function resolveActiveHubAuthToken(): string {
+  const storeState = useSaySeeStore.getState();
+  const lsToken =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('merlin_session_token') ||
+        localStorage.getItem('merlin_hub_token') ||
+        ''
+      : '';
+  return String(lsToken || storeState?.merlinAuth?.token || '').trim();
+}
+
+async function handleHubSubscriptionCancelIfMatched(
+  clean: string,
+  sourceTab: 'trash' | 'repair',
+  speak: (t: string) => void
+): Promise<MonsterChatMessage | null> {
+  // 0) 직전 해지 견적 안내 후 유지 선택
+  if (
+    pendingHubCancelConfirm &&
+    /(유지|안\s*할래|안\s*할게|그대로|해지\s*취소|그만\s*둘래|보류)/i.test(clean)
+  ) {
+    pendingHubCancelConfirm = false;
+    speak('네, 구독을 해지하지 않고 그대로 유지해 드릴게요!');
+    return reply(
+      sourceTab,
+      '네! 구독을 해지하지 않고 **그대로 유지**해 드릴게요. 궁금한 점 있으시면 언제든 말씀해 주세요! 😊',
+      {
+        followUpSuggestions: [
+          '프로 요금제 혜택 다시 알려줘',
+          '내 PC 상태 점검해줘',
+        ],
+      }
+    );
+  }
+
+  // 1) 직전 해지 견적 확인 후 최종 확정 실행 (preview: false)
+  const isConfirmCancel =
+    (pendingHubCancelConfirm &&
+      /^(?:응|네|예|그래|확정|진행|해지|해줘|해\s*줘|해\s*주세요|이\s*조건)/i.test(clean)) ||
+    /(?:구독\s*)?해지\s*(?:확정|최종|바로\s*실행)|이\s*조건으로\s*구독\s*해지/i.test(clean);
+
+  // 2) 1단계 구독 해지 시작 요청 (스튜디오 현금/카드 환불 접수 요청은 제외)
+  const isExplicitCashRefundTicket =
+    /(?:현금|카드|계좌|부분\s*취소|남은\s*코인).*?(?:환불|접수|고객\s*센터)|(?:환불).*?(?:고객\s*센터|스튜디오|1:1).*?(?:접수|신청)/i.test(
+      clean
+    );
+  const isHubCancelStartRequest =
+    !isExplicitCashRefundTicket &&
+    /(?:구독\s*(?:해지|취소)|정기\s*결제\s*해지|프로\s*해지|요금제\s*해지|예상\s*환급\s*코인\s*확인|해지\s*(?:해\s*줘|해\s*주세요|해\s*달라|할래|할게|진행|요청|하고\s*싶))/i.test(
+      clean
+    ) &&
+    !/구글\s*플레이|cleanx|클린\s*x|청소\s*앱|클리너/i.test(clean);
+
+  if (!isConfirmCancel && !isHubCancelStartRequest) {
+    return null;
+  }
+
+  const token = resolveActiveHubAuthToken();
+  if (!token) {
+    pendingHubCancelConfirm = false;
+    speak('구독 해지는 로그인된 계정에서만 처리할 수 있어요. 먼저 우측 상단에서 로그인해 주세요.');
+    return reply(
+      sourceTab,
+      '🔒 **로그인 후 구독 해지가 가능해요**\n' +
+        '우측 상단에서 귀신같이 계정으로 로그인하신 뒤 다시 말씀해 주시거나, **`[내 프로필 > 구독 관리]`**에서 1클릭으로 해지하실 수 있습니다.',
+      {
+        followUpSuggestions: [
+          '프로 요금제 가격과 환불·해지 구조 알려줘',
+          '남은 코인 현금·카드 환불 1:1 고객센터에 접수해줘',
+        ],
+      }
+    );
+  }
+
+  if (isConfirmCancel) {
+    pendingHubCancelConfirm = false;
+    const res = await cancelHubSubscription({
+      token,
+      appId: 'ghosti',
+      planScope: 'all',
+      preview: false,
+      reason: 'user_self_cancel',
+    });
+
+    if (!res.ok) {
+      speak(res.message || '구독 해지 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+      return reply(
+        sourceTab,
+        `⚠️ **[구독 해지 처리 실패]**\n` +
+          `${res.message || '현재 구독 해지 처리에 실패했습니다.'}\n` +
+          `우측 상단 **[내 프로필 > 구독 관리]**에서 상태를 확인하시거나, 도움이 필요하시면 스튜디오 1:1 고객센터로 접수해 드릴게요.`,
+        {
+          followUpSuggestions: [
+            '구독 해지 다시 시도해줘',
+            '남은 코인 현금·카드 환불 1:1 고객센터에 접수해줘',
+          ],
+        }
+      );
+    }
+
+    const coins = Number(res.refundCoins || 0);
+    const balanceText =
+      typeof res.balance === 'number'
+        ? ` (현재 지갑 보유 코인: **${res.balance.toLocaleString()}코인**)`
+        : '';
+    speak(
+      coins > 0
+        ? `구독 해지가 완료되어 ${coins.toLocaleString()}코인이 지갑으로 즉시 환급되었습니다. 남은 코인을 현금이나 카드로 환불받고 싶으시면 말씀해 주세요.`
+        : '구독 해지가 완료되었습니다. 무료 기능과 내 파일은 그대로 유지됩니다.'
+    );
+    return reply(
+      sourceTab,
+      `✅ **[1단계 · 구독 해지 및 코인 환급 완료]**\n` +
+        `• **처리 결과**: ${res.message || '구독 해지가 즉시 완료되었습니다. (무료 기능과 내 파일은 그대로 유지)'}\n` +
+        `• **지갑 즉시 환급 코인**: **${coins.toLocaleString()}코인**${balanceText}\n` +
+        `• **패밀리 앱 사용 안내**: 환급된 코인은 **귀신같이 · 어그로필터 · 오토노트 등 썬드리머 패밀리 여러 앱**에서 자유롭게 사용하실 수 있습니다.\n\n` +
+        `💡 만약 지갑에 남은 코인을 **현금/카드로 부분취소 환불**받고 싶으시면 말씀해 주세요! 바로 **2단계(스튜디오 1:1 고객센터 환불 접수)**를 도와드리겠습니다.`,
+      {
+        followUpSuggestions: [
+          '남은 코인 현금·카드 환불 1:1 고객센터에 접수해줘',
+          '고마워, 코인으로 패밀리 앱에서 쓸게',
+        ],
+      }
+    );
+  }
+
+  // Step 1-A: 사전 견적 조회 (preview: true) + 클레임 방어 3대 핵심 안내
+  const pv = await cancelHubSubscription({
+    token,
+    appId: 'ghosti',
+    planScope: 'all',
+    preview: true,
+  });
+
+  if (!pv.ok) {
+    pendingHubCancelConfirm = false;
+    speak(pv.message || '현재 해지할 활성 구독을 찾지 못했습니다.');
+    return reply(
+      sourceTab,
+      `ℹ️ **[구독 해지 사전 확인 결과]**\n` +
+        `${pv.message || '현재 해지할 활성 유료 구독이 없거나 상태를 확인할 수 없습니다.'}\n\n` +
+        `이미 해지된 뒤 지갑에 남은 코인을 **현금/카드로 환불**받으시려는 경우라면 아래 버튼으로 스튜디오 1:1 고객센터 접수를 바로 진행해 드릴게요!`,
+      {
+        followUpSuggestions: [
+          '남은 코인 현금·카드 환불 1:1 고객센터에 접수해줘',
+          '프로 요금제 가격과 환불·해지 구조 알려줘',
+        ],
+      }
+    );
+  }
+
+  pendingHubCancelConfirm = true;
+  const estCoins = Number(pv.refundCoins || 0);
+  const remDays = Number(pv.remainingDays || 0);
+  speak(
+    `해지 전 예상 환급 코인은 ${estCoins.toLocaleString()}코인입니다. 사용 기간은 할인 제외 정상가 기준 일할 차감 후 코인으로 즉시 환급되며, 현금이나 카드 환불은 해지 후 1대1 고객센터로 별도 접수하실 수 있어요. 이 조건으로 해지할까요?`
+  );
+  return reply(
+    sourceTab,
+    `📋 **[1단계 · 구독 해지 사전 안내 및 예상 환급 견적]**\n` +
+      `• **예상 즉시 환급 코인**: **${estCoins.toLocaleString()}코인**${remDays > 0 ? ` (잔여 약 ${remDays}일 기준)` : ''}\n` +
+      `• **① 할인 배제 일할 정산**: 중도 해지 시 사용 기간은 **할인 혜택을 제외한 정상가 기준 일할**로 차감되고, 남은 잔액이 내 지갑으로 **즉시 코인 자동 환급**됩니다.\n` +
+      `• **② 패밀리 앱 코인 사용처**: 환급된 코인은 **귀신같이 · 어그로필터 · 오토노트 등 썬드리머 패밀리 여러 앱**에서 자유롭게 사용하실 수 있어요.\n` +
+      `• **③ 2중 정산 구조 안내**: 구독 해지 시에는 코인으로 즉시 환급되며, **현금/카드 부분취소 환불**을 원하시면 해지 완료 후 별도 **스튜디오 1:1 고객센터 접수**를 통해 회사 스탭이 처리해 드립니다.\n\n` +
+      `위 조건으로 지금 바로 구독을 해지할까요?`,
+    {
+      followUpSuggestions: [
+        '네, 이 조건으로 구독 해지 확정해줘',
+        '해지 안 할래요, 그대로 유지할게요',
+      ],
+    }
+  );
+}
+
 async function handleStudioSupportProxyIfMatched(
   clean: string,
   sourceTab: 'trash' | 'repair',
   speak: (t: string) => void
 ): Promise<MonsterChatMessage | null> {
+  // ✅ [2중 정산 구조 1단계] 구독 해지 요청은 스튜디오가 아닌 고스티 내부 멀린허브 API로 직접 처리!
+  const hubCancelReply = await handleHubSubscriptionCancelIfMatched(clean, sourceTab, speak);
+  if (hubCancelReply) return hubCancelReply;
+
   const hasExplicitSubmitRequest =
-    /접수|신청|(?:환불|결제\s*취소|해지)\s*(?:해\s*줘|해\s*주세요|해\s*달라|요청|진행)/i.test(clean);
+    /접수|신청|(?:환불|결제\s*취소)\s*(?:해\s*줘|해\s*주세요|해\s*달라|요청|진행)/i.test(clean);
   const isRefundOrCancelInquiryOnly =
     /(?:환불|결제\s*취소|해지|청약\s*철회)/i.test(clean) && !hasExplicitSubmitRequest;
   const isClaim =
     !isRefundOrCancelInquiryOnly &&
     (/클레임|불만|항의|컴플레인|짜증|엉망|불편\s*신고|고객\s*센터\s*접수/i.test(clean) ||
-      (/(?:환불|결제\s*취소|해지)/i.test(clean) && hasExplicitSubmitRequest));
+      (/(?:환불|결제\s*취소)/i.test(clean) && hasExplicitSubmitRequest));
   const isReopenLinkOnly =
     /스튜디오\s*문의방\s*링크|문의방\s*(링크|결과|내역)\s*(다시\s*)?(보여|열어|알려|확인)/i.test(clean);
   if (isReopenLinkOnly) {
@@ -3771,15 +3953,15 @@ function handleGhostiInfoDeskIfMatched(
     const hasRefundOrCancelAsk = /환불|결제\s*취소|해지|청약\s*철회/i.test(clean);
     const infoPayload: MonsterInfoDeskPayload = {
       topicBadge: hasRefundOrCancelAsk
-        ? '요금제 · 환불·해지 안내'
+        ? '요금제 · 구독 해지 & 현금 환불 2중 구조 안내'
         : '귀신같이 요금제 안내',
       title: hasRefundOrCancelAsk
-        ? '내 기기 통합 Pro는 월 3,900원(연 39,000원)이며, 7일 이내 미사용 전액 환불 및 언제든 해지할 수 있어요'
+        ? '구독 해지(고스티 즉시 코인 환급)와 현금/카드 환불(스튜디오 1:1 고객센터) 2단계로 처리돼요'
         : '기본 기능과 사진 공유는 무료, 내 기기 통합 Pro는 월 3,900원(연 39,000원)입니다',
       bulletPoints: hasRefundOrCancelAsk
         ? [
-            '요금제: 내 기기 기본 기능(귀신비서·귀신검색·사진 공유)은 평생 무료이며, 『내 기기 통합 Pro』는 30일 무료체험 후 월 3,900원(연간 39,000원)입니다.',
-            '환불·해지: 결제 후 7일 이내 미사용 시 전액 환불(우측 상단 [내 프로필 > 1:1 고객문의 · 나의 문의방] 접수)이 가능하며, 위약금 없이 언제든 해지할 수 있습니다(해지 후에도 내 파일과 무료 기능은 그대로 유지).',
+            '1단계 · 구독 해지 (고스티 내부 즉시 처리): 우측 상단 [내 프로필 > 구독 관리] 또는 지금 채팅창에서 바로 해지 가능! 사용 기간은 할인 제외 정상가 일할 차감 후 잔액이 내 지갑에 코인으로 즉시 환급됩니다(귀신같이·어그로필터·오토노트 등 패밀리 앱 사용 가능 · 무료 기능/내 파일 유지).',
+            '2단계 · 현금/카드 환불 (스튜디오 1:1 고객센터): 지갑에 남은 코인을 현금/카드 부분취소로 돌려받으실 때만 스튜디오 1:1 고객센터(또는 채팅 대리 접수)로 접수하시면 회사 스탭이 약관에 따라 처리해 드립니다.',
           ]
         : [
             '내 기기 1대 · 사진 공유: 귀신비서·귀신검색(Ctrl+0)·사진 공유는 기본 무료(카드 등록 없음).',
@@ -3792,21 +3974,21 @@ function handleGhostiInfoDeskIfMatched(
     };
     speak(
       hasRefundOrCancelAsk
-        ? '내 기기 통합 프로는 월 삼천구백 원이며, 결제 후 7일 이내 미사용 시 전액 환불과 위약금 없는 해지가 가능합니다.'
+        ? '구독 해지는 고스티 안에서 바로 처리되어 남은 금액이 코인으로 즉시 환급되고, 남은 코인을 현금이나 카드로 환불받으실 때만 스튜디오 1대1 고객센터로 접수하시면 됩니다.'
         : '내 기기 기본 기능과 사진 공유는 무료이며, 내 기기 통합 프로 플랜은 월 삼천구백 원입니다.'
     );
     return reply(
       sourceTab,
       hasRefundOrCancelAsk
-        ? '요청하신 **프로 요금제 가격과 환불·해지 방법**을 핵심만 짧게 정리해 드렸어요!'
+        ? '요청하신 **구독 해지(1단계: 즉시 코인 환급)와 현금·카드 환불(2단계: 스튜디오 고객센터)** 2중 구조를 핵심만 짧게 정리해 드렸어요!'
         : '요청하신 **요금제 안내**를 핵심만 짧게 정리해 드렸어요!',
       {
         cardKind: 'GHOSTI_INFO_DESK',
         infoDeskPayload: infoPayload,
         followUpSuggestions: hasRefundOrCancelAsk
           ? [
-              '환불·해지 고객센터에 바로 접수해줘',
-              '요금제 혜택 다시 알려줘',
+              '구독 해지 예상 환급 코인 확인하고 해지할래',
+              '남은 코인 현금·카드 환불 1:1 고객센터에 접수해줘',
             ]
           : [
               'Ctrl+0 귀신검색창 사용법 알려줘',
