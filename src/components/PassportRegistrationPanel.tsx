@@ -398,6 +398,59 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
     }
   };
 
+  const handleRegisterSingleFamilyCard = async (c: FaceMemberCluster) => {
+    if (busy || mode !== 'family') return;
+    const isConfirmed = confirmedFamilyIdSet.has(c.clusterId);
+    const cleanName = (names[c.clusterId] ?? (isConfirmed ? c.registeredName || '' : '')).trim();
+    if (!cleanName) {
+      setInlineNotice('⚠️ 새 가족으로 등록할 실제 이름(예: 홍길동)을 먼저 입력해 주세요.');
+      return;
+    }
+    if (isRelationTagOnly(cleanName)) {
+      setInlineNotice(`⚠️ '${cleanName}' 같은 관계·호칭 대신 실제 이름(실명, 예: 홍길동)으로 입력해 주세요!`);
+      return;
+    }
+    const cuts = pendingCutsFor(c, regState);
+    const accepted: YearlyFaceBestCut[] = [];
+    const rejected: YearlyFaceBestCut[] = [];
+    cuts.forEach((cut) => {
+      if (unchecked.has(cutKey(c.clusterId, cut))) rejected.push(cut);
+      else accepted.push(cut);
+    });
+    if (accepted.length === 0) {
+      setInlineNotice('⚠️ 등록할 사진을 1장 이상 체크해 주세요.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await submitPassportRegistration('family', [
+        {
+          clusterId: c.clusterId,
+          acceptedCuts: accepted,
+          rejectedCuts: rejected,
+          realName: cleanName,
+        },
+      ]);
+      if (res.blockedMessage) {
+        setInlineNotice(`⚠️ ${res.blockedMessage}`);
+        return;
+      }
+      setNames((prev) => {
+        const next = { ...prev };
+        delete next[c.clusterId];
+        return next;
+      });
+      setRegTick((n) => n + 1);
+      setInlineNotice(
+        isConfirmed
+          ? `✅ '${cleanName}'님 얼굴 인식키에 선택한 사진 ${accepted.length}장을 추가했어요!`
+          : `✅ '${cleanName}'님을 새 가족 얼굴 인식키로 등록했어요! 위 등록 목록에서 바로 확인하실 수 있어요.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (busy || !canSubmit || !mode) return;
     setBusy(true);
@@ -906,6 +959,12 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
                     value={nameValue}
                     maxLength={18}
                     onChange={(e) => setNames((prev) => ({ ...prev, [c.clusterId]: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && mode === 'family' && nameValue.trim() && !isRelationTagOnly(nameValue.trim())) {
+                        e.preventDefault();
+                        void handleRegisterSingleFamilyCard(c);
+                      }
+                    }}
                     placeholder={mode === 'family' ? '가족 실제 이름 입력 (예: 홍길동)' : '이름 (실명 · 선택)'}
                     className={`w-full h-9 px-3 rounded-lg bg-white border outline-none text-[13px] text-slate-900 placeholder:text-slate-400 ${
                       nameValue.trim() && isRelationTagOnly(nameValue.trim())
@@ -949,6 +1008,26 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
                     </>
                   ) : (
                     <>
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          checkedCountForCard === 0 ||
+                          !nameValue.trim() ||
+                          isRelationTagOnly(nameValue.trim())
+                        }
+                        title={
+                          !nameValue.trim()
+                            ? '왼쪽 칸에 실제 이름을 입력하면 바로 등록할 수 있어요'
+                            : isAlreadyConfirmedFamily
+                              ? '선택한 사진을 기존 얼굴 인식키에 추가 등록해요'
+                              : '입력한 이름으로 새 가족 얼굴 인식키를 바로 등록해요'
+                        }
+                        onClick={() => void handleRegisterSingleFamilyCard(c)}
+                        className="px-2.5 py-1.5 rounded-md text-[11.5px] font-bold bg-teal-600 hover:bg-teal-700 text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      >
+                        {isAlreadyConfirmedFamily ? '✅ 사진 추가 등록' : '✅ 새 가족 등록'}
+                      </button>
                       {selfMergeTarget && (
                         <button
                           type="button"
