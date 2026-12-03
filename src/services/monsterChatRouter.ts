@@ -2557,12 +2557,14 @@ async function handleStudioSupportProxyIfMatched(
   sourceTab: 'trash' | 'repair',
   speak: (t: string) => void
 ): Promise<MonsterChatMessage | null> {
-  const isPricingOrHowToRefundQuestion =
-    /(?:환불|결제\s*취소).*?(?:어떻게|방법|규정|정책|가능|되나|얼마)|\?$/i.test(clean) &&
-    !/접수|신청|환불해\s*(?:줘|주세요|달라)|취소해\s*(?:줘|주세요|달라)/i.test(clean);
+  const hasExplicitSubmitRequest =
+    /접수|신청|(?:환불|결제\s*취소|해지)\s*(?:해\s*줘|해\s*주세요|해\s*달라|요청|진행)/i.test(clean);
+  const isRefundOrCancelInquiryOnly =
+    /(?:환불|결제\s*취소|해지|청약\s*철회)/i.test(clean) && !hasExplicitSubmitRequest;
   const isClaim =
-    !isPricingOrHowToRefundQuestion &&
-    /클레임|불만|항의|환불|결제\s*취소|컴플레인|짜증|엉망|불편\s*신고|고객\s*센터\s*접수/i.test(clean);
+    !isRefundOrCancelInquiryOnly &&
+    (/클레임|불만|항의|컴플레인|짜증|엉망|불편\s*신고|고객\s*센터\s*접수/i.test(clean) ||
+      (/(?:환불|결제\s*취소|해지)/i.test(clean) && hasExplicitSubmitRequest));
   const isReopenLinkOnly =
     /스튜디오\s*문의방\s*링크|문의방\s*(링크|결과|내역)\s*(다시\s*)?(보여|열어|알려|확인)/i.test(clean);
   if (isReopenLinkOnly) {
@@ -2655,20 +2657,24 @@ async function handleStudioSupportProxyIfMatched(
 
   speak(`${badgeLabel}를 회원님 성함으로 스튜디오에 대신 접수했습니다. 아래 링크를 누르시면 스튜디오 나의 문의방에서 자동 처리 결과를 바로 확인하실 수 있습니다.`);
 
+  const isRefundOrCancelClaim = ticketKind === 'CLAIM' && /(?:환불|결제\s*취소|해지)/i.test(clean);
   return reply(
     sourceTab,
-    ` **[스튜디오 통합 CS 대리 접수 완료 — ${badgeLabel}]**
-` +
-      `회원님 계정(**${userEmail}**)으로 말씀하신 내용을 **썬드리머 스튜디오**에 즉시 전달·접수했습니다 (접수번호: **#${resolvedTicketId}**).
-` +
-      `스튜디오의 자동화 IDE 에이전트가 내용을 분석·작업하여 결과를 안내해 드리오니, 아래 **[스튜디오 ‘나의 문의방’ 결과 보러 가기 ↗]** 링크를 눌러 진행 상황과 답변을 확인해 주세요!`,
+    ` **[스튜디오 통합 CS 대리 접수 완료 — ${badgeLabel}]**\n` +
+      `회원님 계정(**${userEmail}**)으로 말씀하신 내용을 **썬드리머 스튜디오**에 즉시 전달·접수했습니다 (접수번호: **#${resolvedTicketId}**).\n` +
+      `스튜디오의 자동화 IDE 에이전트가 내용을 분석·작업하여 결과를 안내해 드리오니, 아래 **[나의 문의방에서 처리 현황 보기]** 버튼을 눌러 진행 상황과 답변을 확인해 주세요!`,
     {
       cardKind: 'STUDIO_SUPPORT_PROXY',
       studioSupportPayload: payload,
-      followUpSuggestions: [        '방금 접수한 내역 스튜디오 문의방 링크 다시 보여줘',
-        '귀신같이 최신 업데이트 기능도 알려줘',
-        '내 PC 사양이랑 상태 점검해줘',
-      ],
+      followUpSuggestions: isRefundOrCancelClaim
+        ? [
+            '방금 접수한 내역 스튜디오 문의방 링크 다시 보여줘',
+            '프로 요금제 가격과 환불 규정 다시 알려줘',
+          ]
+        : [
+            '방금 접수한 내역 스튜디오 문의방 링크 다시 보여줘',
+            '추가로 문의할 내용이 있어',
+          ],
     }
   );
 }
@@ -3652,7 +3658,7 @@ function handleGhostiInfoDeskIfMatched(
   if (isConcretePcCareOrSearchCommand) return null;
 
   const isAskingAboutGhosti =
-    /귀신같이|귀신검색|ctrl\s*\+?\s*0|컨트롤\s*0|컨트롤\s*영|내\s*기기\s*통합|소모임|300장|300개|2,?900원|3,?900원|4,?900원|5,?900원|8,?900원|9,?900원|마스터권|특판|얼리버드|요금제|구독료|얼마야|암호화\s*우체통|qr\s*코드|이메일\s*연결|기기\s*연결|온보딩|새로\s*추가된|업데이트\s*내역|무슨\s*앱|어떤\s*기능/i.test(
+    /귀신같이|귀신검색|ctrl\s*\+?\s*0|컨트롤\s*0|컨트롤\s*영|내\s*기기\s*통합|소모임|300장|300개|2,?900원|3,?900원|4,?900원|5,?900원|8,?900원|9,?900원|마스터권|특판|얼리버드|요금제|구독료|환불|결제\s*취소|구독\s*해지|해지|얼마야|암호화\s*우체통|qr\s*코드|이메일\s*연결|기기\s*연결|온보딩|새로\s*추가된|업데이트\s*내역|무슨\s*앱|어떤\s*기능/i.test(
       clean
     );
 
@@ -3730,7 +3736,7 @@ function handleGhostiInfoDeskIfMatched(
   // ⚠️ '얼마나'(부팅 경과 시간 등)가 요금 '얼마'로 오매칭되지 않도록 (?!나) 가드 적용
   if (
     !/부팅\s*경과|켜둔\s*지|경과\s*시간|진단/i.test(clean) &&
-    /내\s*기기\s*통합|소모임|300장|300개|2,?900|3,?900|4,?900|5,?900|8,?900|9,?900|요금|가격|구독|얼마(?!나)|특판|마스터권|얼리버드|qr|이메일\s*연결|기기\s*연결/i.test(
+    /내\s*기기\s*통합|소모임|300장|300개|2,?900|3,?900|4,?900|5,?900|8,?900|9,?900|요금|가격|구독|환불|결제\s*취소|해지|얼마(?!나)|특판|마스터권|얼리버드|qr|이메일\s*연결|기기\s*연결/i.test(
       clean
     )
   ) {
@@ -3769,10 +3775,15 @@ function handleGhostiInfoDeskIfMatched(
       {
         cardKind: 'GHOSTI_INFO_DESK',
         infoDeskPayload: infoPayload,
-        followUpSuggestions: [
-          'Ctrl+0 귀신검색창 사용법 알려줘',
-          '아이디어 건의하고 싶은데 스튜디오에 접수해줘',
-        ],
+        followUpSuggestions: hasRefundOrCancelAsk
+          ? [
+              '환불·해지 고객센터에 바로 접수해줘',
+              '요금제 혜택 다시 알려줘',
+            ]
+          : [
+              'Ctrl+0 귀신검색창 사용법 알려줘',
+              '아이디어 건의하고 싶은데 스튜디오에 접수해줘',
+            ],
       }
     );
   }
