@@ -4327,8 +4327,9 @@ def _scan_lightweight_local_files_sync(force: bool = False) -> list[dict]:
         img_exts = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".heic", ".heif"}
         vid_exts = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".m4v", ".3gp", ".ts", ".mts", ".flv"}
 
-        by_kind: dict[str, list[dict]] = {"doc": [], "image": [], "video": []}
+        by_kind: dict[str, list[dict]] = {"doc": [], "image": [], "video": [], "folder": []}
         seen_files: set[str] = set()
+        seen_folders: set[str] = set()
         CLOUD_UNHYDRATED_MASK = 0x00400000 | 0x00001000  # FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE
         t_scan_loop = time.time()
         drv_elapsed: dict[str, float] = {}
@@ -4356,6 +4357,32 @@ def _scan_lightweight_local_files_sync(force: bool = False) -> list[dict]:
                     break
             fd_str = str(fd)
             fd_str_low = fd_str.lower()
+            # [2귀신-104]: [폴더] 카테고리 탭 즉시 검색을 위해 스캔 대상 실제 폴더 자체도 0ms 추가 비용으로 색인
+            try:
+                _dir_name = os.path.basename(fd_str.rstrip("\\/"))
+                if _dir_name and not _dir_name.startswith((".", "$")) and _dir_name.lower() not in ("system volume information",):
+                    _norm_dir = os.path.normcase(os.path.abspath(fd_str))
+                    if _norm_dir not in seen_folders:
+                        seen_folders.add(_norm_dir)
+                        _p_parent = os.path.dirname(fd_str.rstrip("\\/"))
+                        _p_drv = fd_str[:2].upper() if len(fd_str) >= 2 and fd_str[1] == ":" else ""
+                        _p_badge = os.path.basename(_p_parent.rstrip("\\/")) or _p_drv or "폴더"
+                        _st_dir = os.stat(fd_str)
+                        by_kind["folder"].append({
+                            "kind": "folder",
+                            "file_path": fd_str,
+                            "img_path": "",
+                            "text": f"[{_p_badge}] {_dir_name}  ({fd_str})",
+                            "ts": float(getattr(_st_dir, "st_mtime", 0.0) or 0.0),
+                            "_fname": _dir_name,
+                            "_size": 0,
+                            "_attrs": 0,
+                            "_ext": "",
+                            "_badge": _p_badge,
+                            "_name": _dir_name[:120],
+                        })
+            except Exception:
+                pass
             drv_prefix = fd_str[:2].upper() if len(fd_str) >= 2 and fd_str[1] == ":" else ""
             is_non_c_drv = bool(drv_prefix and drv_prefix not in ("C:", "S:"))
             is_virt_drv = False
@@ -4522,6 +4549,24 @@ def _scan_lightweight_local_files_sync(force: bool = False) -> list[dict]:
                     seen_files.add(v_norm)
                     v_drv = str(v_path)[:2].upper() if len(str(v_path)) >= 2 and str(v_path)[1] == ":" else "G:"
                     v_badge = f"{v_drv}\\{v_folder}" if v_folder else f"{v_drv}\\"
+                    _v_parent_dir = os.path.dirname(str(v_path))
+                    if _v_parent_dir and v_folder and not v_folder.startswith((".", "$")):
+                        _v_dir_norm = os.path.normcase(_v_parent_dir)
+                        if _v_dir_norm not in seen_folders:
+                            seen_folders.add(_v_dir_norm)
+                            by_kind["folder"].append({
+                                "kind": "folder",
+                                "file_path": _v_parent_dir,
+                                "img_path": "",
+                                "text": f"[{v_drv}] {v_folder}  ({_v_parent_dir})",
+                                "ts": v_mt,
+                                "_fname": v_folder,
+                                "_size": 0,
+                                "_attrs": 0,
+                                "_ext": "",
+                                "_badge": v_drv,
+                                "_name": v_folder[:120],
+                            })
                     by_kind[v_kind].append({
                         "kind": v_kind,
                         "file_path": str(v_path),
@@ -4591,6 +4636,7 @@ def _scan_lightweight_local_files_sync(force: bool = False) -> list[dict]:
             top_docs
             + _select_fair_by_drive(by_kind["image"], 12000)
             + _select_fair_by_drive(by_kind["video"], 4000)
+            + _select_fair_by_drive(by_kind["folder"], 3000)
         )
 
         # [3단계: 승인된('included') 연결 외장 드라이브 로컬 캐시 병합 (탈착 시 즉시 자동 숨김 · USB 내부 쓰기 0 Byte)]

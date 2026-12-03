@@ -1511,7 +1511,12 @@ def build_ui2_search_window(
                         lbl_ok = True if is_s_drv_fp else bool(check_feature_quota_allowed("feat_ghost_labeler", interactive_opt_in=False)[0])
                     except Exception:
                         lbl_ok = False
-                if fpath:
+                if fpath and r_kind == "folder":
+                    menu_items.append(("📂  폴더 열기", "Enter", lambda p=fpath: _open_file_in_os(p), "#0F172A", False))
+                    menu_items.append(("📁  상위 폴더에서 보기", "", lambda p=fpath: _open_folder_in_explorer(p), "#334155", False))
+                    menu_items.append(("🔗  폴더 경로 복사", "", lambda p=fpath: _copy_item_to_clipboard(p, ""), "#475569", False))
+                    menu_items.append(("---", "", None, "", False))
+                elif fpath:
                     menu_items.append(("▶   원본 파일 열기", "Enter", lambda p=fpath: _open_file_in_os(p), "#0F172A", False))
                     menu_items.append(("📁  폴더에서 위치 보기", "", lambda p=fpath: _open_folder_in_explorer(p), "#334155", False))
                     menu_items.append(("📋  파일 복사 (카톡·메일 붙여넣기)", "", lambda r=rec, p=fpath: _copy_item_to_clipboard(r.get("text", ""), p), "#334155", False))
@@ -1535,6 +1540,7 @@ def build_ui2_search_window(
                 menu_items.append(("문서만 모아보기", "", lambda: _switch_filter("doc"), "#334155", False))
                 menu_items.append(("사진만 모아보기", "", lambda: _switch_filter("image"), "#334155", False))
                 menu_items.append(("영상만 모아보기", "", lambda: _switch_filter("video"), "#334155", False))
+                menu_items.append(("폴더만 모아보기", "", lambda: _switch_filter("folder"), "#334155", False))
                 menu_items.append(("---", "", None, "", False))
 
             is_lg = st_state["mode"] == "large"
@@ -1779,7 +1785,7 @@ def build_ui2_search_window(
     fbar.pack(fill="x", pady=(4, 6))
 
     filter_btns: dict[str, tk.Label] = {}
-    for f_key, f_txt in (("all", "전체"), ("image", "사진"), ("video", "동영상"), ("doc", "문서")):
+    for f_key, f_txt in (("all", "전체"), ("image", "사진"), ("video", "동영상"), ("doc", "문서"), ("folder", "폴더")):
         fb = tk.Label(
             fbar,
             text=f_txt,
@@ -3062,6 +3068,8 @@ def build_ui2_search_window(
                 return k_val == "image"
             if flt_now == "video":
                 return k_val == "video"
+            if flt_now == "folder":
+                return k_val == "folder"
             return True
 
         def _enrich_video_rec(frec_in: dict) -> dict:
@@ -3120,7 +3128,7 @@ def build_ui2_search_window(
             _pred_rx = re.compile(r"^(?:찾|보여|보이|검색하|검색해|모아|골라|열어|찍|촬영하|적힌|적혀|쓰인|쓴|끼고|낀|입고|입은|들어가|들어간|포함되|포함된|나오|나온|있|없|어딨)(?:고있|어있|아있|고|어|아|여|어둔|어놓은|던|는|은|을|지|나|요|래|줄래|줘|봐|달라)*$")
             _dep_rx = re.compile(r"^(?:것|거|건|걸|곳|데)(?:들)?(?:을|를|이|가|은|는|도|만|에|야|지|죠)?$")
             _contain_rx = re.compile(r"^(?:들어간|들어가|포함된|포함한|적힌|적혀있는|쓰인|있는|나온)$")
-            _media_set = {"사진", "사진들", "동영상", "영상", "문서", "서류", "파일", "자료", "장면", "모습"}
+            _media_set = {"사진", "사진들", "동영상", "영상", "문서", "서류", "파일", "자료", "장면", "모습", "폴더", "폴더들", "디렉토리"}
             _explicit_t: set[str] = set()
             for _wi in range(len(_raw_q_words) - 1):
                 if _contain_rx.match(_raw_q_words[_wi + 1]):
@@ -3761,9 +3769,13 @@ def build_ui2_search_window(
             row_fp_early = row_fp
             is_arch_row = bool(row_fp_early and row_fp_early.lower().endswith(_UI2_ARCHIVE_EXTS))
             icon_ch = (
-                "ZIP"
-                if is_arch_row
-                else ("사진" if kind == "image" else ("영상" if kind == "video" else "문서"))
+                "폴더"
+                if kind == "folder"
+                else (
+                    "ZIP"
+                    if is_arch_row
+                    else ("사진" if kind == "image" else ("영상" if kind == "video" else "문서"))
+                )
             )
             rel_t = format_rel_time(rec.get("ts", time.time()))
             raw_txt = rec.get("text", "")
@@ -3779,8 +3791,8 @@ def build_ui2_search_window(
             )
             num_l.pack(side="left", padx=(0, 4))
 
-            kind_tag_fg = "#0284C7" if kind == "image" else ("#7C3AED" if kind == "video" else ("#D97706" if is_arch_row else "#475569"))
-            kind_tag_bg = "#E0F2FE" if kind == "image" else ("#F3E8FF" if kind == "video" else ("#FEF3C7" if is_arch_row else "#F1F5F9"))
+            kind_tag_fg = "#B45309" if kind == "folder" else ("#0284C7" if kind == "image" else ("#7C3AED" if kind == "video" else ("#D97706" if is_arch_row else "#475569")))
+            kind_tag_bg = "#FEF3C7" if kind == "folder" else ("#E0F2FE" if kind == "image" else ("#F3E8FF" if kind == "video" else ("#FEF3C7" if is_arch_row else "#F1F5F9")))
             kind_l = tk.Label(
                 card,
                 text=icon_ch,
