@@ -43,7 +43,7 @@ import urllib.request
 import webbrowser
 import zipfile
 
-SWITCHER_VERSION = "2.0.6"
+SWITCHER_VERSION = "2.0.7"
 WINDOW_TITLE = f"귀신같이 4대 모드 전환기 v{SWITCHER_VERSION}"
 
 GHOSTI_ORIGIN = "https://ghosti.sundreamer.app"
@@ -1995,10 +1995,11 @@ if ($me) {{
 # =====================================================================
 def _read_saved_qa_hub_token() -> str:
     """금고(mode4/mode3 백업)에 저장된 귀신같이 허브 세션 토큰(merlin_session_token)을 조회합니다."""
+    vault_root = get_vault_root()
     cand_paths = [
-        VAULT_ROOT / "mode3_session_backup.json",
-        VAULT_ROOT / "mode4_session_backup.json",
-        VAULT_ROOT / "browser_vault_meta.json",
+        vault_root / "mode3_session_backup.json",
+        vault_root / "mode4_session_backup.json",
+        vault_root / "browser_vault_meta.json",
     ]
     for p in cand_paths:
         if not p.exists():
