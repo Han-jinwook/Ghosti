@@ -4486,11 +4486,21 @@ def _scan_lightweight_local_files_sync(force: bool = False) -> list[dict]:
                 except Exception:
                     pass
 
-        # [구글 드라이브(G:) 등 가상 클라우드 드라이브 SSOT 디스크 캐시 합류 — 웹 2. 귀신검색과 100% 동일 목록]
+        # [구글 드라이브(G:) 등 가상 클라우드 드라이브 SSOT 디스크 캐시 합류 — 현재 마운트된 드라이브만 허용]
         if virt_disk_items:
+            _mounted_vdrv_ok: dict[str, bool] = {}
             for row_v in virt_disk_items:
                 try:
                     v_path, v_name, v_folder, v_sz, v_mt = row_v[0], str(row_v[1]), str(row_v[2]), int(row_v[3]), float(row_v[4])
+                    # [2귀신-103. 근본 수정]: 연결 해제(언마운트)된 가상 드라이브(예: G: 미실행)의 유령 캐시 항목 차단
+                    if len(v_path) >= 2 and v_path[1] == ":":
+                        _v_drv = v_path[:2].upper()
+                        _drv_alive = _mounted_vdrv_ok.get(_v_drv)
+                        if _drv_alive is None:
+                            _drv_alive = os.path.exists(f"{_v_drv}\\")
+                            _mounted_vdrv_ok[_v_drv] = _drv_alive
+                        if not _drv_alive:
+                            continue
                     v_low = v_name.lower()
                     if v_name.startswith((".", "~$", ".~lock.")) or v_low in ("desktop.ini", "thumbs.db"):
                         continue
