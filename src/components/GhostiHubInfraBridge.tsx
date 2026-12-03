@@ -6,6 +6,7 @@ import {
   logout as hubSdkLogout,
   HubProfileWidget,
   HubProfileCard,
+  useHubSubscription,
   HubNotificationCard,
   HubLogoutCard,
   HubAuthModal,
@@ -186,6 +187,30 @@ export const GhostiHeaderQuickShareButton: React.FC<{
 };
 
 export const GhostiTopRightHubAnchor: React.FC = () => {
+  const hubSub = useHubSubscription('ghosti', true);
+  const merlinAuth = useSaySeeStore((s) => s.merlinAuth);
+  const rawTier = String(merlinAuth?.tier || '').trim().toLowerCase();
+  const isLogged = Boolean(merlinAuth?.email && String(merlinAuth.email).trim());
+
+  let fallbackLabel: string | null = null;
+  let fallbackVariant: 'pro' | 'team' | 'trial' | null = null;
+  if (isLogged) {
+    if (hubSub.workUnlocked || rawTier === 'team' || rawTier === 'work' || rawTier === 'enterprise') {
+      fallbackLabel = '팀 PRO';
+      fallbackVariant = 'team';
+    } else if (hubSub.subscription?.proTrialActive || rawTier === 'trial' || rawTier === 'pro_trial') {
+      const days = hubSub.subscription?.proTrialDaysLeft;
+      fallbackLabel = typeof days === 'number' && days > 0 ? `프로 체험 D-${days}` : '프로 체험';
+      fallbackVariant = 'trial';
+    } else if (hubSub.proUnlocked || rawTier === 'pro' || rawTier === 'paid') {
+      fallbackLabel = 'PRO';
+      fallbackVariant = 'pro';
+    }
+  }
+
+  const resolvedLabel = hubSub.badgeLabel ?? fallbackLabel;
+  const resolvedVariant = hubSub.badgeVariant ?? fallbackVariant;
+
   return (
     <div className="flex items-center gap-1.5 shrink-0">
       <div className="rounded-full px-0.5 sm:px-1 py-0.5 border border-slate-200 bg-slate-50 transition-colors">
@@ -193,6 +218,8 @@ export const GhostiTopRightHubAnchor: React.FC = () => {
           layout="row"
           showTierBadge={true}
           subscriptionAppId="ghosti"
+          tierBadgeLabel={resolvedLabel}
+          tierBadgeVariant={resolvedVariant}
           onTierBadgeClick={() => window.dispatchEvent(new CustomEvent('openPricingModal'))}
           onLoginClick={() => window.dispatchEvent(new CustomEvent('openLoginModal'))}
           onProfileClick={() => window.dispatchEvent(new CustomEvent('openProfileModal'))}
