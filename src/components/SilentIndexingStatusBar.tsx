@@ -354,14 +354,18 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
               {renderStagePill(
                 '②',
                 'AI 검색',
-                stage2Running ? 'active' : stage1Running ? 'pending' : 'done',
+                stage2Running ? 'active' : stage1Running && activePhotos.length === 0 ? 'pending' : 'done',
                 `${effectivePct}%`
               )}
               {!sharedMode &&
                 renderStagePill(
                   '③',
                   '얼굴 인식',
-                  stage3Running ? 'active' : stage1Running || stage2Running ? 'pending' : 'done'
+                  stage3Running
+                    ? 'active'
+                    : (stage1Running || stage2Running) && totalFaceClusterCount === 0
+                    ? 'pending'
+                    : 'done'
                 )}
             </div>
           </div>

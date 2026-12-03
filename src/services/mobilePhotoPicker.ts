@@ -1783,7 +1783,7 @@ export async function auditRealPcPhotosAndCluster(
       return { updatedPhotos: cloned, duplicateGroups: [] };
     }
 
-    setPcOpticalAuditInProgress(true);
+    let markedAuditBusy = false;
     try {
       await hydratePcOpticalAuditCacheOnce();
 
@@ -1805,7 +1805,34 @@ export async function auditRealPcPhotosAndCluster(
         }
       }
 
-      setPcOpticalAuditProgress(initialDoneCount, targetSlice.length);
+      // [근본 수정]: 이미 모든 로컬 사진이 캐시에 분석 완료(uncachedSlice === 0)라면
+      // 진행 중 상태바(99% · 14,176/14,176장)를 다시 켜서 '전체 분석 완료'에서 되감기지 않도록 차단하고,
+      // 동일 목록의 세션 스냅샷이 이미 유효하면 무거운 중복 클러스터링 재연산까지 생략해 F5 멈춤을 제거합니다.
+      if (uncachedSlice.length === 0) {
+        const cachedSnap = loadSessionCachedPcCleanupSnapshot();
+        const remoteOrSharedKeptEarly = cloned.filter((p) => isRemoteOrSharedPhotoItem(p));
+        const localOnlyCloned = cloned.filter((p) => !isSample(p.name) && !isRemoteOrSharedPhotoItem(p));
+        if (
+          cachedSnap &&
+          cachedSnap.photos.length === localOnlyCloned.length &&
+          cachedSnap.photos.length > 0 &&
+          cachedSnap.photos[0]?.id === localOnlyCloned[0]?.id &&
+          cachedSnap.photos[cachedSnap.photos.length - 1]?.id ===
+            localOnlyCloned[localOnlyCloned.length - 1]?.id
+        ) {
+          return {
+            updatedPhotos:
+              remoteOrSharedKeptEarly.length > 0
+                ? [...cachedSnap.photos, ...remoteOrSharedKeptEarly]
+                : cachedSnap.photos,
+            duplicateGroups: cachedSnap.duplicateGroups,
+          };
+        }
+      } else {
+        markedAuditBusy = true;
+        setPcOpticalAuditInProgress(true);
+        setPcOpticalAuditProgress(initialDoneCount, targetSlice.length);
+      }
 
       if (uncachedSlice.length > 0) {
         const BATCH = 16;
@@ -1895,7 +1922,9 @@ export async function auditRealPcPhotosAndCluster(
         duplicateGroups: clustered.duplicateGroups,
       };
     } finally {
-      setPcOpticalAuditInProgress(false);
+      if (markedAuditBusy) {
+        setPcOpticalAuditInProgress(false);
+      }
     }
   };
 
