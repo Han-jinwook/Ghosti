@@ -3172,8 +3172,11 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
               fc.timelineBucket?.anchorCreationYear || fc.representativeYear || new Date().getFullYear()
             );
       for (const yc of effectiveCuts) {
-        const isDeletedOne =
-          (photoName && yc.representativePhoto === photoName) || (!photoName && yc.year === cut.year);
+        const isDeletedOne = photoName
+          ? yc.representativePhoto === photoName
+          : yc.year === cut.year &&
+            (cut.avatarUrl ? yc.avatarUrl === cut.avatarUrl : true) &&
+            (cut.cropUrl ? yc.cropUrl === cut.cropUrl : true);
         if (isDeletedOne) {
           deletedKeySet.add(cutKey(fc.clusterId, yc));
         } else {
@@ -3181,18 +3184,16 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
         }
       }
     }
-    // [근본 수정]: 해당 가족 클러스터(sameNameFamIdSet)의 confirmedKeys에 화면에 보이지 않는 유령 키가 남아
-    // 마지막 1장 삭제 시에도 remainingFamConfirmed > 0으로 남는 버그를 원천 차단!
-    // 대상 가족의 키는 오직 현재 화면에서 살아남은 survivingFamKeys만 유지하고 유령 키는 모두 제거한다.
+    // [근본 수정]:
+    // 1) 화면에 보이지 않는 유령 confirmedKeys는 confirmedKeys에서만 제거하고, 절대 rejectedKeys에 넣지 않아
+    //    정상적인 다른 사진이 연쇄 삭제되는 부작용을 원천 차단!
+    // 2) 유저가 지우기 누른 딱 1장(deletedKeySet)만 rejectedKeys에 기록하고, 나머지 survivingFamKeys는 100% 보존한다.
     const survivingFamKeySet = new Set(survivingFamKeys);
     const otherConfirmed = st.confirmedKeys.filter((x) => {
       if (deletedKeySet.has(x)) return false;
       const cid = x.split('::')[0];
       if (sameNameFamIdSet.has(cid)) {
-        if (!survivingFamKeySet.has(x)) {
-          extraHiddenRejected.push(x);
-          return false;
-        }
+        return survivingFamKeySet.has(x);
       }
       return true;
     });
@@ -3251,8 +3252,8 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
         }
       }
     }
-    // 숨어 있던 초과 잉여 컷들도 클러스터에서 함께 정리하여 재등장 원천 차단
-    if (extraHiddenRejected.length > 0) {
+    // 숨어 있던 초과 잉여 컷들도 클러스터에서 함께 정리하여 재등장 원천 차단 (본인 삭제 시에만 본인 클러스터에 적용)
+    if (isDeletingSelf && extraHiddenRejected.length > 0) {
       const hiddenPhotos = extraHiddenRejected.map((rk) => rk.split('::')[1]).filter(Boolean);
       removeCutsFromCluster(selfCluster?.clusterId || clusterId, hiddenPhotos);
     }
