@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.108"
+CORE_VERSION = "2.16.109"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -441,8 +441,75 @@ _ACTIVE_HTTP_SERVER: ThreadingHTTPServer | None = None
 _LAST_USER_API_ACTIVITY_MONO: float = 0.0
 
 
-def _mark_user_api_activity() -> None:
+_ACTIVE_GET_USER_PREFIXES = (
+    "/__photos/ocr",
+    "/__club/original-file",
+    "/__work/download",
+    "/__work/file",
+    "/__photos/raw",
+    "/__videos/stream",
+    "/__docs/open",
+    "/__photos/open",
+    "/api/ghosti/os-open",
+)
+
+_PASSIVE_POST_EXACT_PATHS = (
+    "/__merlin/account-owner",
+    "/api/merlin/account-owner",
+    "/__photos/thumbs-batch",
+    "/api/ghosti/photos/thumbs-batch",
+    "/api/superpower/telemetry",
+    "/__sync/auth-context",
+)
+
+_PASSIVE_POLL_TOKENS = (
+    "status",
+    "poll",
+    "heartbeat",
+    "ping",
+    "list",
+    "manifest",
+    "locks",
+    "check",
+    "tunnel",
+    "watch-sig",
+    "external-drives",
+)
+
+
+def _should_mark_user_api_activity(method: str, path: str, headers: Any = None) -> bool:
+    """실제 유저의 능동 조작·대용량 파일 전송만 busy로 집계하고,
+    백그라운드 폴링·상태조회·cloudflared 터널 핑은 제외하여 IDLE_WAIT 영구 데드락을 원천 차단합니다."""
+    p = (path or "").strip().lower()
+    m = (method or "GET").strip().upper()
+
+    is_tunnel_req = False
+    if headers is not None:
+        try:
+            host_hdr = str(headers.get("Host") or "").lower()
+            if "trycloudflare.com" in host_hdr or headers.get("CF-Connecting-IP"):
+                is_tunnel_req = True
+        except Exception:
+            pass
+
+    if is_tunnel_req:
+        return any(tok in p for tok in ("upload", "download", "original-file", "stream"))
+
+    if m == "GET":
+        return any(p.startswith(pref) for pref in _ACTIVE_GET_USER_PREFIXES)
+
+    if p in _PASSIVE_POST_EXACT_PATHS:
+        return False
+    if p.startswith(("/__sync/", "/__work/", "/__club/", "/__webrtc/")):
+        if any(tok in p for tok in _PASSIVE_POLL_TOKENS):
+            return False
+    return True
+
+
+def _mark_user_api_activity(method: str = "POST", path: str = "", headers: Any = None) -> None:
     global _LAST_USER_API_ACTIVITY_MONO
+    if path and not _should_mark_user_api_activity(method, path, headers):
+        return
     _LAST_USER_API_ACTIVITY_MONO = time.monotonic()
 
 
@@ -1163,7 +1230,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(get_unified_health())
             return
 
-        _mark_user_api_activity()
+        _mark_user_api_activity("GET", path, self.headers)
 
         if path == "/__merlin/ping-toast":
             try:
@@ -1609,7 +1676,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(trigger_silent_self_update(body))
             return
 
-        _mark_user_api_activity()
+        _mark_user_api_activity("POST", path, self.headers)
 
         if path in ("/__photos/thumbs-batch", "/api/ghosti/photos/thumbs-batch"):
             if self._reject_untrusted():
@@ -2514,19 +2581,32 @@ def trigger_silent_self_update(body: Dict[str, Any] | None = None) -> Dict[str, 
             # 71MB 다운로드·검증을 백그라운드에서 미리 끝내둔 뒤 키보드·마우스 무입력(기본 3분) 및
             # 최근 30초 내 작업 없음이 확인된 유휴 시점에만 1초 무소음 교체를 실행합니다.
             if wait_for_idle and not _MANUAL_HANDOVER_REQUESTED:
+                max_wait_sec = 3000.0  # 최대 50분 대기 후 미충족 시 해제 ➔ 다음 1시간 주기에 최신 버전으로 재시도(영구 데드락 차단)
                 _self_update_diag_log(
-                    f"IDLE_WAIT_BEGIN target={extracted_ver} min_idle_sec={min_idle_sec:.0f}"
+                    f"IDLE_WAIT_BEGIN target={extracted_ver} min_idle_sec={min_idle_sec:.0f} max_wait_sec={max_wait_sec:.0f}"
                 )
                 idle_wait_started = time.monotonic()
                 while True:
-                    idle_s = _get_user_idle_seconds()
-                    busy = _is_zcore_busy_with_user_activity(30.0)
-                    if idle_s >= min_idle_sec and not busy:
+                    if _MANUAL_HANDOVER_REQUESTED:
                         _self_update_diag_log(
-                            f"IDLE_WAIT_READY idle_sec={idle_s:.1f} waited={time.monotonic() - idle_wait_started:.1f}s"
+                            f"IDLE_WAIT_BREAK_MANUAL waited={time.monotonic() - idle_wait_started:.1f}s"
                         )
                         break
-                    time.sleep(5.0)
+                    idle_s = _get_user_idle_seconds()
+                    busy = _is_zcore_busy_with_user_activity(30.0)
+                    waited_s = time.monotonic() - idle_wait_started
+                    if idle_s >= min_idle_sec and not busy:
+                        _self_update_diag_log(
+                            f"IDLE_WAIT_READY idle_sec={idle_s:.1f} waited={waited_s:.1f}s"
+                        )
+                        break
+                    if waited_s >= max_wait_sec:
+                        _self_update_diag_log(
+                            f"IDLE_WAIT_TIMEOUT_RELEASE target={extracted_ver} waited={waited_s:.1f}s idle_sec={idle_s:.1f} busy={busy}"
+                        )
+                        _SELF_UPDATE_IN_PROGRESS = False
+                        return
+                    time.sleep(1.0)
 
             try:
                 meta_path.unlink(missing_ok=True)
