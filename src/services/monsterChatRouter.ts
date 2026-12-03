@@ -2602,8 +2602,14 @@ async function handleHubSubscriptionCancelIfMatched(
     /(?:현금|카드|계좌|부분\s*취소|남은\s*코인).*?(?:환불|접수|고객\s*센터)|(?:환불).*?(?:고객\s*센터|스튜디오|1:1).*?(?:접수|신청)/i.test(
       clean
     );
+  const isPureCancelHowToInquiry =
+    /(?:어떻게|방법|규정|정책|알려\s*줘|알려\s*주세요|설명|궁금|뭐야|어디서|어디)/i.test(clean) &&
+    !/(?:해지\s*(?:해\s*줘|해\s*주세요|해\s*달라|할래|할게|진행|요청|하고\s*싶|확정)|예상\s*환급\s*코인\s*확인)/i.test(
+      clean
+    );
   const isHubCancelStartRequest =
     !isExplicitCashRefundTicket &&
+    !isPureCancelHowToInquiry &&
     /(?:구독\s*(?:해지|취소)|정기\s*결제\s*해지|프로\s*해지|요금제\s*해지|예상\s*환급\s*코인\s*확인|해지\s*(?:해\s*줘|해\s*주세요|해\s*달라|할래|할게|진행|요청|하고\s*싶))/i.test(
       clean
     ) &&
