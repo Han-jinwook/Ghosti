@@ -3438,6 +3438,139 @@ def _shell_recycle_path_win32(p: Path) -> bool:
         return False
 
 
+_RECYCLE_BRIDGE_MANIFEST_LOCK = threading.RLock()
+
+
+def _get_recycle_bridge_root() -> Path:
+    return _get_merlin_appdata_dir() / "_recycle_bin_bridge"
+
+
+def _record_recycle_bridge_manifest(token: str, rel_path: str, vault_dir: Optional[Path] = None) -> None:
+    """가상 드라이브(N:\\, G:\\) 파일이 _recycle_bin_bridge/<token>/ 경유로 휴지통에 들어갈 때
+    원래 S:\\ 상대 경로를 기록해 두어, 사용자가 Windows [휴지통]에서 [복원] 시 1.2초 내 원래 S:\\로 자동 복귀시킵니다."""
+    try:
+        root = _get_recycle_bridge_root()
+        root.mkdir(parents=True, exist_ok=True)
+        mf_path = root / "_manifest.json"
+        with _RECYCLE_BRIDGE_MANIFEST_LOCK:
+            data: Dict[str, Any] = {}
+            if mf_path.is_file():
+                try:
+                    loaded = json.loads(mf_path.read_text(encoding="utf-8") or "{}")
+                    if isinstance(loaded, dict):
+                        data = loaded
+                except Exception:
+                    data = {}
+            # 최근 500건만 유지
+            if len(data) > 500:
+                sorted_keys = sorted(
+                    data.keys(),
+                    key=lambda k: str((data.get(k) or {}).get("createdAt") or ""),
+                )
+                for old_k in sorted_keys[: len(data) - 450]:
+                    data.pop(old_k, None)
+            data[str(token)] = {
+                "relPath": str(rel_path).replace("\\", "/").lstrip("/"),
+                "vaultDir": str(vault_dir) if vault_dir else "",
+                "createdAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            mf_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _reclaim_restored_recycle_bridge_files(vault_dir: Path) -> List[str]:
+    """사용자가 Windows [휴지통]에서 [복원]을 눌러 _recycle_bin_bridge/<token>/<파일명>으로 돌아온 파일을
+    감지 즉시 원래 S:\\(vault_dir) 위치로 자동 복귀시키고 복원된 상대 경로 목록을 반환합니다."""
+    reclaimed: List[str] = []
+    if os.name != "nt" or not vault_dir or not vault_dir.exists():
+        return reclaimed
+    root = _get_recycle_bridge_root()
+    if not root.is_dir():
+        return reclaimed
+    mf_path = root / "_manifest.json"
+    with _RECYCLE_BRIDGE_MANIFEST_LOCK:
+        manifest: Dict[str, Any] = {}
+        if mf_path.is_file():
+            try:
+                loaded = json.loads(mf_path.read_text(encoding="utf-8") or "{}")
+                if isinstance(loaded, dict):
+                    manifest = loaded
+            except Exception:
+                manifest = {}
+        manifest_dirty = False
+        try:
+            entries = list(root.iterdir())
+        except OSError:
+            return reclaimed
+        for sub in entries:
+            if not sub.is_dir():
+                continue
+            token = sub.name
+            try:
+                files_in_sub = [p for p in sub.rglob("*") if p.is_file()]
+            except OSError:
+                continue
+            if not files_in_sub:
+                try:
+                    sub.rmdir()
+                except OSError:
+                    pass
+                continue
+            meta = manifest.get(token) if isinstance(manifest.get(token), dict) else {}
+            mapped_rel = str(meta.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
+            for src_f in files_in_sub:
+                # 방금 삭제 스테이징 중인 파일(1.5초 이내 mtime)은 건드리지 않음
+                try:
+                    if (time.time() - src_f.stat().st_mtime) < 1.5 and src_f.name.startswith("."):
+                        continue
+                except OSError:
+                    continue
+                target_rel = mapped_rel if (mapped_rel and len(files_in_sub) == 1) else src_f.name
+                dest_p = _safe_resolve_inside_vault(vault_dir, target_rel)
+                if dest_p is None:
+                    dest_p = _safe_resolve_inside_vault(vault_dir, src_f.name)
+                    target_rel = src_f.name
+                if dest_p is None:
+                    continue
+                try:
+                    dest_p.parent.mkdir(parents=True, exist_ok=True)
+                    moved = False
+                    try:
+                        os.replace(str(src_f), str(dest_p))
+                        moved = True
+                    except OSError:
+                        pass
+                    if not moved:
+                        try:
+                            shutil.copy2(str(src_f), str(dest_p))
+                        except OSError:
+                            dest_p.write_bytes(src_f.read_bytes())
+                        try:
+                            src_f.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                    if dest_p.is_file():
+                        reclaimed.append(target_rel)
+                except Exception:
+                    continue
+            try:
+                remaining = [p for p in sub.rglob("*") if p.is_file()]
+                if not remaining:
+                    shutil.rmtree(str(sub), ignore_errors=True)
+                    if token in manifest:
+                        manifest.pop(token, None)
+                        manifest_dirty = True
+            except Exception:
+                pass
+        if manifest_dirty:
+            try:
+                mf_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+    return reclaimed
+
+
 def _move_to_recycle_bin_safe(target: Path) -> bool:
     """OS [휴지통]으로만 이동합니다. 휴지통 이동이 실패하면 절대 영구 삭제하지 않고 False를 반환합니다.
     Google Drive(G:\\) · 네이버 MYBOX(N:\\) 등 자체 $Recycle.Bin이 없는 가상 클라우드 드라이브 파일은
@@ -3456,7 +3589,16 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
     # Google Drive(G:\) · 네이버 MYBOX(N:\) 등 가상 드라이브는 볼륨 자체 $Recycle.Bin이 없어 직접 SHFileOperationW가 거부됨 ->
     # C:\(%LOCALAPPDATA%) 스테이징 폴더에 동일 파일명으로 사본을 만들어 윈도우 [휴지통]에 먼저 넣은 뒤에만 가상 드라이브 원본 제거!
     if target.is_file():
-        bridge_dir = _get_merlin_appdata_dir() / "_recycle_bin_bridge" / secrets.token_hex(6)
+        token = secrets.token_hex(6)
+        bridge_dir = _get_recycle_bridge_root() / token
+        rel_for_mf = target.name
+        v_dir_for_mf: Optional[Path] = None
+        try:
+            v_dir_for_mf = get_work_vault_dir(ensure_dirs=False)
+            if v_dir_for_mf and v_dir_for_mf.exists():
+                rel_for_mf = str(target.relative_to(v_dir_for_mf)).replace("\\", "/")
+        except Exception:
+            rel_for_mf = target.name
         try:
             bridge_dir.mkdir(parents=True, exist_ok=True)
             staged_p = bridge_dir / target.name
@@ -3468,6 +3610,7 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
                 else:
                     staged_p.write_bytes(target.read_bytes())
             if staged_p.is_file() and _shell_recycle_path_win32(staged_p):
+                _record_recycle_bridge_manifest(token, rel_for_mf, v_dir_for_mf)
                 target.unlink()
                 try:
                     bridge_dir.rmdir()
@@ -7207,6 +7350,8 @@ def _sync_and_rescue_host_explorer_vault(
       서버 Tombstone 및 실시간 동기화 신호를 즉시 전파합니다 (파일 이름 변경 MoveFile은 자동 식별해 오탐 0건)."""
     if not vault_dir.is_dir():
         return
+    # Windows [휴지통]에서 [복원]한 가상 드라이브(N:\, G:\) 파일이 _recycle_bin_bridge로 돌아왔으면 즉시 원래 S:\로 자동 복귀
+    reclaimed_rels = _reclaim_restored_recycle_bridge_files(vault_dir) if bool(cfg.get("isWorkHost")) else []
     hidden_rel_set = set(cfg.get("hiddenRelPaths") or [])
     cur_entries, _, scan_complete = _scan_work_vault(vault_dir, hidden_rel_set, include_hidden=False)
     if not scan_complete or not vault_dir.is_dir():
@@ -7285,12 +7430,14 @@ def _sync_and_rescue_host_explorer_vault(
                 logical_v_path = cand_v if cand_v is not None else (vault_dir / g_rel)
                 if not is_empty_untitled and g_full.is_file():
                     _stage_file_into_undo_vault(g_full, logical_v_path)
-                    bridge_dir = _get_merlin_appdata_dir() / "_recycle_bin_bridge" / secrets.token_hex(6)
+                    token = secrets.token_hex(6)
+                    bridge_dir = _get_recycle_bridge_root() / token
                     try:
                         bridge_dir.mkdir(parents=True, exist_ok=True)
                         staged_p = bridge_dir / g_full.name
                         os.replace(str(g_full), str(staged_p))
-                        _shell_recycle_path_win32(staged_p)
+                        if _shell_recycle_path_win32(staged_p):
+                            _record_recycle_bridge_manifest(token, g_rel, vault_dir)
                     except Exception:
                         pass
                     finally:
@@ -7353,6 +7500,30 @@ def _sync_and_rescue_host_explorer_vault(
         seeded_vault_box[0] = vault_norm
 
     is_host_pc = bool(cfg.get("isWorkHost"))
+    # 휴지통에서 복원된 파일(가상드라이브 브리지 자동 회수 + 로컬 C:\ 직접 휴지통 복원)이 deletedTombstones에 남아있으면 즉시 해제해 재삭제 원천 차단
+    cur_tombs_snapshot = cfg.get("deletedTombstones") or {}
+    restored_rels = sorted(
+        set(reclaimed_rels)
+        | {rp for rp in cur_by_rel.keys() if rp in cur_tombs_snapshot}
+    )
+    if restored_rels and is_host_pc:
+        def _clear_restored_tombs(cur: Dict[str, Any]) -> None:
+            tombs = dict(cur.get("deletedTombstones") or {})
+            for rr in restored_rels:
+                tombs.pop(rr, None)
+            cur["deletedTombstones"] = tombs
+            pend = [p for p in (cur.get("pendingExplorerDeletedRelPaths") or []) if p not in restored_rels]
+            cur["pendingExplorerDeletedRelPaths"] = pend[-100:]
+            cur["knownRelPaths"] = sorted(cur_by_rel.keys())
+            cur["knownRelPathsVault"] = str(vault_dir)
+
+        _mutate_sdrive_config(_clear_restored_tombs)
+        threading.Thread(
+            target=_notify_server_bridge_tunnel_url,
+            kwargs={"sync_signal_kind": "file_restored"},
+            daemon=True,
+        ).start()
+
     if rescued_rels and is_host_pc:
         def _save_exp_del(cur: Dict[str, Any]) -> None:
             tombs = dict(cur.get("deletedTombstones") or {})
@@ -7372,7 +7543,7 @@ def _sync_and_rescue_host_explorer_vault(
             kwargs={"extra_tombstones": rescued_tombs, "sync_signal_kind": "file_deleted"},
             daemon=True,
         ).start()
-    elif added_or_modified and is_host_pc:
+    elif added_or_modified and is_host_pc and not restored_rels:
         threading.Thread(
             target=_notify_server_bridge_tunnel_url,
             kwargs={"sync_signal_kind": "file_uploaded"},
