@@ -3662,15 +3662,35 @@ export async function startSilentRealMediaVisionIndexing(params: {
       thumb: string;
     }> = [];
 
+    const prefetchDecodedPhoto = (target: PhotoItem | undefined) => {
+      if (!target) return null;
+      const targetKey = getPhotoMediaCacheKey(target.name, target.size);
+      const existingVec = hydratedPhotoVecMap.get(targetKey);
+      if (existingVec && existingVec.length === DEFAULT_DIM) return null;
+      const targetUrl = target.cloudOnly ? target.thumbUrl : (target.thumbUrl || target.fullUrl);
+      if (!targetUrl) return null;
+      const skipDataUrl = !isMobileEnv && Boolean(target.thumbUrl);
+      return fetch(targetUrl, { signal: AbortSignal.timeout(2500) })
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((blob) => (blob ? decodeImageBlobToRawAndThumb(blob, { skipThumbDataUrl: skipDataUrl }) : null))
+        .catch(() => null);
+    };
+
+    let nextPrefetchIdx = -1;
+    let nextPrefetchPromise: ReturnType<typeof prefetchDecodedPhoto> = null;
+    const isTabHiddenNow = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
     for (let i = 0; i < unindexedPhotos.length; i++) {
-      if (i > 0 && i % 8 === 0) {
+      if (i > 0 && i % 16 === 0 && !isTabHiddenNow()) {
         await new Promise((r) => setTimeout(r, 0));
       }
       if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
         return;
       }
-      await waitForUserTypingAndModalQuiet(quietWindowMs, isDesktopWorkerLight);
-      await silentIndexingBrake.waitForIndexingSlot(i);
+      await waitForUserTypingAndModalQuiet(isDesktopWorkerLight ? 250 : quietWindowMs, isDesktopWorkerLight);
+      if (!isTabHiddenNow() || !isDesktopWorkerLight) {
+        await silentIndexingBrake.waitForIndexingSlot(i);
+      }
       const item = unindexedPhotos[i];
       const pKey = getPhotoMediaCacheKey(item.name, item.size);
       emitMonotonicProgress({
@@ -3691,40 +3711,43 @@ export async function startSilentRealMediaVisionIndexing(params: {
         if (!readyMap) break;
         const t0 = performance.now();
         try {
-          const res = await fetch(fetchTargetUrl, {
-            signal: AbortSignal.timeout(2500),
-          });
-          if (res.ok) {
-            const blob = await res.blob();
-            const decoded = await decodeImageBlobToRawAndThumb(blob);
-            if (decoded) {
-              if (decoded.thumbDataUrl) decodedThumb = decoded.thumbDataUrl;
-              if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
-                return;
-              }
-              vec = await raceWithTimeoutOrNull(
-                embedRawImageWithSharedVision(decoded.rawImg),
-                6000
-              );
-              const inferElapsed = performance.now() - t0;
-              if (vec) {
-                hydratedPhotoVecMap.set(pKey, vec);
-                silentIndexingBrake.recordInferenceLatencyMs(inferElapsed);
-              } else {
-                attemptedSessionPhotoKeys.add(pKey);
-              }
-              if (isMobileEnv) {
-                await new Promise((r) =>
-                  setTimeout(r, Math.max(220, Math.min(900, Math.round(inferElapsed * 0.75))))
-                );
-              } else if (item.cloudOnly) {
-                // 2순위 클라우드 썸네일은 가벼운 양보(45ms)로 PC 부하 급증 방지
-                await new Promise((r) => setTimeout(r, 45));
-              } else if (silentIndexingBrake.getSnapshot().activityState === 'active') {
-                await new Promise((r) => setTimeout(r, 25));
-              }
+          const decoded =
+            nextPrefetchIdx === i && nextPrefetchPromise
+              ? await nextPrefetchPromise
+              : await prefetchDecodedPhoto(item);
+          // 현재 사진 워커 추론이 도는 동안 다음 1장의 fetch + decode를 병렬 파이프라이닝
+          if (!isMobileEnv && i + 1 < unindexedPhotos.length) {
+            nextPrefetchIdx = i + 1;
+            nextPrefetchPromise = prefetchDecodedPhoto(unindexedPhotos[i + 1]);
+          } else {
+            nextPrefetchIdx = -1;
+            nextPrefetchPromise = null;
+          }
+          if (decoded) {
+            if (decoded.thumbDataUrl) decodedThumb = decoded.thumbDataUrl;
+            if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
+              return;
+            }
+            vec = await raceWithTimeoutOrNull(
+              embedRawImageWithSharedVision(decoded.rawImg),
+              6000
+            );
+            const inferElapsed = performance.now() - t0;
+            if (vec) {
+              hydratedPhotoVecMap.set(pKey, vec);
+              silentIndexingBrake.recordInferenceLatencyMs(inferElapsed);
             } else {
               attemptedSessionPhotoKeys.add(pKey);
+            }
+            if (isMobileEnv) {
+              await new Promise((r) =>
+                setTimeout(r, Math.max(220, Math.min(900, Math.round(inferElapsed * 0.75))))
+              );
+            } else if (item.cloudOnly && !isTabHiddenNow()) {
+              // 2순위 클라우드 썸네일은 가벼운 양보(30ms)로 PC 부하 급증 방지
+              await new Promise((r) => setTimeout(r, 30));
+            } else if (!isDesktopWorkerLight && !isTabHiddenNow() && silentIndexingBrake.getSnapshot().activityState === 'active') {
+              await new Promise((r) => setTimeout(r, 20));
             }
           } else {
             attemptedSessionPhotoKeys.add(pKey);

@@ -3315,7 +3315,10 @@ export function canvasToJpegDataUrl(canvas: OffscreenCanvas | HTMLCanvasElement)
   return '';
 }
 
-export async function decodeImageBlobToRawAndThumb(blob: Blob): Promise<{ rawImg: RawImage; thumbDataUrl: string } | null> {
+export async function decodeImageBlobToRawAndThumb(
+  blob: Blob,
+  opts?: { skipThumbDataUrl?: boolean }
+): Promise<{ rawImg: RawImage; thumbDataUrl: string } | null> {
   try {
     const bmp = await createImageBitmap(blob, {
       imageOrientation: 'from-image',
@@ -3334,7 +3337,7 @@ export async function decodeImageBlobToRawAndThumb(blob: Blob): Promise<{ rawImg
     const imgData = ctx.getImageData(0, 0, w, h).data;
     bmp.close();
     const rawImg = new RawImage(new Uint8ClampedArray(imgData.buffer), w, h, 4).rgb();
-    const thumbDataUrl = canvasToJpegDataUrl(canvas);
+    const thumbDataUrl = opts?.skipThumbDataUrl ? '' : canvasToJpegDataUrl(canvas);
     canvas.width = 0;
     canvas.height = 0;
     return { rawImg, thumbDataUrl };
