@@ -19,6 +19,10 @@ import {
 import { jumpToGhostSecretary } from './GhostSecretaryFirstGuard';
 import { zCoreBridge } from '../services/zCoreBridge';
 import { executeRealOsAction } from '../services/setupMonsterEngine';
+import {
+  PC_OPTICAL_AUDIT_EVENT,
+  isPcOpticalAuditInProgress,
+} from '../services/mobilePhotoPicker';
 
 interface SilentIndexingStatusBarProps {
   variant?: 'search-bar' | 'lounge-top';
@@ -33,8 +37,15 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
     silentIndexingBrake.getSnapshot()
   );
   const [isZCoreConnected, setIsZCoreConnected] = useState<boolean>(() => zCoreBridge.isConnected);
+  const [pcAuditBusy, setPcAuditBusy] = useState<boolean>(() => isPcOpticalAuditInProgress());
   const [hoveredSpeedMode, setHoveredSpeedMode] = useState<'silent' | 'turbo' | null>(null);
   const [passportChipMode, setPassportChipMode] = useState<PassportRegMode | null>(null);
+
+  useEffect(() => {
+    const syncAudit = () => setPcAuditBusy(isPcOpticalAuditInProgress());
+    window.addEventListener(PC_OPTICAL_AUDIT_EVENT, syncAudit);
+    return () => window.removeEventListener(PC_OPTICAL_AUDIT_EVENT, syncAudit);
+  }, []);
   useEffect(() => {
     if (variant !== 'search-bar') return;
     const check = () => {
@@ -58,6 +69,9 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
     sharedRoomAddedPhotos,
     videoSceneItems,
     searchSpace,
+    faceClusters,
+    initialized,
+    initializing,
   } = useSaySeeStore();
 
   useEffect(() => {
@@ -182,50 +196,166 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
       )
     : effectiveTotal;
 
-  // [귀신검색창('search-bar') 전용 1줄 슬림 진행 바]:
-  // 1) 인덱싱 100% 완료(평상시)에는 높이 0px(완전 숨김)으로 검색창을 깔끔하게 유지합니다.
-  // 2) 인덱싱 진행 중(1~99%)일 때만 검색창 바로 아래 1줄 슬림 바로 진행률·건수·안심 안내를 표시합니다.
+  // [3단계 분리 상시 상태바 — 단계 전환 중 미소멸 · 완료 후 핵심 결과만 상시 유지]:
+  // 1) ① 사진 정리 분석(광학 중복·흐림) · ② AI 검색·장면 분석 · ③ 얼굴 인식 분석 3단계를 분리해 실시간 표시합니다.
+  // 2) 단계가 넘어가는 중간에 바가 사라졌다 나타났다 깜빡이지 않고 항상 고정 유지됩니다.
+  // 3) 모든 단계가 완료된 후에는 게이지를 접고 핵심 결과(사진·동영상·문서·얼굴 인식키 수)만 깔끔하게 계속 표시합니다.
   if (variant === 'search-bar') {
-    if (!isIndexingInProgress) {
+    const stage1Running = Boolean(!initialized || initializing || pcAuditBusy);
+    const stage2Running = Boolean(isIndexingInProgress);
+    const registeredFaceCount = Array.isArray(faceClusters)
+      ? faceClusters.filter((c) => c && !c.excludedAsPasserby && Boolean(c.registeredName)).length
+      : 0;
+    const totalFaceClusterCount = Array.isArray(faceClusters)
+      ? faceClusters.filter((c) => c && !c.excludedAsPasserby).length
+      : 0;
+    const stage3Running = Boolean(
+      !sharedMode && !stage1Running && stage2Running && activePhotos.length > 0 && totalFaceClusterCount === 0
+    );
+    const anyStageRunning = stage1Running || stage2Running || stage3Running;
+
+    // 완전 백지(분석 미실행 & 사진·문서·동영상 모두 0건)일 때만 비노출
+    if (!anyStageRunning && activePhotos.length === 0 && totalIndexedDocs === 0 && totalVideoCount === 0) {
       return null;
+    }
+
+    const activeStageTitle = stage1Running
+      ? '① 사진 정리·중복 분석 중'
+      : stage2Running
+      ? includeLocalDocs
+        ? `② AI 사진·동영상·문서 검색 분석 중 (${effectivePct}% · ${effectiveDone.toLocaleString('ko-KR')}/${effectiveTotal.toLocaleString('ko-KR')}건)`
+        : `② AI 사진·동영상 장면 분석 중 (${effectivePct}% · ${effectiveDone.toLocaleString('ko-KR')}/${effectiveTotal.toLocaleString('ko-KR')}건)`
+      : '③ 얼굴 인식 분석 중';
+
+    const overallPct = stage1Running
+      ? Math.max(12, Math.min(35, Math.round(effectivePct * 0.35)))
+      : stage2Running
+      ? Math.max(35, Math.min(95, 35 + Math.round(effectivePct * 0.6)))
+      : stage3Running
+      ? 96
+      : 100;
+
+    const renderStagePill = (
+      stepNum: string,
+      label: string,
+      state: 'done' | 'active' | 'pending',
+      detail?: string
+    ) => (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+          state === 'done'
+            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+            : state === 'active'
+            ? 'bg-teal-600 text-white border border-teal-600'
+            : 'bg-white/80 text-slate-400 border border-slate-200'
+        }`}
+      >
+        <span>{stepNum}</span>
+        <span>{label}</span>
+        <span>{state === 'done' ? '✓' : state === 'active' ? (detail || '진행중') : '대기'}</span>
+      </span>
+    );
+
+    if (!anyStageRunning) {
+      return (
+        <div
+          className={`w-full rounded-lg border border-slate-200/90 bg-slate-50/90 text-slate-700 px-3 py-2 flex flex-col gap-1 ${className}`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] min-w-0">
+              <span className="font-bold text-emerald-700 shrink-0">✅ 전체 분석 완료</span>
+              <span className="text-slate-300">·</span>
+              <span className="font-semibold text-slate-700 tabular-nums">
+                📷 사진 {activePhotos.length.toLocaleString('ko-KR')}장
+              </span>
+              {totalVideoCount > 0 && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span className="font-semibold text-slate-700 tabular-nums">
+                    🎬 동영상 {totalVideoCount.toLocaleString('ko-KR')}개
+                  </span>
+                </>
+              )}
+              {includeLocalDocs && totalIndexedDocs > 0 && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span className="font-semibold text-slate-700 tabular-nums">
+                    📄 문서 {totalIndexedDocs.toLocaleString('ko-KR')}건
+                  </span>
+                </>
+              )}
+              {!sharedMode && registeredFaceCount > 0 && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span className="font-semibold text-teal-700 tabular-nums">
+                    🪪 얼굴 인식키 {registeredFaceCount}명
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {renderStagePill('①', '사진 정리', 'done')}
+              {renderStagePill('②', 'AI 검색', 'done')}
+              {!sharedMode && renderStagePill('③', '얼굴 인식', 'done')}
+            </div>
+          </div>
+          {snap.excludedDevFolders.length > 0 && (
+            <div className="text-[11px] text-slate-500 truncate leading-tight">
+              💻 개발 프로젝트 폴더 {snap.excludedDevFolders.length}개 사진 스캔 자동 제외 (
+              {snap.excludedDevFolders.slice(0, 3).join(', ')}
+              {snap.excludedDevFolders.length > 3
+                ? ` 외 ${snap.excludedDevFolders.length - 3}개`
+                : ''}
+              )
+            </div>
+          )}
+        </div>
+      );
     }
 
     return (
       <div
-        className={`w-full rounded-lg border border-teal-200/80 bg-teal-50/70 text-slate-700 px-3 py-1.5 flex flex-col gap-1.5 ${className}`}
+        className={`w-full rounded-lg border border-teal-200/80 bg-teal-50/70 text-slate-700 px-3 py-2 flex flex-col gap-1.5 ${className}`}
       >
-        {isIndexingInProgress && (() => {
-          return (
-            <div className="flex flex-col gap-1 w-full">
-              <div className="flex items-center justify-between gap-3 w-full min-h-[24px] flex-nowrap">
-                <div className="flex items-center gap-1.5 text-[12px] min-w-0 flex-1 overflow-hidden whitespace-nowrap">
-                  <span className="font-semibold text-teal-800 shrink-0 tabular-nums">
-                    {includeLocalDocs
-                      ? '⏳ 사진·동영상·문서 분석 중'
-                      : '⏳ 사진·동영상 얼굴·장면 분석 중'}{' '}
-                    ({effectivePct}% ·{' '}
-                    {effectiveDone.toLocaleString('ko-KR')}/{effectiveTotal.toLocaleString('ko-KR')}건)
-                  </span>
-                  {guard.thermalOrBatteryPaused && guard.pauseReason && (
-                    <span className="text-amber-700 font-medium truncate hidden md:inline">
-                      · {guard.pauseReason}
-                    </span>
-                  )}
-                </div>
-
-                <span className="text-[11px] font-medium text-teal-800/80 text-right whitespace-nowrap shrink-0 hidden sm:inline">
-                  PC 사용량에 맞춰 자동으로 속도 조절 중
+        <div className="flex flex-col gap-1.5 w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full min-h-[24px]">
+            <div className="flex items-center gap-1.5 text-[12px] min-w-0 flex-1 overflow-hidden whitespace-nowrap">
+              <span className="font-semibold text-teal-800 shrink-0 tabular-nums">
+                ⏳ {activeStageTitle}
+              </span>
+              {guard.thermalOrBatteryPaused && guard.pauseReason && (
+                <span className="text-amber-700 font-medium truncate hidden md:inline">
+                  · {guard.pauseReason}
                 </span>
-              </div>
-
-            <div className="w-full h-1 rounded-full bg-teal-200/70 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-teal-600 transition-all duration-300"
-                style={{ width: `${effectivePct}%` }}
-              />
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 min-h-[17px] text-[11px] text-slate-600 flex-nowrap overflow-hidden whitespace-nowrap">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {renderStagePill('①', '사진 정리', stage1Running ? 'active' : 'done')}
+              {renderStagePill(
+                '②',
+                'AI 검색',
+                stage2Running ? 'active' : stage1Running ? 'pending' : 'done',
+                `${effectivePct}%`
+              )}
+              {!sharedMode &&
+                renderStagePill(
+                  '③',
+                  '얼굴 인식',
+                  stage3Running ? 'active' : stage1Running || stage2Running ? 'pending' : 'done'
+                )}
+            </div>
+          </div>
+
+          <div className="w-full h-1.5 rounded-full bg-teal-200/70 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-teal-600 transition-all duration-300"
+              style={{ width: `${overallPct}%` }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 min-h-[17px] text-[11px] text-slate-600 flex-nowrap overflow-hidden whitespace-nowrap">
+            <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
               <span className="font-semibold text-slate-700 shrink-0 inline-flex items-center gap-1">
                 {(() => {
                   const excludedSet = new Set(snap.excludedUsbDrives);
@@ -310,6 +440,10 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                 — {includeLocalDocs ? '분석된 파일부터 바로 검색' : '분석된 사진부터 바로 검색'}
               </span>
             </div>
+            <span className="text-[11px] font-medium text-teal-800/80 text-right whitespace-nowrap shrink-0 hidden sm:inline">
+              PC 사용량에 맞춰 자동 속도 조절 중
+            </span>
+          </div>
             {snap.excludedDevFolders.length > 0 && (
               <div className="text-[11px] text-slate-500 truncate leading-tight">
                 💻 개발 프로젝트 폴더 {snap.excludedDevFolders.length}개 사진 스캔 자동 제외 (
@@ -320,9 +454,7 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                 )
               </div>
             )}
-          </div>
-          );
-        })()}
+        </div>
 
         {showPriorityJumpToast && snap.lastPriorityJump && (
           <div className="px-2.5 py-1 rounded-md bg-white/90 border border-teal-200 text-[12px] font-medium text-slate-700">
