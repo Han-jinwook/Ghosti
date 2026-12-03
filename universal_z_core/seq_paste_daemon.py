@@ -1988,13 +1988,10 @@ def compute_ghost_search_window_3stage_rect(
     win_w = min(req_w, avail_w)
     win_h = min(req_h, avail_h)
 
-    if norm_stage == "large":
-        # 대형 갤러리는 화면 중앙 자석 정렬 (주소창 없는 독립 데스크톱 갤러리 뷰)
-        x = wa_left + ((wa_right - wa_left) - win_w) // 2
-        y = wa_top + ((wa_bottom - wa_top) - win_h) // 2
-    else:
-        x = max(wa_left + margin_px, min(anchor_x, wa_right - margin_px - win_w))
-        y = max(wa_top + margin_px, min(anchor_y, wa_bottom - margin_px - win_h))
+    # [2귀신-101] 작게/중형/크게(large) 모든 단계에서 마우스 커서(anchor_x, anchor_y) 위치에 소환하되
+    # 모니터 작업 영역(work_area) 밖으로 삐져나가지 않도록 안쪽 마진으로 자동 스냅
+    x = max(wa_left + margin_px, min(anchor_x, wa_right - margin_px - win_w))
+    y = max(wa_top + margin_px, min(anchor_y, wa_bottom - margin_px - win_h))
 
     return {
         "stage": norm_stage,

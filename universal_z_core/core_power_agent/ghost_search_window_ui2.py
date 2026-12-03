@@ -1982,11 +1982,9 @@ def build_ui2_search_window(
         elif st_now == "medium" and cw_user and ch_user:
             rw_t = max(560, min(int(cw_user), max_w_avail))
             rh_t = max(300, min(int(ch_user), max_h_avail))
-        tx = int(r3["x"])
-        ty = int(r3["y"])
-        if st_now == "large" and not isinstance(st_state.get("user_pos"), tuple):
-            tx = wa_l + max(16, (wa_r - wa_l - rw_t) // 2)
-            ty = wa_t + max(16, (wa_b - wa_t - rh_t) // 2)
+        # [2귀신-101] 작게/중형/크게(large) 모두 마우스 커서 위치(pt_x, pt_y) 기준으로 소환 (기억된 크기 반영 후 작업영역 클램핑)
+        tx = max(wa_l + 16, min(int(pt_x), wa_r - 16 - rw_t))
+        ty = max(wa_t + 16, min(int(pt_y), wa_b - 16 - rh_t))
         # 사용자가 드래그로 옮겨놓은 위치가 있으면 열려 있는 동안 확장/필터 전환 시 옮긴 자리를 유지
         user_pos = st_state.get("user_pos")
         if isinstance(user_pos, tuple) and len(user_pos) == 2:
