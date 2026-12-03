@@ -1844,6 +1844,7 @@ export async function extractSingleFaceFromFileForPassport(
     }
   };
 
+  let workerFailed = false;
   const detectInWorker = (
     bgr: Float32Array,
     origW: number,
@@ -1852,13 +1853,21 @@ export async function extractSingleFaceFromFileForPassport(
     scoreThreshold = 0.75
   ): Promise<WorkerDetectedFace[]> =>
     new Promise((resolve) => {
+      if (workerFailed) {
+        resolve([]);
+        return;
+      }
       const id = reqSeq++;
       const timer = window.setTimeout(() => {
         pending.delete(id);
+        workerFailed = true;
         resolve([]);
-      }, 12000);
+      }, 30000);
       pending.set(id, {
-        resolve: (res) => resolve(Array.isArray(res.faces) ? res.faces : []),
+        resolve: (res) => {
+          if (!res.ok) workerFailed = true;
+          resolve(Array.isArray(res.faces) ? res.faces : []);
+        },
         timer,
       });
       worker.postMessage(
@@ -1869,11 +1878,16 @@ export async function extractSingleFaceFromFileForPassport(
 
   const embedInWorker = (faceBgr112: Float32Array): Promise<Float32Array | null> =>
     new Promise((resolve) => {
+      if (workerFailed) {
+        resolve(null);
+        return;
+      }
       const id = reqSeq++;
       const timer = window.setTimeout(() => {
         pending.delete(id);
+        workerFailed = true;
         resolve(null);
-      }, 12000);
+      }, 30000);
       pending.set(id, {
         resolve: (res) =>
           resolve(res.ok && res.embeddingBuffer ? new Float32Array(res.embeddingBuffer) : null),

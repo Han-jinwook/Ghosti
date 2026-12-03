@@ -1553,9 +1553,10 @@ export async function registerManualSelfPassportPhotoFile(
       (c) => (c.registeredName || '').trim().toLowerCase() === familyName.toLowerCase()
     );
     const existingFamilyCuts = existingFamilyByName ? confirmedCutsFor(existingFamilyByName, st) : [];
-    if (existingFamilyByName && existingFamilyCuts.length > 0 && existingFamilyByName.seedVecPreview?.length) {
-      const simWithExistingFamily = cosineSim128(extracted.embedding128, existingFamilyByName.seedVecPreview);
-      if (simWithExistingFamily < 0.42) {
+    const existingFamilyProtos = extractClusterPrototypes(existingFamilyByName, 20);
+    if (existingFamilyByName && existingFamilyCuts.length > 0 && existingFamilyProtos.length > 0) {
+      const simWithExistingFamily = maxPrototypeCosineSim([extracted.embedding128], existingFamilyProtos);
+      if (simWithExistingFamily < 0.34) {
         const diffFaceErr = `선택하신 사진의 얼굴이 이미 등록된 '${familyName}'님 얼굴과 다르게 인식되었어요. 같은 가족 사진인지 확인하시거나, 다른 가족이라면 다른 이름을 입력해 등록해 주세요!`;
         dispatchStatus({ phase: 'error', ok: false, message: diffFaceErr });
         return { ok: false, matchedHiddenPhotoCount: 0, message: diffFaceErr };
