@@ -1594,6 +1594,18 @@ export async function registerManualSelfPassportPhotoFile(
       }
     }
 
+    const uploadedCropSigFam = (extracted.avatarDataUrl || '').trim();
+    const isExactDuplicateFamPhoto =
+      uploadedCropSigFam.length > 32 &&
+      existingFamilyCuts.some(
+        (c) => (c.cropUrl || c.avatarUrl || '').trim() === uploadedCropSigFam
+      );
+    if (isExactDuplicateFamPhoto) {
+      const dupPhotoErr = `이미 '${familyName}'님의 얼굴 인식키에 등록되어 있는 똑같은 사진이에요! (파일명만 달라도 같은 사진은 중복 등록되지 않아요) 다른 각도나 다른 날 찍은 독사진을 골라 추가해 주세요.`;
+      dispatchStatus({ phase: 'error', ok: false, message: dupPhotoErr });
+      return { ok: false, matchedHiddenPhotoCount: 0, message: dupPhotoErr };
+    }
+
     const spanYearsFam = existingFamilyByName?.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
     const anchorYearFam =
       existingFamilyByName?.timelineBucket?.anchorCreationYear ||
@@ -1815,6 +1827,19 @@ export async function registerManualSelfPassportPhotoFile(
       dispatchStatus({ phase: 'error', ok: false, message: mismatchErr });
       return { ok: false, matchedHiddenPhotoCount: 0, message: mismatchErr };
     }
+  }
+
+  const uploadedCropSigSelf = (extracted.avatarDataUrl || '').trim();
+  const isExactDuplicateSelfPhoto =
+    uploadedCropSigSelf.length > 32 &&
+    existingSelfConfirmedCuts.some(
+      (c) => (c.cropUrl || c.avatarUrl || '').trim() === uploadedCropSigSelf
+    );
+  if (isExactDuplicateSelfPhoto) {
+    const dupSelfErr =
+      '이미 내 얼굴 인식키에 등록되어 있는 똑같은 사진이에요! (파일명만 달라도 같은 사진은 중복 등록되지 않아요) 다른 각도나 다른 날 찍은 독사진을 골라 추가해 주세요.';
+    dispatchStatus({ phase: 'error', ok: false, message: dupSelfErr });
+    return { ok: false, matchedHiddenPhotoCount: 0, message: dupSelfErr };
   }
 
   // 2) 시기 바구니(성인 10년 / 미성년 5년 주기)당 최대 5장(5대 스타일 슬롯) 상한 엄격 준수:

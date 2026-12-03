@@ -166,9 +166,8 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
 
   const availableMergeTargets = useMemo(() => {
     if (mode !== 'family') return [];
-    const candidateIds = new Set(people.map((p) => p.clusterId));
-    return registeredMergeTargets(regState).filter((t) => !candidateIds.has(t.clusterId));
-  }, [mode, regState, people]);
+    return registeredMergeTargets(regState);
+  }, [mode, regState]);
   const selfMergeTarget = availableMergeTargets.find((t) => t.isSelf) || null;
   const familyMergeTargets = availableMergeTargets.filter((t) => !t.isSelf);
 
@@ -322,6 +321,7 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
     Boolean(selfCluster) &&
     totalPendingCutCount === 0 &&
     Boolean((names[selfCluster!.clusterId] ?? '').trim());
+  const confirmedFamilyIdSet = new Set(confirmedFamilyViews.map((fv) => fv.cluster.clusterId));
   const familyReadyCardCount =
     mode === 'family'
       ? people.filter((c) => {
@@ -329,7 +329,8 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
           const checkedCount = cuts.filter((cut) => !unchecked.has(cutKey(c.clusterId, cut))).length;
           if (checkedCount === 0) return false;
           if (mergeTargets[c.clusterId]) return true;
-          const nm = (names[c.clusterId] ?? c.registeredName ?? '').trim();
+          const fallbackName = confirmedFamilyIdSet.has(c.clusterId) ? c.registeredName || '' : '';
+          const nm = (names[c.clusterId] ?? fallbackName).trim();
           return Boolean(nm) && !isRelationTagOnly(nm);
         }).length
       : 0;
@@ -416,7 +417,14 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
             clusterId: c.clusterId,
             acceptedCuts: accepted,
             rejectedCuts: rejected,
-            realName: (names[c.clusterId] ?? (mode === 'self' ? savedRealName : c.registeredName || '')).trim(),
+            realName: (
+              names[c.clusterId] ??
+              (mode === 'self'
+                ? savedRealName
+                : confirmedFamilyIdSet.has(c.clusterId)
+                  ? c.registeredName || ''
+                  : '')
+            ).trim(),
             mergeIntoClusterId,
           };
         })
@@ -856,7 +864,13 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
           ? availableMergeTargets.find((t) => t.clusterId === mergeTargetId) || null
           : null;
         const checkedCountForCard = cuts.filter((cut) => !unchecked.has(cutKey(c.clusterId, cut))).length;
-        const nameValue = names[c.clusterId] ?? (mode === 'self' ? savedRealName : c.registeredName || '');
+        const isAlreadyConfirmedFamily = confirmedFamilyViews.some(
+          (fv) => fv.cluster.clusterId === c.clusterId
+        );
+        const cardFamilyMergeTargets = familyMergeTargets.filter((t) => t.clusterId !== c.clusterId);
+        const nameValue =
+          names[c.clusterId] ??
+          (mode === 'self' ? savedRealName : isAlreadyConfirmedFamily ? c.registeredName || '' : '');
         const showNameInput = (mode === 'family' || !savedRealName) && !mergedTarget;
         return (
           <div
@@ -944,7 +958,7 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
                           👤 내 사진이에요 (내 얼굴 인식키에 합치기)
                         </button>
                       )}
-                      {familyMergeTargets.length > 0 && (
+                      {cardFamilyMergeTargets.length > 0 && (
                         <select
                           aria-label="이미 등록한 같은 분 얼굴 인식키에 합치기"
                           value=""
@@ -956,7 +970,7 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
                           className="h-[30px] px-2 rounded-md text-[11.5px] font-medium border border-slate-200 bg-white text-slate-700 hover:border-slate-400 outline-none cursor-pointer"
                         >
                           <option value="">이미 등록한 같은 분과 합치기</option>
-                          {familyMergeTargets.map((t) => (
+                          {cardFamilyMergeTargets.map((t) => (
                             <option key={t.clusterId} value={t.clusterId}>
                               {t.label}님과 같은 분이에요 (합치기)
                             </option>
