@@ -1206,30 +1206,53 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
       )}
 
       {/* 11) 고객 문의 · 오류 접수 카드 */}
-      {message.cardKind === 'STUDIO_SUPPORT_PROXY' && message.studioSupportPayload && (
+      {message.cardKind === 'STUDIO_SUPPORT_PROXY' && message.studioSupportPayload && (() => {
+        const isSubmitted = Boolean(
+          message.studioSupportPayload.submittedOk && message.studioSupportPayload.ticketId
+        );
+        const targetSupportUrl = isSubmitted
+          ? message.studioSupportPayload.studioJumpUrl
+          : 'https://studio.sundreamer.app/support?app=Ghosti';
+        return (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-semibold">
+            <span
+              className={`px-2 py-0.5 rounded text-white text-[11px] font-semibold ${
+                isSubmitted ? 'bg-teal-600' : 'bg-amber-600'
+              }`}
+            >
               {message.studioSupportPayload.badgeLabel}
             </span>
-            <span className="text-[11px] text-slate-500">
-              접수번호 #{message.studioSupportPayload.ticketId}
-            </span>
+            {isSubmitted ? (
+              <span className="text-[11px] text-slate-500">
+                접수번호 #{message.studioSupportPayload.ticketId}
+              </span>
+            ) : (
+              <span className="text-[11px] font-semibold text-amber-700">
+                전송 실패 · 직접 접수 필요
+              </span>
+            )}
           </div>
 
           <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs text-slate-700 space-y-1">
-            <div className="text-[11px] text-slate-400 font-medium">접수 내용</div>
+            <div className="text-[11px] text-slate-400 font-medium">
+              {isSubmitted ? '접수 내용' : '전달 시도 내용'}
+            </div>
             <div className="font-medium text-slate-900">{message.studioSupportPayload.userComment}</div>
           </div>
 
           <a
-            href={message.studioSupportPayload.studioJumpUrl}
+            href={targetSupportUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full py-2 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+            className={`w-full py-2 px-3 rounded-lg text-white text-xs font-semibold flex items-center justify-center gap-1.5 ${
+              isSubmitted ? 'bg-teal-600 hover:bg-teal-700' : 'bg-amber-600 hover:bg-amber-700'
+            }`}
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            <span>나의 문의방에서 처리 현황 보기</span>
+            <span>
+              {isSubmitted ? '나의 문의방에서 처리 현황 보기' : '스튜디오 고객센터에서 직접 접수하기'}
+            </span>
           </a>
 
           <div className="pt-2 border-t border-slate-200 space-y-1.5">
@@ -1284,13 +1307,29 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                     category: extraSupportKind === 'IDEA' ? 'INQUIRY' : 'BUG',
                     userComment: `[${badge}] ${val}`,
                   });
-                  const newTid = res.ticketId || `GH-${Date.now().toString().slice(-5)}`;
+                  setExtraSupportSending(false);
+                  if (!res.ok || !res.ticketId) {
+                    onUpdateMessage({
+                      ...message,
+                      studioSupportPayload: {
+                        ...message.studioSupportPayload!,
+                        ticketKind: extraSupportKind,
+                        badgeLabel: badge,
+                        userComment: val,
+                        ticketId: '',
+                        studioJumpUrl: 'https://studio.sundreamer.app/support?app=Ghosti',
+                        submittedOk: false,
+                      },
+                    });
+                    onToast?.('고객센터 전송에 실패했습니다. 아래 버튼으로 스튜디오에서 직접 접수해 주세요.');
+                    return;
+                  }
+                  const newTid = String(res.ticketId);
                   const newJump = buildStudioSupportJumpUrl({
                     appId: 'Ghosti',
                     ticketId: newTid,
                     email: message.studioSupportPayload!.userEmail,
                   });
-                  setExtraSupportSending(false);
                   setExtraSupportText('');
                   onUpdateMessage({
                     ...message,
@@ -1301,6 +1340,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                       userComment: val,
                       ticketId: newTid,
                       studioJumpUrl: newJump,
+                      submittedOk: true,
                     },
                   });
                   onToast?.(`${badge} 완료 (#${newTid})`);
@@ -1312,7 +1352,8 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* 11-B) 정기 점검 브리핑 카드 */}
       {message.cardKind === 'WEEKLY_CARE_BRIEFING' && message.proactiveCareBriefing && (

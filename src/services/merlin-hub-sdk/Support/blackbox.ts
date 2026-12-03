@@ -43,8 +43,8 @@ export interface HubBugReportPayload {
   breadcrumbs: HubBreadcrumb[];
 }
 
-export const STUDIO_SUPABASE_URL = 'https://suwinftalfgybvrnzruz.supabase.co';
-export const STUDIO_SUPABASE_ANON_KEY = 'sb_publishable_jUwQ1BWvG6F2H9GyELUoFw_mUOHbgWD';
+export const STUDIO_SUPABASE_URL = 'https://uiaeaifenopagazepcng.supabase.co';
+export const STUDIO_SUPABASE_ANON_KEY = 'sb_publishable_xROsFzVTqb4-q1VzB0LdOA_Hr2IXJkG';
 export const STUDIO_SUPPORT_BASE_URL = 'https://studio.sundreamer.app/support';
 
 

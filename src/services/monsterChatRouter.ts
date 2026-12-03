@@ -2638,12 +2638,16 @@ async function handleStudioSupportProxyIfMatched(
     userComment: `[${badgeLabel}] ${clean}`,
   });
 
-  const resolvedTicketId = submitRes.ticketId || `GH-${Date.now().toString().slice(-5)}`;
-  const studioJumpUrl = buildStudioSupportJumpUrl({
-    appId: 'Ghosti',
-    ticketId: resolvedTicketId,
-    email: userEmail,
-  });
+  const isSubmitted = Boolean(submitRes.ok && submitRes.ticketId);
+  const resolvedTicketId = isSubmitted ? String(submitRes.ticketId) : '';
+  const directSupportUrl = 'https://studio.sundreamer.app/support?app=Ghosti';
+  const studioJumpUrl = isSubmitted
+    ? buildStudioSupportJumpUrl({
+        appId: 'Ghosti',
+        ticketId: resolvedTicketId,
+        email: userEmail,
+      })
+    : directSupportUrl;
 
   const payload: MonsterStudioSupportPayload = {
     ticketKind,
@@ -2652,12 +2656,36 @@ async function handleStudioSupportProxyIfMatched(
     userComment: clean,
     ticketId: resolvedTicketId,
     studioJumpUrl,
-    submittedOk: true,
+    submittedOk: isSubmitted,
   };
+
+  const isRefundOrCancelClaim = ticketKind === 'CLAIM' && /(?:환불|결제\s*취소|해지)/i.test(clean);
+
+  if (!isSubmitted) {
+    speak('스튜디오 고객센터 자동 전달이 일시적으로 실패했습니다. 아래 버튼을 눌러 스튜디오 고객센터에서 직접 접수해 주세요.');
+    return reply(
+      sourceTab,
+      `⚠️ **[스튜디오 고객센터 자동 전달 실패 — ${badgeLabel}]**\n` +
+        `일시적인 서버 연결 문제로 대리 접수가 완료되지 않았습니다.\n` +
+        `아래 **[스튜디오 고객센터에서 직접 접수하기]** 버튼을 눌러 바로 접수해 주세요.`,
+      {
+        cardKind: 'STUDIO_SUPPORT_PROXY',
+        studioSupportPayload: payload,
+        followUpSuggestions: isRefundOrCancelClaim
+          ? [
+              '스튜디오 고객센터로 다시 대리 접수 시도해줘',
+              '프로 요금제 가격과 환불 규정 다시 알려줘',
+            ]
+          : [
+              '스튜디오 고객센터로 다시 대리 접수 시도해줘',
+              '추가로 문의할 내용이 있어',
+            ],
+      }
+    );
+  }
 
   speak(`${badgeLabel}를 회원님 성함으로 스튜디오에 대신 접수했습니다. 아래 링크를 누르시면 스튜디오 나의 문의방에서 자동 처리 결과를 바로 확인하실 수 있습니다.`);
 
-  const isRefundOrCancelClaim = ticketKind === 'CLAIM' && /(?:환불|결제\s*취소|해지)/i.test(clean);
   return reply(
     sourceTab,
     ` **[스튜디오 통합 CS 대리 접수 완료 — ${badgeLabel}]**\n` +
