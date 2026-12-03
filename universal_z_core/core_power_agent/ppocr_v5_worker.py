@@ -600,12 +600,18 @@ class _PpOcrRuntimeSession:
             cap_side = 1792 if src_h >= src_w * 1.35 else 1536
         else:
             cap_side = 2048 if _allow_roi_zoom else 2560
-        target_max = max(960, min(cap_side, max_side))
+        if not filter_video_ui and max_side < 960:
+            # [2귀신-1] 초저해상도(예: 650x380 주간식단표 등) 표 이미지의 9~11px 극소 한글 검출 누락 방지
+            target_max = max(960, min(1280, int(max_side * 2.0)))
+            det_resample = Image.Resampling.BICUBIC
+        else:
+            target_max = max(960, min(cap_side, max_side))
+            det_resample = Image.Resampling.BILINEAR
         scale = target_max / float(max_side)
         det_w = max(32, int(round((src_w * scale) / 32.0)) * 32)
         det_h = max(32, int(round((src_h * scale) / 32.0)) * 32)
 
-        det_im = im_rgb if (det_w == src_w and det_h == src_h) else im_rgb.resize((det_w, det_h), Image.Resampling.BILINEAR)
+        det_im = im_rgb if (det_w == src_w and det_h == src_h) else im_rgb.resize((det_w, det_h), det_resample)
         arr_rgb = np.asarray(det_im, dtype=np.float32) / 255.0
         arr_bgr = arr_rgb[:, :, ::-1]
         norm_bgr = (arr_bgr - self.mean) / self.std

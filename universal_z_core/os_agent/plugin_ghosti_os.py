@@ -3588,7 +3588,7 @@ def extract_photo_winrt_ocr(params: Dict[str, Any] | None = None) -> Dict[str, A
                 b64_in = b64_in.split(",", 1)[1]
             raw_img_bytes = base64.b64decode(b64_in)
             digest = hashlib.sha1(raw_img_bytes).hexdigest()[:24]
-            cache_sig = f"b64_{digest}|v6_ppocr5_grid"
+            cache_sig = f"b64_{digest}|v7_ppocr5_grid"
             fd, tmp_name = tempfile.mkstemp(prefix="ghosti_ocr_b64_", suffix=".png")
             os.close(fd)
             temp_b64_file = Path(tmp_name)
@@ -3609,7 +3609,7 @@ def extract_photo_winrt_ocr(params: Dict[str, Any] | None = None) -> Dict[str, A
             if target_path is None or not target_path.exists():
                 return {"ok": False, "error": "IMAGE_NOT_FOUND"}
             st_i = target_path.stat()
-            cache_sig = f"{target_path}|{st_i.st_size}|{int(st_i.st_mtime)}|v6_ppocr5_grid"
+            cache_sig = f"{target_path}|{st_i.st_size}|{int(st_i.st_mtime)}|v7_ppocr5_grid"
 
         cache_map = _load_photo_ocr_cache()
         if not force and cache_sig in cache_map:
