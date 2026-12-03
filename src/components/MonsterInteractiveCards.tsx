@@ -1546,7 +1546,9 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-[11.5px] text-slate-500">
-                잔여 폴더는 영구 삭제하지 않고 시스템 휴지통으로 이동합니다.
+                {busyId === 'deep_uninstall_exec'
+                  ? '화면에 뜬 Windows 승인·공식 제거창에서 [예/제거]를 눌러주세요. 창을 마치면 자동으로 다음 단계로 넘어갑니다.'
+                  : '잔여 폴더는 영구 삭제하지 않고 시스템 휴지통으로 이동합니다.'}
               </span>
               <button
                 type="button"

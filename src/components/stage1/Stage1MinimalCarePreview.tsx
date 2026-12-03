@@ -288,8 +288,8 @@ const PcCareFourSubTabsSection: React.FC<{
               catProjectedMsg.cardKind === 'AGENT_CARE_BATCH_CARD' ? 'PC 4대 종합 점검' : activeMeta.title
             )}
 
-          {/* 카테고리별 빠른 실행 액션 (카드 전체 비클릭 · 하단 번호 스틱만 액션) */}
-          {activePcCareCat === 'speed' && (
+          {/* 카테고리별 빠른 실행 액션 (작업·결과 화면이 열려 있을 때는 숨겨 화면 집중도 유지) */}
+          {!catProjectedMsg && activePcCareCat === 'speed' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
               <div className="text-left p-4 rounded-xl bg-indigo-50/45 border border-indigo-200/75 flex flex-col justify-between gap-3">
                 <div className="flex flex-col gap-1">
@@ -339,7 +339,7 @@ const PcCareFourSubTabsSection: React.FC<{
             </div>
           )}
 
-          {activePcCareCat === 'security' && (
+          {!catProjectedMsg && activePcCareCat === 'security' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
               <div className="p-4 rounded-xl bg-teal-50/45 border border-teal-200/75 flex flex-col justify-between gap-3">
                 <div className="flex flex-col gap-1">
@@ -402,7 +402,7 @@ const PcCareFourSubTabsSection: React.FC<{
             </div>
           )}
 
-          {activePcCareCat === 'storage' && (
+          {!catProjectedMsg && activePcCareCat === 'storage' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
               <div className="text-left p-4 rounded-xl bg-rose-50/45 border border-rose-200/75 flex flex-col justify-between gap-3">
                 <div className="flex flex-col gap-1">
@@ -450,7 +450,7 @@ const PcCareFourSubTabsSection: React.FC<{
             </div>
           )}
 
-          {activePcCareCat === 'desktop' && (
+          {!catProjectedMsg && activePcCareCat === 'desktop' && (
             <div className="grid grid-cols-1 gap-3 text-[12.5px]">
               <div className="text-left p-4 rounded-xl bg-emerald-50/45 border border-emerald-200/75 flex flex-col justify-between gap-3">
                 <div className="flex flex-col gap-1">
