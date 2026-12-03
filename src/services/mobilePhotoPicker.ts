@@ -640,7 +640,10 @@ export function resolveIntrinsicPhotoTrashCategory(p: PhotoItem): TrashCategory 
   if (p.isVaultDocument) {
     return undefined;
   }
-  if (tags.some((t) => t.includes('영수증') || t.includes('메모') || t.includes('주차'))) {
+  if (
+    tags.some((t) => t.includes('영수증') || t.includes('메모') || t.includes('주차')) ||
+    (RECEIPT_MEMO_PARKING_NAME_PATTERN.test(p.name || '') && !PERMANENT_DOC_NAME_PATTERN.test(p.name || ''))
+  ) {
     return 'memo';
   }
   if (
@@ -1465,11 +1468,22 @@ function applyOpticalMetaToPhoto(p: PhotoItem, meta: OpticalSignatureMeta): void
     p.tags = (p.tags || []).filter((t) => !t.includes('흔들림') && !t.includes('초점이탈'));
   }
   if (!p.trashCategory && !p.isVaultDocument) {
+    const lowerName = (p.name || '').toLowerCase();
+    const isPermDoc = PERMANENT_DOC_NAME_PATTERN.test(lowerName);
+    const isMemoReceipt = !isPermDoc && RECEIPT_MEMO_PARKING_NAME_PATTERN.test(lowerName);
     const isPhoneOrDesktopUiCapture =
-      meta.aspect >= 1.96 ||
-      meta.aspect <= 0.51 ||
-      (meta.whitePct >= 74 && /\.png$/i.test(p.name));
-    if (isPhoneOrDesktopUiCapture) {
+      !isMemoReceipt &&
+      (meta.aspect >= 1.96 ||
+        meta.aspect <= 0.51 ||
+        (meta.whitePct >= 74 && /\.png$/i.test(p.name)));
+    if (isMemoReceipt) {
+      p.trashCategory = 'memo';
+      p.intrinsicTrashCategory = 'memo';
+      p.trashConfidence = 0.96;
+      if (!p.tags.some((t) => t.includes('영수증') || t.includes('메모'))) {
+        p.tags = ['#영수증·메모', ...p.tags];
+      }
+    } else if (isPhoneOrDesktopUiCapture) {
       p.trashCategory = 'screenshot';
       p.intrinsicTrashCategory = 'screenshot';
       p.trashConfidence = 0.96;
