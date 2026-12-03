@@ -1124,7 +1124,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                       </span>
                       {guestRealNameAutoFilled && (
                         <span className="text-[10.5px] text-teal-700 font-semibold">
-                          ✓ 얼굴 인식키 실명 자동 입력
+                          ✓ 등록된 내 실명 자동 입력
                         </span>
                       )}
                     </span>
@@ -1215,7 +1215,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                       </span>
                       {guestRealNameAutoFilled && (
                         <span className="text-[10.5px] text-teal-700 font-semibold">
-                          ✓ 얼굴 인식키 실명 자동 입력
+                          ✓ 등록된 내 실명 자동 입력
                         </span>
                       )}
                     </span>
@@ -1773,7 +1773,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                     </span>
                     {memberRealNameAutoFilled && (
                       <span className="text-[11px] text-teal-700 font-semibold">
-                        1귀신 얼굴 인식키에서 자동 채움
+                        ✓ 등록된 내 실명 자동 입력
                       </span>
                     )}
                   </div>
