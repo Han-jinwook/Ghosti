@@ -68,18 +68,27 @@ def _load_ui2_people_tags_map() -> dict[str, str]:
         if _UI2_PEOPLE_TAGS_CACHE["mtime"] == sig:
             return _UI2_PEOPLE_TAGS_CACHE["map"]
         merged: dict[str, list[str]] = {}
+        _strip_hash_re = re.compile(r"__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)", re.IGNORECASE)
+
+        def _add_people_key(raw_fk: str, names_iter: list[str]) -> None:
+            fk_l = str(raw_fk or "").strip().lower()
+            if not fk_l:
+                return
+            fk_stripped = _strip_hash_re.sub("", fk_l).strip()
+            for tk in (fk_l, fk_stripped) if (fk_stripped and fk_stripped != fk_l) else (fk_l,):
+                bucket = merged.setdefault(tk, [])
+                for nm in names_iter:
+                    s = str(nm or "").strip()
+                    if s and s not in bucket:
+                        bucket.append(s)
+
         if m1:
             raw1 = json.loads(_UI2_PEOPLE_TAGS_PATH.read_text(encoding="utf-8"))
             tags1 = raw1.get("tags") if isinstance(raw1, dict) else None
             if isinstance(tags1, dict):
                 for fk, nlist in tags1.items():
-                    fk_l = str(fk or "").strip().lower()
-                    if fk_l and isinstance(nlist, list):
-                        bucket = merged.setdefault(fk_l, [])
-                        for nm in nlist:
-                            s = str(nm or "").strip()
-                            if s and s not in bucket:
-                                bucket.append(s)
+                    if isinstance(nlist, list):
+                        _add_people_key(str(fk or ""), nlist)
         if m2:
             raw2 = json.loads(_UI2_FACE_CLUSTERS_PATH.read_text(encoding="utf-8"))
             clusters = raw2.get("clusters") if isinstance(raw2, dict) else None
@@ -101,13 +110,7 @@ def _load_ui2_people_tags_map() -> dict[str, str]:
                     if not names_c:
                         continue
                     for fn_raw in (cl.get("fileNames") or []):
-                        fn_l = str(fn_raw or "").strip().lower()
-                        if not fn_l:
-                            continue
-                        bucket = merged.setdefault(fn_l, [])
-                        for nm in names_c:
-                            if nm not in bucket:
-                                bucket.append(nm)
+                        _add_people_key(str(fn_raw or ""), names_c)
         out_map = {k: " ".join(v) for k, v in merged.items() if v}
         _UI2_PEOPLE_TAGS_CACHE["mtime"] = sig
         _UI2_PEOPLE_TAGS_CACHE["map"] = out_map
@@ -1536,14 +1539,20 @@ def build_ui2_search_window(
 
             is_lg = st_state["mode"] == "large"
             menu_items.append(("⤡   작게 보기" if is_lg else "⤢   갤러리 크게 보기", "", _toggle_window_mode, "#334155", False))
-            if callable(decide_external_drive):
-                menu_items.append((
-                    "🔌  제외된 USB·외장드라이브 초기화",
-                    "",
-                    lambda: (decide_external_drive("", "reset_excluded"), _render_search_results(force=True)),
-                    "#475569",
-                    False,
-                ))
+            def _reset_excluded_usb_action() -> None:
+                if callable(decide_external_drive):
+                    decide_external_drive("", "reset_excluded")
+                else:
+                    toast_queue.put(("🔌 제외된 USB·외장드라이브 기록을 초기화했습니다.", 2600))
+                _render_search_results(force=True)
+
+            menu_items.append((
+                "🔌  제외된 USB·외장드라이브 초기화",
+                "",
+                _reset_excluded_usb_action,
+                "#475569",
+                False,
+            ))
             cur_snd = bool(get_superpower_settings().get("sound_enabled", True))
             menu_items.append(("🔇  효과음 끄기" if cur_snd else "🔊  효과음 켜기", "", _toggle_sound_setting, "#64748B", False))
             if rec is None:

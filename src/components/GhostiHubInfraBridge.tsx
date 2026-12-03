@@ -760,12 +760,20 @@ const GhostiHubGlobalModals: React.FC = () => {
       if (!s || rawNames.length === 0) return;
       const base = (s.split(/[\\/]/).pop() || s).trim().toLowerCase();
       if (!base) return;
-      const cur = tagsMap[base] || [];
-      for (const n of rawNames) {
-        const cleanN = n.replace(/^#+/, '').trim();
-        if (cleanN && !cur.includes(cleanN)) cur.push(cleanN);
+      // [2귀신-2 근본 수정]: 웹 Store의 matchedPhotoFiles·photo.name에는 충돌 방지용 '__폴더_해시6' 접미사가 붙어 있어
+      // 로컬 Z-Core 디스크 원본 파일명(IMG_1234.jpg)과 불일치하던 문제를 해결하기 위해 원본 키 + 접미사 제거 키를 모두 등록
+      const strippedBase = base
+        .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '')
+        .trim();
+      const targetKeys = strippedBase && strippedBase !== base ? [base, strippedBase] : [base];
+      for (const tk of targetKeys) {
+        const cur = tagsMap[tk] || [];
+        for (const n of rawNames) {
+          const cleanN = n.replace(/^#+/, '').trim();
+          if (cleanN && !cur.includes(cleanN)) cur.push(cleanN);
+        }
+        if (cur.length > 0) tagsMap[tk] = cur;
       }
-      if (cur.length > 0) tagsMap[base] = cur;
     };
 
     if (Array.isArray(faceClustersForZCore)) {
@@ -816,7 +824,11 @@ const GhostiHubGlobalModals: React.FC = () => {
 
     const keys = Object.keys(tagsMap);
     if (keys.length === 0) return;
-    const sig = `${keys.length}:${keys.slice(0, 12).map((k) => `${k}=${tagsMap[k].join(',')}`).join('|')}`;
+    const allNamesSet = new Set<string>();
+    for (const k of keys) {
+      for (const nm of tagsMap[k]) allNamesSet.add(nm);
+    }
+    const sig = `${keys.length}:${Array.from(allNamesSet).sort().join(',')}:${keys.slice(0, 8).join('|')}`;
     if (sig === lastPeopleTagsSyncSigRef.current) return;
     lastPeopleTagsSyncSigRef.current = sig;
     void fetch('http://127.0.0.1:5199/__photos/sync-people-tags', {
