@@ -756,6 +756,67 @@ class _PpOcrRuntimeSession:
             if (b["x1"] - b["x0"]) >= 6 and (b["u1"] - b["u0"]) >= 6.0 and (b["v1"] - b["v0"]) >= 4.0
         ]
 
+        # [2귀신-1.2 속도 2배 근본 단축]: 고밀도 소형 글자 표(예: 650x380 주간식단표 180셀)는
+        # 1차 Rec(가장 느린 구간)을 돌린 뒤 다시 2차 고해상도 Rec을 중복 실행하던 낭비를 제거하고,
+        # Det 단계에서 med_h < 22px로 판명되면 1차 Rec을 건너뛰고 곧바로 고해상도 1회만 실행합니다.
+        if _allow_roi_zoom and not filter_video_ui and cand_items:
+            _hs_pre = sorted(max(4, int(c["y1"] - c["y0"])) for c in cand_items)
+            _med_h_pre = float(_hs_pre[len(_hs_pre) // 2])
+            _is_dense_pre = (
+                (len(cand_items) >= 12 and _med_h_pre < 22.0)
+                or (len(table_grid.get("vlines") or []) >= 3 and len(cand_items) >= 8 and _med_h_pre < 24.0)
+            )
+            if _is_dense_pre:
+                _up_pre = max(1.0, min(2.2, 24.0 / max(6.0, _med_h_pre), 2200.0 / float(max(src_w, src_h))))
+                if _up_pre >= 1.25:
+                    hi_im_pre = im_rgb.resize(
+                        (int(round(src_w * _up_pre)), int(round(src_h * _up_pre))),
+                        Image.Resampling.LANCZOS,
+                    )
+                    inv_x_p = src_w / float(hi_im_pre.width)
+                    inv_y_p = src_h / float(hi_im_pre.height)
+                    hi_res_p = self.infer_pil_image(hi_im_pre, filter_video_ui=False, _allow_roi_zoom=False)
+                    hi_boxes_p = hi_res_p.get("boxes") or []
+                    if hi_boxes_p:
+                        mapped_boxes_p: List[Dict[str, Any]] = []
+                        mapped_lines_p: List[Dict[str, Any]] = []
+                        for hb in hi_boxes_p:
+                            mx0 = int(round(hb["x0"] * inv_x_p))
+                            my0 = int(round(hb["y0"] * inv_y_p))
+                            mx1 = int(round(hb["x1"] * inv_x_p))
+                            my1 = int(round(hb["y1"] * inv_y_p))
+                            mw = max(4, mx1 - mx0)
+                            mh = max(4, int(round(hb["h"] * inv_y_p)))
+                            mapped_boxes_p.append({
+                                "x0": mx0, "y0": my0, "x1": mx1, "y1": my1,
+                                "w": mw, "h": mh, "conf": hb["conf"], "text": hb["text"],
+                            })
+                            toks = [tk for tk in str(hb["text"]).split(" ") if tk]
+                            t_chars = max(1, len(str(hb["text"])))
+                            c_off = 0
+                            w_list: List[Dict[str, Any]] = []
+                            for tk in toks:
+                                pos = str(hb["text"]).find(tk, c_off)
+                                if pos < 0:
+                                    pos = c_off
+                                w_list.append({
+                                    "t": tk,
+                                    "x": round(mx0 + (pos / t_chars) * mw, 1),
+                                    "y": float(my0),
+                                    "w": round(max(4.0, (len(tk) / t_chars) * mw), 1),
+                                    "h": float(mh),
+                                })
+                                c_off = pos + len(tk)
+                            mapped_lines_p.append({"text": hb["text"], "words": w_list})
+                        return {
+                            "width": src_w,
+                            "height": src_h,
+                            "boxes": mapped_boxes_p,
+                            "lines": mapped_lines_p,
+                            "tableGrid": table_grid,
+                            "smartText": _compose_smart_korean_text(mapped_boxes_p, filter_video_ui=False),
+                        }
+
         # [무손실 Rec 미니배치(Batch=8) 일괄 추론]:
         # 각 크롭의 원본 세로 48px 해상도·Lanczos·언샤프 보정을 100% 보존한 채,
         # 폭 차이가 64px 이내인 인접 크롭들만 최대 8개씩 묶어 단일 C++ 텐서 추론으로 가속합니다.
