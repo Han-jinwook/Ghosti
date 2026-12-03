@@ -602,6 +602,7 @@ export function getConfirmedFamilyPassportViews(
       });
     }
   }
+  out.sort((a, b) => a.name.localeCompare(b.name, 'ko-KR', { numeric: true, sensitivity: 'base' }));
   return out;
 }
 
@@ -733,6 +734,10 @@ export function registeredMergeTargets(st = loadPassportRegState()): PassportMer
     });
   }
 
+  targets.sort((a, b) => {
+    if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+    return a.label.localeCompare(b.label, 'ko-KR', { numeric: true, sensitivity: 'base' });
+  });
   return targets;
 }
 

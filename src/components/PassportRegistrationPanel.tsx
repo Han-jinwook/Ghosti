@@ -581,7 +581,7 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
         <div className="p-3.5 rounded-xl bg-teal-50/40 border border-teal-200/80 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[13px] font-bold text-slate-900 break-keep">
-              현재 등록된 가족·지인 얼굴 인식키 ({confirmedFamilyViews.length}명)
+              현재 등록된 가족·지인 얼굴 인식키 ({confirmedFamilyViews.length}명 · 이름순)
             </span>
             <span className="text-[11.5px] text-slate-500 break-keep">
               이름 옆 [🔍 검색 결과 보기]를 누르면 귀신검색창에 해당 인물의 사진만 바로 표시돼요
