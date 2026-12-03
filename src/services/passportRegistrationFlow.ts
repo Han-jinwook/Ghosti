@@ -27,9 +27,12 @@ import {
   reconcileCloudPassportsWithFaceClusters,
 } from './ghostPassportSync';
 import {
+  appendUniquePrototypes,
+  extractClusterPrototypes,
   extractSingleFaceFromFileForPassport,
   getScopedFaceStorageKey,
   isOnDeviceFaceScanRunning,
+  maxPrototypeCosineSim,
   runOnDeviceFacePassportScan,
   saveCachedOnDeviceFaceClusters,
 } from './ai/onDeviceFacePassportEngine';
@@ -1288,16 +1291,24 @@ export async function syncCloudPassportsAndReconcileStore(options?: {
  */
 function matchesExclusiveRegisteredPerson(
   targetClusterId: string,
-  targetVec: number[] | undefined,
+  targetVecOrProtos: number[] | number[][] | undefined,
   targetPhotoFiles: string[] | undefined,
   candidate: FaceMemberCluster,
   allRegisteredClusters: FaceMemberCluster[],
-  minSim = 0.44,
-  minMargin = 0.04
+  minSim = 0.41,
+  minMargin = 0.05
 ): boolean {
-  if (!Array.isArray(targetVec) || targetVec.length !== 128) return false;
-  if (!Array.isArray(candidate.seedVecPreview) || candidate.seedVecPreview.length !== 128) return false;
-  const sim = cosineSim128(targetVec, candidate.seedVecPreview);
+  const targetProtos: number[][] = Array.isArray(targetVecOrProtos)
+    ? Array.isArray(targetVecOrProtos[0])
+      ? (targetVecOrProtos as number[][]).filter((v) => Array.isArray(v) && v.length === 128)
+      : targetVecOrProtos.length === 128
+        ? [targetVecOrProtos as number[]]
+        : []
+    : [];
+  if (targetProtos.length === 0) return false;
+  const candidateProtos = extractClusterPrototypes(candidate, 12);
+  if (candidateProtos.length === 0) return false;
+  const sim = maxPrototypeCosineSim(targetProtos, candidateProtos);
   if (sim < minSim) return false;
 
   // 1) Cannot-Link: 같은 사진 파일에 동시 등장한 얼굴은 절대 같은 인물로 합치지 않음
@@ -1308,11 +1319,12 @@ function matchesExclusiveRegisteredPerson(
     }
   }
 
-  // 2) Nearest-Registered-Passport Margin: 다른 등록 인물보다 최소 +0.04 이상 명확히 가까울 때만 귀속
+  // 2) Nearest-Registered-Passport Margin (다중 대표 벡터 배타 경쟁): 다른 등록 인물의 모든 대표 벡터보다 최소 +0.05 이상 명확히 가까울 때만 귀속
   for (const other of allRegisteredClusters) {
     if (!other || other.clusterId === targetClusterId) continue;
-    if (!Array.isArray(other.seedVecPreview) || other.seedVecPreview.length !== 128) continue;
-    const otherSim = cosineSim128(other.seedVecPreview, candidate.seedVecPreview);
+    const otherProtos = extractClusterPrototypes(other, 16);
+    if (otherProtos.length === 0) continue;
+    const otherSim = maxPrototypeCosineSim(otherProtos, candidateProtos);
     if (otherSim > sim - minMargin) {
       return false;
     }
@@ -1353,12 +1365,12 @@ export function reconcileLiveRegisteredClustersWithScan(
       }
       return matchesExclusiveRegisteredPerson(
         regC.clusterId,
-        regC.seedVecPreview,
+        extractClusterPrototypes(regC, 20),
         regC.matchedPhotoFiles,
         sc,
         liveRegistered,
-        0.44,
-        0.04
+        0.41,
+        0.05
       );
     });
 
@@ -1632,17 +1644,17 @@ export async function registerManualSelfPassportPhotoFile(
     const absorbedClusterIds = new Set(matchedSubClusters.map((c) => c.clusterId));
     absorbedClusterIds.add(targetClusterId);
     const mergedMatchedFilesList = Array.from(absorbedPhotoFiles);
-    let finalVec = extracted.embedding128;
-    if (
-      existingFamilyByName?.seedVecPreview &&
-      existingFamilyByName.seedVecPreview.length === extracted.embedding128.length
-    ) {
-      const blended = extracted.embedding128.map(
-        (v, i) => v * 0.65 + (existingFamilyByName.seedVecPreview![i] || 0) * 0.35
-      );
-      const norm = Math.sqrt(blended.reduce((acc, v) => acc + v * v, 0)) || 1;
-      finalVec = blended.map((v) => +(v / norm).toFixed(5));
-    }
+    // [특허 핵심 — 다중 대표 벡터 원형 보존]:
+    // 기존 정면 벡터를 새 각도/시기 사진과 0.65:0.35로 뭉개지 않고, 최초 기준 seedVecPreview는 보존하면서
+    // 모든 각도·시기 128D 벡터를 prototypeVectors 배열에 독립 보존하여 본인 전수 적중 + 타인 오혼입 원천 차단!
+    const finalVec = existingFamilyByName?.seedVecPreview?.length === 128
+      ? existingFamilyByName.seedVecPreview
+      : extracted.embedding128;
+    const mergedFamilyPrototypes = appendUniquePrototypes(
+      extractClusterPrototypes(existingFamilyByName, 20),
+      [extracted.embedding128, ...matchedSubClusters.flatMap((mc) => extractClusterPrototypes(mc, 8))],
+      20
+    );
     const updatedFamilyCluster: FaceMemberCluster = {
       ...(existingFamilyByName || matchedSubClusters[0] || {
         personKey: `person_${targetClusterId}`,
@@ -1673,10 +1685,15 @@ export async function registerManualSelfPassportPhotoFile(
       avatarUrl: extracted.avatarDataUrl,
       cropUrl: extracted.avatarDataUrl,
       boundingBox: extracted.boundingBox,
-      yearlyBestCuts: cappedFamCuts,
+      yearlyBestCuts: cappedFamCuts.map((yc) =>
+        yc.representativePhoto === representativePhotoKey && !yc.embedding128
+          ? { ...yc, embedding128: extracted.embedding128 }
+          : yc
+      ),
       matchedPhotoCount: Math.max(1, mergedMatchedFilesList.length),
       matchedPhotoFiles: mergedMatchedFilesList,
       seedVecPreview: finalVec,
+      prototypeVectors: mergedFamilyPrototypes,
     };
     const remainingOtherClusters = (curStore.faceClusters || []).filter(
       (c) => !absorbedClusterIds.has(c.clusterId)
@@ -1843,13 +1860,16 @@ export async function registerManualSelfPassportPhotoFile(
   const mergedMatchedFilesList = Array.from(absorbedPhotoFiles);
   const displayName = safeRealName || nickname || '나';
 
-  // 기존 벡터와 업로드 벡터 가중 평균 정규화
-  let finalVec = extracted.embedding128;
-  if (existingSelf?.seedVecPreview && existingSelf.seedVecPreview.length === extracted.embedding128.length) {
-    const blended = extracted.embedding128.map((v, i) => v * 0.65 + (existingSelf.seedVecPreview![i] || 0) * 0.35);
-    const norm = Math.sqrt(blended.reduce((acc, v) => acc + v * v, 0)) || 1;
-    finalVec = blended.map((v) => +(v / norm).toFixed(5));
-  }
+  // [특허 핵심 — 다중 대표 벡터 원형 보존]:
+  // 기존 정면 벡터를 0.65:0.35로 뭉개지 않고, 최초 기준 seedVecPreview는 보존하면서 prototypeVectors에 독립 누적
+  const finalVec = existingSelf?.seedVecPreview?.length === 128
+    ? existingSelf.seedVecPreview
+    : extracted.embedding128;
+  const mergedSelfPrototypes = appendUniquePrototypes(
+    extractClusterPrototypes(existingSelf, 20),
+    [extracted.embedding128, ...matchedSubClusters.flatMap((mc) => extractClusterPrototypes(mc, 8))],
+    20
+  );
 
   const updatedSelfCluster: FaceMemberCluster = {
     ...(existingSelf || matchedSubClusters[0] || {
@@ -1882,10 +1902,15 @@ export async function registerManualSelfPassportPhotoFile(
     avatarUrl: extracted.avatarDataUrl,
     cropUrl: extracted.avatarDataUrl,
     boundingBox: extracted.boundingBox,
-    yearlyBestCuts: cappedAbsorbedCuts,
+    yearlyBestCuts: cappedAbsorbedCuts.map((yc) =>
+      yc.representativePhoto === representativePhotoKey && !yc.embedding128
+        ? { ...yc, embedding128: extracted.embedding128 }
+        : yc
+    ),
     matchedPhotoCount: Math.max(1, mergedMatchedFilesList.length),
     matchedPhotoFiles: mergedMatchedFilesList,
     seedVecPreview: finalVec,
+    prototypeVectors: mergedSelfPrototypes,
   };
 
   const remainingOtherClusters = (curStore.faceClusters || []).filter(
@@ -2487,6 +2512,11 @@ function mergeClusterIntoTarget(
             yearlyBestCuts: mergedYearlyCuts,
             matchedPhotoFiles: mergedMatchedFiles,
             matchedPhotoCount: Math.max(c.matchedPhotoCount || 0, mergedMatchedFiles.length),
+            prototypeVectors: appendUniquePrototypes(
+              extractClusterPrototypes(c, 20),
+              [...extractClusterPrototypes(source, 10), ...acceptedCuts.map((ac) => ac.embedding128)],
+              20
+            ),
           }
     );
 

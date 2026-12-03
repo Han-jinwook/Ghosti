@@ -11,7 +11,96 @@ import { recordPhotoAutoRotation, type AutoPhotoRotationDeg } from './photoOrien
 
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
-export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v18';
+export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v19';
+
+function cosineSimNum128(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  const n = Math.min(a.length, b.length);
+  if (n < 64) return 0;
+  let dotVal = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < n; i++) {
+    const va = a[i] || 0;
+    const vb = b[i] || 0;
+    dotVal += va * vb;
+    na += va * va;
+    nb += vb * vb;
+  }
+  if (na <= 1e-8 || nb <= 1e-8) return 0;
+  return dotVal / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+/**
+ * [특허 핵심 SSOT — 다중 대표 벡터(Multi-Prototype) 추출]:
+ * 인물의 확정 베스트 컷(정면·측면·선글라스·성장기 등) 각각의 128D 벡터를 평균으로 뭉개지 않고 모두 수집합니다.
+ */
+export function extractClusterPrototypes(
+  c: Pick<FaceMemberCluster, 'yearlyBestCuts' | 'prototypeVectors' | 'seedVecPreview'> | undefined | null,
+  maxCount = 20
+): number[][] {
+  if (!c) return [];
+  const raw: number[][] = [];
+  if (Array.isArray(c.yearlyBestCuts)) {
+    for (const yc of c.yearlyBestCuts) {
+      if (Array.isArray(yc?.embedding128) && yc.embedding128.length === 128) {
+        raw.push(yc.embedding128);
+      }
+    }
+  }
+  if (Array.isArray(c.prototypeVectors)) {
+    for (const pv of c.prototypeVectors) {
+      if (Array.isArray(pv) && pv.length === 128) {
+        raw.push(pv);
+      }
+    }
+  }
+  if (Array.isArray(c.seedVecPreview) && c.seedVecPreview.length === 128) {
+    raw.push(c.seedVecPreview);
+  }
+  const unique: number[][] = [];
+  for (const vec of raw) {
+    if (unique.length >= maxCount) break;
+    if (unique.some((u) => cosineSimNum128(u, vec) >= 0.992)) continue;
+    unique.push(vec);
+  }
+  return unique;
+}
+
+/** 다중 대표 벡터 세트 A와 B 사이의 최대 코사인 유사도 (다각도·다시점 중 가장 닮은 기준컷 기준 매칭) */
+export function maxPrototypeCosineSim(
+  protosA: ReadonlyArray<ArrayLike<number>>,
+  protosB: ReadonlyArray<ArrayLike<number>>
+): number {
+  let best = -1;
+  for (let i = 0; i < protosA.length; i++) {
+    const va = protosA[i];
+    if (!va || va.length < 64) continue;
+    for (let j = 0; j < protosB.length; j++) {
+      const vb = protosB[j];
+      if (!vb || vb.length < 64) continue;
+      const sim = cosineSimNum128(va, vb);
+      if (sim > best) best = sim;
+    }
+  }
+  return best < 0 ? 0 : best;
+}
+
+/** 기존 다중 대표 벡터 배열에 새 128D 벡터들을 뭉개지 않고 중복 제거 후 누적 추가 */
+export function appendUniquePrototypes(
+  existing: number[][] | undefined,
+  incoming: Array<number[] | undefined>,
+  maxCount = 20
+): number[][] {
+  const out: number[][] = [];
+  const all = [...(Array.isArray(existing) ? existing : []), ...incoming];
+  for (const vec of all) {
+    if (!Array.isArray(vec) || vec.length !== 128) continue;
+    if (out.length >= maxCount) break;
+    if (out.some((u) => cosineSimNum128(u, vec) >= 0.992)) continue;
+    out.push(vec.map((v) => +v.toFixed(5)));
+  }
+  return out;
+}
 
 let activeFaceAccountScopeOverride = '';
 
@@ -1072,6 +1161,111 @@ function clusterExtractedFaces(
     }
   }
 
+  // [3단계 — 특허 핵심: 등록 인물 다중 대표 벡터(Multi-Prototype) 기반 배타 경쟁(Winner-Takes-All + Cannot-Link) 정밀 재배정]:
+  // 이미 등록된 본인·가족 인물이 1명 이상 존재할 때, 각 인물이 보유한 모든 각도·시기 대표 벡터(prototypeVectors)와
+  // 스캔된 전체 개별 얼굴 샘플(samples)을 1:1 배타 경쟁으로 대조합니다.
+  // - 1등 인물과의 최대 유사도 >= 0.40 (등록 1명일 때 >= 0.42) AND 2등 인물 대비 배타 마진 >= 0.05 통과 시에만 귀속!
+  // - 같은 사진(baseKey)에 동일 인물이 2번 배정되지 않도록 최고 유사도 얼굴 1개만 배정(Cannot-Link 물리 제약)!
+  const registeredAnchors = existingClusters
+    .filter((ec) => ec && !ec.excludedAsPasserby && Boolean((ec.registeredName || '').trim()))
+    .map((ec) => ({
+      cluster: ec,
+      nameKey: (ec.registeredName || '').trim().toLowerCase(),
+      protos: extractClusterPrototypes(ec, 20),
+    }))
+    .filter((a) => a.protos.length > 0);
+
+  if (registeredAnchors.length > 0 && samples.length > 0) {
+    // 같은 이름의 등록 클러스터가 여러 개면 대표 벡터를 1개 앵커로 통합해 배타 경쟁
+    const anchorByName = new Map<
+      string,
+      { cluster: FaceMemberCluster; nameKey: string; protos: number[][]; members: ExtractedFaceSample[]; photoBest: Map<string, { sim: number; sample: ExtractedFaceSample }> }
+    >();
+    for (const a of registeredAnchors) {
+      const prev = anchorByName.get(a.nameKey);
+      if (prev) {
+        prev.protos = appendUniquePrototypes(prev.protos, a.protos, 20);
+      } else {
+        anchorByName.set(a.nameKey, {
+          cluster: a.cluster,
+          nameKey: a.nameKey,
+          protos: [...a.protos],
+          members: [],
+          photoBest: new Map(),
+        });
+      }
+    }
+    const anchorList = Array.from(anchorByName.values());
+    const minAnchorSim = anchorList.length >= 2 ? 0.40 : 0.42;
+    const minWinnerMargin = 0.05;
+    const claimedSampleRefs = new Set<ExtractedFaceSample>();
+
+    for (const s of samples) {
+      let bestIdx = -1;
+      let bestSim = -1;
+      let secondSim = -1;
+      for (let ai = 0; ai < anchorList.length; ai++) {
+        const sim = maxPrototypeCosineSim([s.embedding], anchorList[ai].protos);
+        if (sim > bestSim) {
+          secondSim = bestSim;
+          bestSim = sim;
+          bestIdx = ai;
+        } else if (sim > secondSim) {
+          secondSim = sim;
+        }
+      }
+      if (bestIdx < 0 || bestSim < minAnchorSim) continue;
+      if (anchorList.length >= 2 && bestSim - secondSim < minWinnerMargin) continue;
+
+      const winner = anchorList[bestIdx];
+      const existingInPhoto = winner.photoBest.get(s.baseKey);
+      if (!existingInPhoto || bestSim > existingInPhoto.sim) {
+        winner.photoBest.set(s.baseKey, { sim: bestSim, sample: s });
+      }
+    }
+
+    const rebuiltAnchorWorking: WorkingCluster[] = [];
+    for (const anchor of anchorList) {
+      const assigned = Array.from(anchor.photoBest.values()).map((v) => v.sample);
+      if (assigned.length === 0) continue;
+      for (const s of assigned) claimedSampleRefs.add(s);
+      const centroid = new Float32Array(assigned[0].embedding.length);
+      let norm = 0;
+      for (const s of assigned) {
+        for (let d = 0; d < centroid.length; d++) centroid[d] += s.embedding[d];
+      }
+      for (let d = 0; d < centroid.length; d++) {
+        centroid[d] /= assigned.length;
+        norm += centroid[d] * centroid[d];
+      }
+      norm = Math.sqrt(norm) + 1e-6;
+      for (let d = 0; d < centroid.length; d++) centroid[d] /= norm;
+      rebuiltAnchorWorking.push({
+        centroid,
+        members: assigned,
+        photoKeys: new Set(assigned.map((s) => s.baseKey)),
+        forcedExistingCluster: anchor.cluster,
+        forcedPrototypes: anchor.protos,
+      } as WorkingCluster & { forcedExistingCluster?: FaceMemberCluster; forcedPrototypes?: number[][] });
+    }
+
+    if (rebuiltAnchorWorking.length > 0) {
+      // 등록 인물에게 귀속된 얼굴 샘플은 기존 미등록 working 클러스터에서 제거해 타인 혼입 원천 차단
+      const cleanedUnregistered: WorkingCluster[] = [];
+      for (const wc of working) {
+        const rem = wc.members.filter((m) => !claimedSampleRefs.has(m));
+        if (rem.length === 0) continue;
+        cleanedUnregistered.push({
+          centroid: wc.centroid,
+          members: rem,
+          photoKeys: new Set(rem.map((m) => m.baseKey)),
+        });
+      }
+      working.length = 0;
+      working.push(...rebuiltAnchorWorking, ...cleanedUnregistered);
+    }
+  }
+
   working.sort((a, b) => b.members.length - a.members.length);
   // [기획서 정공법 — 등록 인물 수 무제한]: 동일 인물이 3장 이상 등장한 클러스터는 인원 제한 없이 전원 보존하고,
   // 1~2장 미만 보조 묶음만 캐시 비대화 방지를 위해 소수 보존한다.
@@ -1180,6 +1374,7 @@ function clusterExtractedFaces(
         boundingBox: u.boundingBox,
         conditionTag: u.styleSlot,
         conditionShortKo: u.styleShortKo,
+        embedding128: Array.from(u.embedding).map((v) => +v.toFixed(5)),
       }));
 
     const timelineBucket: PersonTimelineBucketInfo = {
@@ -1192,19 +1387,24 @@ function clusterExtractedFaces(
       filledStyleSlots: Array.from(new Set(yearlyBestCuts.map((yc) => yc.conditionTag || '정면·선명'))),
     };
 
-    // 기존 등록 정보 보존 (같은 단체 사진에 찍힌 다른 가족과 절대 섞이지 않도록 대표 사진 + 얼굴 중심 좌표까지 일치할 때만 승계)
-    const matchedExisting = existingClusters.find((ec) => {
-      if (!ec?.clusterId || usedClusterIds.has(ec.clusterId)) return false;
-      if (!ec.representativePhoto || !ec.boundingBox) return false;
-      const ecCy = (ec.boundingBox[0] + ec.boundingBox[2]) * 0.5;
-      const ecCx = (ec.boundingBox[1] + ec.boundingBox[3]) * 0.5;
-      return uniqueSamples.some((u) => {
-        if (getPhotoFaceRefKey(u.photo) !== ec.representativePhoto && u.photo.name !== ec.representativePhoto) return false;
-        const uCy = (u.boundingBox[0] + u.boundingBox[2]) * 0.5;
-        const uCx = (u.boundingBox[1] + u.boundingBox[3]) * 0.5;
-        return Math.abs(uCx - ecCx) < 120 && Math.abs(uCy - ecCy) < 120;
+    // 기존 등록 정보 보존 (등록 인물 다중 대표 벡터 재배정 앵커 우선 + 좌표 일치 승계)
+    const wcExt = wc as WorkingCluster & { forcedExistingCluster?: FaceMemberCluster; forcedPrototypes?: number[][] };
+    const matchedExisting =
+      (wcExt.forcedExistingCluster && !usedClusterIds.has(wcExt.forcedExistingCluster.clusterId)
+        ? wcExt.forcedExistingCluster
+        : undefined) ||
+      existingClusters.find((ec) => {
+        if (!ec?.clusterId || usedClusterIds.has(ec.clusterId)) return false;
+        if (!ec.representativePhoto || !ec.boundingBox) return false;
+        const ecCy = (ec.boundingBox[0] + ec.boundingBox[2]) * 0.5;
+        const ecCx = (ec.boundingBox[1] + ec.boundingBox[3]) * 0.5;
+        return uniqueSamples.some((u) => {
+          if (getPhotoFaceRefKey(u.photo) !== ec.representativePhoto && u.photo.name !== ec.representativePhoto) return false;
+          const uCy = (u.boundingBox[0] + u.boundingBox[2]) * 0.5;
+          const uCx = (u.boundingBox[1] + u.boundingBox[3]) * 0.5;
+          return Math.abs(uCx - ecCx) < 120 && Math.abs(uCy - ecCy) < 120;
+        });
       });
-    });
 
     const matchedPhotoFiles = uniqueSamples.map((u) => getPhotoFaceRefKey(u.photo));
     const seedDates = Array.from(new Set(uniqueSamples.map((u) => u.dateStr))).slice(0, 8);
@@ -1250,6 +1450,12 @@ function clusterExtractedFaces(
       seedDates,
       // Supabase ghost_passports.face_vector_128d 무료 계정 동기화 및 타 기기(PC↔모바일) 자동 매칭을 위해 128차원 전체 벡터 보존
       seedVecPreview: Array.from(wc.centroid).map((v) => +v.toFixed(5)),
+      // [특허 핵심] 다각도·다조건·다시점 베스트 컷 각각의 128차원 다중 대표 벡터(Multi-Prototype) 원형 보존
+      prototypeVectors: appendUniquePrototypes(
+        wcExt.forcedPrototypes || matchedExisting?.prototypeVectors,
+        yearlyBestCuts.map((yc) => yc.embedding128),
+        20
+      ),
     };
   });
 

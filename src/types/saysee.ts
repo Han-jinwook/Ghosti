@@ -103,6 +103,8 @@ export interface YearlyFaceBestCut {
   conditionShortKo?: string;
   /** 출처 기기 라벨 (예: '호스트 원본', '은숙 폰', '할머니 폰') */
   sourceDeviceKo?: string;
+  /** 이 베스트 컷 얼굴에서 추출된 고유 128차원 SFace 특징 벡터 (다중 대표 벡터 Multi-Prototype 매칭용 — 평균으로 뭉개지 않고 원형 보존) */
+  embedding128?: number[];
 }
 
 /**
@@ -193,8 +195,10 @@ export interface FaceMemberCluster {
   matchedVideoSegments: FaceVideoSegmentMatch[];
   /** Step 2~3 초대받은 친구 폰 레이더 스캔 기준 촬영 날짜 목록 */
   seedDates: string[];
-  /** Step 2~3 초대받은 친구 폰 레이더 스캔 기준 768차원 임베딩 시드(Seed) 요약 */
+  /** Step 2~3 초대받은 친구 폰 레이더 스캔 기준 128차원 대표 임베딩 시드(Seed) */
   seedVecPreview?: number[];
+  /** [특허 핵심] 다각도·다조건·다시점(정면·측면·선글라스·성장기 등) 확정 컷들의 128차원 다중 대표 벡터(Multi-Prototype) 배열 */
+  prototypeVectors?: number[][];
 }
 
 /**
