@@ -710,7 +710,6 @@ export function registeredMergeTargets(st = loadPassportRegState()): PassportMer
   const selfRealName = (book.self?.realName || '').trim();
   const self = findSelfCluster(st);
   const freshSt = self ? loadPassportRegState() : st;
-  const dismissed = new Set(freshSt.dismissedClusterIds);
 
   if (self) {
     seenIds.add(self.clusterId);
@@ -721,15 +720,13 @@ export function registeredMergeTargets(st = loadPassportRegState()): PassportMer
     });
   }
 
-  for (const c of rankFaceClusters(liveClusters(), Number.MAX_SAFE_INTEGER, 1)) {
-    if (seenIds.has(c.clusterId) || dismissed.has(c.clusterId)) continue;
-    const regName = (c.registeredName || '').trim();
-    if (!regName) continue;
-    if (confirmedCutsFor(c, freshSt).length === 0) continue;
-    seenIds.add(c.clusterId);
+  for (const fv of getConfirmedFamilyPassportViews(freshSt)) {
+    const cid = fv.cluster.clusterId;
+    if (!cid || seenIds.has(cid)) continue;
+    seenIds.add(cid);
     targets.push({
-      clusterId: c.clusterId,
-      label: regName,
+      clusterId: cid,
+      label: fv.name,
       isSelf: false,
     });
   }

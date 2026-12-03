@@ -345,6 +345,10 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
 
   const trySelectMergeTarget = (sourceCluster: FaceMemberCluster, targetId: string) => {
     if (!targetId) return;
+    if (sourceCluster.clusterId === targetId) {
+      void handleRegisterSingleFamilyCard(sourceCluster);
+      return;
+    }
     const targetObj = (faceClusters || []).find((fc) => fc.clusterId === targetId);
     const meta = availableMergeTargets.find((t) => t.clusterId === targetId);
     const compat = validateClusterMergeCompatibility(
@@ -920,7 +924,7 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
         const isAlreadyConfirmedFamily = confirmedFamilyViews.some(
           (fv) => fv.cluster.clusterId === c.clusterId
         );
-        const cardFamilyMergeTargets = familyMergeTargets.filter((t) => t.clusterId !== c.clusterId);
+        const cardFamilyMergeTargets = familyMergeTargets;
         const nameValue =
           names[c.clusterId] ??
           (mode === 'self' ? savedRealName : isAlreadyConfirmedFamily ? c.registeredName || '' : '');
