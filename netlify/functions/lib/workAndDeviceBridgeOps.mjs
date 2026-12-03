@@ -61,7 +61,8 @@ function getStorageJsonCacheTtlMs(objectPath) {
     p.endsWith('direct_photo_drops_v1.json') ||
     p.endsWith('p2p_sync_tunnel_v1.json') ||
     p.endsWith('p2p_state_v2.json') ||
-    p.endsWith('tombstones_v1.json')
+    p.endsWith('tombstones_v1.json') ||
+    p.startsWith('photo_room_meta/')
   ) {
     // 실시간 클립보드·푸시·직송 사진·내 기기 통합 및 업무 공유(S:) P2P 터널 주소·삭제 원장은 PC(등록)와 모바일(조회)이
     // 서로 다른 서버리스 컨테이너에 라우팅될 때 옛날 주소를 반환하는 스테일 캐시(Stale Cache) 현상을 0%로 차단합니다.
@@ -5279,7 +5280,7 @@ export async function handleAuthedWorkAndDeviceAction({
   const loadPhotoRoomMetaJson = async (roomId) => {
     try {
       const p = `photo_room_meta/${encodeURIComponent(String(roomId))}.json`;
-      const got = await storageDownloadJson(supabaseUrl, serviceKey, p);
+      const got = await readStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, p, {});
       return got && typeof got === 'object' ? got : {};
     } catch {
       return {};
@@ -5288,8 +5289,8 @@ export async function handleAuthedWorkAndDeviceAction({
   const savePhotoRoomMetaJson = async (roomId, obj) => {
     try {
       const p = `photo_room_meta/${encodeURIComponent(String(roomId))}.json`;
-      await storageUploadJson(supabaseUrl, serviceKey, p, obj);
-      return true;
+      const ok = await writeStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, p, obj);
+      return Boolean(ok);
     } catch {
       return false;
     }
