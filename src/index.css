@@ -917,3 +917,75 @@ html.theme-warm-light .ghosti-signature-orange-cta:active {
 .ghosti-dark-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(45, 212, 191, 0.45);
 }
+
+/* 온보딩 정식 출시 안내 — 3D 부유(Levitation) 팝업 카드 & 바닥 그림자 & 광택 스위프 */
+@keyframes ghostiLaunchFloat3D {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotateX(1.5deg) rotateY(-1deg);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0) rotateX(-1.5deg) rotateY(1.2deg);
+  }
+}
+
+@keyframes ghostiLaunchShadowPulse {
+  0%, 100% {
+    transform: scaleX(0.92) scaleY(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scaleX(0.82) scaleY(0.85);
+    opacity: 0.22;
+  }
+}
+
+@keyframes ghostiLaunchShimmer {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+  }
+  28%, 100% {
+    transform: translateX(260%) skewX(-24deg);
+  }
+}
+
+.ghosti-launch-3d-stage {
+  perspective: 900px;
+}
+
+.ghosti-launch-3d-card {
+  transform-style: preserve-3d;
+  will-change: transform;
+  animation: ghostiLaunchFloat3D 3.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.ghosti-launch-3d-card:hover {
+  animation-play-state: paused;
+}
+
+.ghosti-launch-3d-shadow {
+  animation: ghostiLaunchShadowPulse 3.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.ghosti-launch-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.58) 50%,
+    transparent 100%
+  );
+  animation: ghostiLaunchShimmer 5.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghosti-launch-3d-card,
+  .ghosti-launch-3d-shadow,
+  .ghosti-launch-shimmer::after {
+    animation: none !important;
+  }
+}
