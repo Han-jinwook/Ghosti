@@ -4799,8 +4799,8 @@ def _run_ondemand_winrt_image_ocr(img_path: Path | str) -> dict:
             with _ONDEMAND_IMG_OCR_LOCK:
                 _ONDEMAND_IMG_OCR_MEM_CACHE[sig] = out
             return out
-    except Exception:
-        pass
+    except Exception as _ocr_e1:
+        _diag_log(f"UI3_OCR_DIRECT_ERR | path={p.name} err={_ocr_e1!r}")
 
     # 2) 5199 Z-Core HTTP API 폴백 (단독 실행 시)
     try:
@@ -4827,8 +4827,8 @@ def _run_ondemand_winrt_image_ocr(img_path: Path | str) -> dict:
                 with _ONDEMAND_IMG_OCR_LOCK:
                     _ONDEMAND_IMG_OCR_MEM_CACHE[sig] = out
                 return out
-    except Exception:
-        pass
+    except Exception as _ocr_e2:
+        _diag_log(f"UI3_OCR_HTTP_ERR | path={p.name} err={_ocr_e2!r}")
 
     # 2) PP-OCRv5 Korean 격리 서브프로세스 직접 폴백 (5199 미실행 단독 모드 지원, 상주 메모리 증가 0 Byte)
     try:
@@ -5819,12 +5819,15 @@ def _toast_worker() -> None:
         elif not img_p_str:
             init_ocr_t = get_clipboard_text()
 
-        need_ondemand_ocr = bool(not teleport_text and img_p_str and os.path.isfile(img_p_str) and not init_ocr_t.strip())
+        # [2귀신-1.멀린2 근본 수정]: 백그라운드 인덱싱 요약 텍스트(init_ocr_t)에는 탭(\t)·2D 세로 격자선 표 구조가 없으므로,
+        # 실제 로컬 이미지 파일이 존재하고 정식 teleport_tsv가 없는 경우에는 반드시 정식 표 OCR 엔진(extract_photo_winrt_ocr)을 실행!
+        # (이미 캐시된 사진은 0.01초 즉시 반환, 최초 1회만 3~4초 후 영구 캐시)
+        need_ondemand_ocr = bool(not teleport_tsv and img_p_str and os.path.isfile(img_p_str))
         ocr_loading = [need_ondemand_ocr]
         pending_copy_mode: list[str] = [""]
         ocr_state: dict[str, str] = {
-            "full": init_ocr_t,
-            "tsv": teleport_tsv or (re.sub(r"  +", "\t", _clean_ocr_noise(init_ocr_t)) if init_ocr_t else ""),
+            "full": teleport_text if teleport_tsv else "",
+            "tsv": teleport_tsv or "",
         }
 
         def _handle_tsv_copy(_e=None) -> None:
