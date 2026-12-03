@@ -287,15 +287,29 @@ export function pendingCutsFor(c: FaceMemberCluster, st: PassportRegState): Year
       .filter(Boolean)
   );
 
+  // [근본 수정]: 이미 이름이 등록된 가족 클러스터 중 클라우드 동기화·자동 매칭으로 confirmedKeys 없이
+  // 상단 '현재 등록된 가족 얼굴 인식키'에 표시 중인 경우, 이미 등록된 동일 사진을 하단 후보로 중복 노출하지 않는다.
+  const isRegisteredFamily = !isSelf && Boolean((c.registeredName || '').trim());
+  const hasExplicitConfirmedForCluster = st.confirmedKeys.some((k) => k.startsWith(`${c.clusterId}::`));
+  if (isRegisteredFamily && !hasExplicitConfirmedForCluster) {
+    return [];
+  }
+
   // 인물별 고유 시기 바구니(성인 10년 / 미성년 5년)별 이미 등록된 장수를 계산하여,
   // 빈 자리(< 5장)가 남은 바구니나 새 시기의 사진만 조용히 채워주고 이미 5장이 찬 바구니는 중복 재안내하지 않는다.
   const spanYears = c.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
   const anchorYear = c.timelineBucket?.anchorCreationYear || c.representativeYear || new Date().getFullYear();
   const bucketIndexOf = (year: number) => Math.floor((anchorYear - (year || anchorYear)) / spanYears);
   const confirmedCountByBucket = new Map<number, number>();
+  const confirmedDedupPhotos = new Set<string>();
+  const confirmedCropSigs = new Set<string>();
   for (const cc of confirmedCutsFor(c, st)) {
     const bIdx = bucketIndexOf(cc.year);
     confirmedCountByBucket.set(bIdx, (confirmedCountByBucket.get(bIdx) || 0) + 1);
+    const dk = normalizeCutPhotoDedupKey(cc.representativePhoto);
+    if (dk) confirmedDedupPhotos.add(dk);
+    const cs = (cc.cropUrl || cc.avatarUrl || '').trim();
+    if (cs && cs.length > 32) confirmedCropSigs.add(cs);
   }
 
   const pendingCountByBucket = new Map<number, number>();
@@ -305,6 +319,10 @@ export function pendingCutsFor(c: FaceMemberCluster, st: PassportRegState): Year
     if (cut.representativePhoto && selfSavedPhotos.has(cut.representativePhoto)) continue;
     if (cut.representativePhoto && rejectedPhotosForCluster.has(cut.representativePhoto)) continue;
     if (confirmed.has(k) || rejected.has(k)) continue;
+    const dk = normalizeCutPhotoDedupKey(cut.representativePhoto);
+    if (dk && confirmedDedupPhotos.has(dk)) continue;
+    const cs = (cut.cropUrl || cut.avatarUrl || '').trim();
+    if (cs && cs.length > 32 && confirmedCropSigs.has(cs)) continue;
     const bIdx = bucketIndexOf(cut.year);
     const alreadyInBucket = (confirmedCountByBucket.get(bIdx) || 0) + (pendingCountByBucket.get(bIdx) || 0);
     if (alreadyInBucket >= 5) continue;
@@ -720,11 +738,31 @@ export function familyCandidates(st = loadPassportRegState()): FaceMemberCluster
   const selfId = self?.clusterId || freshSt.selfClusterId;
   const dismissed = new Set(freshSt.dismissedClusterIds);
   const dismissedSigs = new Set(freshSt.dismissedSignatures || []);
+  // [근본 수정]: 이미 상단 '현재 등록된 가족 얼굴 인식키'에 등록·표시된 동일 사진(파일명 중복키·크롭 시그니처)은
+  // 다른 서브 클러스터에 있더라도 맨 아래쪽 후보 목록에 같은 사진이 또 뜨지 않도록 원천 차단한다.
+  const registeredFamilyPhotoKeys = new Set<string>();
+  const registeredFamilyCropSigs = new Set<string>();
+  for (const fv of getConfirmedFamilyPassportViews(freshSt)) {
+    for (const ct of fv.cuts) {
+      const dk = normalizeCutPhotoDedupKey(ct.representativePhoto);
+      if (dk) registeredFamilyPhotoKeys.add(dk);
+      const cs = (ct.cropUrl || ct.avatarUrl || '').trim();
+      if (cs && cs.length > 32) registeredFamilyCropSigs.add(cs);
+    }
+  }
   const rawList = rankFaceClusters(liveClusters(), Number.MAX_SAFE_INTEGER).filter((c) => {
     if (c.clusterId === selfId || dismissed.has(c.clusterId)) return false;
     const sig = clusterDismissSignature(c);
     if (sig && dismissedSigs.has(sig)) return false;
-    return (c.matchedPhotoCount || 0) >= FAMILY_MIN_PHOTOS && pendingCutsFor(c, freshSt).length > 0;
+    if ((c.matchedPhotoCount || 0) < FAMILY_MIN_PHOTOS) return false;
+    const pending = pendingCutsFor(c, freshSt).filter((cut) => {
+      const dk = normalizeCutPhotoDedupKey(cut.representativePhoto);
+      if (dk && registeredFamilyPhotoKeys.has(dk)) return false;
+      const cs = (cut.cropUrl || cut.avatarUrl || '').trim();
+      if (cs && cs.length > 32 && registeredFamilyCropSigs.has(cs)) return false;
+      return true;
+    });
+    return pending.length > 0;
   });
 
   // [가족 후보 서브 묶음 고순도 병합 가드]:
@@ -3175,18 +3213,45 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
   if (!isDeletingSelf) {
     const curStore = useSaySeeStore.getState();
     const famTarget = curStore.faceClusters.find((c) => c.clusterId === clusterId);
-    const remainingFamConfirmed = nextConfirmed.filter((x) => x.startsWith(`${clusterId}::`)).length;
-    const remainingClusterCuts = famTarget ? clusterCuts(famTarget).length : 0;
-    if (remainingFamConfirmed === 0 && remainingClusterCuts === 0) {
-      const oldFamName = (famTarget?.registeredName || '').trim();
-      if (famTarget && oldFamName) {
-        stripTagFromPhotos(famTarget.matchedPhotoFiles || [], `#${oldFamName}`);
-        const clearedClusters = curStore.faceClusters.map((c) =>
-          c.clusterId !== clusterId ? c : { ...c, registeredName: '', roomPersonas: {} }
+    const oldFamName = (famTarget?.registeredName || '').trim();
+    const oldFamNameKey = oldFamName.toLowerCase();
+    const targetFamClusterIds = new Set<string>(
+      oldFamNameKey
+        ? (curStore.faceClusters || [])
+            .filter(
+              (c) =>
+                c.clusterId !== st.selfClusterId &&
+                (c.registeredName || '').trim().toLowerCase() === oldFamNameKey
+            )
+            .map((c) => c.clusterId)
+        : [clusterId]
+    );
+    const remainingFamConfirmed = nextConfirmed.filter((x) => {
+      const cid = x.split('::')[0];
+      return targetFamClusterIds.has(cid);
+    }).length;
+    // [근본 수정]: clusterCuts()는 yearlyBestCuts가 0장이어도 representativePhoto로 1장을 fallback 반환하므로
+    // remainingClusterCuts === 0 조건에 의존하면 1장짜리 가족 삭제가 영구 실패함!
+    // 화면에 남아있는 확정 컷(remainingFamConfirmed)이 0장이 되면 즉시 해당 가족 등록을 완전 해제한다.
+    if (remainingFamConfirmed === 0) {
+      const clearedClusters = curStore.faceClusters.map((c) => {
+        if (!targetFamClusterIds.has(c.clusterId)) return c;
+        if (oldFamName) {
+          stripTagFromPhotos(c.matchedPhotoFiles || [], `#${oldFamName}`);
+        }
+        saveCustomFaceRegistration(c.clusterId, { registeredName: '', excludedAsPasserby: false });
+        return { ...c, registeredName: '', roomPersonas: {}, yearlyBestCuts: [] };
+      });
+      useSaySeeStore.setState({ faceClusters: clearedClusters });
+      saveCachedOnDeviceFaceClusters(clearedClusters, curStore.latestCorpusYear);
+      if (oldFamNameKey) {
+        const book = loadGhostPassportBook();
+        const nextMembers = (book.members || []).filter(
+          (m) => (m.realName || '').trim().toLowerCase() !== oldFamNameKey
         );
-        useSaySeeStore.setState({ faceClusters: clearedClusters });
-        saveCustomFaceRegistration(clusterId, { registeredName: '', excludedAsPasserby: false });
-        saveCachedOnDeviceFaceClusters(clearedClusters, curStore.latestCorpusYear);
+        if (nextMembers.length !== (book.members || []).length) {
+          saveGhostPassportBook({ ...book, members: nextMembers });
+        }
       }
     }
   }
