@@ -231,7 +231,7 @@ export const GhostiTopRightHubAnchor: React.FC = () => {
           subscriptionAppId="ghosti"
           tierBadgeLabel={resolvedLabel}
           tierBadgeVariant={resolvedVariant}
-          onTierBadgeClick={() => window.dispatchEvent(new CustomEvent('openPricingModal'))}
+          onTierBadgeClick={() => useSaySeeStore.getState().setShowProModal(true)}
           onLoginClick={() => window.dispatchEvent(new CustomEvent('openLoginModal'))}
           onProfileClick={() => window.dispatchEvent(new CustomEvent('openProfileModal'))}
         />
@@ -938,6 +938,7 @@ const GhostiHubGlobalModals: React.FC = () => {
   useEffect(() => {
     const onOpenLogin = () => setIsLoginOpen(true);
     const onOpenProfile = () => setIsProfileOpen(true);
+    const onOpenPricing = () => useSaySeeStore.getState().setShowProModal(true);
     const onOpenPurchase = (ev?: Event) => {
       if (hideCoin) return;
       const detail = (ev as CustomEvent<{
@@ -1003,6 +1004,7 @@ const GhostiHubGlobalModals: React.FC = () => {
 
     window.addEventListener('openLoginModal', onOpenLogin);
     window.addEventListener('openProfileModal', onOpenProfile);
+    window.addEventListener('openPricingModal', onOpenPricing);
     window.addEventListener('openPurchaseModal', onOpenPurchase);
     window.addEventListener('openGiftBoxModal', onOpenGiftBox);
     window.addEventListener('merlinSessionExpired', onHubSessionExpired);
@@ -1013,6 +1015,7 @@ const GhostiHubGlobalModals: React.FC = () => {
     return () => {
       window.removeEventListener('openLoginModal', onOpenLogin);
       window.removeEventListener('openProfileModal', onOpenProfile);
+      window.removeEventListener('openPricingModal', onOpenPricing);
       window.removeEventListener('openPurchaseModal', onOpenPurchase);
       window.removeEventListener('openGiftBoxModal', onOpenGiftBox);
       window.removeEventListener('merlinSessionExpired', onHubSessionExpired);
