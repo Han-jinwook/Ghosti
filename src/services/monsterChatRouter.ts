@@ -6697,14 +6697,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       /^(?:\d{6}|\d{8})$/.test(clean));
 
   if (!isCareOrSystemCommandNotSimpleSearch && earlyTemporalFilter && hasDateFileSearchIntent) {
-    const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
-    const allVideosPreCheck = useSaySeeStore.getState().videoSceneItems || [];
-    if (
-      !isMobileRuntimeForChat() &&
-      !zCoreBridge.isConnected &&
-      allSearchableDocs.length === 0 &&
-      allVideosPreCheck.length === 0
-    ) {
+    if (!isMobileRuntimeForChat() && !zCoreBridge.isConnected) {
       speak('PC 엔진을 연결해 주시면 요청하신 날짜의 내 PC 사진과 파일을 바로 찾아드릴 수 있습니다.');
       return reply(
         sourceTab,
@@ -6717,6 +6710,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         }
       );
     }
+    const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const wantsDownloadsOnly =
       /(?:다운로드|downloads)/i.test(clean) && !/바탕\s*화면/i.test(clean);
     const wantsDesktopOnly =
