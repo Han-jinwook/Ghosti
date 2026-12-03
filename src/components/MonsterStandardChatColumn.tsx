@@ -308,26 +308,60 @@ const AnimatedSecretaryText: React.FC<{
   );
 };
 
+/** 중첩 괄호를 포함해 긴 부연·목록 괄호 블록을 안전하게 제거한다 */
+function stripVerboseParentheses(text: string): string {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '(') {
+      let depth = 1;
+      let j = i + 1;
+      while (j < text.length && depth > 0) {
+        if (text[j] === '(') depth++;
+        else if (text[j] === ')') depth--;
+        j++;
+      }
+      const inside = text.slice(i + 1, j - 1);
+      const isVerbose =
+        inside.length > 22 ||
+        /감지된|상세|포함|목록|삭제 권장|잠재우기 권장|외\s*\d+건/.test(inside);
+      if (!isVerbose) {
+        out += text.slice(i, j);
+      }
+      i = j;
+    } else {
+      out += text[i];
+      i++;
+    }
+  }
+  return out.replace(/\s{2,}/g, ' ').replace(/\s+([,.)!?])/g, '$1').trim();
+}
+
 function summarizeProjectedChatMent(raw: string): string {
   const lines = String(raw ?? '')
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && !/^[•\-*]/.test(l) && !/^🛡️/.test(l));
   if (lines.length === 0) return String(raw ?? '');
-  const compact = lines
-    .slice(0, 2)
-    .map((line) => {
-      // 좌측 중앙 도표에 이미 상세 표시되는 긴 괄호 나열(예: "(감지된 보안모듈: CROSSCERT ... 외 16건)")은 우측 채팅창에서 제거
-      const stripped = line
-        .replace(/\s*\((?:감지된|상세|포함|목록)[^)]*(?:\([^)]*\)[^)]*)*\)/g, '')
-        .replace(/\s*\([^)]{28,}\)/g, '')
-        .replace(/\s{2,}/g, ' ')
-        .trim();
-      return stripped.length > 90 ? `${stripped.slice(0, 87).trim()}…` : stripped;
-    })
+  const cleanedLines = lines
+    .map((line) => stripVerboseParentheses(line))
+    .filter((l) => l.length > 0);
+  if (cleanedLines.length === 0) return lines[0];
+  // 글자수 강제 말줄임(...) 없이 완전한 문장 단위로 핵심 1문장(짧으면 2문장)만 깔끔하게 유지
+  const firstLine = cleanedLines[0];
+  const sentences = firstLine
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
     .filter(Boolean);
-  const joined = compact.join('\n');
-  return joined.length > 110 ? `${joined.slice(0, 107).trim()}…` : joined;
+  if (sentences.length > 1) {
+    return sentences[0].length <= 45 && sentences[0].length + sentences[1].length <= 95
+      ? `${sentences[0]} ${sentences[1]}`
+      : sentences[0];
+  }
+  if (cleanedLines.length > 1 && firstLine.length <= 45 && cleanedLines[1].length <= 55) {
+    return `${firstLine}\n${cleanedLines[1]}`;
+  }
+  return firstLine;
 }
 
 function nowTimeKo(): string {

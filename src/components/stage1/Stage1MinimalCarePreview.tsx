@@ -153,12 +153,15 @@ const PcCareFourSubTabsSection: React.FC<{
     }, [externalSelectedCat, externalCatTick]);
 
     const catProjectedMsg = React.useMemo(() => {
+      // [전체 한 번에 점검](AGENT_CARE_BATCH_CARD)이 방금 실행된 경우 어느 폴더 탭에 있든 즉시 'PC 4대 종합 점검' 결과 투사
       if (
         projectedPcCareMsg &&
-        resolvePcCareSubCategory(
-          projectedPcCareMsg.cardKind,
-          Boolean(projectedPcCareMsg.healthRecordIssued)
-        ) === activePcCareCat
+        !dismissedProjectedIds.has(projectedPcCareMsg.id) &&
+        (projectedPcCareMsg.cardKind === 'AGENT_CARE_BATCH_CARD' ||
+          resolvePcCareSubCategory(
+            projectedPcCareMsg.cardKind,
+            Boolean(projectedPcCareMsg.healthRecordIssued)
+          ) === activePcCareCat)
       ) {
         return projectedPcCareMsg;
       }
