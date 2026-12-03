@@ -3357,6 +3357,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
   ensureGlobalUserInputQuietGuardBound();
   aiRuntimeFlags.silentMediaIndexingRunning = true;
   let shouldChainRemainingBatch = false;
+  let abortedByTransientFailure = false;
   try {
     await hydrateRealMediaVectorCacheOnce();
 
@@ -3679,6 +3680,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
     let nextPrefetchIdx = -1;
     let nextPrefetchPromise: ReturnType<typeof prefetchDecodedPhoto> = null;
     const isTabHiddenNow = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    let consecutiveTransientFailures = 0;
 
     for (let i = 0; i < unindexedPhotos.length; i++) {
       if (i > 0 && i % 4 === 0 && !isTabHiddenNow()) {
@@ -3701,6 +3703,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
       let vec = hydratedPhotoVecMap.get(pKey) || null;
       let decodedThumb = item.cloudOnly ? item.thumbUrl : (item.thumbUrl || item.fullUrl);
       let queuedForPass2Ocr = false;
+      let transientSkipped = false;
 
       if (!vec || vec.length !== DEFAULT_DIM) {
         // [안전장치 1 — cloudOnly는 절대 fullUrl로 폴백하지 않고 오직 thumbUrl 셸 썸네일만 fetch]
@@ -3709,7 +3712,10 @@ export async function startSilentRealMediaVisionIndexing(params: {
           attemptedSessionPhotoKeys.add(pKey);
         } else {
         const readyMap = await ensureVisionAndConceptsReady();
-        if (!readyMap) break;
+        if (!readyMap) {
+          abortedByTransientFailure = true;
+          break;
+        }
         const t0 = performance.now();
         try {
           const decoded =
@@ -3735,10 +3741,13 @@ export async function startSilentRealMediaVisionIndexing(params: {
             );
             const inferElapsed = performance.now() - t0;
             if (vec) {
+              consecutiveTransientFailures = 0;
               hydratedPhotoVecMap.set(pKey, vec);
               silentIndexingBrake.recordInferenceLatencyMs(inferElapsed);
             } else {
-              attemptedSessionPhotoKeys.add(pKey);
+              // 일시적 워커 타임아웃은 완료로 치지 않고 재시도 가능 상태 유지 (5회 연속 실패 시 안전 일시정지)
+              transientSkipped = true;
+              consecutiveTransientFailures += 1;
             }
             if (isMobileEnv) {
               await new Promise((r) =>
@@ -3755,10 +3764,17 @@ export async function startSilentRealMediaVisionIndexing(params: {
               await new Promise((r) => setTimeout(r, gpuYieldMs));
             }
           } else {
-            attemptedSessionPhotoKeys.add(pKey);
+            // 일시적 fetch/디코드 실패는 연속 5회 초과 시 회로차단해 1.4만장 가짜 100% 완료 폭주 원천 차단
+            transientSkipped = true;
+            consecutiveTransientFailures += 1;
           }
         } catch {
-          attemptedSessionPhotoKeys.add(pKey);
+          transientSkipped = true;
+          consecutiveTransientFailures += 1;
+        }
+        if (consecutiveTransientFailures >= 5) {
+          abortedByTransientFailure = true;
+          break;
         }
         }
       }
@@ -3857,10 +3873,12 @@ export async function startSilentRealMediaVisionIndexing(params: {
         }
       }
 
-      cumulativeUnits += queuedForPass2Ocr ? 0.5 : 1;
-      emitMonotonicProgress({
-        completedDrive: queuedForPass2Ocr ? null : extractDriveLabel(item.fullPath),
-      });
+      if (!transientSkipped) {
+        cumulativeUnits += queuedForPass2Ocr ? 0.5 : 1;
+        emitMonotonicProgress({
+          completedDrive: queuedForPass2Ocr ? null : extractDriveLabel(item.fullPath),
+        });
+      }
     }
 
     // 3) Pass 2 (미추출 서류·영수증·스크린샷 PP-OCRv5 1회 추출 후 IndexedDB 영구 캐싱):
@@ -3959,6 +3977,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
     }
 
     if (
+      !abortedByTransientFailure &&
       visionEncoderReady &&
       (unindexedCandidates.length > unindexedPhotos.length ||
         allUnindexedLocalVids.length > localVids.length)
@@ -3970,7 +3989,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
     const nextQueued =
       queuedFollowupIndexingParams || (shouldChainRemainingBatch ? params : null);
     queuedFollowupIndexingParams = null;
-    if (!nextQueued) {
+    if (!nextQueued && !abortedByTransientFailure) {
       const snapDone = silentIndexingBrake.getSnapshot();
       silentIndexingBrake.reportRealIndexingProgress({
         active: false,
@@ -3988,6 +4007,11 @@ export async function startSilentRealMediaVisionIndexing(params: {
     }
     if (nextQueued) {
       void startSilentRealMediaVisionIndexing(nextQueued);
+    } else if (abortedByTransientFailure) {
+      // 일시적 워커/네트워크 장애 시 '전체 분석 완료'로 거짓 전환하지 않고 12초 후 안전 재시도
+      setTimeout(() => {
+        void startSilentRealMediaVisionIndexing(params);
+      }, 12000);
     }
   }
 }
