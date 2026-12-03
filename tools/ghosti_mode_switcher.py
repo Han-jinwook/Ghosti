@@ -2119,6 +2119,16 @@ def switch_to_mode(mode_num: int, open_browser: bool = True, progress_cb: Option
             close_running_chromium_browsers_gracefully()
         b_stats = apply_browser_mode2_pure_personal()
         _sync_qa_db_entitlement_for_mode(2, qa_tok_before_m2)
+        # [2귀신-100 근본 보강]: 2. 개인 모드(무료) 전환 즉시 로컬 Z-Core 원장도 무료 잠금(FREE_LOCKED)으로 동기화
+        try:
+            _req_m2_lock = urllib.request.Request(
+                "http://127.0.0.1:5199/api/superpower/status?accountId=local_user&isSubscribed=false&trialActive=false",
+                method="GET",
+            )
+            with urllib.request.urlopen(_req_m2_lock, timeout=2.5) as _r2:
+                _ = _r2.read()
+        except Exception:
+            pass
         save_active_mode_marker(2)
 
         opened = False

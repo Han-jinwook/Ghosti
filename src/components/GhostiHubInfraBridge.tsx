@@ -38,7 +38,7 @@ import {
   PASSPORT_REG_STATE_EVENT,
 } from '../services/passportRegistrationFlow';
 import { loadCustomFaceRegistrations, storeSharedRefs } from '../store/slices/storeSharedRefs';
-import { getZCoreUrl, zCoreBridge } from '../services/zCoreBridge';
+import { getZCoreUrl, hasActiveGhostiLoginSession, zCoreBridge } from '../services/zCoreBridge';
 import {
   GHOSTI_POST_LOGOUT_WORKSPACE_KEY,
   syncHubUserToLocalSupabase,
@@ -778,9 +778,30 @@ const GhostiHubGlobalModals: React.FC = () => {
 
   const faceClustersForZCore = useSaySeeStore((s) => s.faceClusters);
   const galleryPhotosForZCore = useSaySeeStore((s) => s.photos);
+  const deviceEntitlementForZCore = useSaySeeStore((s) => s.deviceEntitlement);
   const [zCoreConnectedForPeople, setZCoreConnectedForPeople] = useState<boolean>(
     () => zCoreBridge.isConnected
   );
+
+  // [2귀신-100 근본 수정]: 2. 개인 모드(비로그인 무료) ⇄ 3. 프로 모드(로그인 Pro) 전환 시
+  // 업무방(S:) 소속 여부와 무관하게 로컬 Z-Core(superpower_trial_ledger.json)에 무료 잠금/Pro 해금을 즉시 동기화합니다.
+  useEffect(() => {
+    if (!zCoreConnectedForPeople && !zCoreBridge.isConnected) return;
+    if (isLoggedIn && user?.email) {
+      void syncEntitlementToLocalPcEngine(
+        deviceEntitlementForZCore,
+        user.email.trim().toLowerCase()
+      );
+      return;
+    }
+    if (!isLoggedIn && !hasActiveGhostiLoginSession()) {
+      void syncEntitlementToLocalPcEngine(null, '', {
+        unlocked: false,
+        roomId: '',
+        isHost: false,
+      });
+    }
+  }, [isLoggedIn, user?.email, deviceEntitlementForZCore, zCoreConnectedForPeople]);
   const [peopleTagsSyncRev, setPeopleTagsSyncRev] = useState<number>(0);
   const lastPeopleTagsSyncSigRef = useRef<string>('');
   useEffect(() => {
