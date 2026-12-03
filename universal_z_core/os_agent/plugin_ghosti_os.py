@@ -3250,10 +3250,12 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
             prev_r = wd["x"] + wd["w"]
         return [_normalize_winrt_ocr_ligatures(re.sub(r"\s+", " ", c).strip()) for c in cells_g if c.strip()]
 
-    # [2D 전역 열 그리드 구축 (선 있는 표 시각 수직선 우선 + 선 없는 표 1D 수직 골짜기 폴백)]:
-    # 빈 셀(세로 병합 라벨 열, 비어 있는 요일 열 등)이 왼쪽 A열로 밀려 무너지는 현상을 원천 차단합니다.
+    # [2D 전역 행·열 그리드 구축 (선 있는 표 시각 수직·수평선 우선 + 선 없는 표 1D 수직 골짜기 폴백)]:
+    # 빈 셀(세로 병합 라벨 열, 비어 있는 요일 열 등)이 왼쪽 A열로 밀려 무너지는 현상과
+    # 셀 내부 상단/중앙 정렬 차이로 같은 물리 행이 2줄로 찢어지는 현상을 원천 차단합니다.
     table_grid = ocr_data.get("tableGrid") if isinstance(ocr_data.get("tableGrid"), dict) else {}
     raw_vlines = [int(v) for v in (table_grid.get("vlines") or []) if isinstance(v, (int, float))]
+    raw_hlines = [int(h) for h in (table_grid.get("hlines") or []) if isinstance(h, (int, float))]
     table_top_y = float(table_grid.get("topY") or 0.0)
     table_bot_y = float(table_grid.get("bottomY") or img_h)
 
@@ -3261,9 +3263,14 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
     used_visual_grid = False
     if len(raw_vlines) >= 3 and img_w > 0:
         edges = sorted(set(v for v in raw_vlines if 0 <= v <= img_w))
-        if edges and edges[0] > img_w * 0.04:
+        in_table_words_chk = [
+            wd for wd in flat_words
+            if (table_top_y - med_h * 0.35) <= wd["cy"] <= (table_bot_y + med_h * 0.55)
+        ]
+        # 표 바깥 빈 여백을 유령 0열/마지막 열로 오인하지 않도록 실제 표 내부 단어가 있을 때만 바깥 경계 추가
+        if edges and edges[0] > img_w * 0.04 and any((wd["x"] + wd["w"] * 0.5) < edges[0] - 2 for wd in in_table_words_chk):
             edges = [0] + edges
-        if edges and edges[-1] < img_w * 0.96:
+        if edges and edges[-1] < img_w * 0.96 and any((wd["x"] + wd["w"] * 0.5) > edges[-1] + 2 for wd in in_table_words_chk):
             edges = edges + [img_w]
         min_col_w = max(14.0, img_w * 0.028)
         for a_e, b_e in zip(edges[:-1], edges[1:]):
@@ -3271,6 +3278,16 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
                 col_bounds.append((float(a_e), float(b_e)))
         if len(col_bounds) >= 2:
             used_visual_grid = True
+
+    row_bounds: List[tuple[float, float]] = []
+    if used_visual_grid and len(raw_hlines) >= 3 and img_h > 0:
+        h_edges = sorted(set(hv for hv in raw_hlines if 0 <= hv <= img_h))
+        min_row_h = max(8.0, med_h * 0.6)
+        for ha, hb in zip(h_edges[:-1], h_edges[1:]):
+            if (hb - ha) >= min_row_h:
+                row_bounds.append((float(ha), float(hb)))
+        if len(row_bounds) < 2:
+            row_bounds = []
 
     if not used_visual_grid and img_w >= 120:
         # 선 없는 표(Borderless Table): 다열 행(간격 분리 시 2셀 이상) 단어들의 X 투영에서 수직 골짜기(Gutter) 추출
@@ -3311,20 +3328,11 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
     if len(col_bounds) >= 2:
         n_cols = len(col_bounds)
         raw_grid_entries: List[Dict[str, Any]] = []
-        for r_cy, r_words in paired:
-            r_sorted = sorted(r_words, key=lambda item: item["x"])
-            is_outside_table = used_visual_grid and (
-                r_cy < max(0.0, table_top_y - med_h * 0.35)
-                or r_cy > min(float(img_h), table_bot_y + med_h * 0.55)
-            )
-            if is_outside_table:
-                gap_cells = _split_row_by_gap(r_sorted)
-                if gap_cells:
-                    raw_grid_entries.append({"cy": r_cy, "outside": True, "cells": gap_cells})
-                continue
 
-            slots = [""] * n_cols
-            for wd in r_sorted:
+        def _place_words_into_slots(words_in: List[Dict[str, Any]]) -> List[str]:
+            slots_loc = [""] * n_cols
+            by_col: Dict[int, List[Dict[str, Any]]] = {}
+            for wd in words_in:
                 cx = wd["x"] + wd["w"] * 0.5
                 c_idx = -1
                 for idx_c, (bx0, bx1) in enumerate(col_bounds):
@@ -3333,18 +3341,114 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
                         break
                 if c_idx < 0:
                     c_idx = min(range(n_cols), key=lambda i: abs(cx - 0.5 * (col_bounds[i][0] + col_bounds[i][1])))
-                tok = _normalize_winrt_ocr_ligatures(re.sub(r"\s+", " ", wd["t"]).strip())
-                if not tok:
-                    continue
-                if slots[c_idx]:
-                    if slots[c_idx].endswith(("-", ".", "/", ":")) or tok.startswith(("-", ".", "/", ":")):
-                        slots[c_idx] = f"{slots[c_idx]}{tok}"
+                by_col.setdefault(c_idx, []).append(wd)
+            y_bucket = max(4.0, med_h * 0.55)
+            for c_idx, c_words in by_col.items():
+                c_words_sorted = sorted(c_words, key=lambda w: (int(round(w["cy"] / y_bucket)), w["x"]))
+                acc = ""
+                for wd in c_words_sorted:
+                    tok = _normalize_winrt_ocr_ligatures(re.sub(r"\s+", " ", wd["t"]).strip())
+                    if not tok:
+                        continue
+                    if acc:
+                        if acc.endswith(("-", ".", "/", ":")) or tok.startswith(("-", ".", "/", ":")):
+                            acc = f"{acc}{tok}"
+                        else:
+                            acc = f"{acc} {tok}"
                     else:
-                        slots[c_idx] = f"{slots[c_idx]} {tok}"
+                        acc = tok
+                slots_loc[c_idx] = acc
+            return slots_loc
+
+        if used_visual_grid and len(row_bounds) >= 2:
+            # [2D 물리 격자(hlines + vlines) 행 고정 매핑]:
+            # - 표 위/아래 제목·주석은 기존 y-클러스터 그대로 outside=True 유지
+            # - 표 내부 각 물리 행 [by0, by1]은:
+            #   (a) 식단표처럼 1칸 높이가 크고(>= med_h*2.8) 2개 이상 열에 세로 적층 줄이 있으면 해당 물리 행 안에서만 y-서브클러스터
+            #   (b) 제곱표·엑셀·성적표처럼 일반 1셀 1행 표는 상단/중앙 정렬이 달라도 무조건 1행으로 고정!
+            top_edge_y = row_bounds[0][0]
+            bot_edge_y = row_bounds[-1][1]
+            for r_cy, r_words in paired:
+                if r_cy < top_edge_y - 2.0:
+                    gap_cells = _split_row_by_gap(sorted(r_words, key=lambda item: item["x"]))
+                    if gap_cells:
+                        raw_grid_entries.append({"cy": r_cy, "outside": True, "cells": gap_cells})
+
+            band_buckets: List[List[Dict[str, Any]]] = [[] for _ in range(len(row_bounds))]
+            for wd in flat_words:
+                cy_w = wd["cy"]
+                if cy_w < top_edge_y - 2.0 or cy_w > bot_edge_y + 2.0:
+                    continue
+                r_hit = -1
+                for r_i, (by0, by1) in enumerate(row_bounds):
+                    if by0 <= cy_w <= by1:
+                        r_hit = r_i
+                        break
+                if r_hit < 0:
+                    r_hit = min(range(len(row_bounds)), key=lambda i: abs(cy_w - 0.5 * (row_bounds[i][0] + row_bounds[i][1])))
+                band_buckets[r_hit].append(wd)
+
+            for r_i, (by0, by1) in enumerate(row_bounds):
+                b_words = band_buckets[r_i]
+                if not b_words:
+                    continue
+                band_h = by1 - by0
+                # 이 물리 행 안에 세로로 여러 줄이 쌓인 열이 2개 이상인지 판별
+                col_ys: Dict[int, List[float]] = {}
+                for wd in b_words:
+                    cx = wd["x"] + wd["w"] * 0.5
+                    c_idx = min(range(n_cols), key=lambda i: abs(cx - 0.5 * (col_bounds[i][0] + col_bounds[i][1])))
+                    col_ys.setdefault(c_idx, []).append(wd["cy"])
+                multi_line_cols = sum(
+                    1 for ys_c in col_ys.values()
+                    if len(ys_c) >= 2 and (max(ys_c) - min(ys_c)) >= med_h * 0.95
+                )
+                if band_h >= med_h * 2.8 and multi_line_cols >= 2:
+                    # 식단표형 다중 줄 셀: 이 물리 행 내부에서만 안전하게 y-서브클러스터
+                    b_sorted = sorted(b_words, key=lambda item: (item["cy"], item["x"]))
+                    sub_rows: List[List[Dict[str, Any]]] = []
+                    sub_centers: List[float] = []
+                    for wd in b_sorted:
+                        placed_s = False
+                        for si, s_cy in enumerate(sub_centers):
+                            if abs(wd["cy"] - s_cy) <= row_tol:
+                                sub_rows[si].append(wd)
+                                sub_centers[si] = ((s_cy * (len(sub_rows[si]) - 1)) + wd["cy"]) / len(sub_rows[si])
+                                placed_s = True
+                                break
+                        if not placed_s:
+                            sub_rows.append([wd])
+                            sub_centers.append(wd["cy"])
+                    for s_cy, s_words in sorted(zip(sub_centers, sub_rows), key=lambda p: p[0]):
+                        slots = _place_words_into_slots(s_words)
+                        if any(slots):
+                            raw_grid_entries.append({"cy": s_cy, "outside": False, "cells": slots})
                 else:
-                    slots[c_idx] = tok
-            if any(slots):
-                raw_grid_entries.append({"cy": r_cy, "outside": False, "cells": slots})
+                    slots = _place_words_into_slots(b_words)
+                    if any(slots):
+                        raw_grid_entries.append({"cy": 0.5 * (by0 + by1), "outside": False, "cells": slots})
+
+            for r_cy, r_words in paired:
+                if r_cy > bot_edge_y + 2.0:
+                    gap_cells = _split_row_by_gap(sorted(r_words, key=lambda item: item["x"]))
+                    if gap_cells:
+                        raw_grid_entries.append({"cy": r_cy, "outside": True, "cells": gap_cells})
+        else:
+            for r_cy, r_words in paired:
+                r_sorted = sorted(r_words, key=lambda item: item["x"])
+                is_outside_table = used_visual_grid and (
+                    r_cy < max(0.0, table_top_y - med_h * 0.35)
+                    or r_cy > min(float(img_h), table_bot_y + med_h * 0.55)
+                )
+                if is_outside_table:
+                    gap_cells = _split_row_by_gap(r_sorted)
+                    if gap_cells:
+                        raw_grid_entries.append({"cy": r_cy, "outside": True, "cells": gap_cells})
+                    continue
+
+                slots = _place_words_into_slots(r_sorted)
+                if any(slots):
+                    raw_grid_entries.append({"cy": r_cy, "outside": False, "cells": slots})
 
         # 세로 병합된 A열 라벨(예: '날짜', '조식', '중식', '구분', '점심')이 혼자 1행을 차지하고
         # 바로 위/아래 표 본문 행의 A열이 비어 있으면 자연스럽게 합쳐 불필요한 헛줄 제거
@@ -3588,7 +3692,7 @@ def extract_photo_winrt_ocr(params: Dict[str, Any] | None = None) -> Dict[str, A
                 b64_in = b64_in.split(",", 1)[1]
             raw_img_bytes = base64.b64decode(b64_in)
             digest = hashlib.sha1(raw_img_bytes).hexdigest()[:24]
-            cache_sig = f"b64_{digest}|v7_ppocr5_grid"
+            cache_sig = f"b64_{digest}|v8_ppocr5_grid2d"
             fd, tmp_name = tempfile.mkstemp(prefix="ghosti_ocr_b64_", suffix=".png")
             os.close(fd)
             temp_b64_file = Path(tmp_name)
@@ -3609,7 +3713,7 @@ def extract_photo_winrt_ocr(params: Dict[str, Any] | None = None) -> Dict[str, A
             if target_path is None or not target_path.exists():
                 return {"ok": False, "error": "IMAGE_NOT_FOUND"}
             st_i = target_path.stat()
-            cache_sig = f"{target_path}|{st_i.st_size}|{int(st_i.st_mtime)}|v7_ppocr5_grid"
+            cache_sig = f"{target_path}|{st_i.st_size}|{int(st_i.st_mtime)}|v8_ppocr5_grid2d"
 
         cache_map = _load_photo_ocr_cache()
         if not force and cache_sig in cache_map:

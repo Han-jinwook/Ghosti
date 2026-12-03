@@ -427,7 +427,58 @@ def _detect_table_grid_geometry(im_rgb: Any) -> Dict[str, Any]:
     bots_s = sorted(bottoms)
     top_y = tops_s[len(tops_s) // 4] if tops_s else 0
     bot_y = bots_s[min(len(bots_s) - 1, (len(bots_s) * 3) // 4)] if bots_s else h
-    return {"vlines": merged, "topY": int(top_y), "bottomY": int(bot_y)}
+
+    # [수평 격자선(hlines) 2D 추출]: 선이 있는 표(제곱표·엑셀·식단표 등)에서
+    # 셀 내부 상단/중앙 정렬 차이로 같은 행이 2줄로 찢어지는 현상을 기하적으로 원천 차단합니다.
+    h_merged: List[int] = []
+    if len(merged) >= 2:
+        hx0 = max(0, merged[0] - 4)
+        hx1 = min(w, merged[-1] + 5)
+        tw = hx1 - hx0
+        if tw >= 48:
+            is_horiz = ((dy >= 12.0) | ((gray < 215.0) & (dx <= 6.0))) & (dx <= 14.0)
+            row_ratio = is_horiz[:, hx0:hx1].mean(axis=1)
+            cand_ys = np.where(row_ratio >= 0.35)[0]
+            min_h_run = max(40, int(tw * 0.45))
+            valid_ys: List[tuple[int, float]] = []
+            for y_i in cand_ys.tolist():
+                row_bits = is_horiz[y_i, hx0:hx1]
+                run = 0
+                best_run = 0
+                gap = 0
+                for val in row_bits:
+                    if val:
+                        run += 1 + gap
+                        gap = 0
+                        if run > best_run:
+                            best_run = run
+                    else:
+                        if run > 0:
+                            gap += 1
+                            if gap > 4:
+                                run = 0
+                                gap = 0
+                if best_run >= min_h_run:
+                    valid_ys.append((y_i, float(row_ratio[y_i])))
+            if valid_ys:
+                h_merge_tol = max(4, int(h * 0.010))
+                h_cluster: List[tuple[int, float]] = [valid_ys[0]]
+                for item in valid_ys[1:]:
+                    if item[0] - h_cluster[-1][0] <= h_merge_tol:
+                        h_cluster.append(item)
+                    else:
+                        ws = sum(p[1] for p in h_cluster)
+                        h_merged.append(int(round(sum(p[0] * p[1] for p in h_cluster) / ws)))
+                        h_cluster = [item]
+                ws = sum(p[1] for p in h_cluster)
+                h_merged.append(int(round(sum(p[0] * p[1] for p in h_cluster) / ws)))
+                if len(h_merged) < 3:
+                    h_merged = []
+                else:
+                    top_y = min(top_y, h_merged[0])
+                    bot_y = max(bot_y, h_merged[-1])
+
+    return {"vlines": merged, "hlines": h_merged, "topY": int(top_y), "bottomY": int(bot_y)}
 
 
 def _extract_connected_components_rle(
@@ -808,6 +859,7 @@ class _PpOcrRuntimeSession:
                                 })
                                 c_off = pos + len(tk)
                             mapped_lines_p.append({"text": hb["text"], "words": w_list})
+                        self._rescue_empty_grid_cells(im_rgb, mapped_boxes_p, mapped_lines_p, early_grid)
                         return {
                             "width": src_w,
                             "height": src_h,
@@ -1127,6 +1179,9 @@ class _PpOcrRuntimeSession:
                     boxes_out = mapped_boxes
                     lines_out = mapped_lines
 
+        if _allow_roi_zoom and not filter_video_ui:
+            self._rescue_empty_grid_cells(im_rgb, boxes_out, lines_out, table_grid)
+
         smart_txt = format_ocr_boxes_smart(
             boxes_out,
             filter_video_ui=filter_video_ui,
@@ -1141,6 +1196,142 @@ class _PpOcrRuntimeSession:
             "smartText": smart_txt,
             "tableGrid": table_grid,
         }
+
+    def _rescue_empty_grid_cells(
+        self,
+        im_rgb: Any,
+        boxes_list: List[Dict[str, Any]],
+        lines_list: List[Dict[str, Any]],
+        grid_dict: Dict[str, Any],
+    ) -> None:
+        """
+        [2귀신-1.멀린3 빈 격자 셀 단문자/숫자 구출기 (~20ms)]:
+        2D 격자(vlines + hlines)가 감지된 표에서 Det가 놓친 초소형 1~2자리 숫자/글자 칸(예: 제곱표 4, 7)만
+        잉크 픽셀 존재 여부를 ~2ms 검사한 뒤 해당 빈 칸만 2~3배 확대해 단일 Rec으로 정밀 구출합니다.
+        """
+        import numpy as np
+        from PIL import Image, ImageFilter
+
+        vlines = [int(v) for v in (grid_dict.get("vlines") or []) if isinstance(v, (int, float))]
+        hlines = [int(h) for h in (grid_dict.get("hlines") or []) if isinstance(h, (int, float))]
+        if len(vlines) < 3 or len(hlines) < 3:
+            return
+        n_rows = len(hlines) - 1
+        n_cols = len(vlines) - 1
+        if n_rows * n_cols > 240:
+            return
+
+        src_w, src_h = im_rgb.size
+        arr_full = np.asarray(im_rgb, dtype=np.float32)
+
+        # 이미 텍스트 박스가 들어 있는 셀 인덱스를 O(B)로 마킹
+        occupied = set()
+        for b in boxes_list:
+            cx = (float(b["x0"]) + float(b["x1"])) * 0.5
+            cy = (float(b["y0"]) + float(b["y1"])) * 0.5
+            r_found = -1
+            for r_i in range(n_rows):
+                if hlines[r_i] <= cy <= hlines[r_i + 1]:
+                    r_found = r_i
+                    break
+            if r_found < 0:
+                continue
+            for c_i in range(n_cols):
+                if vlines[c_i] <= cx <= vlines[c_i + 1]:
+                    occupied.add((r_found, c_i))
+                    break
+
+        rescue_targets: List[Dict[str, Any]] = []
+        for r_i in range(n_rows):
+            vy0, vy1 = hlines[r_i], hlines[r_i + 1]
+            ch = vy1 - vy0
+            if ch < 10:
+                continue
+            for c_i in range(n_cols):
+                if (r_i, c_i) in occupied:
+                    continue
+                vx0, vx1 = vlines[c_i], vlines[c_i + 1]
+                cw = vx1 - vx0
+                if cw < 12:
+                    continue
+                pad_x = max(2, min(4, cw // 8))
+                pad_y = max(2, min(4, ch // 8))
+                ix0, iy0 = max(0, vx0 + pad_x), max(0, vy0 + pad_y)
+                ix1, iy1 = min(src_w, vx1 - pad_x), min(src_h, vy1 - pad_y)
+                if ix1 - ix0 < 6 or iy1 - iy0 < 6:
+                    continue
+                patch = arr_full[iy0:iy1, ix0:ix1, :]
+                # 셀 배경색(75~90백분위 밝은 색)과의 RGB 거리로 잉크(빨간/검은/파란 글자) 검출
+                bg_rgb = np.percentile(patch.reshape(-1, 3), 85, axis=0)
+                dist = np.max(np.abs(patch - bg_rgb), axis=2)
+                ink_mask = dist > 38.0
+                ink_cnt = int(ink_mask.sum())
+                total_px = max(1, (ix1 - ix0) * (iy1 - iy0))
+                ink_ratio = ink_cnt / float(total_px)
+                if ink_cnt < 8 or ink_ratio < 0.012 or ink_ratio > 0.62:
+                    continue
+                ys_ink, xs_ink = np.nonzero(ink_mask)
+                bx0 = max(ix0, ix0 + int(xs_ink.min()) - 4)
+                by0 = max(iy0, iy0 + int(ys_ink.min()) - 4)
+                bx1 = min(ix1, ix0 + int(xs_ink.max()) + 5)
+                by1 = min(iy1, iy0 + int(ys_ink.max()) + 5)
+                if bx1 - bx0 < 4 or by1 - by0 < 6:
+                    continue
+                rescue_targets.append({"x0": bx0, "y0": by0, "x1": bx1, "y1": by1})
+                if len(rescue_targets) >= 24:
+                    break
+            if len(rescue_targets) >= 24:
+                break
+
+        if not rescue_targets:
+            return
+
+        char_dict = self.char_dict
+        for tgt in rescue_targets:
+            bx0, by0, bx1, by1 = tgt["x0"], tgt["y0"], tgt["x1"], tgt["y1"]
+            crop_im = im_rgb.crop((bx0, by0, bx1, by1))
+            ow, oh = crop_im.size
+            rec_h = 48
+            # 단문자(1자리 숫자 등)가 Rec에서 좌우로 잘리지 않도록 좌우 흰 여백을 살짝 둘러 48px 정사각 이상으로 확보
+            scale = rec_h / float(max(1, oh))
+            scaled_w = max(12, int(round(ow * scale)))
+            scaled_im = crop_im.resize((scaled_w, rec_h), Image.Resampling.LANCZOS)
+            pad_lr = max(8, (48 - scaled_w) // 2 + 4) if scaled_w < 44 else 6
+            canvas_w = min(640, scaled_w + pad_lr * 2)
+            # 배경색으로 패딩 채우기
+            bg_px = tuple(int(round(v)) for v in np.percentile(np.asarray(crop_im, dtype=np.float32).reshape(-1, 3), 88, axis=0))
+            padded_im = Image.new("RGB", (canvas_w, rec_h), bg_px)
+            padded_im.paste(scaled_im, (pad_lr, 0))
+            blur_im = padded_im.filter(ImageFilter.GaussianBlur(radius=0.85))
+            arr_f = np.asarray(padded_im, dtype=np.float32)
+            blur_f = np.asarray(blur_im, dtype=np.float32)
+            rgb_clean = np.clip(arr_f + 0.45 * (arr_f - blur_f), 0.0, 255.0)
+            r_arr = (rgb_clean[:, :, ::-1] / 255.0 - 0.5) / 0.5
+            b_tensor = np.transpose(r_arr, (2, 0, 1))[np.newaxis, :, :, :]
+            logits = self.rec_sess.run([self.rec_out_name], {self.rec_in_name: b_tensor})[0][0]
+            max_idx = np.argmax(logits, axis=1)
+            max_val = np.max(logits, axis=1)
+            char_pairs: List[tuple[str, float]] = []
+            prev_i = 0
+            for idx_val, score_val in zip(max_idx.tolist(), max_val.tolist()):
+                if idx_val > 0 and idx_val != prev_i and idx_val < len(char_dict):
+                    char_pairs.append((char_dict[idx_val], float(score_val)))
+                prev_i = idx_val
+            txt = polish_korean_ocr_spacing("".join(ch for ch, _ in char_pairs)).strip()
+            scored = [sc for ch, sc in char_pairs if ch != " "]
+            avg_conf = (sum(scored) / len(scored)) if scored else 0.0
+            if not txt or avg_conf < 0.45:
+                continue
+            bw = max(4, bx1 - bx0)
+            bh = max(4, by1 - by0)
+            boxes_list.append({
+                "x0": bx0, "y0": by0, "x1": bx1, "y1": by1,
+                "w": bw, "h": bh, "conf": round(avg_conf, 3), "text": txt,
+            })
+            lines_list.append({
+                "text": txt,
+                "words": [{"t": txt, "x": float(bx0), "y": float(by0), "w": float(bw), "h": float(bh)}],
+            })
 
     def infer_request_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         from PIL import Image, ImageOps
