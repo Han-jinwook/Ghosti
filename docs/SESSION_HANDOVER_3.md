@@ -1,14 +1,28 @@
 # 🟠 [3귀신] 세션 인계장 (SESSION_HANDOVER_3.md — 사진 공유 · 내 기기 통합 · 모바일 앱)
 
-- **최종 갱신 일시**: 2026-12-03 00:21 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **최종 갱신 일시**: 2026-12-03 16:03 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
 - **담당 역할**: `[3귀신]` (`3. 사진 공유` · `4. 내 기기 통합 Pro` · 모바일 웹 브릿지 · 양대 스토어 앱)
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · 3·4귀신 테스터는 해나라님이 아닌 달나라님으로 호칭)
-- **최신 배포 버전**: **Merlin Z-Core `v2.16.84+`** · 양대 스토어 **`v1.0.180 (180)`** · 최신 커밋 **`396088d5`** (`01144561`)
-- **노션 QA 상태**: `[3귀신]` **발견된 버그 `0건`** · 완료 `6건` · 재테스트 대기 `2건`(`[3귀신-2]`, `[3귀신-101.멀린]`) · 테스트 중 `1건`(`[3귀신-1]` 2차) · 테스트 미션 `11건`(`[3귀신-3~13]`)
+- **최신 배포 버전**: **Merlin Z-Core `v2.16.108`** · 양대 스토어 **`v1.0.181 (181)`** · 최신 커밋 **`82180c7b`**
+- **노션 QA 상태**: `[3귀신]` **발견된 버그 `0건`** · 재테스트 대기 `1건`(`[3귀신-6]`) · 테스트 중 `2건`(`[3귀신-1.멀린-2]`, `[3귀신-5]`) · 테스트 미션 `8건`(`[3귀신-4,7,8,9,10,11,12,13]`) *(전사 `완료` 카드 34건 일괄 보관 정리 완료, `완료` `0건`)*
 - **세션 창 제목**: `3귀신`
 
-## 최근 완료 내역 (2026-12-02 ~ 12-03 핵심 요약)
-1. **무인 Playwright QA 교차 검증 & `[3귀신]` 숨은 버그 7건 수정·배포 (`3aa0d8ba`, `396088d5`) + `[1귀신]` 숨은 버그 5건 리포트 전달**:
+## 최근 완료 내역 (2026-12-03 핵심 요약)
+1. **`[3귀신]` 노션 QA 버그 전량 근본 수정·검증 & 완료 정리 (`7879e94f` ~ `dbbe83fc`, `Z-Core v2.16.96`, 모바일 `v1.0.181 (181)`)**:
+   - **`[3귀신-1.멀린-2]` (사진 공유 원본 자동 동기화 킬러 버그 해결 — `c669dcfe`)**: `netlify/functions/lib/workAndDeviceBridgeOps.mjs`의 `loadPhotoRoomMetaJson`/`savePhotoRoomMetaJson`이 미정의 `storageDownloadJson`/`storageUploadJson`을 호출해 전 유저 `photoTunnelKey=NONE, peers=0, hostOnline=False`가 되던 근본 버그를 `readStorageJson`/`writeStorageJson`(`DEVICE_BUCKET`, `ttl=0`)로 수정. PC3(`office-designer`, SSH 유저 `chiuk` 교정) 실측 `hostOnline=True | peers=2~3` 확인, IndexedDB 선저장·3장 병렬 푸시·토글 스위치·Z-코어 빈 스템 삭제 차단 포함(`v2.16.96`).
+   - **`[3귀신-102]`**: Supabase `HTTP 402 (exceed_cached_egress_quota)` 진단 ➔ 멀린님 Pro 업그레이드 후 `200 OK` 복구 실측 검증(`완료` 통과).
+   - **`[3귀신-2]` (`3edbc138`, `ef1d9ccd`)**: 비로그인/로그인 초대방 합류 모달 2칸(`① 실명 (필수)` · `② 이 방에서 쓸 이름`) 고대비 라이트 UI 통일 및 내부 용어(`1귀신...`) 제거(`완료` 통과).
+   - **`[3귀신-103]`**: `1. 귀신비서 > 사진 정리 > ④ 중복·연사` 소관으로 확인되어 `[1귀신-103]` 이관 완료.
+   - **`[3귀신-6]` (`dbbe83fc`)**: `device_save_cleanup_ledger` / `device_get_cleanup_ledger` 서버 영구 동기화(`cleanup_ledger/`, `ttl=0`) + 삭제 지문 1줄 배너(`CrossDeviceClipboardAndPairingBar.tsx`) 구현(`재테스트 대기` 전환).
+   - **모바일 양대 스토어 클라우드 빌드 (`v1.0.181 (181)`)**: Android Play Cloud + iOS TestFlight 트리거 완료.
+   - **노션 QA 보드 `완료` 카드 34건 전량 삭제(보관) 완료** (`ARCHIVED=34, SKIPPED=0`).
+2. **PC1 14,454장 프리징·AI 비전 인덱싱 가속·화면 멈춤·도깨비 재시작 근본 해결 (`8b863e89` ~ `07987060`) + `[1귀신]` 우체국 공유**:
+   - `mobilePhotoPicker.ts` (`8b863e89`): 중복 그룹핑 12ms 비동기 타임슬라이싱 + `O(1)` 32비트 분할 dHash 버킷 + 10초 코퍼스 메모이제이션 + 250ms 스냅샷 디바운스.
+   - `assistantOnboardingSlice.ts` · `aiSharedRuntime.ts` · `aiPhotoFaceEngine.ts` (`d93f8c15`, `a3333cd3`, `37eec444`): 스토어 리렌더 4초/40건 배치화, PC 로컬 `skipThumbDataUrl` + 다음 사진 fetch/decode 파이프라이닝, Pass 2 OCR 대기 사진 비전 벡터 즉시 영구 선저장(F5 되감기 차단).
+   - `aiPhotoFaceEngine.ts` (`08957262`, `07987060`): 데스크톱 입력 시 2.5초 완전 양보 + GPU 프레임 숨 고르기(활성 120ms / 유휴 35ms) 복구로 크롬 화면 멈춤 차단, 일시적 워커/fetch 실패를 완료로 합산해 가짜 `100% 완료` 띄우다 재시작하던 도깨비 버그 근본 제거(5회 연속 실패 시 회로차단 + 12초 후 안전 자동 재시도).
+3. **`G: Google Drive` 고정 디스크 클라우드 탐지 추가 (`82180c7b`, `Z-Core v2.16.108`)**:
+   - `universal_z_core/os_agent/merlin_z_core_os.py`에 `_list_cloud_mounted_drives()` 추가(`DriveType 2/3/4` 중 `Google Drive · MYBOX · OneDrive` 등 클라우드 볼륨명 탐지 ➔ `defender_status.cloudDrives` 반환) + `SilentIndexingStatusBar.tsx` 연동으로 `클라우드(G: Google Drive, N: MYBOX)` 나란히 표시. `Z-Core v2.16.108` GitHub Releases 배포 및 문패 반납 완료.
+4. **무인 Playwright QA 교차 검증 & `[3귀신]` 숨은 버그 7건 수정·배포 (`3aa0d8ba`, `396088d5`)**:
    - **자체 무인 QA 수정 2건 (`3aa0d8ba`)**: 잘못된/만료된 초대 링크(`?invite=invalid_...`) 진입 시 가짜 공유방 열림 차단 ➔ 안내 토스트 + 온보딩 `3. 사진 공유` 안내(`shareInviteDeepLinkBridge.ts`, `freePhotoShareSlice.ts`), 폴백 4곳 구 문구 `'우리집 가족 사진방'` ➔ `'가족 사진방'` 정리(`sharedPhotoRoomSupabase.ts`).
    - **`[1귀신]` 교차 QA 수신 버그 5건 전수 수정 (`396088d5`)**: ① 모바일 `사진 공유` URL(`?lounge=family&tab=share`) 백지 렌더링 차단(`MobileAppView.tsx`), ② 모바일 `사진 공유` 상·하단 서브탭 2중 중복 제거 ➔ 하단 고정 바 1곳 일원화, ③ 데스크톱 `4. 내 기기 통합 Pro` 비로그인 `[모바일 연결 QR]` 오작동 수정 & 미리보기 모달 `ESC` 닫기(`LoungeCustomSettingsHeader.tsx`, `GhostSecretaryFirstGuard.tsx`), ④ 비로그인 `[가족방 추가 +]` 방 만들기 전용 토스트 교정 & 로그인 모달 `ESC` 닫기(`freePhotoShareSlice.ts`, `GhostiHubInfraBridge.tsx`), ⑤ 비로그인 중복 CTA 정리 & `"이메일 계정 하나로 자동 연결"` 현행 문구 통일(`CrossDeviceClipboardAndPairingBar.tsx`) ➔ 노션 미션 카드 **`[3귀신-10]`, `[3귀신-11]`** 등록 및 `[1귀신]` 회신 완료.
    - **`[1귀신]` 영역 교차 QA 리포트 발송**: 400자 초과 전문 질문 납치 등 숨은 버그 5건 포착·우체국 발송 ➔ `[1귀신]` 전건 수정·배포(`f619afba`) 확인.
@@ -57,5 +71,6 @@
 - **허브 중앙 구독 원장 (`4. 내 기기 통합 Pro` · `merlin-hub-sdk v2.27.2`)**: 모든 `Pro` 권한·30일 무료체험(`POST /api/subscriptions/trial/start`)·조기 유료 결제 잔여 체험일 합산 연장·우상단 배지(`Pro 체험 D-N`/`Pro`) 실시간 갱신(`ghosti:subscription-updated`)·계정 전환 잔상 0ms 차단·탈퇴 후 재체험 어뷰징 차단이 허브 중앙 원장(`family_subscriptions`)으로 100% 단일화됨 (`entitlement_v1.json` 폐기 `0건`).
 
 ## 다음 체크인 시 바로 이어할 1순위 과제
-- [ ] `python z_core_watcher.py --watch --role 3` 기동 후, 달나라님 노션 QA 보드(`role=3`, 현재 `'발견된 버그'` `0건`)에서 `'테스트 중'`(`[3귀신-1]` 2차) 및 `'재테스트 대기'`(`[3귀신-2]`, `[3귀신-101.멀린]`) 통과 여부·신규 피드백 수신 즉시 대응.
-- [ ] 남은 `3. 사진 공유`·`4. 내 기기 통합 Pro`·중앙 구독 배지 미션(`[3귀신-3~13]`, `9번`은 12/8 이후) 순차 검증 지원.
+- [ ] `python z_core_watcher.py --watch --role 3` 기동 후, 달나라님 노션 QA 보드(`role=3`, 현재 `'발견된 버그'` `0건`)에서 `'테스트 중'`(`[3귀신-1.멀린-2]`, `[3귀신-5]`) 및 `'재테스트 대기'`(`[3귀신-6]`) 통과 여부·신규 피드백 수신 즉시 대응.
+- [ ] 남은 `3. 사진 공유`·`4. 내 기기 통합 Pro`·중앙 구독 배지 미션(`[3귀신-4,7,8,9,10,11,12,13]`, `9번`은 12/8 이후) 순차 검증 지원.
+- [ ] PC1 `Z-Core v2.16.108` 자동 업데이트 후 상태바 `클라우드(G: Google Drive, N: MYBOX)` 정상 표시 및 14,454장 분석 완료 안정성 확인.
