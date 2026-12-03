@@ -726,7 +726,21 @@ export function clusterPhotosIntoDuplicateGroups(
       if (!sameAspect) continue;
 
       const distToFirst = hammingDistanceWords(firstWords, candWords);
-      if (isDocumentOrWhiteSheet && distToFirst > 2) continue;
+      if (isDocumentOrWhiteSheet && distToFirst > 1) continue;
+
+      // [근본 수정]: 백색 배경 비율이 높은 문서/캡처 시트((1).png vs (2).png 등)는
+      // 배경 여백이 동일해 dHash·평균 RGB가 유사하게 나올 수 있으므로, 파일 크기 차이가 15% 이상이면 즉시 다른 페이지로 분리!
+      if (
+        isDocumentOrWhiteSheet &&
+        typeof first.size === 'number' &&
+        first.size > 0 &&
+        typeof cand.size === 'number' &&
+        cand.size > 0
+      ) {
+        const sizeRatioDiff =
+          Math.abs(first.size - cand.size) / Math.max(first.size, cand.size);
+        if (sizeRatioDiff > 0.15) continue;
+      }
 
       const last = members[members.length - 1];
       const distToLast =
@@ -763,9 +777,14 @@ export function clusterPhotosIntoDuplicateGroups(
 
       // 1) 트랙 A: 동일 사진 중복 사본 및 미세 구도 이동(3~6% 손 이동·줌) 쌍둥이 촬영본 (EXIF/저장 시각 차이와 무관하게 포착)
       const isExactDuplicateCopy = hasBothRgb
-        ? (distToFirst <= 2 &&
-            getRgbToFirst().meanDiff <= 5.5 &&
-            getRgbToFirst().maxBlockDiff <= 24) ||
+        ? (isDocumentOrWhiteSheet
+            ? distToFirst <= 1 &&
+              getRgbToFirst().meanDiff <= 1.8 &&
+              getRgbToFirst().maxBlockDiff <= 8.0 &&
+              getRgbToFirst().centerMaxBlockDiff <= 8.0
+            : distToFirst <= 2 &&
+              getRgbToFirst().meanDiff <= 5.5 &&
+              getRgbToFirst().maxBlockDiff <= 24) ||
           (!isDocumentOrWhiteSheet &&
             distToFirst <= 13 &&
             getRgbToFirst().meanDiff <= 18.5 &&
@@ -787,7 +806,12 @@ export function clusterPhotosIntoDuplicateGroups(
             getRgbToLast().centerMeanDiff <= 14.0 &&
             getRgbToLast().centerMaxBlockDiff <= 42.0)
         : isDocumentOrWhiteSheet
-        ? distToFirst <= 2
+        ? distToFirst === 0 &&
+          typeof first.size === 'number' &&
+          first.size > 0 &&
+          typeof cand.size === 'number' &&
+          cand.size > 0 &&
+          Math.abs(first.size - cand.size) / Math.max(first.size, cand.size) <= 0.03
         : distToFirst <= 10;
 
       // 2) 트랙 B: 실제 카메라 연속 촬영 연사 (백색 문서 페이지가 아닌 실사 촬영본에 한해 허용)
