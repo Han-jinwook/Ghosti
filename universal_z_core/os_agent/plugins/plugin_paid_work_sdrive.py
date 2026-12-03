@@ -6586,21 +6586,177 @@ def _create_and_open_new_named_work_copy(full_p: Path, vault_dir: Path) -> Optio
     return cand
 
 
+_READONLY_INLINE_TEXT_EXTS = {".txt", ".md", ".csv", ".log", ".json", ".xml", ".ini", ".yaml", ".yml"}
+
+
+def _open_native_readonly_text_viewer_async(file_name: str, text_content: str) -> None:
+    """텍스트 파일(.txt 등)을 새 파일 생성 0개 · 타이핑/수정 100% 불가 순수 Win32 ES_READONLY 창으로 표시합니다."""
+    if os.name != "nt":
+        return
+
+    def _viewer_worker() -> None:
+        u32 = ctypes.windll.user32
+        g32 = ctypes.windll.gdi32
+        k32 = ctypes.windll.kernel32
+        cls_name = f"GhostiWorkReadOnlyViewer_{os.getpid()}_{secrets.token_hex(4)}"
+        h_inst = None
+        f_edit = None
+        hwnd_edit_box = [0]
+        try:
+            WNDPROC = ctypes.WINFUNCTYPE(
+                ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+            )
+
+            class WNDCLASSEXW(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.UINT),
+                    ("style", wintypes.UINT),
+                    ("lpfnWndProc", WNDPROC),
+                    ("cbClsExtra", ctypes.c_int),
+                    ("cbWndExtra", ctypes.c_int),
+                    ("hInstance", wintypes.HINSTANCE),
+                    ("hIcon", wintypes.HICON),
+                    ("hCursor", wintypes.HANDLE),
+                    ("hbrBackground", wintypes.HBRUSH),
+                    ("lpszMenuName", wintypes.LPCWSTR),
+                    ("lpszClassName", wintypes.LPCWSTR),
+                    ("hIconSm", wintypes.HICON),
+                ]
+
+            u32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            u32.DefWindowProcW.restype = ctypes.c_ssize_t
+
+            def _wnd_proc(hwnd, msg, wparam, lparam):
+                if msg == 0x0005:  # WM_SIZE
+                    if hwnd_edit_box[0]:
+                        w = lparam & 0xFFFF
+                        h = (lparam >> 16) & 0xFFFF
+                        u32.MoveWindow(hwnd_edit_box[0], 0, 0, w, h, True)
+                    return 0
+                if msg == 0x0010:  # WM_CLOSE
+                    u32.DestroyWindow(hwnd)
+                    return 0
+                if msg == 0x0002:  # WM_DESTROY
+                    u32.PostQuitMessage(0)
+                    return 0
+                return u32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+            wnd_proc_cb = WNDPROC(_wnd_proc)
+            h_inst = k32.GetModuleHandleW(None)
+            wc = WNDCLASSEXW()
+            wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+            wc.lpfnWndProc = wnd_proc_cb
+            wc.hInstance = h_inst
+            wc.hCursor = u32.LoadCursorW(None, 32512)
+            wc.hbrBackground = 6  # COLOR_WINDOW + 1
+            wc.lpszClassName = cls_name
+            if not u32.RegisterClassExW(ctypes.byref(wc)):
+                return
+
+            WS_OVERLAPPEDWINDOW = 0x00CF0000
+            WS_VISIBLE = 0x10000000
+            WS_CHILD = 0x40000000
+            WS_VSCROLL = 0x00200000
+            WS_HSCROLL = 0x00100000
+            ES_MULTILINE = 0x0004
+            ES_AUTOVSCROLL = 0x0040
+            ES_AUTOHSCROLL = 0x0080
+            ES_READONLY = 0x0800
+
+            title = f"[읽기 전용 · 수정 불가] {file_name} — 귀신같이 업무 공유"
+            hwnd_main = u32.CreateWindowExW(
+                0,
+                cls_name,
+                title,
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                160,
+                120,
+                760,
+                540,
+                None,
+                None,
+                h_inst,
+                None,
+            )
+            if not hwnd_main:
+                return
+
+            rect = wintypes.RECT()
+            u32.GetClientRect(hwnd_main, ctypes.byref(rect))
+            hwnd_edit = u32.CreateWindowExW(
+                0,
+                "EDIT",
+                text_content.replace("\r\n", "\n").replace("\n", "\r\n"),
+                WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_READONLY,
+                0,
+                0,
+                max(100, rect.right - rect.left),
+                max(100, rect.bottom - rect.top),
+                hwnd_main,
+                None,
+                h_inst,
+                None,
+            )
+            hwnd_edit_box[0] = hwnd_edit
+            f_edit = g32.CreateFontW(-15, 0, 0, 0, 400, 0, 0, 0, 129, 0, 0, 5, 0, "Malgun Gothic")
+            if hwnd_edit and f_edit:
+                u32.SendMessageW(hwnd_edit, 0x0030, f_edit, 1)  # WM_SETFONT
+
+            u32.ShowWindow(hwnd_main, 5)
+            u32.UpdateWindow(hwnd_main)
+            u32.SetForegroundWindow(hwnd_main)
+
+            msg_struct = wintypes.MSG()
+            while u32.GetMessageW(ctypes.byref(msg_struct), None, 0, 0) > 0:
+                u32.TranslateMessage(ctypes.byref(msg_struct))
+                u32.DispatchMessageW(ctypes.byref(msg_struct))
+        except Exception:
+            pass
+        finally:
+            try:
+                if h_inst:
+                    u32.UnregisterClassW(cls_name, h_inst)
+            except Exception:
+                pass
+            if f_edit:
+                try:
+                    g32.DeleteObject(f_edit)
+                except Exception:
+                    pass
+
+    threading.Thread(target=_viewer_worker, name="ghosti-work-readonly-viewer", daemon=True).start()
+
+
 def _open_work_file_readonly_safe(full_p: Path) -> Optional[Path]:
-    """원본 S:\\ 파일 덮어쓰기 위험이 0%가 되도록 %LOCALAPPDATA%\\Merlin\\readonly_preview에
-    OS 읽기 전용 속성(FILE_ATTRIBUTE_READONLY)을 건 사본을 생성해 즉시 엽니다."""
+    """원본 S:\\ 파일 덮어쓰기 위험이 0%가 되도록 읽기 전용으로 엽니다.
+    - 텍스트 파일(.txt 등): 새 파일 생성 없이 수정 불가 순수 Win32 읽기 전용 뷰어로 즉시 표시.
+    - 오피스/바이너리 문서: S:\\ 외부 임시 폴더(%LOCALAPPDATA%\\Merlin\\readonly_preview)에
+      원본 파일명 그대로 OS 읽기 전용 속성(FILE_ATTRIBUTE_READONLY)을 걸어 엽니다."""
     try:
         import stat
 
+        raw_bytes = read_work_file_bytes_safe(full_p)
+        if full_p.suffix.lower() in _READONLY_INLINE_TEXT_EXTS:
+            decoded = ""
+            for enc in ("utf-8-sig", "utf-8", "cp949", "euc-kr"):
+                try:
+                    decoded = raw_bytes.decode(enc)
+                    break
+                except Exception:
+                    continue
+            else:
+                decoded = raw_bytes.decode("utf-8", errors="replace")
+            _open_native_readonly_text_viewer_async(full_p.name, decoded)
+            return full_p
+
         ro_dir = _get_merlin_appdata_dir() / "readonly_preview"
         ro_dir.mkdir(parents=True, exist_ok=True)
-        ro_target = ro_dir / f"[읽기전용]_{full_p.name}"
+        ro_target = ro_dir / full_p.name
         if ro_target.exists():
             try:
                 os.chmod(ro_target, stat.S_IWRITE | stat.S_IREAD)
             except Exception:
                 pass
-        raw_bytes = read_work_file_bytes_safe(full_p)
         ro_target.write_bytes(raw_bytes)
         try:
             os.chmod(ro_target, stat.S_IREAD)
@@ -6631,17 +6787,29 @@ def _show_work_conflict_choice_toast_async(
             return
         _ACTIVE_CONFLICT_DIALOG_RELS[low_rp] = now_m
 
+    # 충돌 감지 즉시 원본 편집기 창 입력 잠금(EnableWindow=False)으로 팝업 중 수정 원천 차단
+    if editor_hwnd:
+        try:
+            ctypes.windll.user32.EnableWindow(int(editor_hwnd), False)
+        except Exception:
+            pass
+
     def _run_action(choice: str) -> None:
         try:
+            if editor_hwnd:
+                try:
+                    ctypes.windll.user32.EnableWindow(int(editor_hwnd), True)
+                except Exception:
+                    pass
             if choice == "close":
                 _close_editor_window_for_file(full_p, editor_hwnd)
             elif choice == "readonly":
                 _close_editor_window_for_file(full_p, editor_hwnd)
-                time.sleep(0.15)
+                time.sleep(0.12)
                 _open_work_file_readonly_safe(full_p)
             elif choice == "copy":
                 _close_editor_window_for_file(full_p, editor_hwnd)
-                time.sleep(0.15)
+                time.sleep(0.12)
                 _create_and_open_new_named_work_copy(full_p, vault_dir)
         finally:
             with _PEER_LOCK_HUB_LOCK:
@@ -6881,6 +7049,9 @@ def _show_work_conflict_choice_toast_async(
 
             if chosen[0] in ("close", "readonly", "copy"):
                 _run_action(chosen[0])
+            else:
+                # [✕] 버튼으로 닫아도 원본 동시 수정 사고를 막기 위해 방금 연 원본 창을 안전하게 닫습니다.
+                _run_action("close")
         except Exception:
             try:
                 # 최후 폴백: Win32 네이티브 메시지박스 (예=읽기 전용으로 열기 / 아니오=다른 이름으로 새로 만들기 / 취소=창 닫기)
@@ -7700,6 +7871,28 @@ def _ensure_work_conflict_guard_started() -> None:
                         last_mirror_sync_mono = now_tick
                         _autonomous_peer_mirror_sync_tick(_load_sdrive_config(), vault_dir, last_synced_sig_box)
 
+                # 탐색기 충돌 감시는 별도 0.25초 초고속 스레드(_fast_conflict_loop)가 무블로킹으로 전담합니다.
+            except Exception:
+                pass
+
+    def _fast_conflict_loop() -> None:
+        """네트워크/미러링 블로킹과 완전히 분리된 0.25초 초고속 탐색기 동시열기 감지 스레드."""
+        prev_local_rels: set = set()
+        first_tick = True
+        while True:
+            time.sleep(0.25)
+            try:
+                cfg = _load_sdrive_config()
+                if cfg.get("workEntitlementLocked") is True:
+                    prev_local_rels.clear()
+                    continue
+                vault_dir = get_work_vault_dir(ensure_dirs=False)
+                if not vault_dir.exists():
+                    prev_local_rels.clear()
+                    continue
+                my_name = _get_my_work_display_name(cfg)
+                cur_local = _scan_local_open_work_locks_with_hwnd(vault_dir, my_name)
+                cur_rels = set(cur_local.keys())
                 if first_tick:
                     prev_local_rels = cur_rels
                     first_tick = False
@@ -7724,4 +7917,5 @@ def _ensure_work_conflict_guard_started() -> None:
             except Exception:
                 pass
 
-    threading.Thread(target=_loop, name="ghosti-work-explorer-conflict-guard", daemon=True).start()
+    threading.Thread(target=_loop, name="ghosti-work-explorer-sync-guard", daemon=True).start()
+    threading.Thread(target=_fast_conflict_loop, name="ghosti-work-explorer-conflict-fast-guard", daemon=True).start()
