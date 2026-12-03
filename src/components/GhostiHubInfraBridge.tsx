@@ -34,7 +34,9 @@ import {
 } from '../services/ai/onDeviceFacePassportEngine';
 import { PASSPORT_REG_STATE_EVENT } from '../services/passportRegistrationFlow';
 import { storeSharedRefs } from '../store/slices/storeSharedRefs';
-import { zCoreBridge } from '../services/zCoreBridge';
+import { getZCoreUrl, zCoreBridge } from '../services/zCoreBridge';
+import { loadCachedOnDeviceFaceClusters } from '../services/ai/onDeviceFacePassportEngine';
+import { PASSPORT_REG_STATE_EVENT } from '../services/passportRegistrationFlow';
 import {
   GHOSTI_POST_LOGOUT_WORKSPACE_KEY,
   syncHubUserToLocalSupabase,
@@ -777,17 +779,31 @@ const GhostiHubGlobalModals: React.FC = () => {
   const [zCoreConnectedForPeople, setZCoreConnectedForPeople] = useState<boolean>(
     () => zCoreBridge.isConnected
   );
+  const [peopleTagsSyncRev, setPeopleTagsSyncRev] = useState<number>(0);
+  const lastPeopleTagsSyncSigRef = useRef<string>('');
   useEffect(() => {
     setZCoreConnectedForPeople(zCoreBridge.isConnected);
     const unsub = zCoreBridge.subscribe((connected) => {
       setZCoreConnectedForPeople(Boolean(connected));
+      // 엔진 업데이트·재시작으로 재연결될 때마다 캐시 시그니처를 리셋해 새로고침 없이도 즉시 재동기화
+      lastPeopleTagsSyncSigRef.current = '';
+      if (connected) {
+        setPeopleTagsSyncRev((v) => v + 1);
+      }
     });
+    const bumpSync = () => {
+      lastPeopleTagsSyncSigRef.current = '';
+      setPeopleTagsSyncRev((v) => v + 1);
+    };
+    window.addEventListener(PASSPORT_REG_STATE_EVENT, bumpSync);
+    window.addEventListener('storage', bumpSync);
     return () => {
       unsub();
+      window.removeEventListener(PASSPORT_REG_STATE_EVENT, bumpSync);
+      window.removeEventListener('storage', bumpSync);
     };
   }, []);
 
-  const lastPeopleTagsSyncSigRef = useRef<string>('');
   useEffect(() => {
     if (!zCoreConnectedForPeople && !zCoreBridge.isConnected) {
       return;
@@ -834,15 +850,9 @@ const GhostiHubGlobalModals: React.FC = () => {
     let effectiveClusters = Array.isArray(faceClustersForZCore) ? faceClustersForZCore : [];
     if (effectiveClusters.length === 0 && typeof window !== 'undefined') {
       try {
-        for (const lsKey of ['ghosti_face_clusters_cache_v1', 'saysee_face_clusters_v1']) {
-          const rawLs = window.localStorage.getItem(lsKey);
-          if (!rawLs) continue;
-          const parsed = JSON.parse(rawLs);
-          const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.clusters) ? parsed.clusters : [];
-          if (arr.length > 0) {
-            effectiveClusters = arr;
-            break;
-          }
+        const cachedObj = loadCachedOnDeviceFaceClusters();
+        if (Array.isArray(cachedObj?.clusters) && cachedObj.clusters.length > 0) {
+          effectiveClusters = cachedObj.clusters;
         }
       } catch {
         // ignore
@@ -920,7 +930,7 @@ const GhostiHubGlobalModals: React.FC = () => {
     const sig = `${keys.length}:${Array.from(allNamesSet).sort().join(',')}:${keys.slice(0, 8).join('|')}`;
     if (sig === lastPeopleTagsSyncSigRef.current) return;
     lastPeopleTagsSyncSigRef.current = sig;
-    void fetch('http://127.0.0.1:5199/__photos/sync-people-tags', {
+    void fetch(getZCoreUrl('/__photos/sync-people-tags'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tags: tagsMap }),
@@ -931,7 +941,7 @@ const GhostiHubGlobalModals: React.FC = () => {
       .catch(() => {
         lastPeopleTagsSyncSigRef.current = '';
       });
-  }, [faceClustersForZCore, galleryPhotosForZCore, zCoreConnectedForPeople]);
+  }, [faceClustersForZCore, galleryPhotosForZCore, zCoreConnectedForPeople, peopleTagsSyncRev]);
 
   useEffect(() => {
     if (!isLoggedIn || typeof balance !== 'number') return;
