@@ -98,27 +98,40 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
         const res = (await executeRealOsAction('defender_status')) as {
           ok?: boolean;
           removableDrives?: Array<{ drive?: string; label?: string }>;
+          cloudDrives?: Array<{ drive?: string; label?: string }>;
         } | null;
         if (cancelled || !res?.ok) return;
         const CLOUD_VOL_RE = /(mybox|마이박스|google\s*drive|gdrive|onedrive|dropbox|icloud|pcloud|mega|box\.com|네이버|클라우드)/i;
         const usbList: string[] = [];
-        const cloudList: string[] = [];
+        const cloudByDrive = new Map<string, string>();
+        const registerCloudEntry = (u: { drive?: string; label?: string }) => {
+          const drv = String(u?.drive || '').trim().toUpperCase().replace(/[\\/]+$/, '');
+          if (!/^[A-Z]:$/.test(drv)) return;
+          const label = String(u?.label || '').trim();
+          const cleanName = label
+            .replace(new RegExp(`^${drv}\\s*`, 'i'), '')
+            .replace(/^[(\s]+|[)\s]+$/g, '')
+            .trim();
+          cloudByDrive.set(drv, cleanName ? `${drv} ${cleanName}` : drv);
+        };
         if (Array.isArray(res.removableDrives)) {
           for (const u of res.removableDrives) {
             const drv = String(u?.drive || '').trim().toUpperCase().replace(/[\\/]+$/, '');
             if (!/^[A-Z]:$/.test(drv)) continue;
             const label = String(u?.label || '').trim();
             if (CLOUD_VOL_RE.test(label)) {
-              const cleanName = label
-                .replace(new RegExp(`^${drv}\\s*`, 'i'), '')
-                .replace(/^[(\s]+|[)\s]+$/g, '')
-                .trim();
-              cloudList.push(cleanName ? `${drv} ${cleanName}` : drv);
+              registerCloudEntry(u);
             } else {
               usbList.push(drv);
             }
           }
         }
+        if (Array.isArray(res.cloudDrives)) {
+          for (const c of res.cloudDrives) {
+            registerCloudEntry(c);
+          }
+        }
+        const cloudList = Array.from(cloudByDrive.values()).sort();
         silentIndexingBrake.setDriveClassification(usbList, cloudList);
         try {
           const extRes = await fetch('http://127.0.0.1:5199/__zcore/external-drives', {

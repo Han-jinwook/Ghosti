@@ -2418,6 +2418,37 @@ def _list_removable_usb_drives() -> List[Dict[str, str]]:
     return out
 
 
+_CLOUD_MOUNT_VOL_RE = re.compile(
+    r"(mybox|마이박스|google\s*drive|gdrive|onedrive|dropbox|icloud|pcloud|mega|box\.com|네이버|클라우드)",
+    re.IGNORECASE,
+)
+
+
+def _list_cloud_mounted_drives() -> List[Dict[str, str]]:
+    """Windows 고정 디스크(DriveType=3, 예: Google Drive for Desktop)·이동식(2, MYBOX)·네트워크(4) 중 클라우드 볼륨 드라이브 탐지"""
+    out: List[Dict[str, str]] = []
+    if os.name != "nt":
+        return out
+    try:
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+        for i in range(26):
+            if not (bitmask & (1 << i)):
+                continue
+            drv = f"{chr(65 + i)}:\\"
+            dtype = ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(drv))
+            if dtype in (2, 3, 4):
+                vol_buf = ctypes.create_unicode_buffer(128)
+                ctypes.windll.kernel32.GetVolumeInformationW(
+                    ctypes.c_wchar_p(drv), vol_buf, 128, None, None, None, None, 0
+                )
+                vname = vol_buf.value.strip()
+                if vname and _CLOUD_MOUNT_VOL_RE.search(vname):
+                    out.append({"drive": drv, "label": f"{drv[:2]} ({vname})"})
+    except Exception:
+        pass
+    return out
+
+
 def _start_tracked_defender_scan(scan_type: str = "quick", target_path: str = "") -> Dict[str, Any]:
     with _DEFENDER_SCAN_LOCK:
         if _DEFENDER_SCAN_STATE.get("running"):
@@ -2646,6 +2677,7 @@ def run_defender_security_check(sub_action: str = "status", target_path: str = "
             firewall_enabled = int(raw_def.get("fwCount", 3)) > 0
 
     usb_drives = _list_removable_usb_drives()
+    cloud_drives = _list_cloud_mounted_drives()
 
     if act in ("quick_scan", "custom_scan"):
         eff_target = (target_path or "").strip()
@@ -2679,6 +2711,7 @@ def run_defender_security_check(sub_action: str = "status", target_path: str = "
             "signatureVersion": sig_version,
             "signatureUpdatedAt": sig_last_updated,
             "removableDrives": usb_drives,
+            "cloudDrives": cloud_drives,
             "isHealthy": real_time_enabled and firewall_enabled,
             "summaryKo": summary_ko,
             "message": summary_ko,
@@ -2709,6 +2742,7 @@ def run_defender_security_check(sub_action: str = "status", target_path: str = "
         "signatureVersion": sig_version,
         "signatureUpdatedAt": sig_last_updated,
         "removableDrives": usb_drives,
+        "cloudDrives": cloud_drives,
         "scanState": cur_scan_st,
         "isHealthy": is_healthy,
         "summaryKo": summary_ko,
