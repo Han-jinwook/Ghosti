@@ -35,8 +35,6 @@ import {
 import { PASSPORT_REG_STATE_EVENT } from '../services/passportRegistrationFlow';
 import { storeSharedRefs } from '../store/slices/storeSharedRefs';
 import { getZCoreUrl, zCoreBridge } from '../services/zCoreBridge';
-import { loadCachedOnDeviceFaceClusters } from '../services/ai/onDeviceFacePassportEngine';
-import { PASSPORT_REG_STATE_EVENT } from '../services/passportRegistrationFlow';
 import {
   GHOSTI_POST_LOGOUT_WORKSPACE_KEY,
   syncHubUserToLocalSupabase,
