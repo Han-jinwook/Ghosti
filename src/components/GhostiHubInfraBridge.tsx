@@ -6,6 +6,7 @@ import {
   logout as hubSdkLogout,
   HubProfileWidget,
   HubProfileCard,
+  HubSubscriptionCard,
   useHubSubscription,
   HubNotificationCard,
   HubLogoutCard,
@@ -1258,6 +1259,16 @@ const GhostiHubGlobalModals: React.FC = () => {
               onOpenPurchase={() => {
                 setIsProfileOpen(false);
                 if (!hideCoin) setIsPurchaseOpen(true);
+              }}
+            />
+
+            <HubSubscriptionCard
+              appId="ghosti"
+              appName="귀신같이"
+              hideUpgradeCta={hideCoin}
+              onOpenPricing={() => {
+                setIsProfileOpen(false);
+                useSaySeeStore.getState().setShowProModal(true);
               }}
             />
 

@@ -11,6 +11,15 @@ import { getConfig } from '../CoreLogic/config';
 
 export type HubSeatRole = 'owner' | 'member' | null;
 export type HubBadgeVariant = 'pro' | 'team' | 'trial' | null;
+export type HubCancelPlanScope = 'pro' | 'work' | 'all';
+
+export interface CancelHubSubscriptionResult {
+  ok: boolean;
+  status?: number;
+  message?: string;
+  subscription?: HubSubscriptionSummary | null;
+  pendingHubBackend?: boolean;
+}
 
 export interface HubSubscriptionSummary {
   appId: string;
@@ -39,6 +48,62 @@ export function notifyHubSubscriptionUpdated(appId?: string): void {
   window.dispatchEvent(new CustomEvent('merlin:subscription-updated', { detail: { appId } }));
   if (appId) {
     window.dispatchEvent(new Event(`${appId.toLowerCase()}:subscription-updated`));
+  }
+}
+
+/**
+ * 허브 중앙 원장(family_subscriptions)에서 현재 앱 구독·체험을 1클릭 해지합니다.
+ * 백엔드 표준 엔드포인트: POST /api/subscriptions/cancel
+ */
+export async function cancelHubSubscription(params: {
+  token: string;
+  appId?: string;
+  planScope?: HubCancelPlanScope;
+  reason?: string;
+}): Promise<CancelHubSubscriptionResult> {
+  const targetAppId = (params.appId || 'ghosti').toLowerCase();
+  const baseUrl = getConfig()?.hubUrl || 'https://os.sundreamer.app';
+  try {
+    const res = await fetch(`${baseUrl}/api/subscriptions/cancel`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.token}`,
+      },
+      body: JSON.stringify({
+        app_id: targetAppId,
+        plan_scope: params.planScope || 'all',
+        reason: params.reason || 'user_self_cancel',
+      }),
+    });
+    if (res.status === 404 || res.status === 405) {
+      return {
+        ok: false,
+        status: res.status,
+        pendingHubBackend: true,
+        message: '중앙 구독 해지 서버 연동 준비 중입니다. 아래 [1:1 고객문의]로 요청해 주시면 즉시 처리해 드립니다.',
+      };
+    }
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return {
+        ok: false,
+        status: res.status,
+        message: json?.message || json?.error || '구독 해지 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+      };
+    }
+    notifyHubSubscriptionUpdated(targetAppId);
+    return {
+      ok: true,
+      status: res.status,
+      message: json?.message || '구독 해지가 완료되었습니다. 무료 기능과 내 파일은 그대로 유지됩니다.',
+      subscription: (json?.subscription || null) as HubSubscriptionSummary | null,
+    };
+  } catch {
+    return {
+      ok: false,
+      message: '네트워크 연결을 확인한 뒤 다시 시도해 주세요.',
+    };
   }
 }
 

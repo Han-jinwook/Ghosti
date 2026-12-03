@@ -10,8 +10,14 @@
 // 1. Core Hooks (비즈니스 로직)
 export { HubProvider, useHub } from './HubProvider';
 export { useHubSession } from './Session/useHubSession';
-export { useHubSubscription, notifyHubSubscriptionUpdated } from './Session/useHubSubscription';
-export type { HubSubscriptionSummary, HubSeatRole, HubBadgeVariant } from './Session/useHubSubscription';
+export { useHubSubscription, notifyHubSubscriptionUpdated, cancelHubSubscription } from './Session/useHubSubscription';
+export type {
+  HubSubscriptionSummary,
+  HubSeatRole,
+  HubBadgeVariant,
+  HubCancelPlanScope,
+  CancelHubSubscriptionResult,
+} from './Session/useHubSubscription';
 export { useHubAuth } from './Auth/useHubAuth';
 export { useHubPayment } from './Wallet/useHubPayment';
 export { useHubReferral } from './Referral/useHubReferral';
@@ -52,6 +58,8 @@ export type { HubPayMethodType } from './Wallet/wallet';
 // 3. Custom UI Components (표준 UI 부품)
 export { HubProfileWidget, HubAvatar } from './Session/HubProfileWidget';
 export { HubProfileCard, HubNotificationCard, HubLogoutCard } from './Session/HubProfileCards';
+export { HubSubscriptionCard } from './Session/HubSubscriptionCard';
+export type { HubSubscriptionCardProps } from './Session/HubSubscriptionCard';
 export { HubAuthModal } from './Auth/HubAuthModal';
 export { HubRegisterNudge } from './UI/HubRegisterNudge';
 export { HubPaymentTrigger } from './Wallet/HubPaymentTrigger';
