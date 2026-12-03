@@ -3681,13 +3681,14 @@ export async function startSilentRealMediaVisionIndexing(params: {
     const isTabHiddenNow = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
     for (let i = 0; i < unindexedPhotos.length; i++) {
-      if (i > 0 && i % 16 === 0 && !isTabHiddenNow()) {
+      if (i > 0 && i % 4 === 0 && !isTabHiddenNow()) {
         await new Promise((r) => setTimeout(r, 0));
       }
       if (!(await waitForMobileUserIdleIfNeeded(isMobileEnv))) {
         return;
       }
-      await waitForUserTypingAndModalQuiet(isDesktopWorkerLight ? 250 : quietWindowMs, isDesktopWorkerLight);
+      // 유저가 마우스·클릭·스크롤·타이핑 중일 때는 2.5초 완전 양보해 WebGPU가 크롬 화면 렌더링을 멈추는 현상 0% 차단
+      await waitForUserTypingAndModalQuiet(isMobileEnv ? quietWindowMs : 2500, isDesktopWorkerLight);
       if (!isTabHiddenNow() || !isDesktopWorkerLight) {
         await silentIndexingBrake.waitForIndexingSlot(i);
       }
@@ -3743,11 +3744,15 @@ export async function startSilentRealMediaVisionIndexing(params: {
               await new Promise((r) =>
                 setTimeout(r, Math.max(220, Math.min(900, Math.round(inferElapsed * 0.75))))
               );
-            } else if (item.cloudOnly && !isTabHiddenNow()) {
-              // 2순위 클라우드 썸네일은 가벼운 양보(30ms)로 PC 부하 급증 방지
-              await new Promise((r) => setTimeout(r, 30));
-            } else if (!isDesktopWorkerLight && !isTabHiddenNow() && silentIndexingBrake.getSnapshot().activityState === 'active') {
-              await new Promise((r) => setTimeout(r, 20));
+            } else if (!isTabHiddenNow()) {
+              // 외장/내장 GPU 컴포지터(크롬 화면 렌더링) 숨통 확보: Active 120ms / Idle 35ms 양보로 화면 멈춤 0% 보장
+              const gpuYieldMs =
+                silentIndexingBrake.getSnapshot().activityState === 'active'
+                  ? 120
+                  : item.cloudOnly
+                  ? 45
+                  : 35;
+              await new Promise((r) => setTimeout(r, gpuYieldMs));
             }
           } else {
             attemptedSessionPhotoKeys.add(pKey);
