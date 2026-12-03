@@ -21,6 +21,7 @@ import { zCoreBridge } from '../services/zCoreBridge';
 import { executeRealOsAction } from '../services/setupMonsterEngine';
 import {
   PC_OPTICAL_AUDIT_EVENT,
+  getPcOpticalAuditProgress,
   isPcOpticalAuditInProgress,
 } from '../services/mobilePhotoPicker';
 
@@ -38,11 +39,17 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
   );
   const [isZCoreConnected, setIsZCoreConnected] = useState<boolean>(() => zCoreBridge.isConnected);
   const [pcAuditBusy, setPcAuditBusy] = useState<boolean>(() => isPcOpticalAuditInProgress());
+  const [pcAuditProg, setPcAuditProg] = useState<{ done: number; total: number }>(() =>
+    getPcOpticalAuditProgress()
+  );
   const [hoveredSpeedMode, setHoveredSpeedMode] = useState<'silent' | 'turbo' | null>(null);
   const [passportChipMode, setPassportChipMode] = useState<PassportRegMode | null>(null);
 
   useEffect(() => {
-    const syncAudit = () => setPcAuditBusy(isPcOpticalAuditInProgress());
+    const syncAudit = () => {
+      setPcAuditBusy(isPcOpticalAuditInProgress());
+      setPcAuditProg(getPcOpticalAuditProgress());
+    };
     window.addEventListener(PC_OPTICAL_AUDIT_EVENT, syncAudit);
     return () => window.removeEventListener(PC_OPTICAL_AUDIT_EVENT, syncAudit);
   }, []);
@@ -219,8 +226,15 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
       return null;
     }
 
+    const stage1Pct =
+      pcAuditProg.total > 0
+        ? Math.min(99, Math.max(1, Math.round((pcAuditProg.done / pcAuditProg.total) * 100)))
+        : 0;
+
     const activeStageTitle = stage1Running
-      ? '① 사진 정리·중복 분석 중'
+      ? pcAuditProg.total > 0
+        ? `① 사진 정리·중복 분석 중 (${stage1Pct}% · ${pcAuditProg.done.toLocaleString('ko-KR')}/${pcAuditProg.total.toLocaleString('ko-KR')}장)`
+        : '① 사진 정리·중복 분석 준비 중...'
       : stage2Running
       ? includeLocalDocs
         ? `② AI 사진·동영상·문서 검색 분석 중 (${effectivePct}% · ${effectiveDone.toLocaleString('ko-KR')}/${effectiveTotal.toLocaleString('ko-KR')}건)`
@@ -228,7 +242,7 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
       : '③ 얼굴 인식 분석 중';
 
     const overallPct = stage1Running
-      ? Math.max(12, Math.min(35, Math.round(effectivePct * 0.35)))
+      ? Math.max(4, Math.min(35, Math.round((stage1Pct || 10) * 0.35)))
       : stage2Running
       ? Math.max(35, Math.min(95, 35 + Math.round(effectivePct * 0.6)))
       : stage3Running
@@ -331,7 +345,12 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {renderStagePill('①', '사진 정리', stage1Running ? 'active' : 'done')}
+              {renderStagePill(
+                '①',
+                '사진 정리',
+                stage1Running ? 'active' : 'done',
+                stage1Pct > 0 ? `${stage1Pct}%` : '진행중'
+              )}
               {renderStagePill(
                 '②',
                 'AI 검색',
@@ -368,7 +387,7 @@ export const SilentIndexingStatusBar: React.FC<SilentIndexingStatusBarProps> = (
                   for (const p of photos) {
                     if (!p.cloudOnly || !p.fullPath) continue;
                     const drv = p.fullPath.trim().match(/^([A-Za-z]:)[\\/]/)?.[1]?.toUpperCase();
-                    if (drv && !existingCloudDriveLetters.has(drv)) {
+                    if (drv && drv !== 'C:' && !existingCloudDriveLetters.has(drv)) {
                       existingCloudDriveLetters.add(drv);
                       detectedCloudLabels.add(drv === 'G:' ? 'G: Google Drive' : drv);
                     }

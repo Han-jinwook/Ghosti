@@ -1506,9 +1506,21 @@ function persistOpticalAuditBatch(entries: Array<{ key: string; meta: OpticalSig
 
 export const PC_OPTICAL_AUDIT_EVENT = 'ghosti_pc_optical_audit_state';
 let pcOpticalAuditInProgress = false;
+let pcOpticalAuditProgress: { done: number; total: number } = { done: 0, total: 0 };
 
 export function isPcOpticalAuditInProgress(): boolean {
   return pcOpticalAuditInProgress;
+}
+
+export function getPcOpticalAuditProgress(): { done: number; total: number } {
+  return pcOpticalAuditProgress;
+}
+
+function setPcOpticalAuditProgress(done: number, total: number): void {
+  pcOpticalAuditProgress = { done, total };
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PC_OPTICAL_AUDIT_EVENT));
+  }
 }
 
 function setPcOpticalAuditInProgress(next: boolean): void {
@@ -1664,10 +1676,12 @@ export async function auditRealPcPhotosAndCluster(
       /^(IMG_2025|PET_2025|TRV_2025|DOC_2025|MEMO_2025|Screenshot_2025|BLUR_2025)/.test(name);
 
     const cloned = photos.map((p) => ({ ...p, tags: [...(p.tags || [])] }));
+    // 클라우드 가상 파일(cloudOnly: N: MYBOX, G: Google Drive 등)은 로컬 디스크 실물이 아니므로 광학 감사 무한 지연에서 제외
     const realCandidates = cloned.filter(
-      (p) => !p.quarantined && !isSample(p.name) && !isRemoteOrSharedPhotoItem(p)
+      (p) => !p.quarantined && !p.cloudOnly && !isSample(p.name) && !isRemoteOrSharedPhotoItem(p)
     );
     if (realCandidates.length === 0) {
+      setPcOpticalAuditProgress(0, 0);
       setPcOpticalAuditInProgress(false);
       return { updatedPhotos: cloned, duplicateGroups: [] };
     }
@@ -1679,76 +1693,94 @@ export async function auditRealPcPhotosAndCluster(
       // 전체 로컬 사진 무제한 광학 감사 (인위적 2,000건 한도 완전 해제)
       const targetSlice = realCandidates;
       const uncachedSlice: PhotoItem[] = [];
+      let initialDoneCount = 0;
 
       for (const p of targetSlice) {
         const cacheKey = `${p.name}_${p.size}_${p.mtimeMs}`;
         const cached = pcOpticalAuditCache.get(cacheKey);
         if (cached) {
-          applyOpticalMetaToPhoto(p, cached);
+          if (cached.dhash) {
+            applyOpticalMetaToPhoto(p, cached);
+          }
+          initialDoneCount++;
         } else {
           uncachedSlice.push(p);
         }
       }
 
+      setPcOpticalAuditProgress(initialDoneCount, targetSlice.length);
+
       if (uncachedSlice.length > 0) {
-        const BATCH = 8;
+        const BATCH = 16;
         const newlyComputed: Array<{ key: string; meta: OpticalSignatureMeta }> = [];
+        const recordFailedNegativeCache = (cacheKey: string) => {
+          // 깨진/타임아웃 사진은 네거티브 캐시(dhash='')로 영구 기록해 F5마다 3일째 무한 재시도되는 현상 100% 차단
+          const negMeta = {
+            dhash: '',
+            sharpness: 10000,
+            aspect: 1,
+            width: 0,
+            height: 0,
+            whitePct: 0,
+            darkPct: 0,
+            isScreenshotLikely: false,
+            isMemoLikely: false,
+            isBlurryLikely: false,
+          } as unknown as OpticalSignatureMeta;
+          pcOpticalAuditCache.set(cacheKey, negMeta);
+          newlyComputed.push({ key: cacheKey, meta: negMeta });
+        };
         const auditOne = (p: PhotoItem): Promise<void> => {
           const cacheKey = `${p.name}_${p.size}_${p.mtimeMs}`;
           return new Promise((resolve) => {
             const img = new Image();
             img.crossOrigin = 'anonymous';
             let settled = false;
-            const finish = () => {
+            const finish = (failed = false) => {
               if (settled) return;
               settled = true;
               window.clearTimeout(timer);
+              if (failed) {
+                recordFailedNegativeCache(cacheKey);
+              }
               resolve();
             };
-            const timer = window.setTimeout(finish, 6000);
+            const timer = window.setTimeout(() => finish(true), 2200);
             img.onload = () => {
+              if (settled) return;
               const meta = computeOpticalDhashAndSharpness(img);
               pcOpticalAuditCache.set(cacheKey, meta);
               newlyComputed.push({ key: cacheKey, meta });
               applyOpticalMetaToPhoto(p, meta);
-              finish();
+              finish(false);
             };
             const primaryUrl = p.thumbUrl || p.fullUrl;
-            const fallbackUrl = p.thumbUrl && p.fullUrl && p.fullUrl !== p.thumbUrl ? p.fullUrl : '';
-            let retryStage = 0;
             img.onerror = () => {
-              if (settled) return;
-              if (retryStage === 0 && primaryUrl) {
-                retryStage = 1;
-                const sep = primaryUrl.includes('?') ? '&' : '?';
-                window.setTimeout(() => {
-                  if (!settled) img.src = `${primaryUrl}${sep}_r=1`;
-                }, 350);
-                return;
-              }
-              if (retryStage < 2 && fallbackUrl) {
-                retryStage = 2;
-                img.src = fallbackUrl;
-                return;
-              }
-              finish();
+              finish(true);
             };
+            if (!primaryUrl) {
+              finish(true);
+              return;
+            }
             img.src = primaryUrl;
           });
         };
 
         for (let i = 0; i < uncachedSlice.length; i += BATCH) {
           if (isOpticalPageUnloading) break;
-          if (i > 0 && i % 24 === 0) {
-            await waitForUserTypingAndModalQuiet(220);
+          if (i > 0 && i % 64 === 0) {
+            await waitForUserTypingAndModalQuiet(60);
           }
           await Promise.all(uncachedSlice.slice(i, i + BATCH).map(auditOne));
-          // 매 배치(8장) 즉시 IndexedDB에 영구 반영해 새로고침을 중간에 눌러도 캐시 편차가 생기지 않도록 보장
+          setPcOpticalAuditProgress(
+            Math.min(targetSlice.length, initialDoneCount + i + BATCH),
+            targetSlice.length
+          );
           if (newlyComputed.length > 0) {
             persistOpticalAuditBatch(newlyComputed.splice(0, newlyComputed.length));
           }
           if (i + BATCH < uncachedSlice.length) {
-            await new Promise((r) => setTimeout(r, 8));
+            await new Promise((r) => setTimeout(r, 4));
           }
         }
       }
