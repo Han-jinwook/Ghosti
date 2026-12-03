@@ -7,7 +7,22 @@ import { MonsterStandardChatColumn } from './MonsterStandardChatColumn';
 interface DockedMiniGhostiPanelProps {
   ghostSearchWindowStage?: string | null;
   mode?: 'workspace' | 'showroom';
+  isPreLaunchView?: boolean;
   onEnterWorkspace?: () => void;
+}
+
+function resolveCurrentPageKey(
+  activeLoungeType: string,
+  desktopTab: string,
+  mode: 'workspace' | 'showroom'
+): 'showroom' | 'search' | 'shared' | 'sync' | 'work' {
+  if (mode === 'showroom') return 'showroom';
+  if (activeLoungeType === 'work') return 'work';
+  if (desktopTab === 'sync') return 'sync';
+  if (activeLoungeType === 'family' || activeLoungeType === 'club' || activeLoungeType === 'student') {
+    return 'shared';
+  }
+  return 'search';
 }
 
 function resolveCurrentPageBadge(
@@ -27,6 +42,7 @@ function resolveCurrentPageBadge(
 export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
   ghostSearchWindowStage,
   mode = 'workspace',
+  isPreLaunchView = false,
   onEnterWorkspace,
 }) => {
   const {
@@ -151,6 +167,10 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <MonsterStandardChatColumn
           sourceTab="trash"
+          ghostScope={isShowroom ? 'showroom' : 'page_dock'}
+          currentPageKey={resolveCurrentPageKey(activeLoungeType, desktopTab, mode)}
+          isPreLaunchView={isPreLaunchView}
+          onEnterWorkspace={onEnterWorkspace}
           onHealthRecordAdded={() => {}}
           onJumpToSearch={(keyword) => {
             setActiveLoungeType('personal');

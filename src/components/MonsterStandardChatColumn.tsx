@@ -613,6 +613,10 @@ function resolvePassportCommandReply(
 
 interface MonsterStandardChatColumnProps {
   sourceTab: 'trash' | 'repair';
+  ghostScope?: 'secretary' | 'showroom' | 'page_dock';
+  currentPageKey?: 'secretary' | 'showroom' | 'search' | 'shared' | 'sync' | 'work';
+  isPreLaunchView?: boolean;
+  onEnterWorkspace?: () => void;
   externalQueryTrigger?: { id: number; query: string } | null;
   onHealthRecordAdded: (record: DigitalHealthCheckRecord) => void;
   onJumpToSearch: (keyword: string) => void;
@@ -624,6 +628,10 @@ interface MonsterStandardChatColumnProps {
 
 export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps> = ({
   sourceTab,
+  ghostScope = 'secretary',
+  currentPageKey = 'secretary',
+  isPreLaunchView = false,
+  onEnterWorkspace,
   externalQueryTrigger,
   onHealthRecordAdded,
   onJumpToSearch,
@@ -1446,7 +1454,11 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
    */
   const activeChoiceSticksRef = useRef<Array<{ label: string; query: string }>>([]);
 
-  const handleSend = async (overrideQuery?: string, inputMode: 'text' | 'voice' = 'text') => {
+  const handleSend = async (
+    overrideQuery?: string,
+    inputMode: 'text' | 'voice' = 'text',
+    sendOpts?: { skipUserBubble?: boolean }
+  ) => {
     let raw = (overrideQuery ?? inputText).trim();
     if (!raw || getSharedMonsterChatState().busy) return;
     if (overrideQuery) {
@@ -1462,6 +1474,23 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       if (picked) {
         raw = picked.query;
       }
+    }
+
+    // [온보딩 출시 후 스틱 클릭 ➔ 본 앱으로 데리고 이동 + 방금 대화 자동 이어가기]
+    if (ghostScope === 'showroom' && raw.startsWith('__SHOWROOM_ENTER_APP__::')) {
+      const carryQuery = raw.slice('__SHOWROOM_ENTER_APP__::'.length).trim();
+      if (typeof window !== 'undefined' && carryQuery) {
+        (window as unknown as { __ghostiPendingJumpUtterance?: { query: string; ts: number } }).__ghostiPendingJumpUtterance = {
+          query: carryQuery,
+          ts: Date.now(),
+        };
+      }
+      if (onEnterWorkspace) {
+        onEnterWorkspace();
+      } else if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('ghosti:teleport-to-workspace'));
+      }
+      return;
     }
 
     // 새 답변/선택이 올라오면 이전 선택 스틱들은 즉시 사라지게 정리
@@ -1482,20 +1511,108 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       }
     }
 
-    const userMsg: MonsterChatMessage = {
-      id: `user_${Date.now()}`,
-      role: 'user',
-      timestamp: new Date().toLocaleTimeString('ko-KR', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      }),
-      text: raw,
-      sourceTab,
-    };
-
-    setSharedMonsterMessages((prev) => [...prev, userMsg]);
+    if (!sendOpts?.skipUserBubble) {
+      const userMsg: MonsterChatMessage = {
+        id: `user_${Date.now()}`,
+        role: 'user',
+        timestamp: new Date().toLocaleTimeString('ko-KR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+        text: raw,
+        sourceTab,
+      };
+      setSharedMonsterMessages((prev) => [...prev, userMsg]);
+    }
     setSharedMonsterBusy(true);
+
+    // [2026-12-03 멀린님 확정 — 고스티 3단 권한 분리 & 데리고 점핑 대화 인계(Seamless Jump)]
+    const isSecretaryActionUtterance =
+      /손\s*봐|손보기|느려|속도\s*(?:점검|진단|높이)|보안\s*앱|보안\s*프로그램|광고\s*앱|악성\s*앱|절전|캐시\s*(?:정리|비워|삭제)|묵은\s*앱|안\s*쓰는\s*앱|바탕\s*화면\s*(?:정리|정돈)|시작\s*프로그램|삭제\s*해\s*줘|제거\s*해\s*줘|사진\s*(?:정리|정돈|청소|중복|연사|흐린)|얼굴\s*인식키|인물\s*인식키|가족\s*얼굴|내\s*얼굴\s*등록|복원\s*기록|되돌리/i.test(
+        raw
+      );
+
+    // 1) 온보딩 체험관(showroom): 엔진이 설치돼 있어도 실제 OS/사진/얼굴 작업 100% 하드 차단 — 가이드 전용!
+    if (ghostScope === 'showroom' && isSecretaryActionUtterance) {
+      const showroomReply: MonsterChatMessage = {
+        id: `monster_showroom_guard_${Date.now()}`,
+        role: 'monster',
+        timestamp: new Date().toLocaleTimeString('ko-KR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+        text: isPreLaunchView
+          ? '여기는 귀신같이 기능을 미리 둘러보는 온보딩 체험관이에요! 😊\n실제 내 PC 손보기·사진 정리·얼굴 인식키 등록은 정식 출시 후 본 앱에서 바로 해드릴 수 있어요. 지금은 화면의 샘플 체험을 먼저 구경해 보세요!'
+          : '여기는 기능을 미리 구경하는 체험관이에요! 😊\n실제 작업은 본 앱으로 제가 데리고 가서 바로 이어서 해드릴게요.',
+        sourceTab,
+        followUpSuggestions: isPreLaunchView
+          ? []
+          : [
+              {
+                label: '🚀 본 앱으로 가서 바로 해보기',
+                query: `__SHOWROOM_ENTER_APP__::${raw}`,
+              },
+            ],
+      };
+      setSharedMonsterMessages((prev) => [...prev, showroomReply]);
+      setSharedMonsterBusy(false);
+      return;
+    }
+
+    // 2) 본진 2~5번 도킹 고스티(page_dock): 자기 페이지 범위 밖(1. 귀신비서 소관) 요청은
+    //    제자리에서 처리하지 않고, 귀신이 유저를 해당 화면으로 데리고 자동 점핑한 뒤 대화를 그대로 이어감!
+    if (ghostScope === 'page_dock' && currentPageKey !== 'secretary' && isSecretaryActionUtterance) {
+      const targetSubTab = /얼굴\s*인식키|인물\s*인식키|가족\s*얼굴|내\s*얼굴/.test(raw)
+        ? 'passport'
+        : /복원\s*기록|되돌리/.test(raw)
+        ? 'restore'
+        : /사진\s*(?:정리|정돈|청소|중복|연사|흐린)/.test(raw)
+        ? 'photo'
+        : 'care';
+      const targetLabel =
+        targetSubTab === 'passport'
+          ? '나와 가족·지인 얼굴 인식키'
+          : targetSubTab === 'restore'
+          ? '복원 · 되돌리기'
+          : targetSubTab === 'photo'
+          ? '사진 정리'
+          : 'PC 손보기';
+      const escortMsg: MonsterChatMessage = {
+        id: `monster_escort_${Date.now()}`,
+        role: 'monster',
+        timestamp: new Date().toLocaleTimeString('ko-KR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+        text: `네! [${targetLabel}] 화면으로 바로 모시고 갈게요. 도착해서 이어서 바로 해드릴게요 👻`,
+        sourceTab,
+      };
+      setSharedMonsterMessages((prev) => [...prev, escortMsg]);
+      setSharedMonsterBusy(false);
+      if (typeof window !== 'undefined') {
+        (window as unknown as { __ghostiPendingJumpUtterance?: { query: string; subTab?: string; ts: number } }).__ghostiPendingJumpUtterance = {
+          query: raw,
+          subTab: targetSubTab,
+          ts: Date.now(),
+        };
+        window.setTimeout(() => {
+          const st = useSaySeeStore.getState();
+          st.setActiveLoungeType('personal');
+          st.setDesktopTab('trash');
+          st.setMobileTab('trash');
+          try {
+            window.sessionStorage.setItem('ghosti_stage1_subtab_v1', targetSubTab);
+          } catch {
+            // ignore
+          }
+          window.dispatchEvent(new CustomEvent('ghosti_secretary_subtab', { detail: { subTab: targetSubTab } }));
+        }, 450);
+      }
+      return;
+    }
 
     if (/^(🏠\s*)?(온보딩\s*체험관|온보딩\s*쇼룸|온보딩\s*페이지).*?(이동|나가|구경|열어|갈래)/i.test(raw)) {
       if (typeof window !== 'undefined') {
@@ -2554,6 +2671,28 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     }
   }, [externalQueryTrigger]);
 
+  // [2026-12-03 멀린님 확정 — 데리고 점핑 후 대화 자동 이어가기]:
+  // 타 페이지(2~5번 도킹 또는 온보딩 출시 후 스틱)에서 귀신이 유저를 1. 귀신비서로 데리고 넘어온 직후,
+  // 방금 유저가 요청했던 대화를 중복 말풍선 없이 자연스럽게 이어서 바로 실행합니다.
+  useEffect(() => {
+    if (ghostScope !== 'secretary' || typeof window === 'undefined') return;
+    const winAny = window as unknown as {
+      __ghostiPendingJumpUtterance?: { query: string; subTab?: string; ts: number };
+    };
+    const pending = winAny.__ghostiPendingJumpUtterance;
+    if (!pending || !pending.query) return;
+    if (Date.now() - pending.ts > 15_000) {
+      delete winAny.__ghostiPendingJumpUtterance;
+      return;
+    }
+    delete winAny.__ghostiPendingJumpUtterance;
+    const tid = window.setTimeout(() => {
+      void handleSend(pending.query, 'text', { skipUserBubble: true });
+    }, 280);
+    return () => window.clearTimeout(tid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ghostScope]);
+
   // [v1.3 통과의례 완결]: 『1. 👻 귀신비서』 안에서 엔진이 연결된 순간, 탭 이탈 없이 뒤에서 조용히 내 진짜 파일을 인덱싱하면서
   // 채팅창에서는 축하 인사와 함께 실제 PC 1초 건강검진 → 홀림 퀘스트 → 얼굴 인식키 대화를 즉시 이어간다!
   useEffect(() => {
@@ -2741,7 +2880,14 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
             </div>
           )}
         </div>
-        {!isMobileOrStore && (
+        {!isMobileOrStore && ghostScope === 'showroom' && (
+          <div className="flex items-center justify-end gap-1 min-w-0">
+            <span className="text-[11.5px] font-medium text-teal-100 truncate leading-snug text-right">
+              {isPreLaunchView ? '정식 출시 전 · 기능 안내 전용' : '체험관 안내 · 궁금한 점을 물어보세요'}
+            </span>
+          </div>
+        )}
+        {!isMobileOrStore && ghostScope !== 'showroom' && (
           <div className="flex items-center justify-end gap-1 min-w-0">
             <span className="text-[11.5px] font-medium text-teal-100 truncate leading-snug text-right">
               {careScheduleSummary}

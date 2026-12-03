@@ -1526,7 +1526,11 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
         }
       />
       </div>
-      <DockedMiniGhostiPanel mode="showroom" onEnterWorkspace={() => onEnterWorkspace(true)} />
+      <DockedMiniGhostiPanel
+        mode="showroom"
+        isPreLaunchView={!isLaunched}
+        onEnterWorkspace={() => onEnterWorkspace(true)}
+      />
     </div>
   );
 };
