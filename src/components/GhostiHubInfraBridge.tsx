@@ -32,8 +32,12 @@ import {
   loadCachedOnDeviceFaceClusters,
   setActiveFaceAccountScope,
 } from '../services/ai/onDeviceFacePassportEngine';
-import { PASSPORT_REG_STATE_EVENT } from '../services/passportRegistrationFlow';
-import { storeSharedRefs } from '../store/slices/storeSharedRefs';
+import {
+  findSelfCluster,
+  getConfirmedFamilyPassportViews,
+  PASSPORT_REG_STATE_EVENT,
+} from '../services/passportRegistrationFlow';
+import { loadCustomFaceRegistrations, storeSharedRefs } from '../store/slices/storeSharedRefs';
 import { getZCoreUrl, zCoreBridge } from '../services/zCoreBridge';
 import {
   GHOSTI_POST_LOGOUT_WORKSPACE_KEY,
@@ -844,6 +848,12 @@ const GhostiHubGlobalModals: React.FC = () => {
       }
     };
 
+    const cleanEmailForScope = String(user?.email || '').trim().toLowerCase();
+    if (cleanEmailForScope) {
+      setActiveFaceAccountScope(cleanEmailForScope);
+    }
+
+    const customRegs = loadCustomFaceRegistrations();
     const registeredNameSet = new Set<string>();
     let effectiveClusters = Array.isArray(faceClustersForZCore) ? faceClustersForZCore : [];
     if (effectiveClusters.length === 0 && typeof window !== 'undefined') {
@@ -857,37 +867,64 @@ const GhostiHubGlobalModals: React.FC = () => {
       }
     }
 
+    const pushClusterToTags = (c: (typeof effectiveClusters)[number] | null | undefined, explicitName?: string) => {
+      if (!c) return;
+      const ov = (c.clusterId && customRegs[c.clusterId]) || {};
+      if (c.excludedAsPasserby || ov.excludedAsPasserby) return;
+      const names: string[] = [];
+      const reg = String(explicitName || c.registeredName || ov.registeredName || '').trim();
+      const rel = String(c.relationshipTag || ov.relationshipTag || '').trim();
+      if (reg) names.push(reg);
+      if (rel && !names.includes(rel)) names.push(rel);
+      const mergedPersonas = { ...(c.roomPersonas || {}), ...(ov.roomPersonas || {}) };
+      for (const pv of Object.values(mergedPersonas)) {
+        const ps = String(pv || '').trim();
+        if (ps && !names.includes(ps)) names.push(ps);
+      }
+      if (names.length === 0) return;
+      for (const nm of names) registeredNameSet.add(nm.toLowerCase());
+      const cAny = c as unknown as Record<string, unknown>;
+      const yearlyRep = Array.isArray(c.yearlyBestCuts)
+        ? c.yearlyBestCuts.map((yc) => yc?.representativePhoto).filter(Boolean)
+        : [];
+      const confirmedFiles = Array.isArray(cAny.confirmedPhotoFiles) ? cAny.confirmedPhotoFiles : [];
+      const photoFileList = [
+        ...(c.matchedPhotoFiles || []),
+        ...(c.representativePhoto ? [c.representativePhoto] : []),
+        ...yearlyRep,
+        ...confirmedFiles,
+      ];
+      for (const fn of photoFileList) {
+        addEntry(fn, names);
+      }
+    };
+
     if (effectiveClusters.length > 0) {
       for (const c of effectiveClusters) {
-        if (!c || c.excludedAsPasserby) continue;
-        const names: string[] = [];
-        const reg = String(c.registeredName || '').trim();
-        const rel = String(c.relationshipTag || '').trim();
-        if (reg) names.push(reg);
-        if (rel && !names.includes(rel)) names.push(rel);
-        if (c.roomPersonas && typeof c.roomPersonas === 'object') {
-          for (const pv of Object.values(c.roomPersonas)) {
-            const ps = String(pv || '').trim();
-            if (ps && !names.includes(ps)) names.push(ps);
+        pushClusterToTags(c);
+      }
+    }
+
+    // [2귀신-103.멀린 근본 보강]: 웹 UI('현재 등록된 가족 얼굴 인식키')의 단일 SSOT인
+    // getConfirmedFamilyPassportViews + findSelfCluster까지 직접 읽어 누락 0건 보장
+    try {
+      const confirmedFamily = getConfirmedFamilyPassportViews();
+      for (const fv of confirmedFamily) {
+        pushClusterToTags(fv.cluster, fv.name);
+        if (fv.name && Array.isArray(fv.cuts)) {
+          for (const ct of fv.cuts) {
+            if (ct?.representativePhoto) {
+              addEntry(ct.representativePhoto, [fv.name]);
+            }
           }
         }
-        if (names.length === 0) continue;
-        for (const nm of names) registeredNameSet.add(nm.toLowerCase());
-        const cAny = c as unknown as Record<string, unknown>;
-        const yearlyRep = Array.isArray(c.yearlyBestCuts)
-          ? c.yearlyBestCuts.map((yc) => yc?.representativePhoto).filter(Boolean)
-          : [];
-        const confirmedFiles = Array.isArray(cAny.confirmedPhotoFiles) ? cAny.confirmedPhotoFiles : [];
-        const photoFileList = [
-          ...(c.matchedPhotoFiles || []),
-          ...(c.representativePhoto ? [c.representativePhoto] : []),
-          ...yearlyRep,
-          ...confirmedFiles,
-        ];
-        for (const fn of photoFileList) {
-          addEntry(fn, names);
-        }
       }
+      const selfCl = findSelfCluster();
+      if (selfCl) {
+        pushClusterToTags(selfCl);
+      }
+    } catch {
+      // ignore
     }
 
     if (Array.isArray(galleryPhotosForZCore)) {
@@ -920,7 +957,15 @@ const GhostiHubGlobalModals: React.FC = () => {
     }
 
     const keys = Object.keys(tagsMap);
-    if (keys.length === 0) return;
+    if (keys.length === 0) {
+      // 클라우드 얼굴 인식키 하이드레이션이 마운트 직후 1~2초 늦게 끝나는 경우를 대비해 1회 지연 재시도
+      const retryTimer = window.setTimeout(() => {
+        if (!lastPeopleTagsSyncSigRef.current) {
+          setPeopleTagsSyncRev((v) => (v < 6 ? v + 1 : v));
+        }
+      }, 2200);
+      return () => window.clearTimeout(retryTimer);
+    }
     const allNamesSet = new Set<string>();
     for (const k of keys) {
       for (const nm of tagsMap[k]) allNamesSet.add(nm);
@@ -939,7 +984,7 @@ const GhostiHubGlobalModals: React.FC = () => {
       .catch(() => {
         lastPeopleTagsSyncSigRef.current = '';
       });
-  }, [faceClustersForZCore, galleryPhotosForZCore, zCoreConnectedForPeople, peopleTagsSyncRev]);
+  }, [faceClustersForZCore, galleryPhotosForZCore, zCoreConnectedForPeople, peopleTagsSyncRev, isLoggedIn, user?.email]);
 
   useEffect(() => {
     if (!isLoggedIn || typeof balance !== 'number') return;

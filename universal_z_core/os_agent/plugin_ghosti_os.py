@@ -3525,6 +3525,20 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
     multi_col_rows = sum(1 for r in table_rows if len(r) >= 2)
     has_table = multi_col_rows >= 2
 
+    # [비정형 그래픽·인포그래픽 도표 감지 (예: 원소 주기율표)]:
+    # 선 있는 2D 정규 격자(row_bounds)가 없고, 열 수가 과도(>=10)하거나 행마다 칸 수 편차가 극심한 경우
+    # 유저에게 Just-in-Time 1줄 안내('그래픽·도식형 표는 칸이 일부 합쳐질 수 있어요')를 띄우기 위한 플래그.
+    is_irregular_table = False
+    if has_table:
+        row_lens = [len(r) for r in table_rows if r]
+        max_cols_t = max(row_lens) if row_lens else 0
+        total_slots_t = sum(len(r) for r in table_rows if len(r) >= 2)
+        empty_slots_t = sum(sum(1 for c in r if not str(c).strip()) for r in table_rows if len(r) >= 2)
+        empty_ratio_t = (empty_slots_t / float(max(1, total_slots_t))) if total_slots_t > 0 else 0.0
+        tiny_rows_t = sum(1 for ln in row_lens if ln <= 2)
+        if len(row_lens) >= 4 and max_cols_t >= 12 and (empty_ratio_t >= 0.20 or tiny_rows_t >= 2):
+            is_irregular_table = True
+
     spots: List[Dict[str, str]] = []
     seen_spot_vals: set[str] = set()
 
@@ -3596,6 +3610,7 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
     return {
         "hasText": bool(full_text),
         "hasTable": has_table,
+        "isIrregularTable": is_irregular_table,
         "fullText": full_text,
         "tsvTable": tsv_table,
         "tableRows": table_rows,

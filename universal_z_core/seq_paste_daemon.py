@@ -4813,6 +4813,7 @@ def _run_ondemand_winrt_image_ocr(img_path: Path | str) -> dict:
                 "hasText": bool(payload.get("hasText")) and bool(ft),
                 "fullText": ft,
                 "tsvTable": tsv,
+                "isIrregularTable": bool(payload.get("isIrregularTable")),
                 "chips": merged_chips,
             }
             with _ONDEMAND_IMG_OCR_LOCK:
@@ -4841,6 +4842,7 @@ def _run_ondemand_winrt_image_ocr(img_path: Path | str) -> dict:
                     "hasText": bool(payload.get("hasText")) and bool(ft),
                     "fullText": ft,
                     "tsvTable": tsv,
+                    "isIrregularTable": bool(payload.get("isIrregularTable")),
                     "chips": merged_chips,
                 }
                 with _ONDEMAND_IMG_OCR_LOCK:
@@ -5844,18 +5846,24 @@ def _toast_worker() -> None:
         need_ondemand_ocr = bool(not teleport_tsv and img_p_str and os.path.isfile(img_p_str))
         ocr_loading = [need_ondemand_ocr]
         pending_copy_mode: list[str] = [""]
-        ocr_state: dict[str, str] = {
+        ocr_state: dict[str, Any] = {
             "full": teleport_text if teleport_tsv else "",
             "tsv": teleport_tsv or "",
+            "is_irregular_table": False,
         }
 
         def _handle_tsv_copy(_e=None) -> None:
-            full_now = ocr_state["full"].strip()
+            full_now = str(ocr_state.get("full") or "").strip()
             if full_now:
-                tsv_out = ocr_state["tsv"].strip() or re.sub(r"  +", "\t", _clean_ocr_noise(full_now))
+                tsv_out = str(ocr_state.get("tsv") or "").strip() or re.sub(r"  +", "\t", _clean_ocr_noise(full_now))
+                toast_msg = (
+                    "표 복사 완료! (그래픽·도식형 표는 칸이 일부 합쳐질 수 있어요 · 식단표·견적서·엑셀 표에 최적화)"
+                    if ocr_state.get("is_irregular_table")
+                    else "표 전체가 엑셀(TSV) 형식으로 복사되었습니다"
+                )
                 _copy_and_optional_paste_ui3(
                     text_val=tsv_out,
-                    toast_done="표 전체가 엑셀(TSV) 형식으로 복사되었습니다",
+                    toast_done=toast_msg,
                 )
             elif ocr_loading[0]:
                 pending_copy_mode[0] = "tsv"
@@ -5935,6 +5943,7 @@ def _toast_worker() -> None:
                     if res.get("hasText") and ft:
                         ocr_state["full"] = ft
                         ocr_state["tsv"] = tsv or re.sub(r"  +", "\t", _clean_ocr_noise(ft))
+                        ocr_state["is_irregular_table"] = bool(res.get("isIrregularTable"))
                         if pending_copy_mode[0] == "tsv":
                             pending_copy_mode[0] = ""
                             _handle_tsv_copy()
@@ -5944,6 +5953,17 @@ def _toast_worker() -> None:
                             _handle_full_text_copy()
                             return
                         _render_ui3_chips(ch_list or [ft[:28]])
+                        if ocr_state.get("is_irregular_table"):
+                            tk.Label(
+                                chips_box,
+                                text="💡 그래픽·도식형 표는 칸이 일부 합쳐질 수 있어요 (일반 표에 최적화)",
+                                fg="#FCD34D",
+                                bg="#0F172A",
+                                font=("Malgun Gothic", 8),
+                                anchor="w",
+                                wraplength=350,
+                                justify="left",
+                            ).grid(row=6, column=0, columnspan=3, sticky="ew", pady=(4, 0))
                     else:
                         ocr_state["full"] = ""
                         ocr_state["tsv"] = ""
