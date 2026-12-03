@@ -3126,6 +3126,8 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
       : targetFamCluster
         ? [targetFamCluster]
         : [];
+    const sameNameFamIdSet = new Set<string>(sameNameFamClusters.map((fc) => fc.clusterId));
+    sameNameFamIdSet.add(clusterId);
     const survivingFamKeys: string[] = [];
     for (const fc of sameNameFamClusters) {
       const baseCuts = confirmedCutsFor(fc, st);
@@ -3147,9 +3149,22 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
         }
       }
     }
-    nextConfirmed = Array.from(
-      new Set([...st.confirmedKeys.filter((x) => !deletedKeySet.has(x)), ...survivingFamKeys])
-    );
+    // [근본 수정]: 해당 가족 클러스터(sameNameFamIdSet)의 confirmedKeys에 화면에 보이지 않는 유령 키가 남아
+    // 마지막 1장 삭제 시에도 remainingFamConfirmed > 0으로 남는 버그를 원천 차단!
+    // 대상 가족의 키는 오직 현재 화면에서 살아남은 survivingFamKeys만 유지하고 유령 키는 모두 제거한다.
+    const survivingFamKeySet = new Set(survivingFamKeys);
+    const otherConfirmed = st.confirmedKeys.filter((x) => {
+      if (deletedKeySet.has(x)) return false;
+      const cid = x.split('::')[0];
+      if (sameNameFamIdSet.has(cid)) {
+        if (!survivingFamKeySet.has(x)) {
+          extraHiddenRejected.push(x);
+          return false;
+        }
+      }
+      return true;
+    });
+    nextConfirmed = Array.from(new Set([...otherConfirmed, ...survivingFamKeys]));
     nextSelfCuts = (st.confirmedSelfCuts || []).filter(
       (yc) => yc.representativePhoto !== photoName || (!photoName && yc.year !== cut.year)
     );
