@@ -3289,6 +3289,22 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
       });
       useSaySeeStore.setState({ faceClusters: clearedClusters });
       saveCachedOnDeviceFaceClusters(clearedClusters, curStore.latestCorpusYear);
+      // [근본 수정]: 삭제된 가족 이름의 태그(#이름 / ontologyPrimaryTags)가 전체 사진 배열에 단 1건도 남지 않도록 전수 소거
+      if (oldFamName) {
+        const hashTag = `#${oldFamName}`;
+        const curPhotosAll = useSaySeeStore.getState().photos || [];
+        const cleanedPhotos = curPhotosAll.map((p) => {
+          const hasTag = (p.tags || []).includes(hashTag);
+          const hasOnt = (p.ontologyPrimaryTags || []).includes(oldFamName);
+          if (!hasTag && !hasOnt) return p;
+          return {
+            ...p,
+            tags: (p.tags || []).filter((t) => t !== hashTag),
+            ontologyPrimaryTags: (p.ontologyPrimaryTags || []).filter((t) => t !== oldFamName),
+          };
+        });
+        useSaySeeStore.setState({ photos: cleanedPhotos });
+      }
       if (oldFamNameKey) {
         const book = loadGhostPassportBook();
         const nextMembers = (book.members || []).filter(
@@ -3297,6 +3313,24 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
         if (nextMembers.length !== (book.members || []).length) {
           saveGhostPassportBook({ ...book, members: nextMembers });
         }
+      }
+      // [근본 수정]: 독립 귀신검색창(Ctrl+0)이나 새로고침 시 클라우드(Supabase)에서 삭제된 가족이 부활하지 않도록
+      // 로컬 삭제 직후 클라우드 여권 목록도 즉시 동기화한다.
+      const ownerEmailDel = useSaySeeStore.getState().merlinAuth?.email || '';
+      if (ownerEmailDel) {
+        const remainingNamed = clearedClusters
+          .filter((c) => !c.excludedAsPasserby && Boolean((c.registeredName || '').trim()))
+          .map((c) => ({
+            name: (c.registeredName || '').trim(),
+            seedVecPreview: c.seedVecPreview,
+            avatarUrl: c.avatarUrl,
+            cropUrl: c.cropUrl,
+          }));
+        void pushGhostPassportsToCloud(
+          ownerEmailDel,
+          useSaySeeStore.getState().layout === 'mobile' ? 'mobile' : 'pc',
+          buildPassportExtrasFromClusters(remainingNamed)
+        );
       }
     }
   }
