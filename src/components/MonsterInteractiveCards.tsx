@@ -1817,6 +1817,11 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                 현재 실행 중인 절전 대상 은행·관공서 보안프로그램이 없습니다.
               </div>
             )}
+            {sp.sleepingModules.length > 0 && (
+              <div className="px-4 py-2 bg-slate-50/80 border-t border-slate-100 text-[11.5px] text-slate-600 break-keep">
+                ⚡ 자동 절전·기상 켜짐 · 은행·관공서 접속 시 1초 자동 기상, <strong className="text-slate-800">모든 은행·관공서 창을 닫은 뒤 15분 후 자동 재절전</strong>됩니다.
+              </div>
+            )}
           </div>
         );
       })()}
