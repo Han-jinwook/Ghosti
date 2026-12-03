@@ -850,7 +850,7 @@ export async function triggerUserFavoriteAiLiveVoiceBatonTouch(params: {
 
   try {
     const zcoreCtrl = new AbortController();
-    const zcoreTimer = setTimeout(() => zcoreCtrl.abort(), 1200);
+    const zcoreTimer = setTimeout(() => zcoreCtrl.abort(), 2500);
     const res = await fetch(getZCoreUrl('/__zcore/ai-baton-touch'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

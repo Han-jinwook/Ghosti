@@ -5,6 +5,7 @@ import {
   type ShortformTipItem,
 } from './shortformCurationEngine';
 import {
+  copyTextToClipboardDirectly,
   speakWithHyunsuOrSunhi,
   triggerUserFavoriteAiLiveVoiceBatonTouch,
   parseZeroLlmVoiceDocCommand,
@@ -3837,14 +3838,31 @@ export async function processUnifiedMonsterChatQuery(params: {
           hw.gpuDescription || hw.gpuVendor || '내장 그래픽'
         } (WebGPU ${hw.webgpu ? '지원' : '미지원'})`
       : '내 PC/기기 실시간 진단 스펙 (Z-코어 자동 측정)';
+    const isServerOrEnterpriseTechQuery =
+      /(?:데이터베이스|사내\s*서버|스토리지|IOPS|RAID|RPO|RTO|트랜잭션\s*로그|아카이빙|파티셔닝|배치\s*쿼리|API\s*응답|쿠버네티스|도커|AWS|클라우드\s*인프라)/i.test(
+        clean
+      );
     const isHardwareOrPcSpecQuery =
+      !isServerOrEnterpriseTechQuery &&
       /(?:내\s*(?:pc|피씨|컴퓨터|노트북)|배그|배틀그라운드|사이버펑크|업그레이드|병목|견적|블루스크린|언더볼팅)/i.test(clean);
+    const preCopyText = isHardwareOrPcSpecQuery
+      ? `[진단 기기 사양 및 상태]\n${hwSummary}\n\n[질문 요청]\n${clean}`
+      : clean;
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        const preCopyText = isHardwareOrPcSpecQuery
-          ? `[진단 기기 사양 및 상태]\n${hwSummary}\n\n[질문 요청]\n${clean}`
-          : clean;
-        void navigator.clipboard.writeText(preCopyText).catch(() => {});
+      void copyTextToClipboardDirectly(preCopyText);
+      // PC Z-코어 연결 시 브라우저 포커스·제스처 제약과 무관하게 OS 클립보드까지 즉시 최신 질문으로 덮어써 이전 문서 잔존을 0%로 차단
+      if (zCoreBridge.isConnected) {
+        void fetch(getZCoreUrl('/__zcore/ai-baton-touch'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            docTitle: isHardwareOrPcSpecQuery ? '내 PC 실측 사양' : '',
+            docText: '',
+            userQuestion: clean,
+            deviceSpecSummary: isHardwareOrPcSpecQuery ? hwSummary : '',
+            showOverlay: false,
+          }),
+        }).catch(() => {});
       }
     } catch {
       /* ignore */

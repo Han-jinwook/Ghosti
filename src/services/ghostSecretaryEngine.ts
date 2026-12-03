@@ -1800,9 +1800,24 @@ export function resolveGhostSecretaryTurn(
         } else if (sc.id === 'settings_son_free_day_toggle') {
           updatedState = { ...st, consents: { ...(st.consents || {}), sonFreeAndSpeedAlert: !isTurnOff } };
         }
+        let renderedText = renderPlaybookText(sc.response, { nickname, toggle_state: toggleState });
+        const hasRefundOrCancelAsk = /환불|결제\s*취소|해지|청약\s*철회/i.test(text);
+        const hasPricingAsk = /요금|가격|얼마(?!나)|3,?900|39,?000/i.test(text);
+        if (sc.id === 'faq_pricing_free_vs_paid' && hasRefundOrCancelAsk) {
+          const refundSc = findScenario('faq_refund_and_cancel');
+          const refundPart = refundSc
+            ? renderPlaybookText(refundSc.response, { nickname })
+            : '유료 결제 후 7일 이내 미사용 시 전액 환불이 가능하며, 우측 상단 [내 프로필 > 구독 관리]에서 위약금 없이 언제든 1클릭으로 다음 결제 자동 해지가 가능합니다.';
+          renderedText = `${renderedText}\n\n${refundPart}`;
+        } else if (sc.id === 'faq_refund_and_cancel' && hasPricingAsk) {
+          const priceSc = findScenario('faq_pricing_free_vs_paid');
+          if (priceSc) {
+            renderedText = `${renderPlaybookText(priceSc.response, { nickname })}\n\n${renderedText}`;
+          }
+        }
         return {
           scenarioId: sc.id,
-          text: renderPlaybookText(sc.response, { nickname, toggle_state: toggleState }),
+          text: renderedText,
           nextState: updatedState,
         };
       }
