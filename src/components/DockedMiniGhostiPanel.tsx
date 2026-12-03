@@ -37,50 +37,27 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
     runTextQuery,
     setMobileTab,
   } = useSaySeeStore();
-  const { isSidebarCollapsed, setIsSidebarCollapsed } = useDashboardNavStore();
-
   const [isOpen, setIsOpen] = useState(false);
-  const sidebarCollapsedBeforeDockRef = useRef<boolean>(false);
-  const didAutoCollapseRef = useRef<boolean>(false);
 
   // 1. 귀신비서 메인 탭 또는 독립 Ctrl+0 귀신검색창에서는 이미 본 채팅이 있거나 미니창이므로 비노출
   const isShowroom = mode === 'showroom';
   const isSecretaryMainTab = !isShowroom && activeLoungeType === 'personal' && desktopTab === 'trash';
   const shouldHideCompletely = Boolean(ghostSearchWindowStage) || isSecretaryMainTab;
 
-  const restoreSidebarIfAutoCollapsed = () => {
-    if (isShowroom) return;
-    if (didAutoCollapseRef.current) {
-      if (!sidebarCollapsedBeforeDockRef.current) {
-        setIsSidebarCollapsed(false);
-      }
-      didAutoCollapseRef.current = false;
-    }
-  };
-
   const handleOpen = () => {
-    if (!isShowroom) {
-      sidebarCollapsedBeforeDockRef.current = isSidebarCollapsed;
-      if (!isSidebarCollapsed) {
-        setIsSidebarCollapsed(true);
-        didAutoCollapseRef.current = true;
-      } else {
-        didAutoCollapseRef.current = false;
-      }
-    }
+    // [멀린님 확정]: 2~5페이지에서 도킹 고스티를 열어도 본문 가로 폭이 자동 조절되므로
+    // 좌측 사이드 메뉴를 강제로 닫지 않고 그대로 유지한다.
     setIsOpen(true);
   };
 
   const handleClose = () => {
     setIsOpen(false);
-    restoreSidebarIfAutoCollapsed();
   };
 
-  // 귀신비서 메인 탭으로 이동 시 도킹 패널 자동 닫기 & 사이드바 원복
+  // 귀신비서 메인 탭으로 이동 시 도킹 패널 자동 닫기
   useEffect(() => {
     if (shouldHideCompletely && isOpen) {
       setIsOpen(false);
-      restoreSidebarIfAutoCollapsed();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shouldHideCompletely]);

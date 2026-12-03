@@ -1452,7 +1452,7 @@ export const createAssistantOnboardingSlice: StateCreator<
                     });
                     const nextTrashIds = new Set<string>();
                     mergedPhotos.forEach((p) => {
-                      if (p.trashCategory && !p.quarantined) nextTrashIds.add(p.id);
+                      if (shouldAutoSelectTrashPhoto(p)) nextTrashIds.add(p.id);
                     });
                     const nextSearchResults =
                       !state.hasExecutedUserSearch && state.activeLoungeType === 'personal'
@@ -1676,7 +1676,7 @@ export const createAssistantOnboardingSlice: StateCreator<
           );
         const cachedTrashIds = new Set<string>();
         updatedPhotos.forEach((p) => {
-          if (p.trashCategory && !p.quarantined) cachedTrashIds.add(p.id);
+          if (shouldAutoSelectTrashPhoto(p)) cachedTrashIds.add(p.id);
         });
         const cachedSearchResults: SearchResultItem[] = updatedPhotos
           .filter((p) => !p.quarantined && !p.isVaultDocument)
@@ -1838,7 +1838,7 @@ export const createAssistantOnboardingSlice: StateCreator<
               clusterPhotosIntoDuplicateGroups(mergedPhotos);
             const nextTrashIds = new Set<string>();
             updatedPhotos.forEach((p) => {
-              if (p.trashCategory && !p.quarantined) nextTrashIds.add(p.id);
+              if (shouldAutoSelectTrashPhoto(p)) nextTrashIds.add(p.id);
             });
             const nextSearchResults: SearchResultItem[] = updatedPhotos
               .filter((p) => !p.quarantined && !p.isVaultDocument)
@@ -1993,7 +1993,7 @@ export const createAssistantOnboardingSlice: StateCreator<
             clusterPhotosIntoDuplicateGroups(pruned);
           const nextTrashIds = new Set<string>();
           updatedPhotos.forEach((p) => {
-            if (p.trashCategory && !p.quarantined) nextTrashIds.add(p.id);
+            if (shouldAutoSelectTrashPhoto(p)) nextTrashIds.add(p.id);
           });
           const nextSearchResults: SearchResultItem[] = updatedPhotos
             .filter((p) => !p.quarantined && !p.isVaultDocument)
@@ -2192,7 +2192,7 @@ export const createAssistantOnboardingSlice: StateCreator<
         clusterPhotosIntoDuplicateGroups(mergedReal);
       const nextTrashIds = new Set<string>();
       updatedPhotos.forEach((p) => {
-        if (p.trashCategory && !p.quarantined) nextTrashIds.add(p.id);
+        if (shouldAutoSelectTrashPhoto(p)) nextTrashIds.add(p.id);
       });
       const ssotPicked = computeLocalPhotoCleanupSummary(updatedPhotos, nextDupGroups, {
         isRealDeviceModeOverride: true,
@@ -3024,7 +3024,7 @@ export const createAssistantOnboardingSlice: StateCreator<
       const nextSelectedTrashIds = new Set<string>(state.selectedTrashIds);
       let restoredFocusCategory: TrashCategory | null = null;
       updatedPhotos.forEach((p) => {
-        if (p.trashCategory && !p.quarantined) {
+        if (shouldAutoSelectTrashPhoto(p) && p.trashCategory) {
           nextSelectedTrashIds.add(p.id);
           if (restoredIdsAfterReplace.has(p.id) && !restoredFocusCategory) {
             restoredFocusCategory = p.trashCategory;
