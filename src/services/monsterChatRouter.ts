@@ -2572,6 +2572,51 @@ async function handleHubSubscriptionCancelIfMatched(
   sourceTab: 'trash' | 'repair',
   speak: (t: string) => void
 ): Promise<MonsterChatMessage | null> {
+  // 0-0) 귀신코인 충전/결제창 바로 열기 요청
+  const isCoinPurchaseRequest =
+    !/(?:환불|해지|취소|선물|남은\s*코인)/i.test(clean) &&
+    /(?:코인\s*(?:충전|결제|구매|사기|살래|사고\s*싶|충전소)|귀신\s*코인\s*(?:충전|결제|구매)|결제창\s*(?:열어|띄워|보여))/i.test(
+      clean
+    );
+  if (isCoinPurchaseRequest) {
+    const storeState = useSaySeeStore.getState();
+    const isStoreMode = Boolean(
+      storeState.isStoreAppMode || isCapacitorNativeMobileRuntime() || isIosMobileBrowserOrApp()
+    );
+    if (isStoreMode) {
+      speak('모바일 앱에서는 앱 내 코인 결제창을 열지 않아요. 웹 브라우저에서 로그인해 이용해 주세요.');
+      return reply(
+        sourceTab,
+        '📱 모바일 앱 스토어 정책에 따라 앱 내에서는 코인 결제창을 노출하지 않습니다. PC나 모바일 웹 브라우저(`ghosti.sundreamer.app`)에서 로그인하시면 귀신코인 충전소를 이용하실 수 있어요.',
+        {
+          followUpSuggestions: ['귀신같이 기본 무료 기능 알려줘', '내 사진 정리해줘'],
+        }
+      );
+    }
+    const isLoggedIn = Boolean(storeState?.merlinAuth?.userId && storeState.merlinAuth.userId !== 'guest');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(isLoggedIn ? 'openPurchaseModal' : 'openLoginModal'));
+    }
+    if (!isLoggedIn) {
+      speak('먼저 로그인하신 뒤 코인 충전소를 이용하실 수 있어요. 로그인 창을 열어드렸습니다.');
+      return reply(
+        sourceTab,
+        '🔒 **로그인 창을 바로 열어드렸어요!**\n로그인을 완료하신 뒤 다시 **"코인 충전해줘"**라고 말씀하시거나 우측 상단 코인 배지를 누르시면 **귀신코인 충전소 결제창**이 바로 열립니다.',
+        {
+          followUpSuggestions: ['귀신코인 충전소 열어줘', '프로 요금제 혜택 알려줘'],
+        }
+      );
+    }
+    speak('귀신코인 충전소 결제창을 바로 열어드렸어요!');
+    return reply(
+      sourceTab,
+      '💳 **[귀신코인 충전소 결제창 오픈 완료]**\n방금 화면에 **귀신코인 충전소**를 열어드렸어요! 충전하신 코인은 귀신같이 · 어그로필터 · 오토노트 등 썬드리머 패밀리 여러 앱에서 함께 사용하실 수 있습니다.',
+      {
+        followUpSuggestions: ['프로 요금제 창도 열어줘', '구독 해지·환불 구조 알려줘'],
+      }
+    );
+  }
+
   // 0) 직전 해지 견적 안내 후 유지 선택
   if (
     pendingHubCancelConfirm &&
