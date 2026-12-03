@@ -1211,8 +1211,37 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
       // 유저가 '얼굴 인식키 등록'을 먼저 입력해 '다 찾으면 바로 알려드릴게요!'라고 약속한 대기 요청이 있으면 최우선 이행
       if (fulfillUserWaitIfReady(false)) return;
 
-      // [D-35] ① 아직 본인 여권이 미등록 상태이고, 온디바이스 얼굴 인덱싱이 완료되어 후보가 잡히면
-      // 유저가 '얼굴 인식키 등록'을 먼저 말할 필요 없이 귀신비서가 먼저 자연스럽게 말을 겁니다 (세션당 1회).
+      // [멀린님 확정 UX 가드]:
+      // 1) PC 손보기·보안앱·사진 정리 결과/승인 화면을 보고 결정 중인 흐름에는 절대 얼굴 인식키 권유를 끼워 넣지 않는다.
+      // 2) 최소 1회 실제 효용 체험(PC 손보기 완료·귀신검색 실행·사진 정리 실행)을 하기 전에는 먼저 등록을 재촉하지 않는다.
+      const recentMsgs = getSharedMonsterChatState().messages;
+      const lastRecentMsg = recentMsgs[recentMsgs.length - 1];
+      const hasPendingOrActiveCareWork = recentMsgs.slice(-4).some(
+        (m) =>
+          m &&
+          m.role === 'assistant' &&
+          (m.cardKind === 'DEEP_UNINSTALL_GATE' ||
+            m.cardKind === 'CLEANUP_PREVIEW_GATE' ||
+            m.cardKind === 'DESKTOP_SHORTCUT_GATE' ||
+            m.cardKind === 'BOOT_CARE_PREVIEW_GATE' ||
+            m.cardKind === 'AGENT_CARE_BATCH_CARD' ||
+            m.cardKind === 'SECURITY_SLEEP_RESULT_CARD' ||
+            m.cardKind === 'INSTALLED_APPS_CARD' ||
+            m.cardKind === 'STARTUP_MANAGER_CARD' ||
+            m.cardKind === 'DEFENDER_GUARD_CARD')
+      );
+      if (hasPendingOrActiveCareWork || (lastRecentMsg && lastRecentMsg.role === 'user')) {
+        return;
+      }
+      const hasExperiencedAnyValue =
+        Boolean(curStoreForPassport.hasExecutedUserSearch) ||
+        (curStoreForPassport.photos || []).some((p) => p.quarantined) ||
+        recentMsgs.some((m) => Boolean(m?.healthRecordIssued));
+      if (!hasExperiencedAnyValue) {
+        return;
+      }
+
+      // [D-35] ① 최소 1회 효용 체험 완료 & 작업 공백 시에만 조용히 1회 제안 (세션당 1회).
       const regSt = loadPassportRegState();
       const offeredThisSession = (() => {
         try {
