@@ -415,7 +415,25 @@ export function matchPhotoAgainstRemoteLedger(
       rem.aspectRatio !== undefined &&
       Math.abs(candidate.aspectRatio - rem.aspectRatio) <= 0.02;
 
-    if (sameTakenSec && sameAspect && dhashDist === 0) {
+    const sameExactSize =
+      typeof candidate.sizeBytes === 'number' &&
+      typeof rem.sizeBytes === 'number' &&
+      candidate.sizeBytes >= 1024 &&
+      candidate.sizeBytes === rem.sizeBytes;
+    const candBase = String(candidate.name || '')
+      .replace(/__[^_]+_[0-9a-fA-F]{6}(\.[^.]+)$/, '$1')
+      .trim()
+      .toLowerCase();
+    const remBase = String(rem.name || '')
+      .replace(/__[^_]+_[0-9a-fA-F]{6}(\.[^.]+)$/, '$1')
+      .trim()
+      .toLowerCase();
+    const sameCleanName = Boolean(candBase && remBase && candBase === remBase);
+
+    if (
+      (sameTakenSec && sameAspect && dhashDist === 0) ||
+      (sameExactSize && (dhashDist <= 2 || sameCleanName))
+    ) {
       return 'tier_a_exact_trash';
     }
     if (dhashDist >= 1 && dhashDist <= 3) {

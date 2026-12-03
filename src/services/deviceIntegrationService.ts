@@ -5186,6 +5186,30 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
   };
 
   let lastBroadcastedLedgerTs = 0;
+  let lastPulledRemoteLedgerAtMs = 0;
+  const pullRemoteCleanupLedgerFromServer = (force = false) => {
+    if (disposed || thisDeviceRevokedLocally || !hasAuthenticatedHubAccountSession()) return;
+    const now = Date.now();
+    if (!force && now - lastPulledRemoteLedgerAtMs < 12_000) return;
+    lastPulledRemoteLedgerAtMs = now;
+    void callGhostiServerBridge<{ remoteLedger?: PhotoCleanupLedgerV1 | null }>(
+      'device_get_cleanup_ledger',
+      { deviceId: ident.deviceId }
+    )
+      .then((res) => {
+        if (
+          !disposed &&
+          res?.ok &&
+          res.remoteLedger &&
+          res.remoteLedger.schemaVersion === 1 &&
+          res.remoteLedger.entries
+        ) {
+          saveRemotePhotoCleanupLedger(res.remoteLedger);
+        }
+      })
+      .catch(() => {});
+  };
+
   const onLocalCleanupLedgerUpdated = () => {
     if (disposed || thisDeviceRevokedLocally || !hasAuthenticatedHubAccountSession()) return;
     const origin = ident.deviceKind === 'mobile' ? 'mobile' : 'pc';
@@ -5195,6 +5219,37 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
     broadcastDeviceIntegrationStateUpdate({
       photoCleanupLedger: localLedger,
     });
+    void callGhostiServerBridge('device_save_cleanup_ledger', {
+      deviceId: ident.deviceId,
+      ledger: localLedger,
+    }).catch(() => {});
+  };
+
+  // 브릿지 시작 즉시 ① 상대 기기가 먼저 정리한 원장을 서버에서 복원 + ② 내 로컬 원장이 있으면 서버에 선행 동기화
+  pullRemoteCleanupLedgerFromServer(true);
+  {
+    const origin = ident.deviceKind === 'mobile' ? 'mobile' : 'pc';
+    const initLocal = loadLocalPhotoCleanupLedger(origin);
+    if (Object.keys(initLocal.entries || {}).length > 0) {
+      lastBroadcastedLedgerTs = initLocal.updatedAtMs;
+      void callGhostiServerBridge('device_save_cleanup_ledger', {
+        deviceId: ident.deviceId,
+        ledger: initLocal,
+      }).catch(() => {});
+    }
+  }
+
+  const onWindowFocusWithLedger = () => {
+    onWindowFocus();
+    pullRemoteCleanupLedgerFromServer(false);
+  };
+  const onOnlineWithLedger = () => {
+    onOnline();
+    pullRemoteCleanupLedgerFromServer(true);
+  };
+  const onNativeAppResumedWithLedger = (ev: Event) => {
+    onNativeAppResumed(ev);
+    pullRemoteCleanupLedgerFromServer(true);
   };
 
   if (typeof document !== 'undefined') {
@@ -5202,10 +5257,10 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
     document.addEventListener('copy', onBrowserCopy);
   }
   if (typeof window !== 'undefined') {
-    window.addEventListener('focus', onWindowFocus);
-    window.addEventListener('online', onOnline);
+    window.addEventListener('focus', onWindowFocusWithLedger);
+    window.addEventListener('online', onOnlineWithLedger);
     window.addEventListener('ghostiNativeClipCaptured', onNativeClipCaptured);
-    window.addEventListener('ghostiNativeAppResumed', onNativeAppResumed);
+    window.addEventListener('ghostiNativeAppResumed', onNativeAppResumedWithLedger);
     window.addEventListener('ghostiNativePairDeepLink', onNativePairDeepLink);
     window.addEventListener(PHOTO_CLEANUP_LEDGER_EVENT, onLocalCleanupLedgerUpdated);
   }
@@ -5238,10 +5293,10 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       document.removeEventListener('copy', onBrowserCopy);
     }
     if (typeof window !== 'undefined') {
-      window.removeEventListener('focus', onWindowFocus);
-      window.removeEventListener('online', onOnline);
+      window.removeEventListener('focus', onWindowFocusWithLedger);
+      window.removeEventListener('online', onOnlineWithLedger);
       window.removeEventListener('ghostiNativeClipCaptured', onNativeClipCaptured);
-      window.removeEventListener('ghostiNativeAppResumed', onNativeAppResumed);
+      window.removeEventListener('ghostiNativeAppResumed', onNativeAppResumedWithLedger);
       window.removeEventListener('ghostiNativePairDeepLink', onNativePairDeepLink);
       window.removeEventListener(PHOTO_CLEANUP_LEDGER_EVENT, onLocalCleanupLedgerUpdated);
     }

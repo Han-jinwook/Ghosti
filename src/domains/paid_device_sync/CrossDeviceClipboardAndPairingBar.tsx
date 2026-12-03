@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 import { isMobileOrStoreRuntime } from '../../store/slices/storeSharedRefs';
 import {
@@ -8,6 +8,12 @@ import {
   writeTextToLocalOsClipboard,
   type GhostiDirectPhotoDropItem,
 } from '../../services/deviceIntegrationService';
+import {
+  buildPhotoFingerprintEntry,
+  matchPhotoAgainstRemoteLedger,
+  loadRemotePhotoCleanupLedger,
+  PHOTO_CLEANUP_LEDGER_EVENT,
+} from '../../services/photoCleanupLedger';
 import { getZCoreUrl, zCoreBridge } from '../../services/zCoreBridge';
 import { formatKoreaDateShort } from '../../services/subscriptionPlanCatalog';
 
@@ -33,7 +39,36 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
     openLocalFolder,
     setShowProModal,
     openSubscriptionCheckout,
+    photos,
+    quarantineMoving,
+    moveSelectedToQuarantine,
   } = useSaySeeStore();
+
+  const [ledgerTick, setLedgerTick] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onLedger = () => setLedgerTick((n) => n + 1);
+    window.addEventListener(PHOTO_CLEANUP_LEDGER_EVENT, onLedger);
+    return () => window.removeEventListener(PHOTO_CLEANUP_LEDGER_EVENT, onLedger);
+  }, []);
+
+  const crossDeviceTierATrashIds = useMemo(() => {
+    void ledgerTick;
+    const remoteLedger = loadRemotePhotoCleanupLedger();
+    if (!remoteLedger) return [] as string[];
+    const ids: string[] = [];
+    const origin = getThisDeviceIdentity().deviceKind === 'mobile' ? 'mobile' : 'pc';
+    const remoteEntries = Object.values(remoteLedger.entries || {});
+    if (remoteEntries.length === 0) return [] as string[];
+    for (const p of photos) {
+      if (p.quarantined) continue;
+      const fp = buildPhotoFingerprintEntry(p, 'kept', origin);
+      if (matchPhotoAgainstRemoteLedger(fp, remoteEntries) === 'tier_a_exact_trash') {
+        ids.push(p.id);
+      }
+    }
+    return ids;
+  }, [photos, ledgerTick]);
 
   const [codeInput, setCodeInput] = useState('');
   const [clipDraft, setClipDraft] = useState('');
@@ -216,6 +251,27 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
         compact ? 'p-3.5' : 'p-4 md:p-5'
       }`}
     >
+      {/* 0. 다른 기기에서 이미 비운 100% 동일 사진 1줄 안내 배너 (팝업 연타 없이 1클릭 정리) */}
+      {isLoggedIn && crossDeviceTierATrashIds.length > 0 && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-cyan-50 border border-cyan-200 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[12.5px] text-cyan-950 font-semibold break-keep">
+            💻 다른 기기에서 이미 비운 100% 동일 사진 {crossDeviceTierATrashIds.length}장이 남아 있습니다. (살려둔 베스트 컷은 자동 보호됨)
+          </span>
+          <button
+            type="button"
+            disabled={quarantineMoving}
+            onClick={() => {
+              if (crossDeviceTierATrashIds.length === 0 || quarantineMoving) return;
+              useSaySeeStore.setState({ selectedTrashIds: new Set(crossDeviceTierATrashIds) });
+              void moveSelectedToQuarantine(crossDeviceTierATrashIds);
+            }}
+            className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap"
+          >
+            {crossDeviceTierATrashIds.length}장 함께 비우기
+          </button>
+        </div>
+      )}
+
       {/* 1. 헤더 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">

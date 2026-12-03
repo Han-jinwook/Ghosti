@@ -62,7 +62,8 @@ function getStorageJsonCacheTtlMs(objectPath) {
     p.endsWith('p2p_sync_tunnel_v1.json') ||
     p.endsWith('p2p_state_v2.json') ||
     p.endsWith('tombstones_v1.json') ||
-    p.startsWith('photo_room_meta/')
+    p.startsWith('photo_room_meta/') ||
+    p.startsWith('cleanup_ledger/')
   ) {
     // 실시간 클립보드·푸시·직송 사진·내 기기 통합 및 업무 공유(S:) P2P 터널 주소·삭제 원장은 PC(등록)와 모바일(조회)이
     // 서로 다른 서버리스 컨테이너에 라우팅될 때 옛날 주소를 반환하는 스테일 캐시(Stale Cache) 현상을 0%로 차단합니다.
@@ -5558,6 +5559,52 @@ export async function handleAuthedWorkAndDeviceAction({
     return {
       status: upRes.ok ? 200 : 500,
       body: { ok: upRes.ok, upgraded: upRes.ok, photoId: existingPhotoId, widthPx: newW, heightPx: newH },
+    };
+  }
+
+  // [4. 내 기기 통합 — 삭제·보존 지문 원장(photoCleanupLedger) 서버 영속 동기화]
+  // PC에서 먼저 삭제한 뒤 나중에 모바일 앱을 켜도(오프라인 시점 브로드캐스트 유실 0%) 상단 1줄 배너가 즉시 뜨도록 보장
+  if (action === 'device_save_cleanup_ledger') {
+    const senderDeviceId = String(body.deviceId || '').trim().slice(0, 80);
+    const ledger = body.ledger;
+    if (!senderDeviceId || !ledger || typeof ledger !== 'object' || ledger.schemaVersion !== 1) {
+      return { status: 400, body: { ok: false, reason: 'INVALID_LEDGER' } };
+    }
+    const ledgerPath = `cleanup_ledger/${sha256Hex(email).slice(0, 24)}_v1.json`;
+    const prev = await readStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, ledgerPath, { byDevice: {} });
+    const byDevice = prev && typeof prev.byDevice === 'object' && prev.byDevice ? { ...prev.byDevice } : {};
+    byDevice[senderDeviceId] = {
+      deviceId: senderDeviceId,
+      savedAtMs: Date.now(),
+      ledger,
+    };
+    // 최근 6대 기기 원장만 유지해 파일 비대화 방지
+    const trimmedEntries = Object.entries(byDevice)
+      .sort((a, b) => Number(b[1]?.savedAtMs || 0) - Number(a[1]?.savedAtMs || 0))
+      .slice(0, 6);
+    const ok = await writeStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, ledgerPath, {
+      byDevice: Object.fromEntries(trimmedEntries),
+      updatedAtMs: Date.now(),
+    });
+    return { status: ok ? 200 : 500, body: { ok: Boolean(ok) } };
+  }
+
+  if (action === 'device_get_cleanup_ledger') {
+    const myDeviceId = String(body.deviceId || '').trim().slice(0, 80);
+    const ledgerPath = `cleanup_ledger/${sha256Hex(email).slice(0, 24)}_v1.json`;
+    const data = await readStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, ledgerPath, { byDevice: {} });
+    const byDevice = data && typeof data.byDevice === 'object' && data.byDevice ? data.byDevice : {};
+    const remoteItems = Object.entries(byDevice)
+      .filter(([devId, val]) => devId !== myDeviceId && val?.ledger && val.ledger.schemaVersion === 1)
+      .sort((a, b) => Number(b[1]?.savedAtMs || 0) - Number(a[1]?.savedAtMs || 0));
+    const latestRemote = remoteItems[0]?.[1]?.ledger || null;
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        remoteLedger: latestRemote,
+        remoteDeviceCount: remoteItems.length,
+      },
     };
   }
 
