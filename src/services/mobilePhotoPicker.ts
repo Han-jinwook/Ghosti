@@ -2481,7 +2481,7 @@ function registerMobileOriginalFileHandle(
   fileSize: number,
   file: File
 ): void {
-  if (!file || !(file instanceof Blob) || file.size <= 15_000) return;
+  if (!file || !(file instanceof Blob) || file.size < 512) return;
   const setBounded = (key: string) => {
     if (!key) return;
     if (mobileOriginalFileHandleMap.has(key)) {

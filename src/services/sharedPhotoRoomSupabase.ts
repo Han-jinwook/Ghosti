@@ -1912,7 +1912,7 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
   await upsertMemberLocalRoomPhotos(cleanEmail, opts.roomId, uploadedPhotos);
 
   // [모든 멤버(스마트폰 앱 · 초대 멤버 PC · 방장 PC) 업로더 ➔ 동기화 PC 터널 고화질 원본 무클라우드 직송 & 오프라인 대기큐]:
-  // PC에서 Z-Core가 켜져 있더라도 타 멤버(방장 등)의 동기화 폴더 및 본인 Z-Core 캐시에 원본이 100% 안착하도록 직송 수행!
+  // 업로드 직후 화면 이탈/새로고침 시에도 원본이 증발하지 않도록 IndexedDB 선(先)보존 + 직송 완료(최대 10초) 대기 후 반환합니다.
   if (!opts.preserveOriginalUploader && mobileOriginalUploadPairs.length > 0) {
     const roomFolderLabel =
       opts.loungeType === 'family'
@@ -1920,11 +1920,15 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
         : opts.loungeType === 'club'
         ? '동호회_모임방'
         : '동창회_추억방';
-    void pushOrQueueMobileOriginalsToRoomTunnels({
+    const pushPromise = pushOrQueueMobileOriginalsToRoomTunnels({
       roomId: opts.roomId,
       roomLabel: roomFolderLabel,
       pairs: mobileOriginalUploadPairs,
-    });
+    }).catch(() => {});
+    await Promise.race([
+      pushPromise,
+      new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+    ]);
   }
 
   return { ok: true, uploadedPhotos };
@@ -2635,13 +2639,13 @@ export async function syncAllMyHostPhotoTunnels(opts: {
   try {
     const email = resolveCurrentAuthedEmail();
     if (email) {
-      const defaults: Array<{ loungeType: LoungeType; familyRoom: FamilyRoomId }> = [
-        { loungeType: 'family', familyRoom: '우리집' },
-        { loungeType: 'family', familyRoom: '본가(친가)' },
-        { loungeType: 'family', familyRoom: '처가(친정)' },
-        { loungeType: 'club', familyRoom: '우리집' },
-        { loungeType: 'student', familyRoom: '우리집' },
-      ];
+      const allSlots: FamilyRoomId[] = ['우리집', '본가(친가)', '처가(친정)', '가족방4', '가족방5'];
+      const defaults: Array<{ loungeType: LoungeType; familyRoom: FamilyRoomId }> = [];
+      for (const lt of ['family', 'club', 'student'] as const) {
+        for (const fr of allSlots) {
+          defaults.push({ loungeType: lt, familyRoom: fr });
+        }
+      }
       for (const d of defaults) {
         const { dbLoungeType, dbSubType } = mapUiLoungeToDbRoom(d.loungeType, d.familyRoom);
         const cached = readCachedRoomTokenEntry(`${email}:${dbLoungeType}:${dbSubType}`);
@@ -2951,6 +2955,7 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
   const myEmail = resolveCurrentAuthedEmail();
   const tunnelInfo = await fetchSharedPhotoRoomTunnel(cleanRoomId);
   const targets = collectActiveRoomTunnelTargets(tunnelInfo, myEmail);
+  let hasRemainingPending = false;
 
   for (const pair of opts.pairs) {
     const sharedId = (pair.sharedPhotoId || '').replace(/^shared_sb_/, '').trim();
@@ -2959,6 +2964,18 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
     if (!extracted || !extracted.base64Data) continue;
 
     const queueKey = `${cleanRoomId}::${sharedId}`;
+    // 전송 중 앱 종료·화면 이탈 시에도 원본이 증발하지 않도록 IndexedDB 대기열에 먼저 안전 보존
+    await putPendingTunnelOriginal({
+      queueKey,
+      roomId: cleanRoomId,
+      roomLabel: opts.roomLabel,
+      sharedPhotoId: sharedId,
+      fileName: extracted.fileName,
+      base64Data: extracted.base64Data,
+      byteSize: extracted.byteSize,
+      createdAtMs: Date.now(),
+    });
+
     const delivered = await postOriginalToRoomTunnelTargets({
       targets,
       roomId: cleanRoomId,
@@ -2971,21 +2988,15 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
     if (delivered) {
       await deletePendingTunnelOriginal(queueKey);
     } else {
-      await putPendingTunnelOriginal({
-        queueKey,
-        roomId: cleanRoomId,
-        roomLabel: opts.roomLabel,
-        sharedPhotoId: sharedId,
-        fileName: extracted.fileName,
-        base64Data: extracted.base64Data,
-        byteSize: extracted.byteSize,
-        createdAtMs: Date.now(),
-      });
-      if (typeof window !== 'undefined') {
-        window.setTimeout(() => {
-          void flushPendingRoomTunnelOriginals(cleanRoomId).catch(() => {});
-        }, 3500);
-      }
+      hasRemainingPending = true;
+    }
+  }
+
+  if (hasRemainingPending && typeof window !== 'undefined') {
+    for (const delayMs of [3_500, 15_000, 45_000]) {
+      window.setTimeout(() => {
+        void flushPendingRoomTunnelOriginals(cleanRoomId).catch(() => {});
+      }, delayMs);
     }
   }
 }
