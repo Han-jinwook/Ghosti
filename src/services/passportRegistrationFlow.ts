@@ -1613,35 +1613,19 @@ export async function registerManualSelfPassportPhotoFile(
     const allClusters = (curStore.faceClusters || []).filter(
       (c) => !c.excludedAsPasserby && c.clusterId !== existingSelf?.clusterId && !dismissedFamSet.has(c.clusterId)
     );
-    const sameNameFamilyClusters = allClusters.filter(
-      (c) => (c.registeredName || '').trim().toLowerCase() === familyName.toLowerCase()
+    const confirmedViewsNow = getConfirmedFamilyPassportViews(st);
+    const confirmedViewForName = confirmedViewsNow.find(
+      (fv) => fv.name.trim().toLowerCase() === familyName.toLowerCase()
     );
-    const existingFamilyByName = sameNameFamilyClusters[0];
-    const collectExistingFamCuts = (): YearlyFaceBestCut[] => {
-      const seenDk = new Set<string>();
-      const outCuts: YearlyFaceBestCut[] = [];
-      for (const famCluster of sameNameFamilyClusters) {
-        const confirmed = confirmedCutsFor(famCluster, st);
-        const srcCuts =
-          confirmed.length > 0
-            ? confirmed
-            : enforceTimelineBucketCap(
-                clusterCuts(famCluster),
-                famCluster.timelineBucket?.bucketSpanYears === 5 ? 5 : 10,
-                famCluster.timelineBucket?.anchorCreationYear ||
-                  famCluster.representativeYear ||
-                  new Date().getFullYear()
-              );
-        for (const sc of srcCuts) {
-          const dk = normalizeCutPhotoDedupKey(sc.representativePhoto) || `${sc.representativePhoto || ''}::${sc.year}`;
-          if (seenDk.has(dk)) continue;
-          seenDk.add(dk);
-          outCuts.push(sc);
-        }
-      }
-      return outCuts;
-    };
-    const existingFamilyCuts = collectExistingFamCuts();
+    const sameNameFamilyClusters = confirmedViewForName
+      ? allClusters.filter(
+          (c) => (c.registeredName || '').trim().toLowerCase() === familyName.toLowerCase()
+        )
+      : [];
+    const existingFamilyByName = confirmedViewForName?.cluster || sameNameFamilyClusters[0];
+    // [SSOT 단일화]: 상단 '현재 등록된 가족·지인 얼굴 인식키'에 실제로 등록·표시 중인 컷만 기존 컷으로 인정!
+    // (이전에 모두 삭제되어 상단 목록에 없는 인물의 유령 클러스터 컷 5장을 가져와 '슬롯 5장 가득 참' 오류를 내는 버그 원천 차단)
+    const existingFamilyCuts: YearlyFaceBestCut[] = confirmedViewForName ? [...confirmedViewForName.cuts] : [];
     const existingFamilyProtos = extractClusterPrototypes(existingFamilyByName, 20);
     if (existingFamilyByName && existingFamilyCuts.length > 0 && existingFamilyProtos.length > 0) {
       const simWithExistingFamily = maxPrototypeCosineSim([extracted.embedding128], existingFamilyProtos);
