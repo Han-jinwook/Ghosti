@@ -1080,14 +1080,15 @@ export const FreePhotoShareOverlays: React.FC = () => {
       {guestJoinWallReason && (
         <div
           onClick={() => useSaySeeStore.setState({ guestJoinWallReason: null })}
-          className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 pt-safe pb-safe overflow-y-auto"
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.52)' }}
+          className="fixed inset-0 z-[110] backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 pt-safe pb-safe overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-zinc-950 border border-slate-200/60 p-5 sm:p-6 shadow-lg flex flex-col gap-4 my-auto"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-slate-300 p-5 sm:p-6 shadow-2xl flex flex-col gap-4 my-auto"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-[#FEE500] text-[#191919] font-label-sm text-[11.5px] font-semibold">
+              <span className="px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 font-label-sm text-[11.5px] font-bold">
                 {inviteMeta.isHostVerified && inviteMeta.hostName
                   ? `${inviteMeta.hostName}님의 초대장 적용됨`
                   : '공유 사진방 초대장 적용됨'}
@@ -1095,7 +1096,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
               <button
                 type="button"
                 onClick={() => useSaySeeStore.setState({ guestJoinWallReason: null })}
-                className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center text-xs font-bold cursor-pointer"
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -1104,24 +1105,26 @@ export const FreePhotoShareOverlays: React.FC = () => {
             {isMobileWebBrowser ? (
               <>
                 <div className="flex flex-col gap-1.5">
-                  <div className="text-[12px] font-extrabold text-amber-300 break-keep">
+                  <div className="text-[12px] font-extrabold text-teal-700 break-keep">
                     선택하신 기능: [{guestJoinWallReason}]
                   </div>
-                  <h3 className="font-headline-sm text-[18px] text-white font-semibold leading-snug break-keep">
+                  <h3 className="font-headline-sm text-[17.5px] text-slate-900 font-extrabold leading-snug break-keep">
                     무료 『귀신같이』 모바일 앱으로 『{inviteMeta.roomTitle}』에 바로 입장하세요!
                   </h3>
-                  <p className="text-[12px] text-emerald-300 font-bold leading-relaxed break-keep">
+                  <p className="text-[12px] text-slate-600 font-medium leading-relaxed break-keep">
                     초대받은 멤버는 별도 구독 없이 참여할 수 있습니다. 무료 모바일 앱을 설치하면 보고 계시던 이 공유방으로 자동 입장되어 내 폰 사진 올리기·무압축 원본 일괄 저장·새 사진 알림을 바로 쓰실 수 있습니다.
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-2.5">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] text-zinc-200 font-bold flex items-center justify-between gap-2">
-                      <span>실명 (필수 · 방장 신분 확인용)</span>
+                <div className="flex flex-col gap-3">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[12px] text-slate-800 font-bold flex items-center justify-between gap-2">
+                      <span>
+                        ① 실명 <span className="text-rose-600">(필수 · 방장 신분 확인용)</span>
+                      </span>
                       {guestRealNameAutoFilled && (
-                        <span className="text-[10.5px] text-emerald-300 font-semibold">
-                          ✓ 내 얼굴 인식키 실명 자동 입력
+                        <span className="text-[10.5px] text-teal-700 font-semibold">
+                          ✓ 얼굴 인식키 실명 자동 입력
                         </span>
                       )}
                     </span>
@@ -1130,21 +1133,21 @@ export const FreePhotoShareOverlays: React.FC = () => {
                       maxLength={20}
                       value={guestRealNameDraft}
                       onChange={(e) => setGuestRealNameDraft(e.target.value)}
-                      placeholder="예: 한진욱 (방장 멤버 목록에 확인용으로 표시)"
-                      className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/20 text-white text-[13px] font-bold outline-none focus:border-amber-400"
+                      placeholder="예: 홍길동 (방장 멤버 목록에 괄호로 표시)"
+                      className="px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
                     />
                   </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] text-zinc-300 font-bold">
-                      이 방에서 쓸 이름 (방 닉네임 · 기본값: 앱 닉네임)
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[12px] text-slate-800 font-bold">
+                      ② 이 방에서 쓸 이름 <span className="text-slate-500 font-semibold">(방 닉네임 · 수정 가능)</span>
                     </span>
                     <input
                       type="text"
                       maxLength={24}
                       value={guestNicknameDraft}
                       onChange={(e) => setGuestNicknameDraft(e.target.value)}
-                      placeholder="예: 큰삼촌, 은지엄마, 박총무 (수정 가능)"
-                      className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-white text-[13px] font-bold outline-none focus:border-amber-400"
+                      placeholder="예: 산악대장, 큰삼촌 (비워두면 실명으로 표시)"
+                      className="px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
                     />
                   </label>
                 </div>
@@ -1152,6 +1155,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                 <div className="flex flex-col gap-2 pt-1">
                   <button
                     type="button"
+                    disabled={!guestRealNameDraft.trim()}
                     onClick={() => {
                       const cleanReal = guestRealNameDraft.trim();
                       if (!cleanReal) {
@@ -1163,7 +1167,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                       saveMyRegisteredRealName(cleanReal);
                       void handleInstallAppAndAutoJoinRoom();
                     }}
-                    className="w-full py-3 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-label-md text-[13px] font-semibold cursor-pointer shadow-md break-keep"
+                    className="w-full py-3 px-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-label-md text-[13px] font-bold cursor-pointer shadow-xs break-keep"
                   >
                     {isIosMobileBrowserOrApp()
                       ? `${buildIosStoreInviteUrl().storeLabelKo}에서 무료 설치하고 이 방 바로 입장`
@@ -1176,14 +1180,14 @@ export const FreePhotoShareOverlays: React.FC = () => {
                       if (cleanReal) saveMyRegisteredRealName(cleanReal);
                       handleOpenInstalledNativeAppDirect();
                     }}
-                    className="w-full py-2.5 px-3.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/50 text-teal-200 font-label-sm text-[12.5px] font-extrabold cursor-pointer break-keep"
+                    className="w-full py-2.5 px-3.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-300 text-teal-800 font-label-sm text-[12.5px] font-bold cursor-pointer break-keep"
                   >
                     이미 모바일 앱이 깔려 있어요 앱으로 이 방 즉시 열기
                   </button>
                   <button
                     type="button"
                     onClick={() => useSaySeeStore.setState({ guestJoinWallReason: null })}
-                    className="w-full py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-400 text-[12px] font-bold cursor-pointer"
+                    className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[12px] font-bold cursor-pointer"
                   >
                     계속 웹 화면에서 사진 구경하기
                   </button>
@@ -1192,24 +1196,26 @@ export const FreePhotoShareOverlays: React.FC = () => {
             ) : (
               <>
                 <div className="flex flex-col gap-1.5">
-                  <div className="text-[12px] font-extrabold text-amber-300 break-keep">
+                  <div className="text-[12px] font-extrabold text-teal-700 break-keep">
                     선택하신 기능: [{guestJoinWallReason}]
                   </div>
-                  <h3 className="font-headline-sm text-[18px] text-white font-semibold leading-snug break-keep">
+                  <h3 className="font-headline-sm text-[17.5px] text-slate-900 font-extrabold leading-snug break-keep">
                     내 사진 업로드 및 고화질 원본 저장은 이메일 로그인 후 바로 이용하실 수 있습니다!
                   </h3>
-                  <p className="text-[12px] text-emerald-300 font-bold break-keep">
+                  <p className="text-[12px] text-slate-600 font-medium break-keep">
                     초대받으신 분은 평생 100% 무료입니다. 비로그인 상태에서는 방 구경만 가능하며, 10초 이메일 인증 후 『{inviteMeta.roomTitle}』 정식 멤버로 합류됩니다.
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-2.5">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] text-zinc-200 font-bold flex items-center justify-between gap-2">
-                      <span>실명 (필수 · 방장 신분 확인용)</span>
+                <div className="flex flex-col gap-3">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[12px] text-slate-800 font-bold flex items-center justify-between gap-2">
+                      <span>
+                        ① 실명 <span className="text-rose-600">(필수 · 방장 신분 확인용)</span>
+                      </span>
                       {guestRealNameAutoFilled && (
-                        <span className="text-[10.5px] text-emerald-300 font-semibold">
-                          ✓ 내 얼굴 인식키 실명 자동 입력
+                        <span className="text-[10.5px] text-teal-700 font-semibold">
+                          ✓ 얼굴 인식키 실명 자동 입력
                         </span>
                       )}
                     </span>
@@ -1218,21 +1224,21 @@ export const FreePhotoShareOverlays: React.FC = () => {
                       maxLength={20}
                       value={guestRealNameDraft}
                       onChange={(e) => setGuestRealNameDraft(e.target.value)}
-                      placeholder="예: 한진욱 (방장 멤버 목록에 확인용으로 표시)"
-                      className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/20 text-white text-[13px] font-bold outline-none focus:border-amber-400"
+                      placeholder="예: 홍길동 (방장 멤버 목록에 괄호로 표시)"
+                      className="px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
                     />
                   </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11.5px] text-zinc-300 font-bold">
-                      이 방에서 쓸 이름 (방 닉네임 · 기본값: 앱 닉네임)
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[12px] text-slate-800 font-bold">
+                      ② 이 방에서 쓸 이름 <span className="text-slate-500 font-semibold">(방 닉네임 · 수정 가능)</span>
                     </span>
                     <input
                       type="text"
                       maxLength={24}
                       value={guestNicknameDraft}
                       onChange={(e) => setGuestNicknameDraft(e.target.value)}
-                      placeholder="예: 큰삼촌, 박총무 (수정 가능)"
-                      className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-white/15 text-white text-[13px] font-bold outline-none focus:border-amber-400"
+                      placeholder="예: 산악대장, 큰삼촌 (비워두면 실명으로 표시)"
+                      className="px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
                     />
                   </label>
                 </div>
@@ -1240,6 +1246,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
                   <button
                     type="button"
+                    disabled={!guestRealNameDraft.trim()}
                     onClick={() => {
                       const cleanReal = guestRealNameDraft.trim();
                       if (!cleanReal) {
@@ -1251,14 +1258,14 @@ export const FreePhotoShareOverlays: React.FC = () => {
                       saveMyRegisteredRealName(cleanReal);
                       completeGuestOneSecJoin(guestNicknameDraft.trim() || cleanReal, guestEmailDraft);
                     }}
-                    className="flex-1 py-3 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-label-md text-[13px] font-semibold cursor-pointer shadow-md break-keep"
+                    className="flex-1 py-3 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-label-md text-[13px] font-bold cursor-pointer shadow-xs break-keep"
                   >
                     이메일 인증 후 공유방 합류하기
                   </button>
                   <button
                     type="button"
                     onClick={() => useSaySeeStore.setState({ guestJoinWallReason: null })}
-                    className="px-3.5 py-2.5 sm:py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-zinc-300 text-[12px] font-bold cursor-pointer shrink-0"
+                    className="px-3.5 py-2.5 sm:py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[12px] font-bold cursor-pointer shrink-0"
                   >
                     더 구경하기
                   </button>
@@ -1692,9 +1699,9 @@ export const FreePhotoShareOverlays: React.FC = () => {
         createPortal(
           <div
             style={{ backgroundColor: 'rgba(15, 23, 42, 0.48)' }}
-            className="fixed inset-0 z-[170] backdrop-blur-[2px] flex items-center justify-center p-4"
+            className="fixed inset-0 z-[170] backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto"
           >
-            <div className="w-full max-w-md rounded-2xl bg-white border border-slate-300 p-5 sm:p-6 shadow-2xl flex flex-col gap-4">
+            <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-slate-300 p-5 sm:p-6 shadow-2xl flex flex-col gap-4 my-auto">
               <div className="flex flex-col gap-1">
                 <span className="inline-flex self-start px-2.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
                   초대받은 공유방 정식 합류
@@ -1721,10 +1728,16 @@ export const FreePhotoShareOverlays: React.FC = () => {
                   setSavingMemberProfile(true);
                   try {
                     saveMyRegisteredRealName(cleanReal);
-                    await savePhotoRoomMemberProfile(activeJoinedRoomMeta.roomId, {
+                    const savedOk = await savePhotoRoomMemberProfile(activeJoinedRoomMeta.roomId, {
                       realName: cleanReal,
                       roomNickname: cleanNick,
                     });
+                    if (!savedOk) {
+                      useSaySeeStore.setState({
+                        lastQuarantineToast: '프로필 저장 중 일시적인 오류가 발생했습니다. 다시 한 번 눌러 주세요.',
+                      });
+                      return;
+                    }
                     const cleanEmail = (
                       merlinAuthEmail ||
                       localStorage.getItem('ghosti_hub_user_email') ||
@@ -1751,12 +1764,12 @@ export const FreePhotoShareOverlays: React.FC = () => {
                     setSavingMemberProfile(false);
                   }
                 }}
-                className="flex flex-col gap-3"
+                className="flex flex-col gap-3.5"
               >
                 <label className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-bold text-slate-800">
-                      실명 <span className="text-rose-600">(필수 · 방장 확인용)</span>
+                    <span className="text-[12.5px] font-bold text-slate-800">
+                      ① 실명 <span className="text-rose-600">(필수 · 방장 확인용)</span>
                     </span>
                     {memberRealNameAutoFilled && (
                       <span className="text-[11px] text-teal-700 font-semibold">
@@ -1770,14 +1783,14 @@ export const FreePhotoShareOverlays: React.FC = () => {
                     onChange={(e) => setMemberRealNameDraft(e.target.value)}
                     maxLength={20}
                     placeholder="예: 홍길동 (방장 멤버 목록에 괄호로 표시)"
-                    className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
+                    className="px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
                     autoFocus
                   />
                 </label>
 
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[12px] font-bold text-slate-800">
-                    이 방에서 쓸 이름 (방 닉네임 · 수정 가능)
+                  <span className="text-[12.5px] font-bold text-slate-800">
+                    ② 이 방에서 쓸 이름 <span className="text-slate-500 font-semibold">(방 닉네임 · 수정 가능)</span>
                   </span>
                   <input
                     type="text"
@@ -1785,7 +1798,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                     onChange={(e) => setMemberRoomNickDraft(e.target.value)}
                     maxLength={24}
                     placeholder="예: 산악대장 (비워두면 실명으로 표시)"
-                    className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
+                    className="px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none focus:border-teal-600"
                   />
                 </label>
 
@@ -1793,7 +1806,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                   <button
                     type="submit"
                     disabled={savingMemberProfile || !memberRealNameDraft.trim()}
-                    className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-[13px] font-bold cursor-pointer shadow-xs"
+                    className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[13px] font-bold cursor-pointer shadow-xs"
                   >
                     {savingMemberProfile ? '저장 중...' : '이 프로필로 공유방 합류 완료'}
                   </button>
