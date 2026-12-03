@@ -222,14 +222,13 @@ export function countFacePhotos(clusters: FaceMemberCluster[]): number {
   return set.size || fallback;
 }
 
-/** 파일 경로에서 폴더 경로·귀신 접미사·OS 복사본 접미사((1), - 복사본 등)를 제거한 순수 원본 파일명 키 */
+/** 파일 경로에서 폴더 경로·귀신 접미사(__폴더_해시6)만 제거한 순수 원본 파일명 키 — (1)/(2) 번호가 붙은 서로 다른 사진(예: 다운로드 (1).jpg vs 다운로드 (2).jpg)은 별개 사진으로 보존 */
 function normalizeCutPhotoDedupKey(rawPhoto?: string): string {
   const raw = (rawPhoto || '').trim();
   if (!raw) return '';
   const baseName = raw.split(/[\\/]/).pop() || raw;
   return baseName
     .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$)/i, '')
-    .replace(/(?:\s*\(\d+\)|\s*-\s*(?:복사본|copy)(?:\s*\(\d+\))?|_copy(?:\d+)?)(?=\.[^.]+$)/gi, '')
     .trim()
     .toLowerCase();
 }
@@ -360,9 +359,10 @@ export function enforceTimelineBucketCap(
 export function confirmedCutsFor(c: FaceMemberCluster, st: PassportRegState): YearlyFaceBestCut[] {
   const confirmed = new Set(st.confirmedKeys);
   const rejected = new Set(st.rejectedKeys);
+  const isSelf = Boolean(st.selfClusterId && c.clusterId === st.selfClusterId);
   const rejectedPhotosForCluster = new Set(
     st.rejectedKeys
-      .filter((k) => k.startsWith(`${c.clusterId}::`) || (st.selfClusterId && k.startsWith(`${st.selfClusterId}::`)))
+      .filter((k) => k.startsWith(`${c.clusterId}::`) || (isSelf && k.startsWith(`${st.selfClusterId}::`)))
       .map((k) => k.split('::')[1])
       .filter(Boolean)
   );
@@ -1551,25 +1551,39 @@ export async function registerManualSelfPassportPhotoFile(
       dispatchStatus({ phase: 'error', ok: false, message: selfNameConflictErr });
       return { ok: false, matchedHiddenPhotoCount: 0, message: selfNameConflictErr };
     }
+    const dismissedFamSet = new Set(st.dismissedClusterIds || []);
     const allClusters = (curStore.faceClusters || []).filter(
-      (c) => !c.excludedAsPasserby && c.clusterId !== existingSelf?.clusterId
+      (c) => !c.excludedAsPasserby && c.clusterId !== existingSelf?.clusterId && !dismissedFamSet.has(c.clusterId)
     );
-    const existingFamilyByName = allClusters.find(
+    const sameNameFamilyClusters = allClusters.filter(
       (c) => (c.registeredName || '').trim().toLowerCase() === familyName.toLowerCase()
     );
-    const rawExistingFamCuts = existingFamilyByName ? confirmedCutsFor(existingFamilyByName, st) : [];
-    const existingFamilyCuts =
-      rawExistingFamCuts.length > 0
-        ? rawExistingFamCuts
-        : existingFamilyByName
-          ? enforceTimelineBucketCap(
-              clusterCuts(existingFamilyByName),
-              existingFamilyByName.timelineBucket?.bucketSpanYears === 5 ? 5 : 10,
-              existingFamilyByName.timelineBucket?.anchorCreationYear ||
-                existingFamilyByName.representativeYear ||
-                new Date().getFullYear()
-            )
-          : [];
+    const existingFamilyByName = sameNameFamilyClusters[0];
+    const collectExistingFamCuts = (): YearlyFaceBestCut[] => {
+      const seenDk = new Set<string>();
+      const outCuts: YearlyFaceBestCut[] = [];
+      for (const famCluster of sameNameFamilyClusters) {
+        const confirmed = confirmedCutsFor(famCluster, st);
+        const srcCuts =
+          confirmed.length > 0
+            ? confirmed
+            : enforceTimelineBucketCap(
+                clusterCuts(famCluster),
+                famCluster.timelineBucket?.bucketSpanYears === 5 ? 5 : 10,
+                famCluster.timelineBucket?.anchorCreationYear ||
+                  famCluster.representativeYear ||
+                  new Date().getFullYear()
+              );
+        for (const sc of srcCuts) {
+          const dk = normalizeCutPhotoDedupKey(sc.representativePhoto) || `${sc.representativePhoto || ''}::${sc.year}`;
+          if (seenDk.has(dk)) continue;
+          seenDk.add(dk);
+          outCuts.push(sc);
+        }
+      }
+      return outCuts;
+    };
+    const existingFamilyCuts = collectExistingFamCuts();
     const existingFamilyProtos = extractClusterPrototypes(existingFamilyByName, 20);
     if (existingFamilyByName && existingFamilyCuts.length > 0 && existingFamilyProtos.length > 0) {
       const simWithExistingFamily = maxPrototypeCosineSim([extracted.embedding128], existingFamilyProtos);
@@ -1600,7 +1614,7 @@ export async function registerManualSelfPassportPhotoFile(
       (c) => Boolean(c.registeredName?.trim()) && c.clusterId !== existingFamilyByName?.clusterId
     );
     const matchedSubClusters = allClusters.filter((c) => {
-      if (existingFamilyByName && c.clusterId === existingFamilyByName.clusterId) return true;
+      if (sameNameFamilyClusters.some((sc) => sc.clusterId === c.clusterId)) return true;
       if (c.registeredName && c.registeredName.trim()) return false;
       return matchesExclusiveRegisteredPerson(
         existingFamilyByName?.clusterId || '__new_family__',
@@ -1612,9 +1626,20 @@ export async function registerManualSelfPassportPhotoFile(
         0.04
       );
     });
+    const existingFamCutDedupKeys = new Set(
+      existingFamilyCuts.map((c) => normalizeCutPhotoDedupKey(c.representativePhoto)).filter(Boolean)
+    );
+    const candidateLocalKey = matchedLocalByName?.name || '';
+    const candidateLocalCollidesWithExisting =
+      Boolean(candidateLocalKey) &&
+      existingFamCutDedupKeys.has(normalizeCutPhotoDedupKey(candidateLocalKey)) &&
+      existingFamilyCuts.every(
+        (c) => (c.cropUrl || c.avatarUrl || '').trim() !== (extracted.avatarDataUrl || '').trim()
+      );
     const representativePhotoKey =
-      matchedLocalByName?.name ||
-      `manual_family_${Date.now()}_${extracted.fileName.replace(/[^0-9A-Za-z가-힣._-]/g, '_')}`;
+      candidateLocalKey && !candidateLocalCollidesWithExisting
+        ? candidateLocalKey
+        : `manual_family_${Date.now()}_${extracted.fileName.replace(/[^0-9A-Za-z가-힣._-]/g, '_')}`;
     ensureUploadedPhotoInStore(representativePhotoKey, [`#${familyName}`]);
     const uploadedCut: YearlyFaceBestCut = {
       year: extracted.year,
