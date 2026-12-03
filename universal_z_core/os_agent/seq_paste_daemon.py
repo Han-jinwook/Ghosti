@@ -3492,10 +3492,29 @@ def decide_external_drive_action(vol_id: str, decision: str) -> None:
             _sync_external_drive_hotplug_and_policy_fast()
         except Exception:
             pass
+        skipped_ext_notes: list[str] = []
+        try:
+            for _drv_o in range(ord("D"), ord("Z") + 1):
+                _dc = chr(_drv_o)
+                if _dc == "S":
+                    continue
+                _di = _classify_drive_volume_and_bus(_dc)
+                if _di and _di.get("is_external"):
+                    _is_data, _ecnt, _rsn = _quick_probe_external_drive_candidate(_di["root"])
+                    if not _is_data:
+                        skipped_ext_notes.append(f"{_di['letter']} (인증서/파일 5개 미만 자동 보호)")
+        except Exception:
+            pass
         if removed_cnt > 0:
+            extra_note = f" · 참고: {', '.join(skipped_ext_notes)}" if skipped_ext_notes else ""
             show_ghost_toast(
-                f"🔌 제외된 USB·외장드라이브 {removed_cnt}건 초기화 완료! 연결된 외장 드라이브 포함 질문이 다시 표시됩니다.",
-                duration_ms=2800,
+                f"🔌 제외된 USB·외장드라이브 {removed_cnt}건 초기화 완료!{extra_note}",
+                duration_ms=3200,
+            )
+        elif skipped_ext_notes:
+            show_ghost_toast(
+                f"🔌 초기화 완료! 연결된 {', '.join(skipped_ext_notes)} — 일반 사진·문서 5개 이상 USB 연결 시 포함 질문이 뜹니다.",
+                duration_ms=3600,
             )
         else:
             show_ghost_toast(

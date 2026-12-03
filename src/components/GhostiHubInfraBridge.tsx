@@ -793,29 +793,64 @@ const GhostiHubGlobalModals: React.FC = () => {
       return;
     }
     const tagsMap: Record<string, string[]> = {};
-    const addEntry = (rawFile: unknown, rawNames: string[]) => {
-      const s = String(rawFile || '').trim();
-      if (!s || rawNames.length === 0) return;
-      const base = (s.split(/[\\/]/).pop() || s).trim().toLowerCase();
-      if (!base) return;
-      // [2귀신-2 근본 수정]: 웹 Store의 matchedPhotoFiles·photo.name에는 충돌 방지용 '__폴더_해시6' 접미사가 붙어 있어
-      // 로컬 Z-Core 디스크 원본 파일명(IMG_1234.jpg)과 불일치하던 문제를 해결하기 위해 원본 키 + 접미사 제거 키를 모두 등록
-      const strippedBase = base
-        .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '')
-        .trim();
-      const targetKeys = strippedBase && strippedBase !== base ? [base, strippedBase] : [base];
-      for (const tk of targetKeys) {
-        const cur = tagsMap[tk] || [];
-        for (const n of rawNames) {
-          const cleanN = n.replace(/^#+/, '').trim();
-          if (cleanN && !cur.includes(cleanN)) cur.push(cleanN);
+    const photoIdToFileRef = new Map<string, string>();
+    if (Array.isArray(galleryPhotosForZCore)) {
+      for (const p of galleryPhotosForZCore) {
+        if (!p) continue;
+        const pAny = p as unknown as Record<string, unknown>;
+        const fileRef = String(pAny.fullPath || pAny.fileName || p.name || '').trim();
+        if (p.id && fileRef) {
+          photoIdToFileRef.set(String(p.id), fileRef);
         }
-        if (cur.length > 0) tagsMap[tk] = cur;
+      }
+    }
+
+    const addEntry = (rawFile: unknown, rawNames: string[]) => {
+      const sRaw = String(rawFile || '').trim();
+      if (!sRaw || rawNames.length === 0) return;
+      const mappedFromId = photoIdToFileRef.get(sRaw);
+      const candidates = mappedFromId && mappedFromId !== sRaw ? [sRaw, mappedFromId] : [sRaw];
+      for (const s of candidates) {
+        const base = (s.split(/[\\/]/).pop() || s).trim().toLowerCase();
+        if (!base) continue;
+        // [2귀신-2 근본 수정]: 웹 Store의 matchedPhotoFiles·photo.name에는 충돌 방지용 '__폴더_해시6' 접미사가 붙어 있어
+        // 로컬 Z-Core 디스크 원본 파일명(IMG_1234.jpg)과 불일치하던 문제를 해결하기 위해 원본 키 + 접미사 제거 키를 모두 등록
+        const strippedBase = base
+          .replace(/__[0-9A-Za-z가-힣_-]{1,18}_[0-9a-f]{6}(?=\.[^.]+$|$)/gi, '')
+          .trim();
+        const targetKeys = strippedBase && strippedBase !== base ? [base, strippedBase] : [base];
+        for (const tk of targetKeys) {
+          const cur = tagsMap[tk] || [];
+          for (const n of rawNames) {
+            const cleanN = n.replace(/^#+/, '').trim();
+            if (cleanN && !cur.includes(cleanN)) cur.push(cleanN);
+          }
+          if (cur.length > 0) tagsMap[tk] = cur;
+        }
       }
     };
 
-    if (Array.isArray(faceClustersForZCore)) {
-      for (const c of faceClustersForZCore) {
+    const registeredNameSet = new Set<string>();
+    let effectiveClusters = Array.isArray(faceClustersForZCore) ? faceClustersForZCore : [];
+    if (effectiveClusters.length === 0 && typeof window !== 'undefined') {
+      try {
+        for (const lsKey of ['ghosti_face_clusters_cache_v1', 'saysee_face_clusters_v1']) {
+          const rawLs = window.localStorage.getItem(lsKey);
+          if (!rawLs) continue;
+          const parsed = JSON.parse(rawLs);
+          const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.clusters) ? parsed.clusters : [];
+          if (arr.length > 0) {
+            effectiveClusters = arr;
+            break;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (effectiveClusters.length > 0) {
+      for (const c of effectiveClusters) {
         if (!c || c.excludedAsPasserby) continue;
         const names: string[] = [];
         const reg = String(c.registeredName || '').trim();
@@ -829,9 +864,17 @@ const GhostiHubGlobalModals: React.FC = () => {
           }
         }
         if (names.length === 0) continue;
+        for (const nm of names) registeredNameSet.add(nm.toLowerCase());
+        const cAny = c as unknown as Record<string, unknown>;
+        const yearlyRep = Array.isArray(c.yearlyBestCuts)
+          ? c.yearlyBestCuts.map((yc) => yc?.representativePhoto).filter(Boolean)
+          : [];
+        const confirmedFiles = Array.isArray(cAny.confirmedPhotoFiles) ? cAny.confirmedPhotoFiles : [];
         const photoFileList = [
           ...(c.matchedPhotoFiles || []),
           ...(c.representativePhoto ? [c.representativePhoto] : []),
+          ...yearlyRep,
+          ...confirmedFiles,
         ];
         for (const fn of photoFileList) {
           addEntry(fn, names);
@@ -853,6 +896,14 @@ const GhostiHubGlobalModals: React.FC = () => {
         if (typeof pAny.personName === 'string' && pAny.personName.trim()) {
           const s = pAny.personName.trim();
           if (!pNames.includes(s)) pNames.push(s);
+        }
+        if (Array.isArray(p.tags) && registeredNameSet.size > 0) {
+          for (const tg of p.tags) {
+            const cleanTg = String(tg || '').replace(/^#+/, '').trim();
+            if (cleanTg && registeredNameSet.has(cleanTg.toLowerCase()) && !pNames.includes(cleanTg)) {
+              pNames.push(cleanTg);
+            }
+          }
         }
         if (pNames.length > 0) {
           addEntry(p.name || pAny.fileName || pAny.fullPath, pNames);
