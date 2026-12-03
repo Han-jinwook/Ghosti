@@ -530,29 +530,29 @@ def _get_or_make_small_thumb_bytes(img_path_str: str) -> bytes:
                 return cached
         tb = b""
         if is_vid or ext_low == ".heic":
-            sh_im = _extract_win32_shell_pil_image(img_path_str, max_px=120)
+            sh_im = _extract_win32_shell_pil_image(img_path_str, max_px=220)
             if sh_im is not None:
                 resamp = getattr(getattr(Image, "Resampling", Image), "BILINEAR", Image.NEAREST)
-                sh_im.thumbnail((42, 28), resamp)
+                sh_im.thumbnail((196, 114), resamp)
                 bio = io.BytesIO()
-                sh_im.save(bio, "PNG")
+                sh_im.convert("RGB").save(bio, "JPEG", quality=82)
                 tb = bio.getvalue()
         else:
             try:
                 with Image.open(img_path_str) as raw_im:
-                    im_c = raw_im.convert("RGBA")
+                    im_c = raw_im.convert("RGB")
                     resamp = getattr(getattr(Image, "Resampling", Image), "BILINEAR", Image.NEAREST)
-                    im_c.thumbnail((42, 28), resamp)
+                    im_c.thumbnail((196, 114), resamp)
                     bio = io.BytesIO()
-                    im_c.save(bio, "PNG")
+                    im_c.save(bio, "JPEG", quality=82)
                     tb = bio.getvalue()
             except Exception:
-                sh_im = _extract_win32_shell_pil_image(img_path_str, max_px=120)
+                sh_im = _extract_win32_shell_pil_image(img_path_str, max_px=220)
                 if sh_im is not None:
                     resamp = getattr(getattr(Image, "Resampling", Image), "BILINEAR", Image.NEAREST)
-                    sh_im.thumbnail((42, 28), resamp)
+                    sh_im.thumbnail((196, 114), resamp)
                     bio = io.BytesIO()
-                    sh_im.save(bio, "PNG")
+                    sh_im.convert("RGB").save(bio, "JPEG", quality=82)
                     tb = bio.getvalue()
         if not tb:
             with _UI2_CACHE_LOCK:
@@ -3504,7 +3504,7 @@ def build_ui2_search_window(
             empty_lbl.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
             return
 
-        list_parent = content_wrap
+        list_host = content_wrap
         preview_pane = None
         use_media_grid = bool(st_now == "large" and flt_now in ("image", "video"))
         grid_cols = 4
@@ -3521,13 +3521,51 @@ def build_ui2_search_window(
             preview_pane.pack(side="right", fill="y", padx=(8, 0))
             preview_pane.pack_propagate(False)
 
-            list_parent = tk.Frame(content_wrap, bg="#FFFFFF")
-            list_parent.pack(side="left", fill="both", expand=True)
-            list_parent.pack_propagate(False)
-            list_parent.grid_propagate(False)
-            list_parent.bind("<Button-3>", lambda e: _show_context_menu(e, None))
-            list_parent.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
-        elif use_media_grid:
+            list_host = tk.Frame(content_wrap, bg="#FFFFFF")
+            list_host.pack(side="left", fill="both", expand=True)
+            list_host.pack_propagate(False)
+            list_host.grid_propagate(False)
+
+        # [2귀신-103 근본 수정] 검색 결과가 여러 건(18건+)일 때 창 높이 밖으로 잘리지 않고
+        # 마우스 휠·스크롤바 드래그로 끝까지 볼 수 있도록 tk.Canvas + Scrollbar 스크롤 컨테이너 적용
+        _list_canvas = tk.Canvas(list_host, bg="#FFFFFF", bd=0, highlightthickness=0)
+        _list_sb = tk.Scrollbar(list_host, orient="vertical", command=_list_canvas.yview, width=12)
+        _list_canvas.configure(yscrollcommand=_list_sb.set)
+        _list_sb.pack(side="right", fill="y")
+        _list_canvas.pack(side="left", fill="both", expand=True)
+
+        list_parent = tk.Frame(_list_canvas, bg="#FFFFFF")
+        _list_win_id = _list_canvas.create_window((0, 0), window=list_parent, anchor="nw")
+
+        def _sync_list_scrollregion(_e=None) -> None:
+            try:
+                _list_canvas.configure(scrollregion=_list_canvas.bbox("all"))
+            except Exception:
+                pass
+
+        def _sync_list_canvas_width(ev) -> None:
+            try:
+                _list_canvas.itemconfigure(_list_win_id, width=max(100, int(ev.width)))
+            except Exception:
+                pass
+
+        def _on_list_mousewheel(ev) -> str:
+            try:
+                delta = int(getattr(ev, "delta", 0))
+                if delta != 0:
+                    _list_canvas.yview_scroll(int(-1 * (delta / 120)), "units")
+            except Exception:
+                pass
+            return "break"
+
+        list_parent.bind("<Configure>", _sync_list_scrollregion)
+        _list_canvas.bind("<Configure>", _sync_list_canvas_width)
+        for _sw_w in (_list_canvas, list_parent):
+            _sw_w.bind("<MouseWheel>", _on_list_mousewheel)
+            _sw_w.bind("<Button-3>", lambda e: _show_context_menu(e, None))
+            _sw_w.bind("<Button-1>", lambda _e: _close_context_menu(), add="+")
+
+        if use_media_grid:
             cur_w_grid = int(st_state.get("custom_w") or win.winfo_width() or 900)
             grid_cols = max(3, min(5, cur_w_grid // 210))
             for _gc in range(grid_cols):
@@ -3701,6 +3739,7 @@ def build_ui2_search_window(
                     _gw.bind("<Button-1>", _on_pick)
                     _gw.bind("<Double-Button-1>", _on_dbl_pick)
                     _gw.bind("<Button-3>", lambda e, r=rec: _show_context_menu(e, r))
+                    _gw.bind("<MouseWheel>", _on_list_mousewheel)
                 continue
 
             c_bg = "#F0FDFA" if is_sel else "#FFFFFF"
@@ -3765,6 +3804,7 @@ def build_ui2_search_window(
                                     pending_thumb_paths.append(img_cand_p)
                     if tb_raw:
                         im_p = Image.open(io.BytesIO(tb_raw))
+                        im_p.thumbnail((42, 28))
                         th_p = ImageTk.PhotoImage(im_p, master=root)
                         thumb_refs.append(th_p)
                         tl = tk.Label(card, image=th_p, bg=c_bg, bd=0)
@@ -3818,6 +3858,7 @@ def build_ui2_search_window(
                 w_it.bind("<Button-1>", _on_pick)
                 w_it.bind("<Double-Button-1>", _on_dbl_pick)
                 w_it.bind("<Button-3>", lambda e, r=rec: _show_context_menu(e, r))
+                w_it.bind("<MouseWheel>", _on_list_mousewheel)
 
         if pending_thumb_paths:
             _enqueue_ui2_thumbs_bg(
@@ -4454,7 +4495,7 @@ def build_ui2_search_window(
                 st_state["bg_ui_dirty"] = False
                 # [창 튐 0% 근본 방어]: 1줄 검색바 대기 상태이거나 우클릭 메뉴가 열려 있을 때는 백그라운드 리렌더링 차단
                 if (not _is_idle_bar_now()) and (_ctx_menu_ref[0] is None):
-                    _render_search_results()
+                    _render_search_results(force=True)
             win.after(70, _poll_main_thread_ui2_updates)
         except Exception:
             try:

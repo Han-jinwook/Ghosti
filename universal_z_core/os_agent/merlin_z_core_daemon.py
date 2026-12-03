@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.101"
+CORE_VERSION = "2.16.102"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -3306,8 +3306,12 @@ def _self_purge_legacy_conflicts() -> None:
                 "ghosti_recycle_ledger.json",
                 "ghosti_blackbox_audit.jsonl",
                 "ghosti_custom_scan_roots.json",
+                "ghosti_people_tags.json",
+                "ghosti_face_clusters.json",
+                "ui2_recent_searches_v1.json",
                 "work_sdrive_config.json",
                 "external_drive_policies.json",
+                "external_drive_policy.json",
                 "active_pc_account_owner.json",
                 "last_cache_gc_ts.txt",
             }
