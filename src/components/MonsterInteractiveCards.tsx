@@ -1013,7 +1013,15 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
             <span className="text-xs font-bold text-slate-900">
               외부 AI(Gemini)에 이어서 질문하기
             </span>
-            <span className="text-[11px] text-slate-500">질문 내용 클립보드 복사</span>
+            <span className="text-[11px] text-slate-500">방금 질문만 클립보드 복사</span>
+          </div>
+          {message.batonTouchPayload.userQuestion && (
+            <div className="rounded-md bg-white border border-slate-200/80 px-2.5 py-1.5 text-[11px] text-slate-600 line-clamp-2">
+              복사될 질문: {message.batonTouchPayload.userQuestion}
+            </div>
+          )}
+          <div className="text-[11px] text-slate-500 leading-snug">
+            💡 열린 Gemini 입력창에 이전 미전송 글이 남아 있으면 <strong>Ctrl+A</strong>로 지운 뒤 <strong>Ctrl+V</strong>로 붙여넣어 주세요.
           </div>
           {message.batonTouchPayload.result ? (
             <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs text-slate-700 space-y-2">

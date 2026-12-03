@@ -1807,7 +1807,7 @@ export function resolveGhostSecretaryTurn(
           const refundSc = findScenario('faq_refund_and_cancel');
           const refundPart = refundSc
             ? renderPlaybookText(refundSc.response, { nickname })
-            : '유료 결제 후 7일 이내 미사용 시 전액 환불이 가능하며, 우측 상단 [내 프로필 > 구독 관리]에서 위약금 없이 언제든 1클릭으로 다음 결제 자동 해지가 가능합니다.';
+            : '결제 후 7일 이내 미사용 시 전액 환불(우측 상단 [내 프로필 > 1:1 고객문의 · 나의 문의방] 접수) 및 위약금 없는 해지가 가능합니다.';
           renderedText = `${renderedText}\n\n${refundPart}`;
         } else if (sc.id === 'faq_refund_and_cancel' && hasPricingAsk) {
           const priceSc = findScenario('faq_pricing_free_vs_paid');
