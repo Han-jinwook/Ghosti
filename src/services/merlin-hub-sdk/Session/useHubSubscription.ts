@@ -16,6 +16,11 @@ export type HubCancelPlanScope = 'pro' | 'work' | 'all';
 export interface CancelHubSubscriptionResult {
   ok: boolean;
   status?: number;
+  preview?: boolean;
+  cancelledCount?: number;
+  refundCoins?: number;
+  remainingDays?: number;
+  balance?: number;
   message?: string;
   subscription?: HubSubscriptionSummary | null;
   pendingHubBackend?: boolean;
@@ -52,17 +57,19 @@ export function notifyHubSubscriptionUpdated(appId?: string): void {
 }
 
 /**
- * 허브 중앙 원장(family_subscriptions)에서 현재 앱 구독·체험을 1클릭 해지합니다.
- * 백엔드 표준 엔드포인트: POST /api/subscriptions/cancel
+ * 허브 중앙 원장(family_subscriptions)에서 현재 앱 구독·체험을 1클릭 해지(또는 preview 사전 계산)합니다.
+ * 백엔드 표준 엔드포인트: POST /api/subscriptions/cancel (merlin-hub-sdk v2.27.3)
  */
 export async function cancelHubSubscription(params: {
   token: string;
   appId?: string;
   planScope?: HubCancelPlanScope;
+  preview?: boolean;
   reason?: string;
 }): Promise<CancelHubSubscriptionResult> {
   const targetAppId = (params.appId || 'ghosti').toLowerCase();
   const baseUrl = getConfig()?.hubUrl || 'https://os.sundreamer.app';
+  const isPreview = Boolean(params.preview);
   try {
     const res = await fetch(`${baseUrl}/api/subscriptions/cancel`, {
       method: 'POST',
@@ -73,6 +80,7 @@ export async function cancelHubSubscription(params: {
       body: JSON.stringify({
         app_id: targetAppId,
         plan_scope: params.planScope || 'all',
+        preview: isPreview,
         reason: params.reason || 'user_self_cancel',
       }),
     });
@@ -92,10 +100,20 @@ export async function cancelHubSubscription(params: {
         message: json?.message || json?.error || '구독 해지 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
       };
     }
-    notifyHubSubscriptionUpdated(targetAppId);
+    if (!isPreview) {
+      notifyHubSubscriptionUpdated(targetAppId);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('creditsUpdated'));
+      }
+    }
     return {
       ok: true,
       status: res.status,
+      preview: Boolean(json?.preview ?? isPreview),
+      cancelledCount: typeof json?.cancelledCount === 'number' ? json.cancelledCount : undefined,
+      refundCoins: typeof json?.refundCoins === 'number' ? json.refundCoins : 0,
+      remainingDays: typeof json?.remainingDays === 'number' ? json.remainingDays : 0,
+      balance: typeof json?.balance === 'number' ? json.balance : undefined,
       message: json?.message || '구독 해지가 완료되었습니다. 무료 기능과 내 파일은 그대로 유지됩니다.',
       subscription: (json?.subscription || null) as HubSubscriptionSummary | null,
     };

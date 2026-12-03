@@ -1,17 +1,19 @@
 'use client';
 
 /**
- * Version: v1.0.0 (Merlin Hub SDK v2.27.3 제안 표준 컴포넌트)
- * Description: [내 프로필 · 계정 설정] 모달 공용 [구독 관리 · 1클릭 해지] 카드
- * - MerlinHub 중앙 원장(family_subscriptions) 조회 및 POST /api/subscriptions/cancel 1클릭 해지 지원
- * - 향후 MerlinHub 공식 SDK로 승격해 전 패밀리 앱 공통 관리 가능하도록 독립 규격으로 설계
+ * Version: v2.27.3 (Merlin Hub SDK 공식 규격 동기화)
+ * Description: [내 프로필 · 계정 설정] 공용 [구독 관리 · 1클릭 해지] 카드
+ * - 2중 정산 정책: preview: true 예상 환급 코인 사전 조회 ➔ preview: false 즉시 해지 & 일할 코인 자동 환급
+ * - 현금/카드 환불은 [현금 환불 요청(1:1 고객센터)]으로 스튜디오 고객센터 별도 접수
  */
 import React, { useState } from 'react';
 import { useHub } from '../HubProvider';
+import { getConfig } from '../CoreLogic/config';
 import {
   useHubSubscription,
   cancelHubSubscription,
   type HubCancelPlanScope,
+  type CancelHubSubscriptionResult,
 } from './useHubSubscription';
 
 export interface HubSubscriptionCardProps {
@@ -42,10 +44,12 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
   onOpenPricing,
   onCancelled,
 }) => {
-  const { isLoggedIn, token } = useHub() as any;
+  const { isLoggedIn, token, refreshBalance } = useHub() as any;
   const { subscription, loading, refresh } = useHubSubscription(appId, Boolean(isLoggedIn));
 
   const [confirmScope, setConfirmScope] = useState<HubCancelPlanScope | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] = useState<CancelHubSubscriptionResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null);
 
@@ -118,6 +122,39 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
   const statusInfo = getStatusLabel();
   const storePlatform = hideUpgradeCta ? detectMobileStorePlatform() : 'web';
 
+  const openCashRefundSupport = () => {
+    const baseUrl = (getConfig()?.hubUrl || 'https://os.sundreamer.app').replace(/\/+$/, '');
+    const supportUrl = `${baseUrl}/support?app=${encodeURIComponent(appId)}&category=refund`;
+    if (typeof window !== 'undefined') {
+      window.open(supportUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleOpenCancelConfirm = async () => {
+    const scope: HubCancelPlanScope =
+      isTeamOwnerActive && !isProActive
+        ? 'work'
+        : isProActive && !isTeamOwnerActive
+          ? 'pro'
+          : 'all';
+    setFeedback(null);
+    setConfirmScope(scope);
+    setPreviewData(null);
+    if (!token) return;
+    setPreviewLoading(true);
+    try {
+      const pv = await cancelHubSubscription({
+        token,
+        appId,
+        planScope: scope,
+        preview: true,
+      });
+      setPreviewData(pv);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
   const handleConfirmCancel = async () => {
     if (!token || !confirmScope || submitting) return;
     setSubmitting(true);
@@ -127,17 +164,25 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
         token,
         appId,
         planScope: confirmScope,
+        preview: false,
       });
       if (res.ok) {
         setConfirmScope(null);
+        setPreviewData(null);
         setFeedback({
           kind: 'success',
-          text: res.message || '구독 해지가 완료되었습니다. 무료 기능과 내 파일은 그대로 유지됩니다.',
+          text:
+            res.message ||
+            '구독 해지가 완료되었습니다. 무료 기능과 내 파일은 그대로 유지됩니다.',
         });
-        await refresh();
+        await Promise.all([
+          refresh(),
+          typeof refreshBalance === 'function' ? refreshBalance().catch(() => {}) : Promise.resolve(),
+        ]);
         onCancelled?.();
       } else {
         setConfirmScope(null);
+        setPreviewData(null);
         setFeedback({
           kind: res.pendingHubBackend ? 'info' : 'error',
           text: res.message || '구독 해지 처리에 실패했습니다.',
@@ -180,10 +225,7 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
         {!hideUpgradeCta && hasSelfCancelablePlan && !confirmScope && (
           <button
             type="button"
-            onClick={() => {
-              setFeedback(null);
-              setConfirmScope(isTeamOwnerActive && !isProActive ? 'work' : isProActive && !isTeamOwnerActive ? 'pro' : 'all');
-            }}
+            onClick={handleOpenCancelConfirm}
             className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 transition cursor-pointer shrink-0"
           >
             구독 해지하기
@@ -206,21 +248,40 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
           <p className="text-[12px] font-semibold text-rose-900">
             정말 구독을 해지할까요?
           </p>
-          <p className="text-[11px] text-rose-800/90 leading-relaxed">
-            위약금 없이 바로 해지되며, 해지 후에도 내 PC·폰 파일과 무료 기능(귀신검색·귀신비서)은 그대로 유지됩니다.
-          </p>
+          {previewLoading ? (
+            <p className="text-[11px] text-rose-800/80">예상 환급 코인을 계산하고 있습니다...</p>
+          ) : (
+            <div className="space-y-1">
+              {previewData?.ok && typeof previewData.refundCoins === 'number' && previewData.refundCoins > 0 && (
+                <p className="text-[12px] font-bold text-indigo-700 bg-white/90 border border-indigo-200 rounded-md px-2.5 py-1.5">
+                  💰 즉시 지갑 환급 예정: {previewData.refundCoins.toLocaleString()}코인
+                  {typeof previewData.remainingDays === 'number' && previewData.remainingDays > 0
+                    ? ` (잔여 ${previewData.remainingDays}일 일할 계산)`
+                    : ''}
+                </p>
+              )}
+              <p className="text-[11px] text-rose-800/90 leading-relaxed">
+                {previewData?.ok && previewData.message
+                  ? previewData.message
+                  : '위약금 없이 바로 해지되며, 해지 후에도 내 PC·폰 파일과 무료 기능(귀신검색·귀신비서)은 그대로 유지됩니다.'}
+              </p>
+            </div>
+          )}
           <div className="flex items-center justify-end gap-1.5 pt-0.5">
             <button
               type="button"
               disabled={submitting}
-              onClick={() => setConfirmScope(null)}
+              onClick={() => {
+                setConfirmScope(null);
+                setPreviewData(null);
+              }}
               className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
             >
               취소
             </button>
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || previewLoading}
               onClick={handleConfirmCancel}
               className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-50"
             >
@@ -244,9 +305,20 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
         </div>
       )}
 
-      <p className="text-[11px] text-slate-400">
-        결제 후 7일 이내 미사용 전액 환불은 아래 [1:1 고객문의]에서 접수할 수 있습니다.
-      </p>
+      {!hideUpgradeCta && (
+        <div className="flex items-center justify-between gap-2 pt-0.5 border-t border-slate-200/70">
+          <span className="text-[11px] text-slate-500">
+            현금·카드 환불이 필요하신가요?
+          </span>
+          <button
+            type="button"
+            onClick={openCashRefundSupport}
+            className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2 cursor-pointer shrink-0"
+          >
+            현금 환불 요청(1:1 고객센터)
+          </button>
+        </div>
+      )}
     </div>
   );
 };
