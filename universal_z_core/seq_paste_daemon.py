@@ -3612,8 +3612,16 @@ def get_external_drive_ui_banner_state() -> dict[str, Any] | None:
     - status == "completed": 인덱싱 완료 직후 18초간 (안전 탈착 가능 안내)
     - status == "prompt": 로컬(C: + 내장 하드) 스캔이 모두 끝난 뒤 미결정 자료용 외장 드라이브 1회 질문
     """
-    _sync_external_drive_hotplug_and_policy_fast()
+    # [2귀신-102 근본 수정] Tkinter 메인 스레드에서 70ms마다 동기 디스크 I/O(Path.exists/핫플러그 스캔)로
+    # 귀검창이 멈추는 현상을 원천 차단: 백그라운드 스레드로 핫플러그 갱신을 비동기 위임하고 메모리 상태만 0.01ms 반환
     now_b = time.time()
+    last_sync_bg = float(_EXTERNAL_DRIVE_RUNTIME_STATE.get("_last_bg_sync_ts") or 0.0)
+    if (now_b - last_sync_bg) >= 3.0:
+        _EXTERNAL_DRIVE_RUNTIME_STATE["_last_bg_sync_ts"] = now_b
+        try:
+            threading.Thread(target=_sync_external_drive_hotplug_and_policy_fast, daemon=True).start()
+        except Exception:
+            pass
     if _EXTERNAL_DRIVE_RUNTIME_STATE.get("indexing_vol_id"):
         return {
             "status": "indexing",
@@ -3633,7 +3641,7 @@ def get_external_drive_ui_banner_state() -> dict[str, Any] | None:
     prompt_info = _EXTERNAL_DRIVE_RUNTIME_STATE.get("active_Prompt")
     if isinstance(prompt_info, dict) and prompt_info.get("vol_id"):
         drv_p = str(prompt_info.get("drive") or "")
-        if drv_p and Path(f"{drv_p}\\").exists():
+        if drv_p:
             return {
                 "status": "prompt",
                 "vol_id": prompt_info["vol_id"],

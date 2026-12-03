@@ -4370,6 +4370,8 @@ def build_ui2_search_window(
     last_ext_struct_sig = [_init_eb_struct]
     last_idx_prog_sig = [_init_ip_sig]
 
+    _last_banner_poll_mono = [0.0]
+
     def _poll_main_thread_ui2_updates() -> None:
         try:
             if current_win[0] is not win or not win.winfo_exists():
@@ -4378,7 +4380,11 @@ def build_ui2_search_window(
             if _rsz_state.get("active") or _drag_state.get("active"):
                 win.after(70, _poll_main_thread_ui2_updates)
                 return
-            if callable(get_indexing_progress_banner):
+            _now_poll_m = time.monotonic()
+            _do_banner_poll = (_now_poll_m - _last_banner_poll_mono[0]) >= 0.75
+            if _do_banner_poll:
+                _last_banner_poll_mono[0] = _now_poll_m
+            if _do_banner_poll and callable(get_indexing_progress_banner):
                 ip_now = get_indexing_progress_banner()
                 ip_sig = (
                     f"{ip_now.get('active')}|{ip_now.get('pct','')}|{ip_now.get('done','')}"
@@ -4395,7 +4401,7 @@ def build_ui2_search_window(
                             if not st_state.get("items"):
                                 st_state["bg_ui_dirty"] = True
                         refresh_lightweight_local_files_async(_on_idx_finish_refresh)
-            if callable(get_external_drive_banner):
+            if _do_banner_poll and callable(get_external_drive_banner):
                 eb_now = get_external_drive_banner()
                 eb_struct = (
                     f"{eb_now.get('status')}|{eb_now.get('vol_id','')}"
@@ -4451,7 +4457,11 @@ def build_ui2_search_window(
                     _render_search_results()
             win.after(70, _poll_main_thread_ui2_updates)
         except Exception:
-            pass
+            try:
+                if current_win[0] is win and win.winfo_exists():
+                    win.after(200, _poll_main_thread_ui2_updates)
+            except Exception:
+                pass
 
     win.after(70, _poll_main_thread_ui2_updates)
 
