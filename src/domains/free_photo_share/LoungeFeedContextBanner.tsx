@@ -124,6 +124,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const [hostTunnelOnlineState, setHostTunnelOnlineState] = useState<boolean>(true);
   const [syncedOriginalFileCount, setSyncedOriginalFileCount] = useState(0);
   const [hasCheckedOriginalSyncForRoom, setHasCheckedOriginalSyncForRoom] = useState(false);
+  const [loadedRoomSyncKey, setLoadedRoomSyncKey] = useState('');
   const activeRoomSyncKeyRef = React.useRef(roomSyncStorageKey);
   activeRoomSyncKeyRef.current = roomSyncStorageKey;
   const [showClubCover, setShowClubCover] = useState(false);
@@ -161,6 +162,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
         // 원본 동기화 ON 상태인 공유방은 새로고침(F5) 후에도 저장 경로 안내창이 사라지지 않도록 유지
         setShowStorageCheckBanner(enabled);
         setDownloadDirPath(savedDir && !isLegacyPlaceholder ? savedDir : fallbackDisplay);
+        setLoadedRoomSyncKey(roomSyncStorageKey);
         return;
       }
     } catch {
@@ -169,6 +171,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
     setP2pOriginalSummoned(false);
     setShowStorageCheckBanner(false);
     setDownloadDirPath(fallbackDisplay);
+    setLoadedRoomSyncKey(roomSyncStorageKey);
   }, [roomSyncStorageKey, legacyRoomSyncStorageKey, activeJoinedRoomMeta, defaultRoomFolderLabel]);
 
   const persistRoomSyncSetting = (nextEnabled: boolean, nextDir: string) => {
@@ -380,7 +383,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
         body: JSON.stringify({
           roomId: activeTargetRoomId,
           syncEnabled: effectiveSyncEnabled,
-          mirrorCleanup: !isLoadingSharedRoomPhotos,
+          mirrorCleanup: !isLoadingSharedRoomPhotos && itemsPayload.length > 0,
           openExplorer: opts.openExplorer,
           roomLabel: defaultRoomFolderLabel,
           customDir: effectiveCustomDir,
@@ -574,10 +577,16 @@ export const LoungeFeedContextBanner: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [activeTargetRoomId, isGuestPreviewMode, myUploadedCount, hasLocalPhotosReady, isLoadingSharedRoomPhotos]);
 
-  // [원본 동기화 ON 상태 자동 실행 — 매 렌더 새 배열(visibleRoomPhotos) 대신 원시값 의존성으로 타이머 재생성/프리징 0% 차단]:
+  // [원본 동기화 ON 상태 자동 실행 — 방 전환 시 새 방 경로(loadedRoomSyncKey) 복원 완료 후에만 실행해 타 방 폴더 오염·오삭제 0% 차단]:
   const lastAutoSyncedSigRef = React.useRef('');
   useEffect(() => {
-    if (!p2pOriginalSummoned || !activeTargetRoomId || !zCoreConnected || isLoadingSharedRoomPhotos) {
+    if (
+      !p2pOriginalSummoned ||
+      !activeTargetRoomId ||
+      !zCoreConnected ||
+      isLoadingSharedRoomPhotos ||
+      loadedRoomSyncKey !== roomSyncStorageKey
+    ) {
       return;
     }
     const sig = `${activeTargetRoomId}|${activeRoomPhotoCount}|${firstOtherMemberPhotoId}|${downloadDirPath}`;
@@ -600,6 +609,8 @@ export const LoungeFeedContextBanner: React.FC = () => {
     activeRoomPhotoCount,
     firstOtherMemberPhotoId,
     downloadDirPath,
+    loadedRoomSyncKey,
+    roomSyncStorageKey,
   ]);
 
   const renderOriginalAutoSyncControl = () => (
