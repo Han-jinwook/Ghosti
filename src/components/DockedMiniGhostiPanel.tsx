@@ -116,11 +116,12 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
       <button
         type="button"
         onClick={handleOpen}
+        data-keep-dark="true"
         data-allow-secretary-jump="true"
         title="현재 화면에서 궁금한 점을 아기귀신 고스티에게 바로 물어보세요"
         className={`fixed bottom-5 right-5 z-50 ${
           isShowroom ? 'inline-flex' : 'hidden lg:inline-flex'
-        } items-center gap-2.5 pl-2.5 pr-4 py-2 rounded-full bg-[#0F1B24]/95 hover:bg-[#132634] text-white border border-teal-400/45 shadow-[0_8px_28px_rgba(13,148,136,0.28)] hover:shadow-[0_10px_32px_rgba(45,212,191,0.42)] transition-all duration-200 cursor-pointer group`}
+        } items-center gap-2.5 pl-2.5 pr-4 py-2 rounded-full bg-[#0F1B24]/95 hover:bg-[#132634] !text-white border border-teal-400/45 shadow-[0_8px_28px_rgba(13,148,136,0.28)] hover:shadow-[0_10px_32px_rgba(45,212,191,0.42)] transition-all duration-200 cursor-pointer group`}
       >
         <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-teal-400/20 border border-teal-300/40 shrink-0">
           <img
@@ -131,8 +132,8 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
           <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-teal-400 ring-2 ring-[#0F1B24]" />
         </span>
         <span className="flex flex-col items-start leading-tight text-left">
-          <span className="text-[11px] font-semibold text-teal-300">아기귀신 고스티</span>
-          <span className="text-[12.5px] font-bold text-white">궁금한 점 물어보세요</span>
+          <span className="text-[11px] font-semibold !text-teal-300">아기귀신 고스티</span>
+          <span className="text-[12.5px] font-bold !text-white">궁금한 점 물어보세요</span>
         </span>
       </button>
     );
