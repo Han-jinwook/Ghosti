@@ -13,6 +13,7 @@ import {
   saveSessionCachedPcCleanupSnapshot,
 } from '../../services/mobilePhotoPicker';
 import { markLocalPhotoUnreachable } from '../../services/ai/aiPhotoFaceEngine';
+import { isNonPortraitOrAiPhoto } from '../../services/ai/onDeviceFacePassportEngine';
 import {
   NON_WORN_EYEWEAR_CAPTION_RX,
   sanitizeRuntimePhotoEyewearFields,
@@ -1922,6 +1923,7 @@ export const createSearchSlice: StateCreator<
 
         return poolResults.filter((item) => {
           const p = item.photo;
+          if (isNonPortraitOrAiPhoto(p.name, p.fullPath)) return false;
           const pTagsLow = new Set((p.tags || []).map((t) => String(t || '').trim().toLowerCase()));
           const isMobileP = !p.fullPath && String(p.id || '').startsWith('mobile_');
           const pDedup = !isMobileP

@@ -33,6 +33,7 @@ import {
   extractClusterPrototypes,
   extractSingleFaceFromFileForPassport,
   getScopedFaceStorageKey,
+  isNonPortraitOrAiPhoto,
   isOnDeviceFaceScanRunning,
   maxPrototypeCosineSim,
   runOnDeviceFacePassportScan,
@@ -1360,6 +1361,7 @@ export function reconcileLiveRegisteredClustersWithScan(
   const absorbedScannedIds = new Set<string>();
   const preservedFront: FaceMemberCluster[] = [];
 
+  const regSubClusterMinSim = liveRegistered.length <= 1 ? 0.48 : 0.44;
   for (const regC of liveRegistered) {
     const exactIdx = workingScanned.findIndex((sc) => sc.clusterId === regC.clusterId);
     const matchingUnregistered = workingScanned.filter((sc) => {
@@ -1373,7 +1375,7 @@ export function reconcileLiveRegisteredClustersWithScan(
         regC.matchedPhotoFiles,
         sc,
         liveRegistered,
-        0.41,
+        regSubClusterMinSim,
         0.05
       );
     });
@@ -1381,11 +1383,20 @@ export function reconcileLiveRegisteredClustersWithScan(
     const extraFiles = matchingUnregistered.flatMap((mc) => mc.matchedPhotoFiles || []);
     matchingUnregistered.forEach((mc) => absorbedScannedIds.add(mc.clusterId));
 
+    // 사용자가 직접 확정/수동 등록한 컷만 항상 보존하고, 최신 스캔 클러스터가 있으면 구버전 오매칭(형제·AI썸네일)을 정리!
+    const confirmedOwnFiles = [
+      ...(regC.yearlyBestCuts || []).map((yc) => yc.representativePhoto).filter(Boolean),
+      ...(regSt.confirmedKeys || [])
+        .filter((k) => k.startsWith(`${regC.clusterId}::`))
+        .map((k) => k.split('::')[1])
+        .filter(Boolean),
+    ];
+
     if (exactIdx >= 0) {
       const targetSc = workingScanned[exactIdx];
       const mergedFiles = Array.from(
-        new Set([...(regC.matchedPhotoFiles || []), ...(targetSc.matchedPhotoFiles || []), ...extraFiles])
-      );
+        new Set([...confirmedOwnFiles, ...(targetSc.matchedPhotoFiles || []), ...extraFiles])
+      ).filter((f) => f && !isNonPortraitOrAiPhoto(f, f));
       workingScanned[exactIdx] = {
         ...targetSc,
         registeredName: regC.registeredName || targetSc.registeredName,
@@ -1394,8 +1405,19 @@ export function reconcileLiveRegisteredClustersWithScan(
         matchedPhotoFiles: mergedFiles,
         matchedPhotoCount: Math.max(1, mergedFiles.length),
       };
+    } else if (extraFiles.length > 0) {
+      const mergedFiles = Array.from(new Set([...confirmedOwnFiles, ...extraFiles])).filter(
+        (f) => f && !isNonPortraitOrAiPhoto(f, f)
+      );
+      preservedFront.push({
+        ...regC,
+        matchedPhotoFiles: mergedFiles,
+        matchedPhotoCount: Math.max(1, mergedFiles.length),
+      });
     } else {
-      const mergedFiles = Array.from(new Set([...(regC.matchedPhotoFiles || []), ...extraFiles]));
+      const mergedFiles = Array.from(new Set([...(regC.matchedPhotoFiles || []), ...confirmedOwnFiles])).filter(
+        (f) => f && !isNonPortraitOrAiPhoto(f, f)
+      );
       preservedFront.push({
         ...regC,
         matchedPhotoFiles: mergedFiles,
@@ -1404,10 +1426,49 @@ export function reconcileLiveRegisteredClustersWithScan(
     }
   }
 
-  return [
+  const combinedOut = [
     ...preservedFront,
     ...workingScanned.filter((sc) => !absorbedScannedIds.has(sc.clusterId)),
   ];
+
+  // [등록 가족 간 배타 정화]: 다른 등록 가족의 확정 컷(yearlyBestCuts)이면서 내 확정 컷은 아닌 사진은 구버전 혼입이므로 내 matchedPhotoFiles에서 제거
+  const registeredOut = combinedOut.filter((c) => Boolean(c.registeredName?.trim()) && !c.excludedAsPasserby);
+  if (registeredOut.length >= 2) {
+    const confirmedOwnMap = new Map<string, Set<string>>();
+    for (const rc of registeredOut) {
+      confirmedOwnMap.set(
+        rc.clusterId,
+        new Set(
+          (rc.yearlyBestCuts || [])
+            .map((yc) => normalizeCutPhotoDedupKey(yc.representativePhoto))
+            .filter(Boolean)
+        )
+      );
+    }
+    return combinedOut.map((c) => {
+      if (!c.registeredName?.trim() || c.excludedAsPasserby) return c;
+      const myOwn = confirmedOwnMap.get(c.clusterId) || new Set<string>();
+      const othersOwn = new Set<string>();
+      for (const [otherId, otherSet] of confirmedOwnMap.entries()) {
+        if (otherId === c.clusterId) continue;
+        otherSet.forEach((dk) => othersOwn.add(dk));
+      }
+      const cleanedFiles = (c.matchedPhotoFiles || []).filter((f) => {
+        const dk = normalizeCutPhotoDedupKey(f);
+        if (!dk) return true;
+        if (othersOwn.has(dk) && !myOwn.has(dk)) return false;
+        return true;
+      });
+      if (cleanedFiles.length === (c.matchedPhotoFiles || []).length) return c;
+      return {
+        ...c,
+        matchedPhotoFiles: cleanedFiles,
+        matchedPhotoCount: Math.max(1, cleanedFiles.length),
+      };
+    });
+  }
+
+  return combinedOut;
 }
 
 /**

@@ -11,7 +11,7 @@ import { recordPhotoAutoRotation, type AutoPhotoRotationDeg } from './photoOrien
 
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
-export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v20';
+export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v21';
 
 function cosineSimNum128(a: ArrayLike<number>, b: ArrayLike<number>): number {
   const n = Math.min(a.length, b.length);
@@ -179,12 +179,24 @@ const ARCFACE_REF_112: ReadonlyArray<readonly [number, number]> = [
   [70.7299, 92.2041],
 ];
 const SCREENSHOT_NAME_RX = /(screenshot|스크린샷|캡처|캡쳐|capture|화면\s*캡처|영수증|receipt|memo|메모|오류|배너|로고|favicon|포스터|워터마크)/i;
-/** AI 생성·스톡·웹 작업 이미지 판별 */
+/** AI 생성·스톡·유튜브 커버/썸네일·웹 작업 이미지 판별 */
 const AI_OR_STOCK_IMAGE_NAME_RX =
-  /(gemini_generated|chatgpt|midjourney|dall[-_]?e|stable[-_]?diffusion|comfyui|flux[-_]|stock_photo|unsplash|pexels|pixabay|freepik|shutterstock|gettyimages|ai_generated|generated_image|_remix_)/i;
+  /(gemini[\s_-]*generated|chatgpt[\s_-]*image|chatgpt|midjourney|dall[-_]?e|stable[-_]?diffusion|comfyui|flux[-_]|stock_photo|unsplash|pexels|pixabay|freepik|shutterstock|gettyimages|ai[\s_-]*generated|generated[\s_-]*image|_remix_|썸네일|thumbnail|-cover\.(?:jpe?g|png|webp)$|오일요법|ai[\s_-]*캐릭터)/i;
 /** 시스템 임시폴더·앱 리소스·유튜브/AI/전자책/마케팅/음식전용 폴더 및 정적 쇼룸 샘플 파일명 배제 (실제 2025년 스마트폰 촬영본 IMG_20250720... 은 통과!) */
 const NON_PORTRAIT_WORK_OR_TEMP_PATH_RX =
-  /(?:[\\/](?:appdata[\\/]local[\\/]temp|tmp|jetski_recording_[^\\/]*|merlin_vid_fullocr_[^\\/]*|merlin_pdf_ppocr_[^\\/]*|crisp_thumbs|accountpictures|google ai studio|g_youtube|ai캐릭터|오일요법|캘리버 서재|calibre|의료기라벨|amd-catalyst|merlintools[\\/]assets|[^\\/]+_files|brandmark|ocam|급식앱\(캡쳐\)|급식|식판|앱오류|뭐먹지 로고|증빙서류|node_modules|03_맛집_음식_고기_카페_디저트|맛집_음식)[\\/]|^(?:(?:IMG|PET|TRV|DOC|MEMO|Screenshot|BLUR)_2025_\d{2,4}\.|귀신같이_캡처_))/i;
+  /(?:[\\/](?:appdata[\\/]local[\\/]temp|tmp|jetski_recording_[^\\/]*|merlin_vid_fullocr_[^\\/]*|merlin_pdf_ppocr_[^\\/]*|crisp_thumbs|accountpictures|[^\\/]*google\s*ai\s*studio[^\\/]*|[^\\/]*g_youtube[^\\/]*|[^\\/]*youtube[^\\/]*|[^\\/]*ai[\s_-]*캐릭터[^\\/]*|[^\\/]*오일요법[^\\/]*|캘리버 서재|calibre|의료기라벨|amd-catalyst|merlintools[\\/]assets|[^\\/]+_files|brandmark|ocam|급식앱\(캡쳐\)|급식|식판|앱오류|뭐먹지 로고|증빙서류|node_modules|03_맛집_음식_고기_카페_디저트|맛집_음식)[\\/]|^(?:(?:IMG|PET|TRV|DOC|MEMO|Screenshot|BLUR)_2025_\d{2,4}\.|귀신같이_캡처_))/i;
+
+/** AI 생성 이미지·유튜브 썸네일/커버·작업/임시 폴더 비인물 사진 여부를 단일 기준(SSOT)으로 판별 */
+export function isNonPortraitOrAiPhoto(name?: string, fullPath?: string): boolean {
+  const n = String(name || '');
+  const fp = String(fullPath || '');
+  return (
+    AI_OR_STOCK_IMAGE_NAME_RX.test(n) ||
+    AI_OR_STOCK_IMAGE_NAME_RX.test(fp) ||
+    NON_PORTRAIT_WORK_OR_TEMP_PATH_RX.test(n) ||
+    NON_PORTRAIT_WORK_OR_TEMP_PATH_RX.test(fp)
+  );
+}
 /** 스마트폰·디지털카메라·클라우드 앨범 표준 촬영 파일명 패턴 (예: 20240720_182301.jpg, 제주대가족여행_20200622_..., 1721441387443.jpg, IMG_1234.jpg, KakaoTalk_...) */
 const REAL_CAMERA_PHOTO_NAME_RX =
   /(?:(?:^|_)(?:19|20)\d{6}[_-]\d{4,6}|^1[5-8]\d{11}(?:\(\d+\))?\.jpe?g$|^(?:IMG[_-]|DSC[_N0-9]|DCIM|PXL[_-]|SAM[_-]|GOPR|DJI[_-]|KakaoTalk_\d{8}|사진))/i;
