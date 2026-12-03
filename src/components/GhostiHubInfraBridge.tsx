@@ -189,20 +189,31 @@ export const GhostiHeaderQuickShareButton: React.FC<{
 export const GhostiTopRightHubAnchor: React.FC = () => {
   const hubSub = useHubSubscription('ghosti', true);
   const merlinAuth = useSaySeeStore((s) => s.merlinAuth);
+  const ent = useSaySeeStore((s) => s.deviceEntitlement);
   const rawTier = String(merlinAuth?.tier || '').trim().toLowerCase();
   const isLogged = Boolean(merlinAuth?.email && String(merlinAuth.email).trim());
 
   let fallbackLabel: string | null = null;
   let fallbackVariant: 'pro' | 'team' | 'trial' | null = null;
   if (isLogged) {
-    if (hubSub.workUnlocked || rawTier === 'team' || rawTier === 'work' || rawTier === 'enterprise') {
+    const isWorkPaid = Boolean(ent?.workPaidActive || ent?.workSubscriptionUnlocked);
+    const isWorkTrial = Boolean(ent?.workTrialActive && !ent?.workPaidActive);
+    const isProPaid = Boolean(ent?.isPaidUnlimited || ent?.ghostkeyPaidActive);
+    const isProTrial = Boolean((ent?.trialActive || ent?.ghostkeyTrialActive) && !isProPaid);
+    const isProAny = Boolean(ent?.unlimitedBindingUnlocked || ent?.ghostkeySubscriptionUnlocked);
+
+    if (hubSub.workUnlocked || isWorkPaid || rawTier === 'team' || rawTier === 'work' || rawTier === 'enterprise') {
       fallbackLabel = '팀 PRO';
       fallbackVariant = 'team';
-    } else if (hubSub.subscription?.proTrialActive || rawTier === 'trial' || rawTier === 'pro_trial') {
-      const days = hubSub.subscription?.proTrialDaysLeft;
+    } else if (isWorkTrial) {
+      const wDays = ent?.workTrialDaysLeft;
+      fallbackLabel = typeof wDays === 'number' && wDays > 0 ? `팀 체험 D-${wDays}` : '팀 체험';
+      fallbackVariant = 'trial';
+    } else if (hubSub.subscription?.proTrialActive || isProTrial || rawTier === 'trial' || rawTier === 'pro_trial') {
+      const days = hubSub.subscription?.proTrialDaysLeft ?? ent?.trialDaysLeft ?? ent?.ghostkeyTrialDaysLeft;
       fallbackLabel = typeof days === 'number' && days > 0 ? `프로 체험 D-${days}` : '프로 체험';
       fallbackVariant = 'trial';
-    } else if (hubSub.proUnlocked || rawTier === 'pro' || rawTier === 'paid') {
+    } else if (hubSub.proUnlocked || isProPaid || isProAny || rawTier === 'pro' || rawTier === 'paid') {
       fallbackLabel = 'PRO';
       fallbackVariant = 'pro';
     }
