@@ -7696,7 +7696,7 @@ def _cleanup_stale_shared_room_files(target_dir: Path, active_shared_stems: set[
     import shutil
 
     removed_count = 0
-    if not target_dir.exists() or not target_dir.is_dir():
+    if not active_shared_stems or not target_dir.exists() or not target_dir.is_dir():
         return 0
     removed_dir = _room_originals_cache_root() / "_removed"
     try:
@@ -8001,6 +8001,19 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
     if room_id:
         with _ROOM_SYNC_REG_LOCK:
             reg = _load_room_sync_registry_unlocked()
+            # 다른 room_id가 이미 사용 중인 targetDir로 오염 등록되는 현상(방 전환 경합) 원천 차단
+            norm_cand = os.path.normcase(os.path.normpath(str(target_dir)))
+            collides_other_room = any(
+                other_rid != room_id
+                and isinstance(other_val, dict)
+                and other_val.get("targetDir")
+                and os.path.normcase(os.path.normpath(str(other_val.get("targetDir")))) == norm_cand
+                for other_rid, other_val in reg.items()
+            )
+            if collides_other_room:
+                target_dir = _resolve_shared_room_sync_dir(
+                    room_label, "", room_id, create_if_missing=should_create_dir
+                )
             reg[room_id] = {
                 "enabled": sync_enabled,
                 "targetDir": str(target_dir),
@@ -8036,7 +8049,7 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
         "savedFiles": [],
     }
     sync_now = bool(payload.get("syncBeforeOpen"))
-    if sync_enabled and (items or mirror_cleanup):
+    if sync_enabled and items:
         if open_explorer and not sync_now:
             threading.Thread(
                 target=_save_shared_room_items_to_dir,
