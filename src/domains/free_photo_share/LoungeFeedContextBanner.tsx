@@ -408,18 +408,21 @@ export const LoungeFeedContextBanner: React.FC = () => {
             setDownloadDirPath(data.downloadDir);
             persistRoomSyncSetting(effectiveSyncEnabled, data.downloadDir);
           }
-          if (effectiveSyncEnabled) {
+          if (effectiveSyncEnabled && !opts.openExplorer) {
             const pend = Number(data.pendingHostCount || 0);
             const syncedCnt = Number(data.savedCount || 0) + Number(data.alreadySyncedCount || 0);
             setPendingHostOriginalCount(pend);
             setWaitingForHostPcNotice(pend > 0);
-            setSyncedOriginalFileCount(syncedCnt || Number(data.fileCount || 0));
+            setSyncedOriginalFileCount(syncedCnt);
             setHasCheckedOriginalSyncForRoom(true);
             return { ok: true, downloadDir: data.downloadDir, pendingHostCount: pend };
           }
-          setPendingHostOriginalCount(0);
-          setWaitingForHostPcNotice(false);
-          return { ok: true, downloadDir: data.downloadDir, pendingHostCount: 0 };
+          if (!effectiveSyncEnabled) {
+            setPendingHostOriginalCount(0);
+            setWaitingForHostPcNotice(false);
+            setSyncedOriginalFileCount(0);
+          }
+          return { ok: true, downloadDir: data.downloadDir, pendingHostCount: pendingHostOriginalCount };
         }
       }
     } catch {
@@ -463,6 +466,26 @@ export const LoungeFeedContextBanner: React.FC = () => {
     setP2pOriginalSummoned(next);
     if (next) {
       setShowStorageCheckBanner(true);
+      // 원본 동기화 ON 즉시 방장/수신 PC의 활성 직통 터널을 서버에 즉시 등록해 타 멤버 스마트폰 직송 수신을 0초 만에 보장
+      if (activeTargetRoomId && zCoreBridge.isConnected && hasAuthenticatedHubAccountSession()) {
+        void fetch(getZCoreUrl('/__club/tunnel'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roomId: activeTargetRoomId }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: { ok?: boolean; tunnelUrl?: string; photoTunnelKey?: string } | null) => {
+            if (d?.ok && d.tunnelUrl && d.photoTunnelKey) {
+              return registerSharedPhotoRoomTunnel({
+                roomId: activeTargetRoomId,
+                tunnelUrl: d.tunnelUrl,
+                photoTunnelKey: d.photoTunnelKey,
+              });
+            }
+            return false;
+          })
+          .catch(() => {});
+      }
     }
     persistRoomSyncSetting(next, downloadDirPath);
     void callZCoreSharedRoomOriginals({ openExplorer: false, syncEnabledOverride: next });
@@ -529,20 +552,26 @@ export const LoungeFeedContextBanner: React.FC = () => {
     }
   };
 
-  // 공유방 진입 시 ① 대기 중인 업로드 원본 직송 플러시 + ② 내가 올린 기존 사진 원본을 타 멤버 온라인 PC 터널로 1회 자동 보충
+  // 공유방 진입 시 및 30초 주기로 ① 대기 중인 업로드 원본 직송 플러시 + ② 내가 올린 기존 사진 원본을 타 멤버 온라인 PC 터널로 자동 보충
   const myUploadedCount = myUploadedRoomPhotos.length;
   const hasLocalPhotosReady = photos.length > 0;
   useEffect(() => {
     if (!activeTargetRoomId || isGuestPreviewMode || !hasAuthenticatedHubAccountSession()) return;
-    void flushPendingRoomTunnelOriginals(activeTargetRoomId).catch(() => {});
-    if (myUploadedCount > 0 && hasLocalPhotosReady && !isLoadingSharedRoomPhotos) {
-      void backfillMyUploadedRoomOriginalsToPeerTunnels({
-        roomId: activeTargetRoomId,
-        roomLabel: defaultRoomFolderLabel,
-        myUploadedRoomPhotos,
-        localPhotos: photos,
-      }).catch(() => {});
-    }
+    const runPeerBackfillOnce = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void flushPendingRoomTunnelOriginals(activeTargetRoomId).catch(() => {});
+      if (myUploadedCount > 0 && hasLocalPhotosReady && !isLoadingSharedRoomPhotos) {
+        void backfillMyUploadedRoomOriginalsToPeerTunnels({
+          roomId: activeTargetRoomId,
+          roomLabel: defaultRoomFolderLabel,
+          myUploadedRoomPhotos,
+          localPhotos: photos,
+        }).catch(() => {});
+      }
+    };
+    runPeerBackfillOnce();
+    const timer = window.setInterval(runPeerBackfillOnce, 30_000);
+    return () => window.clearInterval(timer);
   }, [activeTargetRoomId, isGuestPreviewMode, myUploadedCount, hasLocalPhotosReady, isLoadingSharedRoomPhotos]);
 
   // [원본 동기화 ON 상태 자동 실행 — 매 렌더 새 배열(visibleRoomPhotos) 대신 원시값 의존성으로 타이머 재생성/프리징 0% 차단]:
@@ -576,24 +605,35 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const renderOriginalAutoSyncControl = () => (
     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 max-w-full">
       {p2pOriginalSummoned && activeRoomPhotoCount > 0 && hasCheckedOriginalSyncForRoom && (
-        waitingForHostPcNotice && pendingHostOriginalCount > 0 ? (
+        pendingHostOriginalCount > 0 ? (
           <span
-            title="업로더 또는 방장 기기 연결 시 고화질 원본을 자동으로 이어받습니다"
+            title="업로더 기기 연결 시 대기 중인 고화질 원본을 자동으로 이어받습니다"
             className="px-2 sm:px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-800 font-label-sm text-[11px] font-extrabold flex items-center gap-1 shadow-2xs shrink-0"
           >
-            <span className="sm:hidden">원본 대기 ({pendingHostOriginalCount}장)</span>
-            <span className="hidden sm:inline">
-              원본 자동 수신 대기 ({pendingHostOriginalCount}장)
-            </span>
+            {syncedOriginalFileCount > 0 ? (
+              <>
+                <span className="sm:hidden">완료 {syncedOriginalFileCount} · 대기 {pendingHostOriginalCount}</span>
+                <span className="hidden sm:inline">
+                  동기화 완료 {syncedOriginalFileCount}장 · 수신 대기 {pendingHostOriginalCount}장
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="sm:hidden">원본 대기 ({pendingHostOriginalCount}장)</span>
+                <span className="hidden sm:inline">
+                  원본 수신 대기 ({pendingHostOriginalCount}장)
+                </span>
+              </>
+            )}
           </span>
-        ) : (
+        ) : syncedOriginalFileCount > 0 ? (
           <span className="px-2 sm:px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 font-label-sm text-[11px] font-extrabold flex items-center gap-1 shadow-2xs shrink-0">
-            <span className="sm:hidden">동기화 ({syncedOriginalFileCount || activeRoomPhotoCount}장)</span>
+            <span className="sm:hidden">완료 ({syncedOriginalFileCount}장)</span>
             <span className="hidden sm:inline">
-              원본 동기화 완료 ({syncedOriginalFileCount || activeRoomPhotoCount}장)
+              원본 동기화 완료 ({syncedOriginalFileCount}장)
             </span>
           </span>
-        )
+        ) : null
       )}
 
       {/* 상태 표시 영역(클릭 시 경로 설정창 열기/닫기)과 전원 스위치(ON/OFF 조작)를 명확히 분리 */}
