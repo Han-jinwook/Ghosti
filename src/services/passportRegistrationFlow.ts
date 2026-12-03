@@ -22,9 +22,11 @@ import {
 } from './ghostSecretaryEngine';
 import {
   buildPassportExtrasFromClusters,
+  deleteGhostPassportMemberFromCloud,
   pullGhostPassportsFromCloud,
   pushGhostPassportsToCloud,
   reconcileCloudPassportsWithFaceClusters,
+  removeCachedCloudPassportByName,
 } from './ghostPassportSync';
 import {
   appendUniquePrototypes,
@@ -3314,9 +3316,13 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
           saveGhostPassportBook({ ...book, members: nextMembers });
         }
       }
-      // [근본 수정]: 독립 귀신검색창(Ctrl+0)이나 새로고침 시 클라우드(Supabase)에서 삭제된 가족이 부활하지 않도록
-      // 로컬 삭제 직후 클라우드 여권 목록도 즉시 동기화한다.
+      // [근본 수정]: 독립 귀신검색창(Ctrl+0)이나 새로고침 시 로컬 캐시(CLOUD_PASSPORT_VECTOR_CACHE_KEY) 및
+      // 클라우드(Supabase ghost_passports)에서 삭제된 가족이 부활하지 않도록 즉시 DELETE 동기화한다.
       const ownerEmailDel = useSaySeeStore.getState().merlinAuth?.email || '';
+      if (oldFamName) {
+        removeCachedCloudPassportByName(oldFamName);
+        void deleteGhostPassportMemberFromCloud(ownerEmailDel, oldFamName);
+      }
       if (ownerEmailDel) {
         const remainingNamed = clearedClusters
           .filter((c) => !c.excludedAsPasserby && Boolean((c.registeredName || '').trim()))

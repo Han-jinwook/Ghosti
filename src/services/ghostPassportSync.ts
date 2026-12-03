@@ -445,6 +445,41 @@ export function buildPassportExtrasFromClusters(
   return extras;
 }
 
+export function removeCachedCloudPassportByName(realName: string): void {
+  const key = (realName || '').trim().toLowerCase();
+  if (!key) return;
+  const prev = loadCachedCloudPassportRows();
+  const next = prev.filter((r) => (r.realName || '').trim().toLowerCase() !== key);
+  if (next.length !== prev.length) {
+    saveCachedCloudPassportRows(next);
+  }
+}
+
+export async function deleteGhostPassportMemberFromCloud(
+  ownerEmail: string,
+  realName: string
+): Promise<{ ok: boolean; reason?: string }> {
+  const cleanName = (realName || '').trim();
+  if (!cleanName) return { ok: false, reason: 'empty_name' };
+  // 로컬 클라우드 벡터 캐시에서 0ms 즉시 소거 (독립 귀신검색창 부활 원천 차단)
+  removeCachedCloudPassportByName(cleanName);
+  const cleanEmail = (ownerEmail || '').trim().toLowerCase();
+  if (!cleanEmail) return { ok: true };
+  try {
+    const sb = await ensureGhostiAuthedSupabaseClient();
+    if (!sb) return { ok: false, reason: 'not_logged_in' };
+    const { error } = await sb
+      .from('ghost_passports')
+      .delete()
+      .eq('owner_email', cleanEmail)
+      .eq('is_self', false)
+      .eq('real_name', cleanName);
+    return error ? { ok: false, reason: error.message } : { ok: true };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function pushGhostPassportsToCloud(
   ownerEmail: string,
   device: 'pc' | 'mobile' = 'pc',
