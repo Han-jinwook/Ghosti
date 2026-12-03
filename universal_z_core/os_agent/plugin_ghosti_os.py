@@ -3283,8 +3283,8 @@ def _reconstruct_ocr_geometry_and_spots(ocr_data: Dict[str, Any]) -> Dict[str, A
                     x_e = max(x_s + 1, min(img_w, int(wd["x"] + wd["w"])))
                     for px_i in range(x_s, x_e):
                         cov[px_i] += 1
-            valley_max = max(0, int(len(multi_rows_words) * 0.06))
-            min_gutter = max(8, int(med_h * 0.45))
+            valley_max = max(1, int(len(multi_rows_words) * 0.22))
+            min_gutter = max(4, int(med_h * 0.25))
             cuts: List[int] = []
             in_g = False
             g_start = 0

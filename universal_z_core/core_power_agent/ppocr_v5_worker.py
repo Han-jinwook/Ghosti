@@ -764,7 +764,7 @@ class _PpOcrRuntimeSession:
             _med_h_pre = float(_hs_pre[len(_hs_pre) // 2])
             _is_dense_pre = (
                 (len(cand_items) >= 12 and _med_h_pre < 22.0)
-                or (len(table_grid.get("vlines") or []) >= 3 and len(cand_items) >= 8 and _med_h_pre < 24.0)
+                or (len(early_grid.get("vlines") or []) >= 3 and len(cand_items) >= 8 and _med_h_pre < 24.0)
             )
             if _is_dense_pre:
                 _up_pre = max(1.0, min(2.2, 24.0 / max(6.0, _med_h_pre), 2200.0 / float(max(src_w, src_h))))
@@ -813,8 +813,13 @@ class _PpOcrRuntimeSession:
                             "height": src_h,
                             "boxes": mapped_boxes_p,
                             "lines": mapped_lines_p,
-                            "tableGrid": table_grid,
-                            "smartText": _compose_smart_korean_text(mapped_boxes_p, filter_video_ui=False),
+                            "tableGrid": early_grid,
+                            "smartText": format_ocr_boxes_smart(
+                                mapped_boxes_p,
+                                filter_video_ui=False,
+                                img_height=src_h,
+                                img_width=src_w,
+                            ),
                         }
 
         # [무손실 Rec 미니배치(Batch=8) 일괄 추론]:
