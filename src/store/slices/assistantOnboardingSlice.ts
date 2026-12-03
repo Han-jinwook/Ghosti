@@ -1382,7 +1382,40 @@ export const createAssistantOnboardingSlice: StateCreator<
 
                 // 캐시에 아직 없는 초기 미색인·신규 사진·영상이 있으면 귀신검색창에서도 1줄 슬림 진행 바(1~99%)를 띄워 읽고 100% 완료 시 자동 숨김
                 await new Promise<void>((r) => window.setTimeout(r, 450));
-                await startSilentRealMediaVisionIndexing({
+                const pendingWindowPhotoPatches = new Map<string, Partial<PhotoItem>>();
+                let windowFlushTimer: number | null = null;
+                const flushWindowPhotoPatches = () => {
+                  windowFlushTimer = null;
+                  if (pendingWindowPhotoPatches.size === 0) return;
+                  const batch = new Map(pendingWindowPhotoPatches);
+                  pendingWindowPhotoPatches.clear();
+                  set((st) => ({
+                    photos: st.photos.map((p) => {
+                      const pt = batch.get(p.id);
+                      if (!pt) return p;
+                      const {
+                        trashCategory: _ignoreTc,
+                        intrinsicTrashCategory: _ignoreItc,
+                        isVaultDocument: _ignoreVd,
+                        ...safeSearchPatch
+                      } = pt;
+                      return { ...p, ...safeSearchPatch };
+                    }),
+                    searchResults: st.searchResults.map((sr) => {
+                      const pt = batch.get(sr.photo.id);
+                      if (!pt) return sr;
+                      const {
+                        trashCategory: _ignoreTc,
+                        intrinsicTrashCategory: _ignoreItc,
+                        isVaultDocument: _ignoreVd,
+                        ...safeSearchPatch
+                      } = pt;
+                      return { ...sr, photo: { ...sr.photo, ...safeSearchPatch } };
+                    }),
+                  }));
+                };
+                try {
+                  await startSilentRealMediaVisionIndexing({
                   photos: get().photos,
                   videos: get().videoSceneItems,
                   onVideoThumbHydrated: (videoFileName, thumbUrl) => {
@@ -1406,26 +1439,26 @@ export const createAssistantOnboardingSlice: StateCreator<
                     }));
                   },
                   onPhotoVisionHydrated: (photoId, patch) => {
-                    set((st) => {
-                      const {
-                        trashCategory: _ignoreTc,
-                        intrinsicTrashCategory: _ignoreItc,
-                        isVaultDocument: _ignoreVd,
-                        ...safeSearchPatch
-                      } = patch;
-                      return {
-                        photos: st.photos.map((p) =>
-                          p.id === photoId ? { ...p, ...safeSearchPatch } : p
-                        ),
-                        searchResults: st.searchResults.map((sr) =>
-                          sr.photo.id === photoId
-                            ? { ...sr, photo: { ...sr.photo, ...safeSearchPatch } }
-                            : sr
-                        ),
-                      };
-                    });
+                    const prev = pendingWindowPhotoPatches.get(photoId);
+                    pendingWindowPhotoPatches.set(photoId, prev ? { ...prev, ...patch } : patch);
+                    if (pendingWindowPhotoPatches.size >= 40) {
+                      if (windowFlushTimer) {
+                        window.clearTimeout(windowFlushTimer);
+                        windowFlushTimer = null;
+                      }
+                      flushWindowPhotoPatches();
+                    } else if (!windowFlushTimer) {
+                      windowFlushTimer = window.setTimeout(flushWindowPhotoPatches, 4000);
+                    }
                   },
                 });
+                } finally {
+                  if (windowFlushTimer) {
+                    window.clearTimeout(windowFlushTimer);
+                    windowFlushTimer = null;
+                  }
+                  flushWindowPhotoPatches();
+                }
               } catch {
                 /* ignore */
               }
@@ -1545,8 +1578,14 @@ export const createAssistantOnboardingSlice: StateCreator<
                   onPhotoVisionHydrated: (photoId, patch) => {
                     const prev = pendingPhotoPatches.get(photoId);
                     pendingPhotoPatches.set(photoId, prev ? { ...prev, ...patch } : patch);
-                    if (!flushTimer) {
-                      flushTimer = window.setTimeout(flushPhotoPatches, 380);
+                    if (pendingPhotoPatches.size >= 40) {
+                      if (flushTimer) {
+                        window.clearTimeout(flushTimer);
+                        flushTimer = 0;
+                      }
+                      flushPhotoPatches();
+                    } else if (!flushTimer) {
+                      flushTimer = window.setTimeout(flushPhotoPatches, 4000);
                     }
                   },
                 });

@@ -3815,7 +3815,7 @@ export async function startSilentRealMediaVisionIndexing(params: {
             ocrSnippet: prevMeta?.ocrSnippet,
           };
           hydratedPhotoMetaMap.set(pKey, finalMeta);
-          await persistMediaCacheEntry(pKey, vec, undefined, finalMeta);
+          void persistMediaCacheEntry(pKey, vec, undefined, finalMeta).catch(() => {});
         }
       }
 
