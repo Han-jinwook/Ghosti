@@ -1968,19 +1968,6 @@ export const GhostSearchTrainingPage: React.FC = () => {
               파일 이름 몰라도, 열지 않고 1초 소환 — 계약서 속 문장, 사진 속 글자, 동영상 속 찾던 장면까지 아기귀신 호출(Ctrl+0)로 바로 찾아줍니다.
             </p>
           </div>
-          {connected && (
-            <button
-              type="button"
-              aria-busy={isLaunchingRealWindow}
-              onClick={() => void triggerRealGhostSearchWindow('medium', pendingQuery)}
-              className="group inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white text-[13px] font-bold border-b-2 border-teal-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] cursor-pointer shrink-0 transition-all duration-150"
-            >
-              <span>{isLaunchingRealWindow ? '귀신검색창 여는 중...' : '귀신검색창 열기'}</span>
-              <span className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true">
-                ↗
-              </span>
-            </button>
-          )}
         </div>
 
         {realPopupToast && (
