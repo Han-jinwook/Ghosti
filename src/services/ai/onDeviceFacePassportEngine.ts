@@ -11,7 +11,7 @@ import { recordPhotoAutoRotation, type AutoPhotoRotationDeg } from './photoOrien
 
 export type PassportStyleSlotTag = NonNullable<YearlyFaceBestCut['conditionTag']>;
 
-export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v19';
+export const ONDEVICE_FACE_CACHE_KEY = 'ghosti_ondevice_face_clusters_v20';
 
 function cosineSimNum128(a: ArrayLike<number>, b: ArrayLike<number>): number {
   const n = Math.min(a.length, b.length);
@@ -1195,8 +1195,19 @@ function clusterExtractedFaces(
         });
       }
     }
-    const anchorList = Array.from(anchorByName.values());
-    const minAnchorSim = anchorList.length >= 2 ? 0.40 : 0.42;
+    const anchorList = Array.from(anchorByName.values()).map((a) => {
+      // [자가 정화(Self-Purify)]: 과거 구버전에서 혈연 타인(형제 등) 벡터가 섞여 들어간 경우,
+      // 기준 1번 대표 벡터와 코사인 유사도 0.36 미만인 이질적 벡터를 제거해 다중 대표 벡터 오염을 원천 차단한다.
+      if (a.protos.length >= 2) {
+        const primary = a.protos[0];
+        const purified = a.protos.filter((v, idx) => idx === 0 || cosineSimNum128(primary, v) >= 0.36);
+        return { ...a, protos: purified };
+      }
+      return a;
+    });
+    // 다른 형제·가족이 아직 미등록(등록 1명)일 때는 혈연 오혼입 차단을 위해 0.48 고순도 기준 적용,
+    // 2명 이상 등록되어 배타 경쟁(Winner-Takes-All)이 작동할 때는 0.42 + 2등 대비 +0.05 마진 적용!
+    const minAnchorSim = anchorList.length >= 2 ? 0.42 : 0.48;
     const minWinnerMargin = 0.05;
     const claimedSampleRefs = new Set<ExtractedFaceSample>();
 
