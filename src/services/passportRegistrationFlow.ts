@@ -1732,11 +1732,23 @@ export async function registerManualSelfPassportPhotoFile(
     for (const cut of cappedFamCuts) {
       nextConfirmedKeys.add(cutKey(targetClusterId, cut));
     }
+    const uploadedFamPhotoSet = new Set(
+      cappedFamCuts.map((c) => c.representativePhoto).filter(Boolean)
+    );
+    const nextFamRejectedKeys = (st.rejectedKeys || []).filter((k) => {
+      if (nextConfirmedKeys.has(k)) return false;
+      const [cid, pPart] = k.split('::');
+      if (pPart && uploadedFamPhotoSet.has(pPart) && (cid === targetClusterId || absorbedClusterIds.has(cid))) {
+        return false;
+      }
+      return true;
+    });
     saveGhostPassportBook(upsertPassportMember(book, familyName));
     savePassportRegState({
       ...st,
       firstOfferShown: true,
       confirmedKeys: Array.from(nextConfirmedKeys),
+      rejectedKeys: nextFamRejectedKeys,
       dismissedClusterIds: (st.dismissedClusterIds || []).filter((id) => !absorbedClusterIds.has(id)),
       lastPromptedSeq: st.activitySeq,
       lastPromptedAt: Date.now(),
@@ -1953,9 +1965,17 @@ export async function registerManualSelfPassportPhotoFile(
   for (const cut of cappedAbsorbedCuts) {
     nextConfirmedKeys.add(cutKey(targetClusterId, cut));
   }
-  const nextRejectedKeys = (st.rejectedKeys || []).filter(
-    (k) => k !== cutKey(targetClusterId, uploadedCut)
+  const uploadedSelfPhotoSet = new Set(
+    cappedAbsorbedCuts.map((c) => c.representativePhoto).filter(Boolean)
   );
+  const nextRejectedKeys = (st.rejectedKeys || []).filter((k) => {
+    if (k === cutKey(targetClusterId, uploadedCut) || nextConfirmedKeys.has(k)) return false;
+    const [cid, pPart] = k.split('::');
+    if (pPart && uploadedSelfPhotoSet.has(pPart) && (cid === targetClusterId || cid === st.selfClusterId || absorbedClusterIds.has(cid))) {
+      return false;
+    }
+    return true;
+  });
 
   const nextPassportBook = {
     ...book,
