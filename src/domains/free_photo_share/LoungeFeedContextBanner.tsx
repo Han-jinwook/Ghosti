@@ -32,6 +32,7 @@ import {
 } from '../../services/shareInviteDeepLinkBridge';
 import {
   backfillMyUploadedRoomOriginalsToPeerTunnels,
+  collectActiveRoomTunnelTargets,
   ensureMyRoomAndInviteToken,
   fetchSharedPhotoRoomTunnel,
   flushPendingRoomTunnelOriginals,
@@ -368,6 +369,10 @@ export const LoungeFeedContextBanner: React.FC = () => {
       );
     }
 
+    // 자기 자신(내 계정) PC 터널을 제외하고 오직 타 멤버의 온라인 PC 터널만 전달해 셀프 루프백 타임아웃(1장당 40~80초 블로킹) 원천 차단
+    const remotePeerTargets = collectActiveRoomTunnelTargets(tunnelInfo, currentUserEmailLower);
+    const primaryRemote = remotePeerTargets[0];
+
     try {
       const resp = await fetch(getZCoreUrl('/__club/download-originals'), {
         method: 'POST',
@@ -379,9 +384,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
           openExplorer: opts.openExplorer,
           roomLabel: defaultRoomFolderLabel,
           customDir: effectiveCustomDir,
-          tunnelUrl: tunnelInfo.tunnelUrl,
-          photoTunnelKey: tunnelInfo.photoTunnelKey,
-          peers: tunnelInfo.peers,
+          tunnelUrl: primaryRemote?.tunnelUrl || '',
+          photoTunnelKey: primaryRemote?.photoTunnelKey || '',
+          peers: remotePeerTargets,
           items: itemsPayload,
         }),
       });
@@ -526,10 +531,11 @@ export const LoungeFeedContextBanner: React.FC = () => {
 
   // 공유방 진입 시 ① 대기 중인 업로드 원본 직송 플러시 + ② 내가 올린 기존 사진 원본을 타 멤버 온라인 PC 터널로 1회 자동 보충
   const myUploadedCount = myUploadedRoomPhotos.length;
+  const hasLocalPhotosReady = photos.length > 0;
   useEffect(() => {
     if (!activeTargetRoomId || isGuestPreviewMode || !hasAuthenticatedHubAccountSession()) return;
     void flushPendingRoomTunnelOriginals(activeTargetRoomId).catch(() => {});
-    if (myUploadedCount > 0 && photos.length > 0 && !isLoadingSharedRoomPhotos) {
+    if (myUploadedCount > 0 && hasLocalPhotosReady && !isLoadingSharedRoomPhotos) {
       void backfillMyUploadedRoomOriginalsToPeerTunnels({
         roomId: activeTargetRoomId,
         roomLabel: defaultRoomFolderLabel,
@@ -537,7 +543,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
         localPhotos: photos,
       }).catch(() => {});
     }
-  }, [activeTargetRoomId, isGuestPreviewMode, myUploadedCount, isLoadingSharedRoomPhotos]);
+  }, [activeTargetRoomId, isGuestPreviewMode, myUploadedCount, hasLocalPhotosReady, isLoadingSharedRoomPhotos]);
 
   // [원본 동기화 ON 상태 자동 실행 — 매 렌더 새 배열(visibleRoomPhotos) 대신 원시값 의존성으로 타이머 재생성/프리징 0% 차단]:
   const lastAutoSyncedSigRef = React.useRef('');
@@ -639,9 +645,10 @@ export const LoungeFeedContextBanner: React.FC = () => {
             style={{ backgroundColor: p2pOriginalSummoned ? '#0d9488' : '#cbd5e1' }}
           >
             <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                p2pOriginalSummoned ? 'translate-x-4.5' : 'translate-x-0.5'
-              }`}
+              className="inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform duration-150"
+              style={{
+                transform: p2pOriginalSummoned ? 'translateX(18px)' : 'translateX(2px)',
+              }}
             />
           </span>
         </button>

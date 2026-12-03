@@ -2835,7 +2835,7 @@ async function deletePendingTunnelOriginal(queueKey: string): Promise<void> {
   });
 }
 
-function collectActiveRoomTunnelTargets(
+export function collectActiveRoomTunnelTargets(
   info: SharedPhotoRoomTunnelInfo,
   excludeEmail?: string
 ): Array<{ tunnelUrl: string; photoTunnelKey: string }> {
@@ -2909,36 +2909,42 @@ async function postOriginalToRoomTunnelTargets(opts: {
   }
 
   if (opts.targets.length === 0) return false;
-  for (const target of opts.targets) {
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25_000) : null;
-    try {
-      const resp = await fetch(`${target.tunnelUrl}/__club/upload-original`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Ghosti-Photo-Key': target.photoTunnelKey,
-        },
-        body: JSON.stringify({
-          roomId: opts.roomId || '',
-          roomLabel: opts.roomLabel,
-          sharedPhotoId: opts.sharedPhotoId,
-          photoId: opts.sharedPhotoId,
-          fileName: opts.fileName,
-          base64Data: opts.base64Data,
-        }),
-        signal: ctrl?.signal,
-      });
-      if (resp.ok) {
-        const json = (await resp.json().catch(() => null)) as { ok?: boolean } | null;
-        if (json?.ok) {
-          deliveredRemoteCount += 1;
+  const results = await Promise.allSettled(
+    opts.targets.map(async (target) => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 12_000) : null;
+      try {
+        const resp = await fetch(`${target.tunnelUrl}/__club/upload-original`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Ghosti-Photo-Key': target.photoTunnelKey,
+          },
+          body: JSON.stringify({
+            roomId: opts.roomId || '',
+            roomLabel: opts.roomLabel,
+            sharedPhotoId: opts.sharedPhotoId,
+            photoId: opts.sharedPhotoId,
+            fileName: opts.fileName,
+            base64Data: opts.base64Data,
+          }),
+          signal: ctrl?.signal,
+        });
+        if (resp.ok) {
+          const json = (await resp.json().catch(() => null)) as { ok?: boolean } | null;
+          return Boolean(json?.ok);
         }
+        return false;
+      } catch {
+        return false;
+      } finally {
+        if (timer) clearTimeout(timer);
       }
-    } catch {
-      /* 개별 오프라인 터널 무시 후 다음 온라인 동기화 PC 시도 */
-    } finally {
-      if (timer) clearTimeout(timer);
+    })
+  );
+  for (const r of results) {
+    if (r.status === 'fulfilled' && r.value) {
+      deliveredRemoteCount += 1;
     }
   }
   return deliveredRemoteCount > 0;
@@ -2957,14 +2963,20 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
   const targets = collectActiveRoomTunnelTargets(tunnelInfo, myEmail);
   let hasRemainingPending = false;
 
+  // 1단계: 모든 업로드 사진의 원본을 IndexedDB 대기열에 먼저 안전 보존 (화면 이탈·새로고침 시 0% 증발)
+  const prepared: Array<{
+    queueKey: string;
+    sharedId: string;
+    fileName: string;
+    base64Data: string;
+    byteSize: number;
+  }> = [];
   for (const pair of opts.pairs) {
     const sharedId = (pair.sharedPhotoId || '').replace(/^shared_sb_/, '').trim();
     if (!sharedId) continue;
     const extracted = await extractOriginalPhotoBase64ForRoomTunnel(pair.localPhoto);
     if (!extracted || !extracted.base64Data) continue;
-
     const queueKey = `${cleanRoomId}::${sharedId}`;
-    // 전송 중 앱 종료·화면 이탈 시에도 원본이 증발하지 않도록 IndexedDB 대기열에 먼저 안전 보존
     await putPendingTunnelOriginal({
       queueKey,
       roomId: cleanRoomId,
@@ -2975,21 +2987,36 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
       byteSize: extracted.byteSize,
       createdAtMs: Date.now(),
     });
-
-    const delivered = await postOriginalToRoomTunnelTargets({
-      targets,
-      roomId: cleanRoomId,
-      roomLabel: opts.roomLabel,
-      sharedPhotoId: sharedId,
+    prepared.push({
+      queueKey,
+      sharedId,
       fileName: extracted.fileName,
       base64Data: extracted.base64Data,
+      byteSize: extracted.byteSize,
     });
+  }
 
-    if (delivered) {
-      await deletePendingTunnelOriginal(queueKey);
-    } else {
-      hasRemainingPending = true;
-    }
+  // 2단계: 3장씩 병렬 배치 직송으로 여러 장 업로드 시에도 1장만 도착하고 멈추는 현상 원천 차단
+  const CONCURRENCY = 3;
+  for (let i = 0; i < prepared.length; i += CONCURRENCY) {
+    const chunk = prepared.slice(i, i + CONCURRENCY);
+    await Promise.allSettled(
+      chunk.map(async (item) => {
+        const delivered = await postOriginalToRoomTunnelTargets({
+          targets,
+          roomId: cleanRoomId,
+          roomLabel: opts.roomLabel,
+          sharedPhotoId: item.sharedId,
+          fileName: item.fileName,
+          base64Data: item.base64Data,
+        });
+        if (delivered) {
+          await deletePendingTunnelOriginal(item.queueKey);
+        } else {
+          hasRemainingPending = true;
+        }
+      })
+    );
   }
 
   if (hasRemainingPending && typeof window !== 'undefined') {
@@ -3079,38 +3106,48 @@ export async function backfillMyUploadedRoomOriginalsToPeerTunnels(opts: {
 
   const localByDhash = new Map<string, PhotoItem>();
   const localBySize = new Map<number, PhotoItem>();
+  const localByName = new Map<string, PhotoItem>();
   for (const lp of opts.localPhotos) {
     if (lp.dhash) localByDhash.set(lp.dhash, lp);
     if (lp.size && lp.size >= 512) localBySize.set(lp.size, lp);
+    if (lp.name) localByName.set(lp.name.trim().toLowerCase(), lp);
   }
 
   let sent = 0;
-  for (const sp of opts.myUploadedRoomPhotos.slice(0, 30)) {
-    const sharedId = (sp.id || '').replace(/^shared_sb_/, '').trim();
-    if (!sharedId) continue;
-    const doneKey = `${cleanRoomId}::${sharedId}::${targets.map((t) => t.tunnelUrl).join(',')}`;
-    if (backfilledRoomPhotoKeys.has(doneKey)) continue;
+  const candidates = opts.myUploadedRoomPhotos.slice(0, 30);
+  const CONCURRENCY = 3;
+  for (let i = 0; i < candidates.length; i += CONCURRENCY) {
+    const chunk = candidates.slice(i, i + CONCURRENCY);
+    await Promise.allSettled(
+      chunk.map(async (sp) => {
+        const sharedId = (sp.id || '').replace(/^shared_sb_/, '').trim();
+        if (!sharedId) return;
+        const doneKey = `${cleanRoomId}::${sharedId}::${targets.map((t) => t.tunnelUrl).join(',')}`;
+        if (backfilledRoomPhotoKeys.has(doneKey)) return;
 
-    const matchedLocal =
-      (sp.dhash ? localByDhash.get(sp.dhash) : undefined) ||
-      (sp.size && sp.size >= 512 ? localBySize.get(sp.size) : undefined);
-    if (!matchedLocal) continue;
+        const matchedLocal =
+          (sp.dhash ? localByDhash.get(sp.dhash) : undefined) ||
+          (sp.size && sp.size >= 512 ? localBySize.get(sp.size) : undefined) ||
+          (sp.name ? localByName.get(sp.name.trim().toLowerCase()) : undefined);
+        if (!matchedLocal) return;
 
-    const extracted = await extractOriginalPhotoBase64ForRoomTunnel(matchedLocal);
-    if (!extracted?.base64Data) continue;
+        const extracted = await extractOriginalPhotoBase64ForRoomTunnel(matchedLocal);
+        if (!extracted?.base64Data) return;
 
-    const ok = await postOriginalToRoomTunnelTargets({
-      targets,
-      roomId: cleanRoomId,
-      roomLabel: opts.roomLabel,
-      sharedPhotoId: sharedId,
-      fileName: extracted.fileName,
-      base64Data: extracted.base64Data,
-    });
-    if (ok) {
-      backfilledRoomPhotoKeys.add(doneKey);
-      sent += 1;
-    }
+        const ok = await postOriginalToRoomTunnelTargets({
+          targets,
+          roomId: cleanRoomId,
+          roomLabel: opts.roomLabel,
+          sharedPhotoId: sharedId,
+          fileName: extracted.fileName,
+          base64Data: extracted.base64Data,
+        });
+        if (ok) {
+          backfilledRoomPhotoKeys.add(doneKey);
+          sent += 1;
+        }
+      })
+    );
   }
   return sent;
 }
