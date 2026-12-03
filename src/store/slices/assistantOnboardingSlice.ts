@@ -657,7 +657,7 @@ export const createAssistantOnboardingSlice: StateCreator<
         const instantSnap = loadSessionCachedPcCleanupSnapshot();
         if (instantSnap && instantSnap.photos.length > 0) {
           const snapTrashIds = new Set<string>(
-            instantSnap.photos.filter((p) => p.trashCategory && !p.quarantined).map((p) => p.id)
+            instantSnap.photos.filter((p) => shouldAutoSelectTrashPhoto(p)).map((p) => p.id)
           );
           const snapGalleryResults = filterVisibleGalleryPhotos(instantSnap.photos).map((photo) => ({
             photo,
@@ -984,7 +984,7 @@ export const createAssistantOnboardingSlice: StateCreator<
     }));
 
     const trashIds = new Set<string>(
-      enrichedPhotos.filter((p) => p.trashCategory && !p.quarantined).map((p) => p.id)
+      enrichedPhotos.filter((p) => shouldAutoSelectTrashPhoto(p)).map((p) => p.id)
     );
 
     const activeLoungeNow = get().activeLoungeType;
@@ -1229,7 +1229,7 @@ export const createAssistantOnboardingSlice: StateCreator<
               matchedBy: 'text-direct' as const,
             }));
             const nextTrashIds = new Set<string>(
-              syncedPhotos.filter((p) => p.trashCategory && !p.quarantined).map((p) => p.id)
+              syncedPhotos.filter((p) => shouldAutoSelectTrashPhoto(p)).map((p) => p.id)
             );
             set({
               photos: syncedPhotos,
@@ -2812,7 +2812,7 @@ export const createAssistantOnboardingSlice: StateCreator<
     if (!ensureLoginAndZCoreReady('귀신비서 사진 일괄 정리')) return;
     const { photos } = get();
     const allTrashIds = photos
-      .filter((p) => p.trashCategory && !p.quarantined)
+      .filter((p) => shouldAutoSelectTrashPhoto(p))
       .map((p) => p.id);
     set({ selectedTrashIds: new Set(allTrashIds), activeTrashCategoryFilter: 'all' });
     await get().moveSelectedToQuarantine();
