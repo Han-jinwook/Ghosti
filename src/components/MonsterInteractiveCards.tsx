@@ -141,6 +141,12 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
     if (typeof window !== 'undefined') {
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
     }
+    void launchRealOsTopmostOverlay({
+      x: 420,
+      y: 90,
+      text: `👆 [${label}] 방금 질문이 자동 입력되었습니다! [전송] 후 상담이 끝나면 귀신같이 탭으로 돌아오세요.`,
+      durationSec: 12,
+    }).catch(() => {});
     onToast?.(
       fullPrompt.length > 1800
         ? `[${label}] 새 대화창을 열었습니다. 전체 질문도 클립보드에 복사해 두었습니다.`
@@ -153,6 +159,14 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
     setBusyId('baton');
     const res = await triggerUserFavoriteAiLiveVoiceBatonTouch(message.batonTouchPayload);
     setBusyId(null);
+    if (!res.overlayTriggered) {
+      void launchRealOsTopmostOverlay({
+        x: 420,
+        y: 90,
+        text: `👆 [${res.detectedAiLabel || 'Gemini'}] 입력창에 붙여넣기(Ctrl+V) 후 [전송] ➔ 끝나면 귀신같이 탭으로 돌아오세요.`,
+        durationSec: 12,
+      }).catch(() => {});
+    }
     onUpdateMessage({
       ...message,
       batonTouchPayload: {
