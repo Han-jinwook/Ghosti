@@ -220,6 +220,8 @@ export interface GhostiMobileCarePluginInterface {
     fileName?: string;
     error?: string;
   }>;
+  confirmWebOtaBoot(): Promise<{ ok: boolean; activeBundleId?: string }>;
+  getWebOtaStatus(): Promise<{ ok: boolean; activeBundleId?: string; usingOta?: boolean }>;
 }
 
 const GhostiMobileCareNative = registerPlugin<GhostiMobileCarePluginInterface>('GhostiMobileCare');
@@ -1397,4 +1399,31 @@ export async function shareMobileFileToKakaoOneTap(
   }
 
   return { ok: false, mode: 'unsupported', fileName: resolvedFileName, error: 'UNSUPPORTED' };
+}
+
+/**
+ * [자체 무료 모바일 웹 OTA 부팅 성공 확정]
+ * 네이티브 앱(Android/iOS)에서 React 앱이 정상 마운트된 직후 호출해
+ * 현재 로드된 OTA 웹 번들을 정상으로 확정(롤백 카운터 0 초기화)합니다.
+ */
+export async function confirmMobileWebOtaBoot(): Promise<{ ok: boolean; activeBundleId?: string }> {
+  try {
+    if (typeof window === 'undefined') return { ok: false };
+    const isNative = Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+    if (!isNative) return { ok: false };
+    return await GhostiMobileCareNative.confirmWebOtaBoot();
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function getMobileWebOtaStatus(): Promise<{ ok: boolean; activeBundleId?: string; usingOta?: boolean }> {
+  try {
+    if (typeof window === 'undefined') return { ok: false };
+    const isNative = Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+    if (!isNative) return { ok: false };
+    return await GhostiMobileCareNative.getWebOtaStatus();
+  } catch {
+    return { ok: false };
+  }
 }

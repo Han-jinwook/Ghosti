@@ -291,6 +291,14 @@ export const App: React.FC = () => {
     startPassportPhotoActivityWatcher();
   }, []);
 
+  // [자체 무료 모바일 웹 OTA 부팅 확정]: 네이티브 앱에서 React UI가 정상 마운트되면 현재 OTA 번들을 정상 확정(자동 롤백 방지)
+  useEffect(() => {
+    if (!isCapacitorNativeMobileRuntime()) return;
+    void import('./services/ghostiMobileCareBridge')
+      .then((m) => m.confirmMobileWebOtaBoot())
+      .catch(() => {});
+  }, []);
+
   // 뷰포트 크기·회전 변경 시 PC ↔ 모바일 레이아웃 실시간 반응형 동기화 (?ghostSearchWindow 제외)
   const [isLandscapeCompact, setIsLandscapeCompact] = useState<boolean>(() =>
     typeof window !== 'undefined'

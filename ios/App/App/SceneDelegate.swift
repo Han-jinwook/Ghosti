@@ -7,6 +7,8 @@ import AVFoundation
 import AVKit
 import Vision
 import PDFKit
+import CryptoKit
+import zlib
 
 @objc(GhostiBridgeViewController)
 class GhostiBridgeViewController: CAPBridgeViewController {
@@ -22,6 +24,19 @@ class GhostiBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(GhostiMobileCarePlugin())
+        // [자체 무료 웹 OTA] 검증된 최신 웹 번들(~1.8MB)이 있으면 즉시 로드, 2회 연속 부팅 실패 시 내장 안전 번들로 자동 롤백
+        if let activeOtaPath = GhostiWebOtaManager.resolveActiveOtaPath() {
+            self.setServerBasePath(path: activeOtaPath)
+        }
+        GhostiWebOtaManager.checkAndStageUpdateAsync { [weak self] bundleId in
+            DispatchQueue.main.async {
+                let safeId = bundleId.replacingOccurrences(of: "'", with: "")
+                self?.webView?.evaluateJavaScript(
+                    "window.dispatchEvent(new CustomEvent('ghostiWebOtaReady',{detail:{bundleId:'\(safeId)'}}));",
+                    completionHandler: nil
+                )
+            }
+        }
         bridge?.notificationRouter.localNotificationHandler = GhostiLocalClipNotificationHandler.shared
         GhostiPcClipNotificationProxy.shared.installOnMain()
         view.backgroundColor = UIColor.white
@@ -193,13 +208,25 @@ public class GhostiMobileCarePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "openNativeVideoPlayerModal", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "extractPdfText", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "postLocalPcClipPushNotification", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "shareFileToKakao", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "shareFileToKakao", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "confirmWebOtaBoot", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getWebOtaStatus", returnType: CAPPluginReturnPromise)
     ]
 
     public override func load() {
         super.load()
         self.bridge?.notificationRouter.localNotificationHandler = GhostiLocalClipNotificationHandler.shared
         GhostiPcClipNotificationProxy.shared.installOnMain()
+    }
+
+    @objc func confirmWebOtaBoot(_ call: CAPPluginCall) {
+        let activeId = GhostiWebOtaManager.confirmBootSuccess()
+        call.resolve(["ok": true, "activeBundleId": activeId])
+    }
+
+    @objc func getWebOtaStatus(_ call: CAPPluginCall) {
+        let activeId = GhostiWebOtaManager.getActiveBundleId()
+        call.resolve(["ok": true, "activeBundleId": activeId, "usingOta": !activeId.isEmpty])
     }
 
     @objc func postLocalPcClipPushNotification(_ call: CAPPluginCall) {
@@ -1940,5 +1967,326 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             recordAndDispatchIncomingUrl(webUrl)
         }
         SceneDelegateProxy.shared.scene(scene, continue: userActivity)
+    }
+}
+
+/// Ghosti 모바일 자체 무료 OTA 웹 번들 매니저 (iOS — 외부 패키지 0 · CryptoKit + zlib 내장)
+final class GhostiWebOtaManager {
+    private static let keyActiveBundleId = "ghosti_ota_active_bundle_id"
+    private static let keyPendingVerifyId = "ghosti_ota_pending_verify_id"
+    private static let keyUnconfirmedBoots = "ghosti_ota_unconfirmed_boots"
+    private static let keyLastNativeBuild = "ghosti_ota_last_native_build"
+    private static let manifestUrl = "https://ghosti.sundreamer.app/ota/manifest.json"
+    private static let stateQueue = DispatchQueue(label: "app.sundreamer.ghosti.webota")
+    private static var isChecking = false
+
+    private static func otaRootDir() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("ghosti_ota", isDirectory: true)
+    }
+
+    private static func currentNativeBuild() -> String {
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+        return "\(ver)-\(build)"
+    }
+
+    private static func currentNativeVersion() -> String {
+        return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+    }
+
+    private static func isVersionAtLeast(_ current: String, _ minimum: String) -> Bool {
+        let minTrim = minimum.trimmingCharacters(in: .whitespacesAndNewlines)
+        if minTrim.isEmpty { return true }
+        let cParts = current.split(separator: ".").map { Int($0.filter { $0.isNumber }) ?? 0 }
+        let mParts = minTrim.split(separator: ".").map { Int($0.filter { $0.isNumber }) ?? 0 }
+        let count = max(cParts.count, mParts.count)
+        for i in 0..<count {
+            let c = i < cParts.count ? cParts[i] : 0
+            let m = i < mParts.count ? mParts[i] : 0
+            if c > m { return true }
+            if c < m { return false }
+        }
+        return true
+    }
+
+    static func resolveActiveOtaPath() -> String? {
+        return stateQueue.sync {
+            let ud = UserDefaults.standard
+            let curBuild = currentNativeBuild()
+            let savedBuild = ud.string(forKey: keyLastNativeBuild)
+            if let saved = savedBuild, saved != curBuild {
+                try? FileManager.default.removeItem(at: otaRootDir())
+                ud.set(curBuild, forKey: keyLastNativeBuild)
+                ud.removeObject(forKey: keyActiveBundleId)
+                ud.removeObject(forKey: keyPendingVerifyId)
+                ud.set(0, forKey: keyUnconfirmedBoots)
+                return nil
+            }
+            if savedBuild == nil {
+                ud.set(curBuild, forKey: keyLastNativeBuild)
+            }
+
+            guard let activeId = ud.string(forKey: keyActiveBundleId), !activeId.isEmpty else {
+                return nil
+            }
+            let bundleDir = otaRootDir().appendingPathComponent("bundle_\(activeId)", isDirectory: true)
+            let indexFile = bundleDir.appendingPathComponent("index.html")
+            guard FileManager.default.fileExists(atPath: indexFile.path) else {
+                ud.removeObject(forKey: keyActiveBundleId)
+                ud.removeObject(forKey: keyPendingVerifyId)
+                ud.set(0, forKey: keyUnconfirmedBoots)
+                return nil
+            }
+
+            let pendingId = ud.string(forKey: keyPendingVerifyId) ?? ""
+            let unconfirmed = ud.integer(forKey: keyUnconfirmedBoots)
+            if activeId == pendingId {
+                if unconfirmed >= 2 {
+                    try? FileManager.default.removeItem(at: bundleDir)
+                    ud.removeObject(forKey: keyActiveBundleId)
+                    ud.removeObject(forKey: keyPendingVerifyId)
+                    ud.set(0, forKey: keyUnconfirmedBoots)
+                    return nil
+                }
+                ud.set(unconfirmed + 1, forKey: keyUnconfirmedBoots)
+            }
+            return bundleDir.path
+        }
+    }
+
+    static func confirmBootSuccess() -> String {
+        return stateQueue.sync {
+            let ud = UserDefaults.standard
+            let activeId = ud.string(forKey: keyActiveBundleId) ?? ""
+            ud.removeObject(forKey: keyPendingVerifyId)
+            ud.set(0, forKey: keyUnconfirmedBoots)
+            return activeId
+        }
+    }
+
+    static func getActiveBundleId() -> String {
+        return stateQueue.sync {
+            UserDefaults.standard.string(forKey: keyActiveBundleId) ?? ""
+        }
+    }
+
+    static func checkAndStageUpdateAsync(onStaged: @escaping (String) -> Void) {
+        let shouldStart = stateQueue.sync { () -> Bool in
+            if isChecking { return false }
+            isChecking = true
+            return true
+        }
+        guard shouldStart else { return }
+
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.5) {
+            defer { stateQueue.sync { isChecking = false } }
+            guard let url = URL(string: "\(manifestUrl)?t=\(Int(Date().timeIntervalSince1970))") else { return }
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 8)
+            req.setValue("GhostiMobileOta/1.0", forHTTPHeaderField: "User-Agent")
+
+            let sem = DispatchSemaphore(value: 0)
+            var manifestData: Data?
+            URLSession.shared.dataTask(with: req) { data, resp, _ in
+                if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                    manifestData = data
+                }
+                sem.signal()
+            }.resume()
+            _ = sem.wait(timeout: .now() + 10)
+
+            guard let mData = manifestData,
+                  let obj = try? JSONSerialization.jsonObject(with: mData) as? [String: Any],
+                  let bundleId = (obj["bundleId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let zipUrlStr = (obj["zipUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let expectedSha = (obj["sha256"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                  !bundleId.isEmpty,
+                  zipUrlStr.hasPrefix("https://ghosti.sundreamer.app/"),
+                  expectedSha.count == 64 else { return }
+
+            let minNative = (obj["minNativeVersion"] as? String) ?? ""
+            guard isVersionAtLeast(currentNativeVersion(), minNative) else { return }
+            if bundleId == getActiveBundleId() { return }
+            guard let zipUrl = URL(string: zipUrlStr) else { return }
+
+            var zipReq = URLRequest(url: zipUrl, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 20)
+            zipReq.setValue("GhostiMobileOta/1.0", forHTTPHeaderField: "User-Agent")
+            let dlSem = DispatchSemaphore(value: 0)
+            var zipData: Data?
+            URLSession.shared.dataTask(with: zipReq) { data, resp, _ in
+                if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                    zipData = data
+                }
+                dlSem.signal()
+            }.resume()
+            _ = dlSem.wait(timeout: .now() + 25)
+
+            guard let zData = zipData, !zData.isEmpty else { return }
+            let digest = SHA256.hash(data: zData).map { String(format: "%02x", $0) }.joined()
+            guard digest == expectedSha else { return }
+
+            let fm = FileManager.default
+            let root = otaRootDir()
+            try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+            let stagingDir = root.appendingPathComponent("staging_\(bundleId)", isDirectory: true)
+            try? fm.removeItem(at: stagingDir)
+            try? fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+
+            guard extractZipSafely(zData, to: stagingDir) else {
+                try? fm.removeItem(at: stagingDir)
+                return
+            }
+            let indexUrl = stagingDir.appendingPathComponent("index.html")
+            guard fm.fileExists(atPath: indexUrl.path) else {
+                try? fm.removeItem(at: stagingDir)
+                return
+            }
+
+            linkStaticBuiltInAssets(to: stagingDir)
+
+            let finalDir = root.appendingPathComponent("bundle_\(bundleId)", isDirectory: true)
+            try? fm.removeItem(at: finalDir)
+            do {
+                try fm.moveItem(at: stagingDir, to: finalDir)
+            } catch {
+                try? fm.removeItem(at: stagingDir)
+                return
+            }
+
+            stateQueue.sync {
+                let ud = UserDefaults.standard
+                ud.set(bundleId, forKey: keyActiveBundleId)
+                ud.set(bundleId, forKey: keyPendingVerifyId)
+                ud.set(0, forKey: keyUnconfirmedBoots)
+                ud.set(currentNativeBuild(), forKey: keyLastNativeBuild)
+            }
+
+            if let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+                for item in items where item.lastPathComponent != finalDir.lastPathComponent {
+                    try? fm.removeItem(at: item)
+                }
+            }
+            onStaged(bundleId)
+        }
+    }
+
+    private static func linkStaticBuiltInAssets(to targetDir: URL) {
+        guard let builtInPub = Bundle.main.resourceURL?.appendingPathComponent("public", isDirectory: true) else { return }
+        let fm = FileManager.default
+        for item in ["models", "hub_assets", "favicon.ico", "logo-symbol.png", "logo.png"] {
+            let src = builtInPub.appendingPathComponent(item)
+            let dst = targetDir.appendingPathComponent(item)
+            if fm.fileExists(atPath: src.path) && !fm.fileExists(atPath: dst.path) {
+                // APFS에서는 linkItem/copyItem으로 0바이트 클론 생성
+                if (try? fm.copyItem(at: src, to: dst)) == nil {
+                    try? fm.linkItem(at: src, to: dst)
+                }
+            }
+        }
+        let builtInAssets = builtInPub.appendingPathComponent("assets", isDirectory: true)
+        let targetAssets = targetDir.appendingPathComponent("assets", isDirectory: true)
+        if let files = try? fm.contentsOfDirectory(at: builtInAssets, includingPropertiesForKeys: nil) {
+            try? fm.createDirectory(at: targetAssets, withIntermediateDirectories: true)
+            for f in files where f.pathExtension.lowercased() == "wasm" {
+                let dst = targetAssets.appendingPathComponent(f.lastPathComponent)
+                if !fm.fileExists(atPath: dst.path) {
+                    if (try? fm.copyItem(at: f, to: dst)) == nil {
+                        try? fm.linkItem(at: f, to: dst)
+                    }
+                }
+            }
+        }
+    }
+
+    /// 표준 ZIP (Stored=0, Deflate=8) 순수 Swift + 내장 zlib 해제기 (Zip Slip 방어 포함)
+    private static func extractZipSafely(_ data: Data, to destDir: URL) -> Bool {
+        let bytes = [UInt8](data)
+        let total = bytes.count
+        var pos = 0
+        let fm = FileManager.default
+        let destRootPath = destDir.standardizedFileURL.path + "/"
+
+        func readU16(_ idx: Int) -> Int {
+            return Int(bytes[idx]) | (Int(bytes[idx + 1]) << 8)
+        }
+        func readU32(_ idx: Int) -> Int {
+            return Int(bytes[idx]) | (Int(bytes[idx + 1]) << 8) | (Int(bytes[idx + 2]) << 16) | (Int(bytes[idx + 3]) << 24)
+        }
+
+        while pos + 30 <= total {
+            let sig = readU32(pos)
+            if sig != 0x04034b50 { break }
+            let method = readU16(pos + 8)
+            let compSize = readU32(pos + 18)
+            let uncompSize = readU32(pos + 22)
+            let nameLen = readU16(pos + 26)
+            let extraLen = readU16(pos + 28)
+            let nameStart = pos + 30
+            let dataStart = nameStart + nameLen + extraLen
+            let dataEnd = dataStart + compSize
+            guard dataEnd <= total else { return false }
+
+            let nameData = Data(bytes[nameStart..<(nameStart + nameLen)])
+            guard let relName = String(data: nameData, encoding: .utf8), !relName.isEmpty else { return false }
+            let outUrl = destDir.appendingPathComponent(relName).standardizedFileURL
+            guard outUrl.path.hasPrefix(destRootPath) else { return false }
+
+            if relName.hasSuffix("/") {
+                try? fm.createDirectory(at: outUrl, withIntermediateDirectories: true)
+            } else {
+                try? fm.createDirectory(at: outUrl.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let slice = Data(bytes[dataStart..<dataEnd])
+                let outData: Data
+                if method == 0 {
+                    outData = slice
+                } else if method == 8 {
+                    guard let inflated = inflateRaw(slice, expectedSize: uncompSize) else { return false }
+                    outData = inflated
+                } else {
+                    return false
+                }
+                do {
+                    try outData.write(to: outUrl, options: .atomic)
+                } catch {
+                    return false
+                }
+            }
+            pos = dataEnd
+        }
+        return true
+    }
+
+    private static func inflateRaw(_ input: Data, expectedSize: Int) -> Data? {
+        if input.isEmpty && expectedSize == 0 { return Data() }
+        var stream = z_stream()
+        let initRes = inflateInit2_(&stream, -MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+        guard initRes == Z_OK else { return nil }
+        defer { inflateEnd(&stream) }
+
+        var output = Data(count: max(expectedSize, 4096))
+        var status: Int32 = Z_OK
+        input.withUnsafeBytes { (srcPtr: UnsafeRawBufferPointer) in
+            guard let srcBase = srcPtr.baseAddress?.assumingMemoryBound(to: Bytef.self) else { return }
+            stream.next_in = UnsafeMutablePointer(mutating: srcBase)
+            stream.avail_in = uInt(input.count)
+
+            while status == Z_OK {
+                if Int(stream.total_out) >= output.count {
+                    output.count += max(expectedSize, 16384)
+                }
+                let outOffset = Int(stream.total_out)
+                let outAvail = output.count - outOffset
+                output.withUnsafeMutableBytes { (dstPtr: UnsafeMutableRawBufferPointer) in
+                    guard let dstBase = dstPtr.baseAddress?.assumingMemoryBound(to: Bytef.self) else { return }
+                    stream.next_out = dstBase.advanced(by: outOffset)
+                    stream.avail_out = uInt(outAvail)
+                    status = inflate(&stream, Z_NO_FLUSH)
+                }
+            }
+        }
+        guard status == Z_STREAM_END else { return nil }
+        output.count = Int(stream.total_out)
+        return output
     }
 }

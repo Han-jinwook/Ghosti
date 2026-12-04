@@ -81,6 +81,28 @@ public class MainActivity extends BridgeActivity {
         });
         registerPlugin(GhostiMobileCarePlugin.class);
         super.onCreate(savedInstanceState);
+        // [자체 무료 웹 OTA] 검증된 최신 웹 번들(~1.8MB)이 있으면 즉시 로드, 2회 연속 부팅 실패 시 내장 안전 번들로 자동 롤백
+        try {
+            String activeOtaPath = GhostiWebOtaManager.resolveActiveOtaPath(this);
+            if (activeOtaPath != null && this.bridge != null) {
+                this.bridge.setServerBasePath(activeOtaPath);
+            }
+            GhostiWebOtaManager.checkAndStageUpdateAsync(this, bundleId -> {
+                if (this.bridge != null && this.bridge.getWebView() != null) {
+                    final String safeId = bundleId.replace("'", "");
+                    this.bridge.getWebView().post(() -> {
+                        try {
+                            this.bridge.getWebView().evaluateJavascript(
+                                "window.dispatchEvent(new CustomEvent('ghostiWebOtaReady',{detail:{bundleId:'" + safeId + "'}}));",
+                                null
+                            );
+                        } catch (Exception ignored) {}
+                    });
+                }
+            });
+        } catch (Exception otaErr) {
+            Log.w("GhostiMainActivity", "Web OTA bootstrap skipped: " + otaErr.getMessage());
+        }
         GhostiNativeClipboardSync.ensurePcClipPushChannel(getApplicationContext());
         GhostiNativeClipboardSync.ensurePhonePushWatcherAlive(getApplicationContext());
         GhostiNativeClipboardSync.checkPhonePushInboxNow(getApplicationContext());

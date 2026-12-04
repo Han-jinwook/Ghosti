@@ -4198,6 +4198,27 @@ public class GhostiMobileCarePlugin extends Plugin {
      * 3) 카카오톡(com.kakao.talk)이 설치되어 있으면 중간 공유 시트 없이 곧바로 카톡 대화방 선택 화면을 1탭 직행 오픈!
      */
     @PluginMethod
+    public void confirmWebOtaBoot(PluginCall call) {
+        Context ctx = getContext();
+        String activeId = ctx != null ? GhostiWebOtaManager.confirmBootSuccess(ctx) : "";
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("activeBundleId", activeId);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getWebOtaStatus(PluginCall call) {
+        Context ctx = getContext();
+        String activeId = ctx != null ? GhostiWebOtaManager.getActiveBundleId(ctx) : "";
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("activeBundleId", activeId);
+        ret.put("usingOta", activeId != null && !activeId.isEmpty());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void shareFileToKakao(PluginCall call) {
         final Context ctx = getContext();
         final Activity act = getActivity();

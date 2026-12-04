@@ -15,6 +15,7 @@ const RELATIVE_PATHS_TO_REMOVE = [
   'showroom',
   'poc',
   'images',
+  'ota',
 ];
 
 let totalSavedBytes = 0;

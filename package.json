@@ -6,7 +6,7 @@
   "description": "내 PC와 모바일에 1초 초능력을 — 귀신같이(Ghosti)",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build_mobile_web_ota.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "capacitor:copy:after": "node scripts/slim_mobile_cap_assets.mjs"
