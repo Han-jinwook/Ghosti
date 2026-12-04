@@ -5331,19 +5331,19 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!targetRoomId) {
       return { status: 400, body: { ok: false, reason: 'MISSING_ROOM_ID' } };
     }
-    // 1) 방장 소유권 100% 검증
+    // 1) 방장 소유권 100% 검증 (ghosti_lounge_rooms 정식 컬럼: room_id, master_email, room_title)
     const roomRes = await fetch(
-      `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?id=eq.${encodeURIComponent(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(
         targetRoomId
-      )}&select=id,owner_email,room_title,lounge_type,family_room&limit=1`,
+      )}&select=room_id,master_email,room_title,lounge_type,family_room&limit=1`,
       { headers: srvHeaders(serviceKey) }
     );
     const roomRows = roomRes.ok ? await roomRes.json().catch(() => []) : [];
     const roomRow = Array.isArray(roomRows) ? roomRows[0] : null;
-    if (!roomRow?.id) {
+    if (!roomRow?.room_id) {
       return { status: 404, body: { ok: false, reason: 'ROOM_NOT_FOUND' } };
     }
-    const ownerEmail = String(roomRow.owner_email || '').trim().toLowerCase();
+    const ownerEmail = String(roomRow.master_email || '').trim().toLowerCase();
     if (!ownerEmail || ownerEmail !== email) {
       return { status: 403, body: { ok: false, reason: 'ONLY_HOST_CAN_DELETE_ROOM' } };
     }
@@ -5410,9 +5410,9 @@ export async function handleAuthedWorkAndDeviceAction({
       { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
     ).catch(() => {});
     const delRoomRes = await fetch(
-      `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?id=eq.${encodeURIComponent(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(
         targetRoomId
-      )}&owner_email=eq.${encodeURIComponent(email)}`,
+      )}&master_email=ilike.${encodeURIComponent(email)}`,
       { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
     );
 

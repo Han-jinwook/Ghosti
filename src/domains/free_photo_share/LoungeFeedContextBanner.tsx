@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   verifyHybridP2PBridgeConnection,
   type P2PHybridConnectionDiagnostics,
@@ -127,6 +128,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const [showDeleteRoomModal, setShowDeleteRoomModal] = useState(false);
   const [deleteFarewellDraft, setDeleteFarewellDraft] = useState('');
   const [deletingRoom, setDeletingRoom] = useState(false);
+  const [deleteRoomError, setDeleteRoomError] = useState('');
   const [deletedRoomNotices, setDeletedRoomNotices] = useState<DeletedPhotoRoomNotice[]>([]);
 
   // 방원 1회 작별 안내 조회 + 삭제된 방 PC 동기화 자동 해제(원본 100% 보존 · 기본 폴더 _(방 삭제됨))
@@ -171,6 +173,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const handleConfirmDeleteMyRoom = async () => {
     if (deletingRoom || activeJoinedRoomMeta || isGuestPreviewMode) return;
     setDeletingRoom(true);
+    setDeleteRoomError('');
     try {
       const targetId = activeTargetRoomId;
       let notifiedCount = 0;
@@ -181,6 +184,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
           farewellMessage: deleteFarewellDraft.trim(),
         });
         if (!res.ok) {
+          setDeleteRoomError('공유방을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
           useSaySeeStore
             .getState()
             .showToast('공유방을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
@@ -258,13 +262,16 @@ export const LoungeFeedContextBanner: React.FC = () => {
   };
 
   const renderDeleteRoomConfirmModal = () => {
-    if (!showDeleteRoomModal) return null;
+    if (!showDeleteRoomModal || typeof document === 'undefined') return null;
     const photoCountNow = activeRoomPhotoCount;
-    return (
+    return createPortal(
       <div
-        className="fixed inset-0 z-[1200] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+        className="fixed inset-0 z-[9999] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
         onClick={() => {
-          if (!deletingRoom) setShowDeleteRoomModal(false);
+          if (!deletingRoom) {
+            setDeleteRoomError('');
+            setShowDeleteRoomModal(false);
+          }
         }}
       >
         <div
@@ -278,7 +285,10 @@ export const LoungeFeedContextBanner: React.FC = () => {
             <button
               type="button"
               disabled={deletingRoom}
-              onClick={() => setShowDeleteRoomModal(false)}
+              onClick={() => {
+                setDeleteRoomError('');
+                setShowDeleteRoomModal(false);
+              }}
               className="text-slate-400 hover:text-slate-700 text-[18px] leading-none cursor-pointer"
               aria-label="닫기"
             >
@@ -304,11 +314,19 @@ export const LoungeFeedContextBanner: React.FC = () => {
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-[12.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500 resize-none"
             />
           </div>
+          {deleteRoomError && (
+            <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[12px] font-semibold">
+              {deleteRoomError}
+            </div>
+          )}
           <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
               disabled={deletingRoom}
-              onClick={() => setShowDeleteRoomModal(false)}
+              onClick={() => {
+                setDeleteRoomError('');
+                setShowDeleteRoomModal(false);
+              }}
               className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[12.5px] font-bold cursor-pointer"
             >
               취소
@@ -323,7 +341,8 @@ export const LoungeFeedContextBanner: React.FC = () => {
             </button>
           </div>
         </div>
-      </div>
+      </div>,
+      document.body
     );
   };
   const [zCoreConnected, setZCoreConnected] = useState(() => zCoreBridge.isConnected);
