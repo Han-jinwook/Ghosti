@@ -3714,6 +3714,7 @@ export async function executeRealDeviceSyncNow(opts: {
 
   emitMonotonic(95, '연결된 다른 PC 목록 확인 중');
   let mergedCatalog: GhostiShadowCatalogItem[] = [...syncAttempt.items];
+  const livePeerItemKeys = new Set<string>();
   const activeDeviceIdSet = new Set<string>();
   try {
     const hbRes = await syncDeviceHeartbeatAndList();
@@ -3798,6 +3799,7 @@ export async function executeRealDeviceSyncNow(opts: {
                 for (const pit of peerJson.items) {
                   if (!pit || pit.sourceDeviceId === ident.deviceId) continue;
                   const mKey = `${pit.sourceDeviceId || ''}::${pit.id || ''}`;
+                  livePeerItemKeys.add(mKey);
                   if (!seenMergedKey.has(mKey)) {
                     seenMergedKey.add(mKey);
                     mergedCatalog.push(pit);
@@ -3823,8 +3825,12 @@ export async function executeRealDeviceSyncNow(opts: {
 
   for (const item of mergedCatalog) {
     if (!item || item.sourceDeviceId === ident.deviceId) continue;
-    // 연동 해제된 기기(현재 connectedDevices에 없는 sourceDeviceId)의 구 카탈로그 잔상은 절대 복원하지 않음
+    const itemKey = `${item.sourceDeviceId || ''}::${item.id || ''}`;
+    const isLivePeerItem = livePeerItemKeys.has(itemKey);
+    // 로컬 캐시(syncAttempt)에 남은 연동 해제된 기기(예: 해제된 스마트폰)의 구 잔상만 차단
+    // (방금 온라인 상대 PC 터널에서 실시간 수신한 항목은 100% 통과)
     if (
+      !isLivePeerItem &&
       activeDeviceIdSet.size > 0 &&
       item.sourceDeviceId &&
       !activeDeviceIdSet.has(String(item.sourceDeviceId).trim())

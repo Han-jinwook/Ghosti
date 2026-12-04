@@ -1250,6 +1250,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       return {
         photos: mergedPhotos,
         localDocuments: mergedDocs,
+        ...(!state.hasExecutedUserSearch ? { matchedLocalDocs: mergedDocs } : {}),
         searchResults: nextSearchResults,
         deviceSyncProgress: null,
         lastPhoneBackupFolderPath: syncRes.backupDirPath || state.lastPhoneBackupFolderPath,

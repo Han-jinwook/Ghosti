@@ -1169,6 +1169,12 @@ export const PhotoDetailModal: React.FC = () => {
                   });
                   return;
                 }
+                if (String(selectedPhoto.id || '').startsWith('shadow-remote-')) {
+                  setActionNotice(
+                    `연결된 다른 기기(${selectedPhoto.locationKo || '타 기기'})에 저장된 사진이라 현재 PC 로컬 폴더에는 저장되어 있지 않습니다.`
+                  );
+                  return;
+                }
                 const isSampleOrSharedUrl =
                   selectedPhoto.fullUrl?.startsWith('/sample_photos_301/') ||
                   selectedPhoto.fullUrl?.startsWith('/poc/') ||
