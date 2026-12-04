@@ -210,7 +210,91 @@ def ensure_persistent_frozen_install() -> str:
 
     final_exe = target_exe if target_synced_ok else cur_exe
     ensure_start_menu_shortcut(final_exe)
+    ensure_auto_heal_scheduled_task(final_exe)
     return final_exe
+
+
+def get_user_paused_flag_path() -> str:
+    local_app = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    return os.path.join(local_app, "Ghosti", "data", "user_paused_zcore.flag")
+
+
+def is_user_paused_flag_set() -> bool:
+    try:
+        return os.path.exists(get_user_paused_flag_path())
+    except Exception:
+        return False
+
+
+def set_user_paused_flag(paused: bool) -> None:
+    try:
+        p = get_user_paused_flag_path()
+        if paused:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(str(int(time.time())))
+        else:
+            if os.path.exists(p):
+                os.remove(p)
+    except Exception:
+        pass
+
+
+def ensure_auto_heal_scheduled_task(target_exe: Optional[str] = None) -> bool:
+    """
+    일반 유저 PC 전원(관리자 권한 불필요, /RL LIMITED)에게 15분 주기 무소음 자가복구 예약작업
+    (MerlinZCoreAutoHeal)을 자동 등록·갱신합니다.
+    - 엔진이 크래시·보안앱 종료·자동 업데이트 핸드오버 실패 등으로 꺼져도 최대 15분 이내 자동 복구되어
+      1시간 주기 자동 업데이트 및 로컬 브릿지가 영구 중단되는 사고를 원천 차단합니다.
+    - 이미 실행 중이면 --auto-heal 인자가 풍선 알림 없이 0.05초 만에 즉시 종료합니다.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        import subprocess
+
+        exe_path = os.path.abspath(target_exe or get_persistent_zcore_exe_path())
+        if not os.path.exists(exe_path):
+            return False
+        task_name = "MerlinZCoreAutoHeal"
+        expected_tr = f'"{exe_path}" --auto-heal'
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+        # 이미 동일한 15분 주기 --auto-heal 예약작업이 등록되어 있으면 불필요한 재등록 생략
+        try:
+            q = subprocess.run(
+                ["schtasks", "/Query", "/TN", task_name, "/V", "/FO", "LIST"],
+                capture_output=True,
+                timeout=5,
+                creationflags=creation_flags,
+            )
+            q_out = (q.stdout or b"").decode("cp949", errors="replace")
+            if q.returncode == 0 and "--auto-heal" in q_out and exe_path.lower() in q_out.lower():
+                return True
+        except Exception:
+            pass
+
+        res = subprocess.run(
+            [
+                "schtasks",
+                "/Create",
+                "/F",
+                "/TN",
+                task_name,
+                "/SC",
+                "MINUTE",
+                "/MO",
+                "15",
+                "/TR",
+                expected_tr,
+            ],
+            capture_output=True,
+            timeout=10,
+            creationflags=creation_flags,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
 
 
 def ensure_start_menu_shortcut(target_exe: Optional[str] = None) -> bool:
@@ -222,6 +306,8 @@ def ensure_start_menu_shortcut(target_exe: Optional[str] = None) -> bool:
     if sys.platform != "win32":
         return False
     try:
+        import subprocess
+
         exe_path = os.path.abspath(target_exe or get_persistent_zcore_exe_path())
         if not os.path.exists(exe_path):
             return False

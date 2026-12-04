@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.57"
+CORE_VERSION = "2.17.59"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1247,6 +1247,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         if path in ("/__merlin/shutdown", "/__zcore/shutdown"):
             if self._reject_untrusted():
                 return
+            if qp.get("userPaused") == "1":
+                w32.set_user_paused_flag(True)
             remove_win32_tray_icon()
             self._send_json({"ok": True, "message": "Merlin_Z_Core shutting down", "version": CORE_VERSION})
             def _graceful_exit_get() -> None:
@@ -1679,6 +1681,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         if path in ("/__merlin/shutdown", "/__zcore/shutdown"):
             if self._reject_untrusted():
                 return
+            if not body.get("internal"):
+                w32.set_user_paused_flag(True)
             remove_win32_tray_icon()
             self._send_json({"ok": True, "message": "Merlin_Z_Core shutting down", "version": CORE_VERSION})
             def _graceful_exit_get() -> None:
@@ -3878,8 +3882,17 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=STANDARD_PORT, help="단일 표준 포트 (기본 5199)")
     parser.add_argument("--enable-autostart", action="store_true", help="윈도우 시작 시 자동실행 등록")
     parser.add_argument("--replace", action="store_true", help="자가 업데이트 등 기존 프로세스를 강제 교체할 때 사용")
+    parser.add_argument("--auto-heal", action="store_true", help="15분 주기 자가복구 예약작업 무소음 기동")
     parser.add_argument("--from-protocol", type=str, default="", help="merlinzcore:// 커스텀 프로토콜 기동 인자")
     args, _unknown = parser.parse_known_args()
+
+    # 15분 주기 자가복구(--auto-heal): 유저가 직접 끈 상태(user_paused_zcore.flag)면 존중하고 즉시 종료
+    if getattr(args, "auto_heal", False):
+        if w32.is_user_paused_flag_set():
+            os._exit(0)
+    else:
+        # 유저 직접 실행·부팅 자동실행·--replace 교체 시 일시정지 플래그 해제
+        w32.set_user_paused_flag(False)
 
     if args.enable_autostart:
         w32.set_autostart_enabled(True)
@@ -3909,6 +3922,9 @@ def main() -> None:
             _k32 = _ct.windll.kernel32
             _single_mutex = _k32.CreateMutexW(None, True, _mutex_name)
             if _k32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+                if getattr(args, "auto_heal", False):
+                    # 15분 주기 자가복구는 이미 실행 중일 때 풍선 알림 없이 0.05초 만에 조용히 종료
+                    os._exit(0)
                 try:
                     with urllib.request.urlopen(f"http://127.0.0.1:{args.port}/__merlin/health", timeout=1.5) as resp:
                         hdata = json.loads(resp.read().decode("utf-8", errors="replace"))
