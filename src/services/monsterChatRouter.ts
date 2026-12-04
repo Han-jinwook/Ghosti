@@ -3900,11 +3900,11 @@ function handleGhostiInfoDeskIfMatched(
   sourceTab: 'trash' | 'repair',
   speak: (t: string) => void
 ): MonsterChatMessage | null {
-  // 견적서·계약서·영수증 등 내 문서/서류 금액·조항 질문("견적서 총액 얼마야?", "계약서 보증금 얼마야?")이
+  // 견적서·계약서·영수증·급여명세서 등 내 문서/서류 금액·항목·조항 질문("견적서 총액 얼마야?", "계약서 보증금 얼마야?", "공제액계 얼마야?")이
   // '얼마야' 키워드 때문에 귀신같이 요금제 안내로 오분기되는 것을 원천 차단
   const isPersonalDocumentQaQuery =
     !/귀신같이\s*(요금|가격|구독|얼마)|요금제|구독료|내\s*기기\s*통합|마스터권|얼리버드/i.test(clean) &&
-    /(견적서|계약서|영수증|명세서|세금계산서|청구서|인보이스|발주서|품의서|보증금|월세|관리비|공급가액|부가세|총액|합계\s*금액|세액|단가|위약금|특약|서류|문서)/i.test(
+    /(견적서|계약서|영수증|명세서|세금계산서|청구서|인보이스|발주서|품의서|보증금|월세|임대료|관리비|계약금|잔금|공급가액|부가세|총액|합계\s*금액|세액|단가|위약금|특약|공제액?계?|실수령액?|지급\s*(?:총액|액계|합계)|차인\s*지급액?|소득세|지방소득세|기본급|식대|수당|상여|국민연금|건강보험|고용보험|장기요양|원천징수|급여|월급|서류|문서)/i.test(
       clean
     );
   if (isPersonalDocumentQaQuery) return null;
@@ -3918,8 +3918,15 @@ function handleGhostiInfoDeskIfMatched(
     );
   if (isConcretePcCareOrSearchCommand) return null;
 
+  // 단독 '얼마야?' / '이 앱 얼마야?' / '귀신같이 얼마야?'만 요금제 질문으로 인정 ('공제액계 얼마야?', '식대 얼마야?' 등 문서 항목 질문 오매칭 원천 차단)
+  const isStandaloneGhostiPriceAsk =
+    /^(?:(?:이거|이\s*앱|앱|귀신같이|고스티|프로|pro|유료|구독|요금|가격|이용료|한\s*달에?|월|연)\s*)*얼마(?:야|예요|인가요|에요|죠)?\s*\??$/i.test(
+      clean
+    );
+
   const isAskingAboutGhosti =
-    /귀신같이|귀신검색|ctrl\s*\+?\s*0|컨트롤\s*0|컨트롤\s*영|내\s*기기\s*통합|소모임|300장|300개|2,?900원|3,?900원|4,?900원|5,?900원|8,?900원|9,?900원|마스터권|특판|얼리버드|요금제|구독료|환불|결제\s*취소|구독\s*해지|해지|얼마야|암호화\s*우체통|qr\s*코드|이메일\s*연결|기기\s*연결|온보딩|새로\s*추가된|업데이트\s*내역|무슨\s*앱|어떤\s*기능/i.test(
+    isStandaloneGhostiPriceAsk ||
+    /귀신같이|귀신검색|ctrl\s*\+?\s*0|컨트롤\s*0|컨트롤\s*영|내\s*기기\s*통합|소모임|300장|300개|2,?900원|3,?900원|4,?900원|5,?900원|8,?900원|9,?900원|마스터권|특판|얼리버드|요금제|구독료|환불|결제\s*취소|구독\s*해지|해지|암호화\s*우체통|qr\s*코드|이메일\s*연결|기기\s*연결|온보딩|새로\s*추가된|업데이트\s*내역|무슨\s*앱|어떤\s*기능/i.test(
       clean
     );
 
@@ -6148,6 +6155,25 @@ export async function processUnifiedMonsterChatQuery(params: {
   };
 
   const voiceDocCmd = parseZeroLlmVoiceDocCommand(clean);
+  // 직전 대화에서 문서를 방금 찾은 상태에서 '<항목명> 얼마야?'(예: '공제액계 얼마야?', '식대 얼마야?')를 물어보면
+  // 귀신같이 요금제 안내나 LLM 타임아웃으로 빠지지 않고 해당 문서의 팩트 즉답으로 직결합니다.
+  if (voiceDocCmd.intentType === 'SIMPLE_PERSPECTIVE_SEARCH') {
+    const ctxDocKwForFact = resolveContextLastDocKeyword();
+    const shortDocFieldMatch = clean.match(
+      /^([가-힣a-zA-Z0-9\s]{1,18}?)\s*(?:이|은|는|가)?\s*(?:얼마(?:야|예요|인가요|에요)?|몇\s*원(?:이야|이에요)?)\s*\??$/
+    );
+    if (
+      ctxDocKwForFact &&
+      shortDocFieldMatch &&
+      !/^(?:이거|이\s*앱|앱|귀신같이|고스티|프로|pro|유료|구독|요금|가격|이용료|한\s*달|월|연)$/i.test(
+        shortDocFieldMatch[1].trim()
+      )
+    ) {
+      voiceDocCmd.intentType = 'DOC_FACT_QA_READ';
+      voiceDocCmd.targetDocKeyword = '__CONTEXT_LAST_DOC__';
+      voiceDocCmd.extractKeywords = [shortDocFieldMatch[1].trim()];
+    }
+  }
   if (voiceDocCmd.targetDocKeyword === '__CONTEXT_LAST_DOC__') {
     const ctxDocKw = resolveContextLastDocKeyword();
     if (voiceDocCmd.intentType === 'KAKAO_REAL_CHATROOM_SEND' && !ctxDocKw) {
@@ -7231,23 +7257,37 @@ export async function processUnifiedMonsterChatQuery(params: {
     return reply(sourceTab, navMsg);
   }
 
+  // '근로 계약서', '사무실 계약서', '급여 명세서', '견적서' 등 동사 없이 문서·서류 명사만 단독 입력한 경우에도
+  // LLM 네트워크 타임아웃('연결이 잠시 지연되고 있어요!')으로 빠지지 않고 0토큰 귀신검색으로 즉시 연결합니다.
+  const isBareDocumentNounSearch =
+    clean.length >= 2 &&
+    clean.length <= 24 &&
+    !/[?？]/.test(clean) &&
+    /(?:계약서|명세서|견적서|세금계산서|계산서|영수증|청구서|발주서|품의서|보고서|기획서|제안서|사업자등록증|주민등록등본|등본|초본|여권|운전면허증|면허증|보험증권|진단서|확인서|증명서|재직증명서|원천징수영수증)$/i.test(
+      clean.trim()
+    );
+
   if (
     !isCareOrSystemCommandNotSimpleSearch &&
     !isAppMenuNavigateAsk &&
-    (earlySearchIntent.isSimpleSearchIntent || matchedCorpusPhotoOrDocNames.length > 0)
+    (earlySearchIntent.isSimpleSearchIntent ||
+      matchedCorpusPhotoOrDocNames.length > 0 ||
+      isBareDocumentNounSearch)
   ) {
     const kw = earlySearchIntent.extractedKeyword || normalizedCorpusQuery || clean;
     const foundPreviewLines =
       matchedCorpusPhotoOrDocNames.length > 0
         ? `\n• **찾은 항목**: ${matchedCorpusPhotoOrDocNames.slice(0, 3).map((n) => `**\`${n}\`**`).join(', ')}`
         : '';
+    const singleMatchedDocName =
+      matchedCorpusPhotoOrDocNames.length === 1 ? matchedCorpusPhotoOrDocNames[0] : '';
     speak(`말씀하신 ${kw} 검색 결과를 귀신검색 화면에서 바로 띄워드릴게요.`);
     return reply(
       sourceTab,
       ` **[양방향 자동 토스   귀신검색 즉시 실행]**\n"${kw}"검색 결과를 **[귀신검색]** 화면에서 바로 찾아 띄워드릴게요!${foundPreviewLines}`,
       {
         cardKind: 'SEARCH_ROUTING',
-        searchKeyword: kw,
+        searchKeyword: singleMatchedDocName || kw,
       }
     );
   }

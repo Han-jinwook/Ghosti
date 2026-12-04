@@ -44,8 +44,14 @@ const CARE_COMMAND_RE =
 function matchesPlaybookKeyword(text: string, kw: string, scenarioId: string): boolean {
   if (!kw || !text.includes(kw)) return false;
   if (kw === '얼마') {
-    // '얼마나 지났는지', '얼마나 걸려', '얼마나 남았어' 등 정도·시간 부사나 '보증금/월세/총액 얼마야' 문서 수치 질문은 요금 질문이 아님!
-    if (/(보증금|월세|임대료|관리비|위약금|총액|공급가액|부가세|견적|계약서|명세서)/.test(text)) return false;
+    // '얼마나 지났는지', '얼마나 걸려', '얼마나 남았어' 등 정도·시간 부사나 '보증금/월세/공제액계/총액 얼마야' 문서 수치 질문은 요금 질문이 아님!
+    if (
+      /(보증금|월세|임대료|관리비|위약금|총액|공급가액|부가세|견적|계약서|명세서|공제|실수령|지급|소득세|기본급|식대|수당|연금|건강보험|고용보험|급여|월급|계약금|잔금)/.test(
+        text
+      )
+    ) {
+      return false;
+    }
     return /얼마(?!\s*(?:나|전|동안|만\s*더))/.test(text);
   }
   if (scenarioId === 'faq_refund_and_cancel' && (kw === '해지' || kw === '취소' || kw === '환불')) {
