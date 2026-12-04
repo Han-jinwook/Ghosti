@@ -804,7 +804,7 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
         </div>
       )}
 
-      {effectiveMode === 'self' && selfCluster && totalPendingCutCount === 0 && confirmedSelfView.cuts.length > 0 && (
+      {effectiveMode === 'self' && selfCluster && confirmedSelfView.cuts.length > 0 && (
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-3">
           <form
             onSubmit={async (e) => {
@@ -911,6 +911,12 @@ export const PassportRegistrationPanel: React.FC<{ embedded?: boolean }> = ({ em
               );
             })}
           </div>
+        </div>
+      )}
+
+      {effectiveMode === 'self' && confirmedSelfView.cuts.length > 0 && people.length > 0 && (
+        <div className="text-[12px] font-semibold text-teal-800 px-0.5 pt-1">
+          ✨ 추가로 발견된 내 얼굴 후보 ({totalPendingCutCount}장 · 체크해 인식키에 더 추가할 수 있어요)
         </div>
       )}
 
