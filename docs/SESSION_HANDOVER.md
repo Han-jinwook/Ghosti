@@ -6,19 +6,83 @@
 
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 얼굴 인식키)
 
-- **최종 갱신 일시**: 2026-12-03 08:01 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **최종 갱신 일시**: 2026-12-04 23:35 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · 인앱 홍보/알림 단일 컨트롤 타워 · 사진 정리 · 얼굴 인식키 · 전 영역 FAQ · `4대 모드 전환기` · `SilentIndexingStatusBar` 3대 방 공통 소관 · Z-코어 총괄)
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: **`b5bd56d5`**, **`Z-Core v2.16.84+`**, **모바일 `v1.0.165+`**, **`4대 모드 전환기 v2.0.5`**
-- **노션 QA 상태**: `[1귀신]` **발견된 버그 `0건`** · 테스트 중 `1건`(`1귀신-1`) · 재테스트 대기 `5건`(`1귀신-2~5`, `105` 보존) · 테스트 미션 `15건`(`1귀신-6~20`, `17` AI 자연어 신규 추가 · `18~20` 모바일 묶음)
+- **최신 커밋 & 버전**: 웹(Netlify) 최신 푸시 `f1a5bacd`, **`Z-Core v2.17.57+`**, **모바일 앱 `v1.0.191` (자체 무료 웹 OTA 탑재)**
+- **노션 QA 상태**: `[1귀신]` **발견된 버그 `0건`** · 오늘 신규 미션카드 4건 등록 완료 (`고객센터 자동 정리 접수/피드백`, `대화 새로고침 유지/비우기`, `모바일 웹 스마트 앱 배너`, `모바일 음성vs손타자 분리·고난도 AI 바통터치`, `기관 무료 보증서 PDF` 포함 총 5건)
 
 ---
 
-## 🚀 완료 내역 (2026-12-02~03)
+## 🚀 완료 내역 (2026-12-04)
 
-### 0-0L. 귀신비서 `gemini-2.5-flash-lite` 전면 라우팅 · `[1귀신]` 홍보/알림 컨트롤 타워 · 전 페이지 우측 슬림 고스티 도킹 패널 & 귀신 순간이동 · 교차 QA 완결 (`3280d365` ~ `b5bd56d5`)
+### 0-0S. `[멀린님 확정]` 귀신비서 고객센터 제안·분류 선택 · 고객 계정 대행 접수/수정(`PATCH`) · 답변 알림/답글 표시 완결
+- **무조건 등록 금지 ➔ 먼저 제안·분류 선택 (`monsterChatRouter.ts`, `MonsterInteractiveCards.tsx`)**: 유저가 불편·버그·아이디어를 말하면 바로 등록하지 않고 Gemini(`gemini-3.5-flash-lite`) 정리 초안과 함께 **`🐛 버그·오류 접수` vs `💡 아이디어 제안 접수`** 선택을 먼저 제안(비로그인 시 고객 이메일 계정 로그인 안내).
+- **고객 계정 대행 접수 + 링크 확인 + 접수 후 수정 (`blackbox.ts` `updateStudioSupportTicket`)**: 유저 승인 시 고객 실제 이메일 계정으로 스튜디오에 접수 대행 후 등록 게시물 직통 링크(`studioJumpUrl`)를 바로 표시하며, 수정 요청 시 동일 접수번호(`#ticketId`)를 `PATCH`로 수정 업데이트.
+- **스튜디오 답글 푸시·채팅 대신 보여주기 + 링크 (`checkStudioSupportFeedbackLoop`)**: 스튜디오 처리 후 답글(`reply`)이 달리면 이메일 안내에 더해 귀신비서가 푸시 알림 및 채팅창에 답글 전문 + 게시물 링크 + 확인 피드백 버튼을 자동 표시. 노션 미션카드도 해당 흐름에 맞춰 갱신 완료.
+- **귀신비서 대화 세션 계정별 로컬 영구 저장 (`monsterChatRouter.ts`, `MonsterStandardChatColumn.tsx`)**: 로그인 이메일 계정별 키(`ghosti_secretary_chat_history_v1::<email>`)로 최근 `60개` 말풍선·최대 `7일` 슬라이딩 경량 보관 및 새로고침 시 `0ms` 재타이핑 없이 즉시 복원(스튜디오 접수·답변 카드 링크 100% 보존 + 계정 전환 시 완전 격리 + 헤더 `[대화 비우기]` 버튼 추가).
+- **모바일 웹 ➔ 정식 앱 스마트 배너 (`index.html`, `MobileWebSmartAppBanner.tsx`, `App.tsx`)**: iOS `Safari` 공식 스마트 앱 배너(`apple-itunes-app`, App ID `6836307976`) 및 안드로이드/인앱브라우저 상단 슬림 `[앱에서 열기]` 바(`intent://`/`ghosti://` 1탭 전환 · 스토어 폴백 · PC/정식 앱 내 `0px` 비노출) 추가.
+- **비로그인 온보딩 크롬 로컬 네트워크(LNA) 권한 팝업 차단 (`zCoreBridge.ts`)**: 비로그인 온보딩 진입 시 `127.0.0.1:5199` 자동 탐지를 차단(`MerlinHub` 요청 완결).
+- **VIP 베타 참여자 자동 로그 집계 & 귀신같이 어드민 (`betaMilestoneTracker.ts`, `GhostiAdminBetaDashboard.tsx`, `beta-participants-proxy.mjs`, `App.tsx`)**: 중복 폴백 제거 후 `MerlinHub` 단일 API(`POST /api/beta/ghosti-milestone` ➔ `public.ghosti_beta_milestones`)로 100% 단일화 완료, `https://ghosti.sundreamer.app/?admin=beta` 귀신같이 전용 어드민 페이지(서버 프록시 경유 `GET /api/beta/ghosti-participants` 실시간 표 + 기간/완주 필터 + 이메일 일괄 복사) 신설 및 4대 문서(`AGENTS.md`, `기능명세.md`, `귀신같이_기획서.md`, `SESSION_HANDOVER_1.md`) 동기화 완료.
+- **온보딩 기관·기업 무료 보증서(PDF) 자동 발급 폼 (`InstitutionalCertModal.tsx`, `ShowroomLowerSections.tsx`, `GhostiShowroomLanding.tsx`)**: 소속 기관명·부서명·PC 대수·업무 이메일·관심 기능 4종 입력 시 대표이사 백은숙 직인 날인 공식 보증서(PDF 인쇄/저장) 즉시 발급 및 `studio` Supabase 리드(`b2g_certificate_leads` + 폴백) 자동 저장.
+- **모바일 `1. 귀신비서` 음성(운전모드) vs 손타자 검색 엄격 분리 및 `2. 귀신검색` 직행 (`MonsterStandardChatColumn.tsx`, `monsterChatRouter.ts`, `Stage1MinimalCarePreview.tsx`, `DockedMiniGhostiPanel.tsx`)**: `isSpokenVoice` 플래그로 마이크 음성 발화 시에만 0토큰 로컬 검색·요약·카톡 전송을 실행하고, 모바일 손타자 채팅 검색은 `[2. 귀신검색]` 이동 카드(`SEARCH_ROUTING`)로 안내 + `ghosti:open-mobile-explorer` 이벤트로 방금 친 검색어를 자동 주입해 직행(`2귀신` 지적 완결).
+- **긴 자연어 음성 검색 `0토큰` 온디바이스 키워드 추출 & 고난도 추론 전용 단골 AI 바통터치 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`, `MonsterInteractiveCards.tsx`)**: 말이 길어도 서버 Gemini 호출 0원으로 `analyzeKoreanSearchQuery` 핵심 키워드 추출 직결 + 독소조항 분석·반박 메일 작성 등 고난도 추론 질문만 유저 클릭 시 `[ChatGPT/Gemini 복사·열기]` 0원 바통터치(민감 비밀번호 시트 차단 유지).
+
+### 0-0R. `[MerlinHub 즉시실행 완결]` Gemini 3.5 대응 및 고스티 비서 프롬프트 자동 캐싱(`4,200+` 토큰 정적/동적 분리) 정비
+- **백엔드·엔진 Gemini 3.5 규격 일원화 (`monster-llm-chat.js`, `monsterChatRouter.ts`, `ghostCareAgentEngine.ts`)**: 레거시 `gemini-2.5-flash*` 및 `thinkingBudget: 0`을 전면 제거하고 `gemini-3.5-flash-lite` + `thinkingConfig: { thinkingLevel: 'minimal' }` + `thought` 추론 파트 필터링 + `cachedTokens` 메타 반환으로 통일.
+- **보관료 `$0` 자동 캐싱(Implicit Caching · 90% 할인) 최적화**: 100% 불변 정적 `STATIC_SYSTEM_INSTRUCTION`(전 기능 SSOT + 실전 FAQ 16종 + Few-Shot 12종, 실측 `~6,500 토큰` > `4,096 토큰` 최소 기준)을 `systemInstruction` 필드로 완전 분리하고, 매 호출 바뀌는 동적 정보(유저명·현재 페이지·PC 실측 스펙·최근 4턴·현재 발화)만 `contents`(`userPrompt`)로 분리 전달. 허브 실서버 3연속 실측(`HTTP 200` · JSON 파싱 `3/3 PASS`) 및 6대 레이어(`AGENTS.md`, `기능명세.md`, `귀신같이_기획서.md`, `SESSION_HANDOVER_1.md`) 동기화 완료.
+
+### 0-0P. `[전 귀신 필독 · 2026-12-04 멀린님 확정]` 모바일 네이티브 엔진 vs 자체 무료 웹 OTA(~1.8MB) 완전 분리 (`v1.0.191`)
+- **아키텍처 분리 확정**:
+  - **네이티브 엔진(알맹이 — OS 기능 변경 시에만 스토어 업데이트)**: 갤러리·문서 OS 접근 및 휴지통(`MediaStore`/`PhotoKit`), 안드로이드 안 쓰는 앱·악성 클리너 177종, PC↔폰 클립보드·퀵타일·IME, 백그라운드 파일 동기화, 푸시 단말 수신(발송은 멀린허브), 기본 오프라인 번들 및 자체 무료 웹 OTA 갱신기(`GhostiWebOtaManager`).
+  - **웹 UI·로직(무심사 1분 즉시 반영)**: `npm run build` 시 `scripts/build_mobile_web_ota.mjs`가 `dist/ota/web_bundle.zip`(**약 1.8MB**, 외부 패키지 0)과 `dist/ota/manifest.json`(SHA-256 + `bundleId` + `minNativeVersion`)을 자동 생성.
+  - **Android (`GhostiWebOtaManager.java`, `MainActivity.java`, `GhostiMobileCarePlugin.java`) & iOS (`SceneDelegate.swift` `GhostiWebOtaManager`, `CryptoKit`+`zlib`)**:
+    - SHA-256 무결성 검증 + Zip Slip 차단 + 정적 대형 에셋(`models/`, `hub_assets/`, `*.wasm`)은 기기 내장 번들에서 0바이트 로컬 복사/클론.
+    - **3중 안전 롤백 가드**: React 마운트 시 `confirmMobileWebOtaBoot()` 호출 ➔ 2회 연속 부팅 확인 실패 시 즉시 내장 안전 번들로 자동 롤백, 스토어 네이티브 버전 상승 시 구형 OTA 자동 폐기.
+  - **다른 귀신들(`2·3·4귀신`) 주의사항**: 앞으로 `v1.0.191` 이상이 설치된 모바일 앱에서는 **순수 웹(`src/`) 수정 시 APK/iOS 버전을 매번 올릴 필요 없이 웹 푸시만으로 자동 OTA 반영**됩니다. (네이티브 Java/Swift/권한/플러그인 변경 시에만 `versionCode`/`MARKETING_VERSION` 상향!)
+
+### 0-0Q. 귀신비서 PC/모바일 역할 분리 · 크롬·엣지·웨일 통합 속도 높이기 · QA 전량 완결 (2026-12-04)
+- **일반 외부 AI 바통터치 제거 & PC/모바일 귀신비서 역할 분리**: PC 및 모바일 손타자 채팅 검색은 `[2. 귀신검색]`/`Ctrl+0` 안내(0토큰), 모바일 마이크 음성(운전모드) 발화 시에만 0토큰 로컬 검색·낭독·카톡 전송 및 고난도 문서 추론 전용 0원 단골 AI 바통터치 지원.
+- **크롬·엣지·웨일 통합 속도 높이기 (`Z-Core v2.17.53+`, `BrowserSpeedBoostCard.tsx`, `plugin_browser_speed_boost.py`)**: 로그인·쿠키·즐겨찾기 100% 보존 + 2~3초 재시작 탭 자동 복구 + 메모리 절약 모드 자동 ON + 탭 복구 완료(+3/+8/+15초) 실시간 RAM 자동 갱신(작업 관리자 일치).
+- **노션 QA 완결**: `[1귀신-11]`(PC 날짜 검색 차단), `[1귀신-114]`(손상 영상·남겨둔 항목 재검토), `[1귀신-116]`(새로고침 재전송 차단), `[1귀신-5]`(악성 클리너 177종 통일), `[1귀신-8]`(PC 사양 복사 버튼 + Gemini 블로킹 제거로 느려짐 진단 <1초 고속화), `[1귀신-14]`(모바일 앱 TTS 클라우드 절대 URL 교정), `[1귀신-20]`(연타 삭제 버튼 명확화), `[1귀신-117]`(실시간 RAM 작업 관리자 일치).
+
+---
+
+## 🚀 이전 완료 내역 (2026-12-02~03)
+
+### 0-0O. 온보딩 `정식 출시 준비 중 · 공식 체험관 안내` 3D 부유(Levitation) 팝업 카드 업그레이드 (`48683b72`)
+- **3D 부유 팝업 카드 UI/UX 구현 (`src/components/GhostiShowroomLanding.tsx`, `src/index.css`)**:
+  - 기존 평면 안내 박스를 `perspective(900px)` 기반 3D 미세 틸트(`rotateX`/`rotateY`) + 상하 부유(`ghostiLaunchFloat3D`) + 카드 높이에 연동되는 바닥 그림자(`ghostiLaunchShadowPulse`)로 업그레이드(마우스 호버 시 일시 정지 및 광채 강화, `prefers-reduced-motion` 접근성 대응 포함).
+  - 상단 하이라이트 림 + 하단 3D 베벨 두께(`border-b-[3px]`) + 5.2초 주기 대각선 유리 광택 스위프(`ghostiLaunchShimmer`) + 우측 상단 글로우 오브 + 라이브 펄스 도트(`animate-ping`) 필 배지 적용 후 `tsc --noEmit && vite build` 검증 및 배포 완료.
+
+### 0-0N. `[멀린님 확정 · MerlinHub/Studio 협업]` 구독 해지 vs 현금·카드 환불 2중 정산 구조 귀신비서 창구 · 귀신코인 충전소 직통 오픈 · 스튜디오 CS 현행화 (`b93a8c44` ~ 최신)
+- **2중 정산 구조 귀신비서 창구 구현 (`monsterChatRouter.ts`)**:
+  - **1단계(구독 해지)**: 스튜디오로 넘기지 않고 고스티 내부에서 `merlin-hub-sdk v2.27.3`의 `cancelHubSubscription`으로 직접 처리(`preview: true`로 예상 환급 코인·할인 배제 정상가 일할 차감·패밀리 앱 코인 사용처·2중 구조 고지 ➔ 유저 확정 시 `preview: false` 즉시 해지 & 지갑 코인 환급 ➔ 2단계 현금/카드 환불 선택지 오픈). `"구독 해지 어떻게 해?"` 같은 단순 문의 시 안내 카드 먼저 노출(`be3d80bd`).
+  - **2단계(남은 코인 현금/카드 환불)**: 현행 스튜디오 Supabase(`https://uiaeaifenopagazepcng.supabase.co`, `blackbox.ts`)로 `submitStudioSupportTicket` 대리 접수(실패 시 가짜 `GH-xxxxx` 번호 생성 영구 제거, 정직한 실패 안내 + 직접 접수 링크 제공, `b93a8c44`).
+  - **귀신코인 충전소 결제창 직통 오픈**: 채팅에서 `"코인 충전해줘"`·`"코인 결제창 열어줘"` 요청 시 PC/웹 로그인 상태에서 `openPurchaseModal` 즉시 오픈(비로그인 시 `openLoginModal`, 모바일 스토어 심사 모드 비노출 준수).
+  - **신규 체크인 영구 공유 3대 문서 등재**: `AGENTS.md` 하단 고유 규칙, `docs/기능명세.md`, `docs/SESSION_HANDOVER_1.md` + `GHOSTI_SYSTEM_PROMPT` / `GHOSTI_INFO_DESK` FAQ 동기화 완료(`1~4귀신` 신규 체크인 시 자동 숙지).
+- **오늘 오후 추가 완결된 주요 QA/UX (`485b4f93` ~ `c89094dd`)**:
+  - `1귀신-110`: 가족 얼굴 인식키 목록·병합 대상 가나다순(`ko-KR`) 정렬 및 `(N명 · 이름순)` 헤더.
+  - `1귀신-109`/`111`/`2.`: `Multi-Prototype v21` AI/유튜브 썸네일 원천 차단(`isNonPortraitOrAiPhoto`), 병합 드롭다운·수동 추가 SSOT 통일(`getConfirmedFamilyPassportViews`), 가족 카드별 즉시 `[✅ 등록]` 버튼.
+  - `1귀신-9`/`12`/`15`/`16`/`112`: 사진 정리 `shouldAutoSelectTrashPhoto` 전구간 통일, 400자+ 외부 AI 바통터치 클립보드 선복사, 미연결 날짜 검색 엔진 연결 안내, 프로필 `[구독 관리]` 누락 이슈 `[4귀신]` 카드로 분리.
+  - `1호컴` 새로고침 시 `SilentIndexingStatusBar`가 `전체 분석 완료` ➔ `99%`로 되돌아가던 현상 수정(`80224105`), `3호컴(달나라)` 은행 보안앱 15분 유예 자동 재절전 안내 문구 보강(`eeb253dd`).
+
+### 0-0M. `[멀린님 확정]` 고스티 본업 결과 좌측 손보기 창 100% 투사 · 채팅 티키타카 전용 · 얼굴 인식키 선제 권유 가드 · `Multi-Prototype v20` 얼굴 인식키 & 심층 제거/사진정리 QA 완결 (`0b7006da` ~ `4a254c18`)
+- **고스티 본업 결과 좌측 손보기 창 투사 & 채팅 티키타카 원칙 + UX 정돈 (`932d370e`, `e584baba`, `988054db`, `4a254c18`, `56dd395e`)**:
+  - 보안프로그램 실시간 점검(`SECURITY_SLEEP_RESULT_CARD` + `securitySleepPayload`) 및 PC 4대 종합 점검(`AGENT_CARE_BATCH_CARD`) 결과를 예외 없이 왼쪽 손보기 창 도표/카드에 투사하고, 우측 채팅창은 괄호 군더더기·강제 말줄임(`...`)·생 마크다운(`**`, `` ` ``) 없는 1~2문장 티키타카만 유지(`MonsterStandardChatColumn.tsx`, `monsterChatRouter.ts`, `Stage1MinimalCarePreview.tsx`).
+  - 왼쪽 손보기 창에 작업·결과 화면(`catProjectedMsg`)이 열려 있을 때 하단 기본 추천 카드 2개 자동 숨김(`✕ 닫기` 시 복원).
+  - **얼굴 인식키 선제 등록 권유 UX 가드**: PC 손보기·보안앱·사진 정리 결과/승인 화면을 보고 결정 중인 상태이거나 최소 1회 실제 효용 체험(PC 손보기 완료·귀신검색·사진 정리) 이전에는 선제 권유 끼어들기 차단.
+  - 다중 보안앱 심층 제거 대기 타임아웃 `360초(6분)` 상향 + Windows 공식 제거창 진행 안내 + 완료 리포트 생 마크다운(`**`, `` ` ``, `🔥`) 및 상·하단 중복 제거(`MonsterInteractiveCards.tsx`, `ghostCareAgentEngine.ts`).
+  - `2~5페이지` 우하단 `아기귀신 고스티` 플로팅 버튼 다크 고대비(`data-keep-dark="true"`) 수정 및 도킹 패널 오픈 시 좌측 메뉴 사이드바 유지(`DockedMiniGhostiPanel.tsx`).
+  - 실서버 `/.netlify/functions/monster-llm-chat` `gemini-3.5-flash-lite` 정상 가동(`HTTP 200`) 검증 완료.
+- **얼굴 인식키 특허 원안 다중 대표 벡터(`Multi-Prototype v20`) + 배타 경쟁(`Winner-Takes-All`) & 가족 삭제/재업로드 무결성 (`0b7006da` ~ `c1d819d6`)**:
+  - 컷별 `embedding128` 및 인물별 `prototypeVectors` 독립 보존(수동 추가 평균 뭉개기 제거), 2인+ 배타 마진 `+0.05` / 단독 등록 고순도 `0.48` / 이질 벡터 자가 정화(`>= 0.36`), ONNX 워커 타임아웃 `30s` 상향, 가족 삭제 시 클라우드(`ghost_passports`)·로컬 벡터 캐시 실제 `DELETE` 및 재업로드 시 `rejectedKeys` 자동 해제.
+- **사진 정리 정교화 & 프로필 구독 배지 복구 (`bd9cf523`, `4cf0b8ac`, `b340302d`)**:
+  - 백색 문서·스크린샷 시트 중복 분류 초정밀 가드(`dHash<=1`, `RGB mean<=1.8`, `maxBlock<=8.0`, 파일크기차 `<=15%`), PC 로컬 영수증·메모 파일명 분류 및 30일 이내 기본 체크 해제 전구간 통일, `deviceEntitlement` 폴백으로 프로필 옆 `PRO/체험/팀` 배지 상시 표기 및 클릭 시 요금제 창 직결.
+
+### 0-0L. 귀신비서 `gemini-3.5-flash-lite` 전면 라우팅 · `[1귀신]` 홍보/알림 컨트롤 타워 · 전 페이지 우측 슬림 고스티 도킹 패널 & 귀신 순간이동 · 교차 QA 완결 (`3280d365` ~ `b5bd56d5`)
 - **초저원가 Gemini 전면 라우팅 & 딥리서치 6대 규칙 완결 (`e1d06008`, `6bfc73cb`, `fda1d4df`, `65fa8ffa`, `367a2522`, `45d04855`)**:
-  - 백엔드(`netlify/functions/monster-llm-chat.js`): 1순위 `gemini-2.5-flash-lite`(실측 `0.96s · 200 OK`, `thinkingConfig` 미포함 400 방지) ➔ 2순위 `gemini-2.5-flash`(`thinkingBudget: 0`) 폴백 + IP·디바이스 하드 레이트리밋(게스트 일 5회·분당 2회 / 로그인 일 40회·분당 8회) + `GHOSTI_AI_ROUTER_MODE=legacy_fallback` 무중단 킬스위치.
+  - 백엔드(`netlify/functions/monster-llm-chat.js`): 1순위 `gemini-3.5-flash-lite`(`thinkingLevel: 'minimal'` · `systemInstruction` 정적 분리) ➔ 2순위 `gpt-4o-mini` 폴백 + IP·디바이스 하드 레이트리밋(게스트 일 5회·분당 2회 / 로그인 일 40회·분당 8회) + `GHOSTI_AI_ROUTER_MODE=legacy_fallback` 무중단 킬스위치.
   - 프론트 라우터(`monsterChatRouter.ts`, `MonsterStandardChatColumn.tsx`): 버튼·번호 스틱 = `0토큰` 직결, 자유 타이핑 = `Structured Outputs`(`replyKo` 140자 상한) + 정적 프리픽스 캐싱 + 최근 `4턴` 기억 + `3.5초` 타임아웃 4스틱 비상 폴백 + 미연결 시 2.6초 Z-코어 재시도 제거 + `appAction`(별명 동기화·프로필·요금제·메뉴 이동·귀신검색 이관·`switchTab`) 립서비스 0%.
   - 장난·무관 발화 `1회 친절 안내 ➔ 2회 연속 30분 0토큰 차단`(버튼·정상 명령 즉시 해제), Aha Moment 유료 전환 피로도 코드 강제(세션 1회·72h 간격·2회 무시 14일 휴지·에러/미연결/iOS/`사진 공유` 상황 0% 영구 차단), `injectZeroTokenSecretaryNotice` 0토큰 로컬 알림 타임라인 통합 및 **`[1귀신]` 인앱 홍보·알림 전담 SSOT**(`AGENTS.md`, `docs/기능명세.md`, `docs/귀신같이_기획서.md`) 명문화.
   - 2차 대화 QA + 3귀신 교차 QA 숨은 버그 5건(`f619afba`) + 셀프 테스트 가로채기 4건(`저녁`/`가격`/`환불 CS 오접수`/`메뉴 열기 검색 오인`) 전부 수정 후 `6 / 6 ALL PASS` 검증 완료.
@@ -47,7 +111,7 @@
 ### 0-0I. `[멀린님 확정]` `1. 귀신비서` 전면 UX 개편 — 미드나잇 고스트 라운지 · PC 손보기 4대 폴더형 탭 · 중앙 풀폭 결과 투사 · Gemini 3갈래 지능 분기 & 일일 한도 · 시작프로그램 신규 등록 (`Z-Core v2.16.25`)
 - **미드나잇 고스트 라운지 채팅창 & 번호 선택 스틱 (`MonsterStandardChatColumn.tsx`, `index.css`, `weeklyCareAndPlaceholderEngine.ts`)**: 네온 민트 다크 테마(`data-keep-dark="true"`) + 둥둥 애기귀신 아바타 + 헤더 정기 손보기 요약(`PC 손보기 좋은 매주 수요일 오후 1시`) 우측 정렬 및 작은 `⚙️` 설정 팝업(`주/월/연 1회 · ON/OFF`) + 말풍선 외부 분리 통일 스틱(`1/2/3` 번호 입력 자동 선택 · 선택 시 즉시 소멸) + 중복 헤더 `복원 기록` 버튼 제거.
 - **PC 손보기 4대 폴더형 하위 탭 & 중앙 풀폭 결과 투사 (`Stage1MinimalCarePreview.tsx`, `MonsterInteractiveCards.tsx`, `passportRegistrationFlow.ts`)**: 온보딩 쇼룸과 동일한 `① 속도 높이기 / ② 광고·보안앱 / ③ 용량·묵은 앱 / ④ 바탕화면 정돈` 4대 폴더 탭(`React.memo` 분리로 0.001초 즉각 전환) + 비클릭 카드 & 하단 번호 스틱 + `[전체 한 번에 점검]` + 전 13종 손보기·복원 결과 중앙 풀폭 투사(`SECURITY_SLEEP_RESULT_CARD` 도표형 개편 + 우측 채팅창 핵심 1~2줄 요약 SSOT `summarizeProjectedChatMent`) + 정기 점검 카드 가짜 완료(`#1`) 근본 수정.
-- **초저원가 Gemini 전면 라우팅(`gemini-2.5-flash-lite` 1순위) · 칼같은 3갈래 경계 · `[1귀신]` 홍보/알림 컨트롤 타워 + 시작프로그램 신규 등록 (`monsterChatRouter.ts`, `monster-llm-chat.js`, `plugin_ghosti_care_suite.py`, `Z-Core v2.16.25+`)**: 버튼·번호 스틱은 0토큰 직결, 자유 자연어는 백엔드 1순위 `gemini-2.5-flash-lite`(`Structured Outputs` · `replyKo` 140자 상한 · 최근 4턴 · `3.5초` 타임아웃 4스틱 비상 폴백 · IP 레이트리밋 게스트 일 5회/로그인 일 40회)로 처리하며, 무관 발화 1회 친절 안내 & 2회 연속 30분 0토큰 차단, `appAction`(별명·프로필·요금제·메뉴이동·귀신검색이관) 립서비스 0%, Aha Moment 젠틀 후킹(세션 1회·72h 간격·2회 무시 14일 휴지·사진공유 상황 영구 금지) 및 `/api/care/startup-add` 구현 완결.
+- **초저원가 Gemini 전면 라우팅(`gemini-3.5-flash-lite` 1순위) · 칼같은 3갈래 경계 · `[1귀신]` 홍보/알림 컨트롤 타워 + 시작프로그램 신규 등록 (`monsterChatRouter.ts`, `monster-llm-chat.js`, `plugin_ghosti_care_suite.py`, `Z-Core v2.16.25+`)**: 버튼·번호 스틱은 0토큰 직결, 자유 자연어는 백엔드 1순위 `gemini-3.5-flash-lite`(`Structured Outputs` · `thinkingLevel: 'minimal'` · 정적 `systemInstruction` 분리 · `replyKo` 140자 상한 · 최근 4턴 · `3.5초` 타임아웃 4스틱 비상 폴백 · IP 레이트리밋 게스트 일 5회/로그인 일 40회)로 처리하며, 무관 발화 1회 친절 안내 & 2회 연속 30분 0토큰 차단, `appAction`(별명·프로필·요금제·메뉴이동·귀신검색이관) 립서비스 0%, Aha Moment 젠틀 후킹(세션 1회·72h 간격·2회 무시 14일 휴지·사진공유 상황 영구 금지) 및 `/api/care/startup-add` 구현 완결.
 - **3대 방 공통 `SilentIndexingStatusBar` `[1귀신]` 소관 통합 & 개발 폴더 제외 안내 (`Stage1MinimalCarePreview.tsx`)**: `1. 귀신비서` 본문 최하단에 `SilentIndexingStatusBar` 배치 + `🧹 사진 정리` 탭에 `excludedDevFolders` 1줄 안내 연동 및 `[3귀신]` 우체국 공식 회신 완료.
 
 ### 0-0H. `[멀린님 확정]` `1. 귀신비서` 중앙 본문 4대 서브메뉴(`🛠️ PC 손보기` · `🧹 사진 정리` · `🪪 나와 가족·지인 얼굴 인식키` · `🕰️ 복원 · 되돌리기`) 개편 & 비서 대화 주제별 자동 탭 전환 동기화 (`[2귀신]` 공동 반영)
@@ -120,54 +184,90 @@
 
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-03 00:21 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
-- **담당 역할**: `[2귀신]` (귀신검색 · `Ctrl+0`/`Ctrl+우클릭` 귀신검색창 · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구)
+- **최종 갱신 일시**: 2026-12-04 23:35 (KST · 체크아웃 완료)
+- **담당 역할**: `[2귀신]` (PC 리얼 `Ctrl+0`/`Ctrl+우클릭` WebView2 네이티브 귀신검색창 · PC 웹 `2. 귀신검색` 런처 · **모바일 `2. 귀신검색` 풀화면 탐색기(`MobileExplorerSearchPane.tsx`)** · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구 / **모바일 `1. 귀신비서` 채팅·음성 검색 라우터는 `[1귀신]` 전담 — 터치 금지**)
 - **세션 창 제목**: `2귀신` *(고정 — 다른 문구 없이 `2귀신`만 표기)*
 - **배포 버전 현황**:
-  - **데스크톱 Z-코어**: **`v2.16.89`** (Pro 해지·만료 시 양방향 회수 & 오프라인 GhostKey 캐시 보호 · 미해금 구독 캐시 TTL `5초` 단축 · `Ctrl+0` 최근 검색어 단일 SSOT 통합 + `Enter`/파일열기/`1.8초` 유휴 1회 기록 + `.lower()` 중복 제거 · 자동업데이트 기본 URL `https://ghosti.sundreamer.app/Merlin_Z_Core.zip` 복구 · 화이트·틸그린 무진동 리사이즈/크기 기억 이중화 · 표 OCR 세로 격자선/셀 정렬 · OCR 워커 `BELOW_NORMAL`/80건 자가 리사이클)
-  - **웹 앱 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 반영 (`Z_CORE_ZIP_URL` 404 해소 `241924f2` · `merlin-hub-sdk v2.27.0` 공식 `showTierBadge` 일원화 · MerlinHub `public.family_subscriptions` 중앙 원장 단일화 · 실서버 Playwright E2E 콘솔/페이지/HTTP 에러 `0건` 통과)
-  - **4대 모드 전환기**: **`v2.0.6`** (`POST https://os.sundreamer.app/api/subscriptions/qa-sync` 직결)
+  - **PC 엔진 (Z-코어)**: **`v2.17.60`** (WebView2 프리미엄 귀신검색창 전환 · MS 코드 서명 · GitHub Release `z-core-latest` 업로드)
+  - **웹 화면 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 반영 (`cd638865` / `f1a5bacd`)
+  - **모바일 앱 (양대 스토어 & 웹 OTA)**: **`v1.0.191`** (자체 무료 웹 OTA 탑재 · `src/` 웹 수정분 무심사 자동 반영)
 
-## 최근 완료 내역 (2026-12-02 ~ 12-03 · 핵심 요약)
-1. **노션 QA 보드 정리 및 우선순위 번호 재세팅**
-   - `완료` 컬럼 카드 **37/37건** 전체 삭제(아카이브) 완료.
-   - `[2귀신]` 활성 카드 우선순위 재번호(`100`번대 번호 유지 원칙 반영): `[테스트 중]` `[2귀신-1]`, `[2귀신-2]` / `[재테스트 대기]` `[2귀신-3]`, `[2귀신-100]` / `[테스트 미션]` 신규 `[2귀신-4]`.
-2. **저녁 무인 자동 QA & 일반유저 무음 자동업데이트 `404` 장애 근본 해결 (`241924f2`, [EVENING_QA_REPORT_20261202_2GHOSTI.md](file:///d:/Ghosti/docs/EVENING_QA_REPORT_20261202_2GHOSTI.md))**
-   - 실서버 Playwright E2E(`pageerror 0`, `console.error 0`, `HTTP 4xx/5xx 0`, 탭 5회 왕복 DOM `202` 고정) 및 로컬 Z-Core `/__merlin/query` 엣지케이스 4종(`14~15ms`) `ALL PASS`.
-   - 6호컴 일반유저 자동업데이트(`v2.16.76` ➔ `v2.16.85`)가 `github.com/Han-jinwook/Ghosti/releases/download/z-core-latest/Merlin_Z_Core.zip` `404`로 실패하던 원인을 블랙박스 로그로 규명하고, `zCoreBridge.ts` 및 `merlin_z_core_daemon.py`를 정상 서빙 중인 `https://ghosti.sundreamer.app/Merlin_Z_Core.zip` (`200 OK`)으로 수정·배포.
-   - `os.sundreamer.app/api/subscriptions/me` 404 발견 ➔ `MerlinHub` 우체국 공문 발송 ➔ 허브 Render 재배포(`3e16d3a`) 및 실서버 정상 가동(`401 인증 필요` 라우트 복구) 확인.
-3. **`[4귀신]` 교차 감사 숨은 버그 3건 & `[즉시실행]` 미해금 캐시 5초 단축 완결 (`0a5b15ba`, `57a07826`, `Z-Core v2.16.87`~`v2.16.89`)**
-   - `plugin_ghosti_superpowers.py` (`os_agent` · `core_power_agent` 동기화): `verified=True` 양방향 갱신(Pro 해지·만료 즉시 회수) + `verified=False` 오프라인 GhostKey 캐시 보존 + 동적 `CORE_VERSION` User-Agent + 미해금 상태 `_HUB_SUB_CACHE` TTL `120초 ➔ 5초` 단축 + `_verify_hub_subscription` 정합화 (`TTL_5S_AND_120S_UNIT_PASS`).
-   - `ghost_search_window_ui2.py` (3단 정본 동기화): `75ms` 타이핑 중 최근 검색어 도배 제거(`Enter`/파일열기/`1.8초` 유휴 시만 저장) + `%LOCALAPPDATA%\Ghosti\data\ui2_recent_searches_v1.json` 단일 SSOT 통합 + `.lower()` 대소문자 중복 제거.
-   - 수정 검증용 노션 `[테스트 미션]` 카드 **`🟢 [2귀신-4]`** 등록 및 `[4귀신]` 답변 회신 완료.
-4. **`[4귀신]` 영역 교차 감사(Cross-QA) 1급 보안·권한 버그 4건 발굴 및 수정 확인**
-   - 실서버 `/w/________` SQL `LIKE` 와일드카드(`_`) 0-Day 토큰 탈취(실측 302 재현), `work_notify_room_sync` `pending`/`viewer`/구독 만료 시 `hostAccessKey` 유출, `work_remove_member` 추방 시 `hostAccessKey` 미회전·`promotedMasterEmail` 미해제, `verifyInviteTokenForWorkRoom` `max_uses` 미검증 4건 발굴 ➔ `[4귀신]` 앞 우체국 리포트 발송 ➔ `[4귀신]` 4건 긴급 수정·배포 완료 답변 수신.
+## 오늘 완료 내역 (2026-12-04 · 핵심 요약)
+1. **PC `Ctrl+0` 귀신검색창 핵심 QA 완료 (`[2귀신-104]`, `[2귀신-105]`, `[2귀신-4]` / Z-Core `v2.17.9`~`v2.17.51`)**
+   - `[폴더]` 탭 탐색기 직행 및 공백 포함 경로 분리 처리.
+   - 스크롤바 `scrollregion` 정밀 계산, 창 전체 마우스 휠 바인딩, 드래그/휠 조작 중 리렌더 유예 적용.
+   - 동영상 썸네일 빈 아이콘 폴백 제거 및 OpenCV 실제 프레임 직접 추출 적용.
+   - 최근 검색어 단일 저장소 통합, 1줄 대기 모드 슬림 최근 검색어 바 표시, 중복 2단 바 제거, 웹 신규 검색어 단건 실시간 동기화.
+2. **모바일 `2. 귀신검색` 탐색기 신규 구축 및 QA 패치 (`[2귀신-5]`, `[2귀신-6]`, `[2귀신-105]` / 모바일 앱 `v1.0.190` 발사)**
+   - 모바일 화면 내 `[👻 1. 귀신비서] / [🔍 2. 귀신검색]` 서브탭 분리 및 탐색기 UI(`MobileExplorerSearchPane.tsx`) 구현.
+   - 빈 검색창 초기 상태 강제(시스템 안내 문구 자동 입력 차단), `[📄 원본 열기]` 버튼, 하단 플로팅 토스트, iOS WKWebView `sr-only` 파일 선택기 보강.
+   - 양대 스토어 `v1.0.190 (190)` 무인 클라우드 빌드 동시 발사 완료.
+3. **`[3귀신]` 협업 — `Ctrl+0` 귀신검색창에 `4. 내 기기 통합` 원격 P2P 카탈로그 연동 (`Z-Core v2.17.54`)**
+   - `%LOCALAPPDATA%\Merlin_Z_Core\device_sync_p2p_catalog_<safe_acct>.json` mtime 캐시 로드, `thumbWebp` 썸네일 복원, 로컬 백업 원본 열기 및 원격 전용 클릭 가드 적용 후 우체국 회신 완료.
+4. **PC3 탐색기 스마트 압축 해제 한글 깨짐 근본 수정 (`🟣 [2귀신] 귀신같이로 깔끔하기 풀기 비정상 작동` / `Z-Core v2.17.56`)**
+   - macOS 표준 NFD뿐만 아니라 호환용 한글 자모(`U+3131~U+3163`)까지 완성형 한글 음절로 결합하는 `_compose_hangul_compat_jamo` 추가.
+   - 압축 해제된 순수 UTF-8 `.txt`/`.csv` 파일(비ASCII 포함, 코드/바이너리 제외)에 UTF-8 BOM(`EF BB BF`) 자동 보정으로 워드패드·구형 메모장·엑셀 한글 깨짐 차단.
+5. **멀린님 일상 채팅 보고 표준 포맷 숙지 (`[4귀신]` 우체국 공유 수신·회신 완료)**
+   - 6항목 고정(`카드제목 / 증상 / 원인 / 수정 / 해결 완성도 / 배포 버전(실제 업로드 완료 확인분만 기재)`), 파일명·내부 함수명·커밋 해시 등 개발자용 군더더기 배제 + 핵심 기술 용어 정확 명시.
+6. **PC 리얼 `Ctrl+0` 귀신검색창 WebView2 프리미엄 UI 전환 & PC 웹 중복 검색창 일원화 제거 (`Z-Core v2.17.60`)**
+   - MS 공식 서명 `WebView2Loader.dll`(165KB) + 영구 상주 Win32 호스트(`SW_HIDE`↔`SW_SHOW` 0.008초 소환) 기반 `ghost_search_wv2_engine.py` · `ghost_search_wv2_ui_html.py` 구축(미지원 OS는 기존 Tkinter 자동 폴백).
+   - 8방향(상·하·좌·우 + 4모서리) 무진동 틸그린 외곽선 가이드 리사이즈, 프로스티드 글래스 우클릭 메뉴(1줄 슬림 바 자동 높이 확장·복원 포함), 스플릿 라이브 프리뷰 ↔ 갤러리 그리드 2모드, 사진 라이트박스·영상 글자뽑기·커서 즉시 주입·인물 인식키·원격 기기 카탈로그 100% 계승.
+   - PC 웹 `2. 귀신검색` 안의 중복 실제 검색창 및 크롬 `--app` 브라우저 팝업 폴백을 제거하여, `Ctrl+0`·웹 버튼·얼굴 인식키 어디서든 단일 WebView2 리얼 귀신검색창만 소환되도록 일원화.
+7. **모바일 `2. 귀신검색` 탐색기(`MobileExplorerSearchPane.tsx`) 완전판 고도화 & 개인 홈 내 구형 중복 검색창 제거 + `[1귀신]` 기획 정렬 공문 발송**
+   - 구형 모바일 검색창에 있던 연사 묶기/펼치기, 즐겨찾기(★), 얼굴 인식키 인물 배지, 사진 속 서류·영수증(`[문서]` 탭 통합), 확장자 컬러 배지, 검색어 형광펜 하이라이트, 계좌/아이디 인라인 복사, 동영상 구간 타임스탬프·화면 글자 미리보기, 사진 권한 미허용/일부 허용 원클릭 액션 배너, 최근 검색어 삭제(`×`/전체), 롤링 플레이스홀더를 `MobileExplorerSearchPane.tsx`에 100% 탑재.
+   - `ghosti:open-mobile-explorer` 이벤트 및 `sessionStorage` 연동으로 `1. 귀신비서` 채팅창 링크 클릭 시 검색어를 자동 주입해 `2. 귀신검색` 화면으로 직행하도록 배선 개통 후 `1귀신` 앞으로 음성(운전모드) vs 채팅 타이핑 분리 가이드 공문 발송 완료.
+   - `MobileAppView.tsx` 개인 홈(`personal`) 하단에 중복 노출되던 구형 `<VoiceHeroStage />` 및 구형 검색 결과 피드를 깨끗이 제거(공유방 라운지 전용으로만 격리).
+8. **노션 QA 보드 정합성 교정·신규 미션 3건 출제 및 `[1귀신]` 코드·문서 크로스체크 완결**
+   - 바뀐 음성/채팅 분리 규칙과 충돌하던 기존 카드 2건(`[1귀신-19]`, `[1귀신-14]`)을 모바일 마이크 음성 발화 기준으로 교정하고, PC WebView2 개편·8방향 크기조절/우클릭 메뉴·모바일 `2. 귀신검색` 완결 미션 3건을 `[테스트 미션]`에 신규 출제(`[테스트 중]` 3건 보호 유지).
+   - `[1귀신]` 협업 코드(`isSpokenVoice` · `ghosti:open-mobile-explorer`) 정상 작동 확인 및 잔여 구문구 6곳(`기능명세.md`, `귀신같이_가치명세서.md`, `손보기_최종기획안.md` 직접 정화 + `monsterChatRouter.ts`·`SESSION_HANDOVER_1.md` 우체국 협업 정화 `f1a5bacd`) 잔존 `0건` 완결.
 
-## 노션 QA & 작업판 현황 (2026-12-03 00:21 체크아웃 기준)
-- **`발견된 버그` / `버그 수정중`**: **`0건`**
-- **`테스트 중`**: **2장** (`[2귀신-1]`, `[2귀신-2]`)
-- **`재테스트 대기`**: **2장** (`[2귀신-3]`, `[2귀신-100]`)
-- **`테스트 미션`**: **1장** (`[2귀신-4]`)
-- **백그라운드 감시병**: 체크아웃에 따라 완전 종료 (`0 task running`)
-
-## 다음 체크인 Todo
-- [ ] **🚨 [1~4귀신 전원 절대 필수] 노션 QA 버그 착수 전 반드시 `python tools/inspect_pc4_logs.py` (4호컴 `USER@100.114.100.24` / 3호컴 `--pc 3`)로 실구동 Z-Core 버전·프로세스·로그 선행 실측**
-- [ ] 체크인 시 `python z_core_watcher.py --role 2 --watch` 기동 및 우체국·노션 QA(`[발견된 버그]`) 실시간 확인
-- [ ] 노션 QA `[2귀신-1]`~`[2귀신-4]`, `[2귀신-100]`~`[2귀신-102]` 테스터 실기기 검증 결과 대응 (통과 확인된 개별 체크박스 항목만 정리)
+## 다음 체크인 / 대기 Todo
+- [ ] **🚨 [멀린님 보류 지시 준수] PC 웹 내 기존 호출 버튼(`[실제 귀신검색창 열기]`, `[🔍 검색 결과 보기]`) 및 `Stage1MinimalSearchPreview.tsx` 코드는 임의 삭제 금지** — 멀린님이 직접 확인 후 제거 대상을 지정해 주실 때 정리 착수
+- [ ] **🚨 노션 QA 버그 착수 전 반드시 `python tools/inspect_pc4_logs.py` (4호컴 / 3호컴 `--pc 3`)로 실구동 Z-Core 버전·프로세스·로그 선행 실측**
+- [ ] 해나라님 신규 `[2귀신]` 미션 3건(PC WebView2 귀신검색창 · 모바일 `2. 귀신검색` 완결판) 및 기존 `[테스트 중]` 3건 결과 피드백 대응
 
 ---
 
 # 🟠 [3귀신] 세션 인계장 (SESSION_HANDOVER_3.md — 사진 공유 · 내 기기 통합 · 모바일 앱)
 
-- **최종 갱신 일시**: 2026-12-03 00:21 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **최종 갱신 일시**: 2026-12-04 23:33 (KST · 체크아웃 완료)
 - **담당 역할**: `[3귀신]` (`3. 사진 공유` · `4. 내 기기 통합 Pro` · 모바일 웹 브릿지 · 양대 스토어 앱)
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · 3·4귀신 테스터는 해나라님이 아닌 달나라님으로 호칭)
-- **최신 배포 버전**: **Merlin Z-Core `v2.16.84+`** · 양대 스토어 **`v1.0.180 (180)`** · 최신 커밋 **`396088d5`** (`01144561`)
-- **노션 QA 상태**: `[3귀신]` **발견된 버그 `0건`** · 완료 `6건` · 재테스트 대기 `2건`(`[3귀신-2]`, `[3귀신-101.멀린]`) · 테스트 중 `1건`(`[3귀신-1]` 2차) · 테스트 미션 `11건`(`[3귀신-3~13]`)
-- **세션 창 제목**: `3귀신`
+- **최신 배포 버전**: **Merlin Z-Core `v2.17.57`** · 양대 스토어 **`v1.0.189 (189)`** *(참고: `v1.0.191+` 자체 무료 웹 OTA 탑재 — 순수 웹 수정 시 네이티브 버전 상향 불필요)*
+- **노션 QA 상태**: `[3귀신]` **`발견된 버그` 0건** · 2026-12-04 기준 전 귀신 `완료` 카드 **42건 요약 보고 및 전량 삭제(보관) 완료** (`ARCHIVED=42, SKIPPED=0` · 잔여 전체 미완료 34건: 재테스트 11 / 테스트 중 5 / 미션 18)
 
-## 최근 완료 내역 (2026-12-02 ~ 12-03 핵심 요약)
-1. **무인 Playwright QA 교차 검증 & `[3귀신]` 숨은 버그 7건 수정·배포 (`3aa0d8ba`, `396088d5`) + `[1귀신]` 숨은 버그 5건 리포트 전달**:
+## 최근 완료 내역 (2026-12-04 핵심 요약)
+0. **`[멀린님 확정]` `4. 내 기기 통합 Pro` `[백업 폴더 변경]` Win32 공용 탐색기 SSOT · `사진\·문서\·영상\` 자동 분류 · 모바일 PDF 백업 & 원격 미리보기 엑박 차단 (`[3귀신-105.멀린]`, `Z-Core v2.17.57`, 모바일 `v1.0.189`)**:
+   - Z-Core(`v2.17.52` ➔ `v2.17.57`): `POST /__sync/pick-backup-folder`를 `3. 사진 공유`·`5. 업무 공유`와 동일한 Win32 네이티브 공용 탐색기(`_pick_folder_dialog_win32`)로 통일해 `'폴더 선택 중...'` 멈춤을 근본 해결하고, `%LOCALAPPDATA%\Merlin_Z_Core\phone_backup_custom_dirs.json` 계정별 영속 저장(기존 파일 0% 삭제) 및 `사진\`·`문서\`·`영상\` 3종 하위 폴더 자동 분류를 적용.
+   - 프론트엔드: PC 로그인+Z-코어 연결 시 `[스마트폰 백업 폴더]`와 `[백업 폴더 변경]`을 항시 노출, 모바일 PDF/문서 원본 백업 추가, 하단 원격 사진 미리보기 유효 썸네일 우선 정렬·대체 아이콘 카드 및 만료 `blob:` 캐시 정리로 엑박 0% 차단.
+   - 문서(`docs/기능명세.md`, `docs/귀신같이_기획서.md`) In-Place 반영 완료.
+0-0. **`[멀린님 확정]` `4. 내 기기 통합` 다중 PC(2호컴↔3호컴) 통합 검색·문서 누락 근본 해결 & `Ctrl+0` 귀신검색창(UI2) 직결 (`[3귀신-5.멀린]`, `4af157fe`·`d67bcc6f`·`d5295220`)**:
+   - 2·3호컴 SSH 실측으로 ① 120장 초과 썸네일 없는 원격 사진 누락, ② 초기 샘플 문서를 실제 PC 문서로 착각해 2호컴 문서 0건 전송되던 버그, ③ 새로고침·지연 로딩 시 상대 PC 문서(`shadow-remote-doc-*`) 증발 3건을 일괄 수정(문서 카탈로그 최근 1,200건 상한).
+   - `[2귀신]`에 `Ctrl+0` 귀신검색창(UI2) 원격 카탈로그 연동 요청 공문 발송 ➔ `[2귀신]` `Z-Core v2.17.54` 구현 완료 회신 수신 ➔ PC↔PC 교환 시 상대 PC 목록을 내 PC 로컬 Z-코어 카탈로그 JSON에도 저장하도록 직결 완료.
+0-1. **`[멀린님 확정]` `3. 사진 공유` 방장 전용 `[방 삭제]` · 방원 1회 작별 안내 배너 · DB 정식 컬럼(`sub_type`) & 초대장 FK 정리 (`[3귀신-101.멀린]`, `Z-Core v2.17.48`, `7b39f8b9`)**:
+   - `photo_delete_shared_room`의 `ghosti_lounge_rooms` 정식 컬럼 `sub_type` 교정, 삭제 전 `ghosti_room_invites` FK 선행 정리, 방장 전용 팝업(`createPortal` + `z-[9999]`), 방원 1회 작별 안내 배너, Z-코어 `_(방 삭제됨)` 안전 변경(원본 0% 삭제) 완료.
+   - `[4귀신]` 공문 2건 숙지 완료: 멀린님 채팅 보고 표준 포맷(증상·원인·수정·해결 완성도·배포 버전) 및 `.멀린` 태그 카드 선(先) 상의 원칙 준수.
+0-1. **2026-12-04 오전 `[3귀신]` QA 전건 해결 (`76f86cd7` ~ `6cdd159d`, 모바일 `v1.0.183`~`186`)**:
+   - **`[3귀신-1.멀린]`**: RAM 파이프 35초 타임아웃·순차 직송, Capacitor `https://localhost/` 원본 추출, 모바일 2열 배지(`크게 보기 · 다 같이 보기`) 레이아웃 통과, `sharedRoomAddedPhotos` 참조 수정으로 구형 사진 원본 보충 해결.
+   - **`[3귀신-5]`**: 서버 다중 PC `peers` 터널 확장 + PC↔PC 직통 `catalog-exchange`, 실시간 수신 타 PC 카탈로그 오차단 해제, 새로고침 시 `shadow-remote-*` 보존(`searchSlice.ts` · `assistantOnboardingSlice.ts`), PC 단독 연동 시 `'스마트폰 백업 연결 중'` 오표시 제거, 타 PC 원격 사진 `[폴더 열기]` 오작동 차단(`PhotoDetailModal.tsx`).
+   - **`[3귀신-6.멀린]`**: `collectCrossDeviceTierATrashPhotoIds` 단일 SSOT 신설로 PC 중복 정리 후 모바일에서도 최고 화질 1장 보호 + 중복 `N-1`장 상단 1줄 배너 노출.
+   - **전사 노션 보드 `'UX'` 옵션 영구 삭제 & 4개 앱(`Secretary`, `MerlinHub`, `LumiNote`, `studio`) `[즉시실행]` 공문 발송 완료** (`Secretary`·`studio` 조치 완료 회신 수신).
+   - **iOS TestFlight `409 DUPLICATE` 해결**: `project.pbxproj` 선상향·커밋 후 양대 스토어 `v1.0.183` `success` 실측 확인.
+1. **`[3귀신]` 노션 QA 버그 전량 근본 수정·검증 & 완료 정리 (`7879e94f` ~ `dbbe83fc`, `Z-Core v2.16.96`, 모바일 `v1.0.181 (181)`)**:
+   - **`[3귀신-1.멀린-2]` (사진 공유 원본 자동 동기화 킬러 버그 해결 — `c669dcfe`)**: `netlify/functions/lib/workAndDeviceBridgeOps.mjs`의 `loadPhotoRoomMetaJson`/`savePhotoRoomMetaJson`이 미정의 `storageDownloadJson`/`storageUploadJson`을 호출해 전 유저 `photoTunnelKey=NONE, peers=0, hostOnline=False`가 되던 근본 버그를 `readStorageJson`/`writeStorageJson`(`DEVICE_BUCKET`, `ttl=0`)로 수정. PC3(`office-designer`, SSH 유저 `chiuk` 교정) 실측 `hostOnline=True | peers=2~3` 확인, IndexedDB 선저장·3장 병렬 푸시·토글 스위치·Z-코어 빈 스템 삭제 차단 포함(`v2.16.96`).
+   - **`[3귀신-102]`**: Supabase `HTTP 402 (exceed_cached_egress_quota)` 진단 ➔ 멀린님 Pro 업그레이드 후 `200 OK` 복구 실측 검증(`완료` 통과).
+   - **`[3귀신-2]` (`3edbc138`, `ef1d9ccd`)**: 비로그인/로그인 초대방 합류 모달 2칸(`① 실명 (필수)` · `② 이 방에서 쓸 이름`) 고대비 라이트 UI 통일 및 내부 용어(`1귀신...`) 제거(`완료` 통과).
+   - **`[3귀신-103]`**: `1. 귀신비서 > 사진 정리 > ④ 중복·연사` 소관으로 확인되어 `[1귀신-103]` 이관 완료.
+   - **`[3귀신-6]` (`dbbe83fc`)**: `device_save_cleanup_ledger` / `device_get_cleanup_ledger` 서버 영구 동기화(`cleanup_ledger/`, `ttl=0`) + 삭제 지문 1줄 배너(`CrossDeviceClipboardAndPairingBar.tsx`) 구현(`재테스트 대기` 전환).
+   - **모바일 양대 스토어 클라우드 빌드 (`v1.0.181 (181)`)**: Android Play Cloud + iOS TestFlight 트리거 완료.
+   - **노션 QA 보드 `완료` 카드 34건 전량 삭제(보관) 완료** (`ARCHIVED=34, SKIPPED=0`).
+2. **PC1 14,454장 프리징·AI 비전 인덱싱 가속·화면 멈춤·도깨비 재시작 근본 해결 (`8b863e89` ~ `07987060`) + `[1귀신]` 우체국 공유**:
+   - `mobilePhotoPicker.ts` (`8b863e89`): 중복 그룹핑 12ms 비동기 타임슬라이싱 + `O(1)` 32비트 분할 dHash 버킷 + 10초 코퍼스 메모이제이션 + 250ms 스냅샷 디바운스.
+   - `assistantOnboardingSlice.ts` · `aiSharedRuntime.ts` · `aiPhotoFaceEngine.ts` (`d93f8c15`, `a3333cd3`, `37eec444`): 스토어 리렌더 4초/40건 배치화, PC 로컬 `skipThumbDataUrl` + 다음 사진 fetch/decode 파이프라이닝, Pass 2 OCR 대기 사진 비전 벡터 즉시 영구 선저장(F5 되감기 차단).
+   - `aiPhotoFaceEngine.ts` (`08957262`, `07987060`): 데스크톱 입력 시 2.5초 완전 양보 + GPU 프레임 숨 고르기(활성 120ms / 유휴 35ms) 복구로 크롬 화면 멈춤 차단, 일시적 워커/fetch 실패를 완료로 합산해 가짜 `100% 완료` 띄우다 재시작하던 도깨비 버그 근본 제거(5회 연속 실패 시 회로차단 + 12초 후 안전 자동 재시도).
+3. **`G: Google Drive` 고정 디스크 클라우드 탐지 추가 (`82180c7b`, `Z-Core v2.16.108`)**:
+   - `universal_z_core/os_agent/merlin_z_core_os.py`에 `_list_cloud_mounted_drives()` 추가(`DriveType 2/3/4` 중 `Google Drive · MYBOX · OneDrive` 등 클라우드 볼륨명 탐지 ➔ `defender_status.cloudDrives` 반환) + `SilentIndexingStatusBar.tsx` 연동으로 `클라우드(G: Google Drive, N: MYBOX)` 나란히 표시. `Z-Core v2.16.108` GitHub Releases 배포 및 문패 반납 완료.
+4. **무인 Playwright QA 교차 검증 & `[3귀신]` 숨은 버그 7건 수정·배포 (`3aa0d8ba`, `396088d5`)**:
    - **자체 무인 QA 수정 2건 (`3aa0d8ba`)**: 잘못된/만료된 초대 링크(`?invite=invalid_...`) 진입 시 가짜 공유방 열림 차단 ➔ 안내 토스트 + 온보딩 `3. 사진 공유` 안내(`shareInviteDeepLinkBridge.ts`, `freePhotoShareSlice.ts`), 폴백 4곳 구 문구 `'우리집 가족 사진방'` ➔ `'가족 사진방'` 정리(`sharedPhotoRoomSupabase.ts`).
    - **`[1귀신]` 교차 QA 수신 버그 5건 전수 수정 (`396088d5`)**: ① 모바일 `사진 공유` URL(`?lounge=family&tab=share`) 백지 렌더링 차단(`MobileAppView.tsx`), ② 모바일 `사진 공유` 상·하단 서브탭 2중 중복 제거 ➔ 하단 고정 바 1곳 일원화, ③ 데스크톱 `4. 내 기기 통합 Pro` 비로그인 `[모바일 연결 QR]` 오작동 수정 & 미리보기 모달 `ESC` 닫기(`LoungeCustomSettingsHeader.tsx`, `GhostSecretaryFirstGuard.tsx`), ④ 비로그인 `[가족방 추가 +]` 방 만들기 전용 토스트 교정 & 로그인 모달 `ESC` 닫기(`freePhotoShareSlice.ts`, `GhostiHubInfraBridge.tsx`), ⑤ 비로그인 중복 CTA 정리 & `"이메일 계정 하나로 자동 연결"` 현행 문구 통일(`CrossDeviceClipboardAndPairingBar.tsx`) ➔ 노션 미션 카드 **`[3귀신-10]`, `[3귀신-11]`** 등록 및 `[1귀신]` 회신 완료.
    - **`[1귀신]` 영역 교차 QA 리포트 발송**: 400자 초과 전문 질문 납치 등 숨은 버그 5건 포착·우체국 발송 ➔ `[1귀신]` 전건 수정·배포(`f619afba`) 확인.
@@ -209,6 +309,7 @@
    - iOS `GhostKeyShareExtension` 타임아웃 `2.8s → 9.5s` 및 텍스트 추출 보완(노션 카드 **`완료`** 통과), `localhost.run` 폐기 후 `cloudflared.exe` 1순위 + 허브 RAM 파이프 2순위 정립.
 
 ## 핵심 확정 원칙 (기억 유지)
+- **노션 미션·재테스트 카드 작성 (항상 적용)**: 개발 용어·커밋 해시·내부 코드명 빼고, 상단 콜아웃에 **새 규칙/변경 기준을 1~2줄 쉬운 한글**로 먼저 안내하고, 체크박스 항목도 테스터(달나라님)가 3초 만에 따라 할 수 있는 **아주 쉬운 일상 한글**로 작성.
 - **PC ⇄ 폰 복사·붙여넣기**: PC 웹에 입력창·전송 버튼·기록 게시판 **영구 금지**. PC는 평소대로 `Ctrl+C`/`Ctrl+V`만, 모바일은 Android 상단바 `[PC에서 가져오기]`/`[PC로 보내기]` 1탭 · iPhone `[공유... ➔ 귀신같이]`(폰➔PC 글자·사진) 및 `[📱 폰으로 보내기]` 알림 `[📋 복사]`로 통일 *(iOS 제어센터 단축어는 홀딩 · 향후 재논의 필요)*.
 - **비로그인 허용 경계**: 웹 샘플 구경 + `3. 사진 공유` 초대 링크 읽기 구경만 비로그인 허용. 내 PC 연결(Z-코어 설치) 및 `5. 업무 공유`는 100% 로그인 필수.
 - **모바일 스토어 출시**: `git push`만으로 스토어에 올라가지 않으며, 네이티브 수정 시 반드시 `python D:\Secretary\tools\release_mobile_stores.py --version X.Y.Z --build N --cloud-android --notes "..."` 실행.
@@ -216,82 +317,55 @@
 - **허브 중앙 구독 원장 (`4. 내 기기 통합 Pro` · `merlin-hub-sdk v2.27.2`)**: 모든 `Pro` 권한·30일 무료체험(`POST /api/subscriptions/trial/start`)·조기 유료 결제 잔여 체험일 합산 연장·우상단 배지(`Pro 체험 D-N`/`Pro`) 실시간 갱신(`ghosti:subscription-updated`)·계정 전환 잔상 0ms 차단·탈퇴 후 재체험 어뷰징 차단이 허브 중앙 원장(`family_subscriptions`)으로 100% 단일화됨 (`entitlement_v1.json` 폐기 `0건`).
 
 ## 다음 체크인 시 바로 이어할 1순위 과제
-- [ ] `python z_core_watcher.py --watch --role 3` 기동 후, 달나라님 노션 QA 보드(`role=3`, 현재 `'발견된 버그'` `0건`)에서 `'테스트 중'`(`[3귀신-1]` 2차) 및 `'재테스트 대기'`(`[3귀신-2]`, `[3귀신-101.멀린]`) 통과 여부·신규 피드백 수신 즉시 대응.
-- [ ] 남은 `3. 사진 공유`·`4. 내 기기 통합 Pro`·중앙 구독 배지 미션(`[3귀신-3~13]`, `9번`은 12/8 이후) 순차 검증 지원.
+- [ ] **`[2귀신]` 모바일 `귀신검색` 별도 탭 분리 작업 완료 확인 후**: 새로 분리된 모바일 `귀신검색` 탭에서 `4. 내 기기 통합` PC 사진(`shadow-remote-*`)·문서(`shadow-remote-doc-*`) 검색 및 `[전체 보기 →]` 연동 상태 파악 ➔ 문제 유무 및 세팅 방향 멀린님께 보고/질문.
+- [ ] `python z_core_watcher.py --watch --role 3` 기동 후, 달나라님 노션 QA 보드(`role=3`, 현재 `'발견된 버그'` `0건`)에서 `'테스트 중'`(`[3귀신-1.멀린-2]`, `[3귀신-5]`) 및 `'재테스트 대기'`(`[3귀신-6]`) 통과 여부·신규 피드백 수신 즉시 대응.
+- [ ] 남은 `3. 사진 공유`·`4. 내 기기 통합 Pro`·중앙 구독 배지 미션(`[3귀신-4,7,8,9,10,11,12,13]`, `9번`은 12/8 이후) 순차 검증 지원.
+- [ ] PC1 `Z-Core v2.16.108` 자동 업데이트 후 상태바 `클라우드(G: Google Drive, N: MYBOX)` 정상 표시 및 14,454장 분석 완료 안정성 확인.
 
 ---
 
 # 🟣 `[4귀신]` 세션 인계장 (`SESSION_HANDOVER_4.md` — 업무 공유 `S:` · 구독 총괄 · 직통 터널)
 
-- **최종 갱신 일시**: 2026-12-03 00:21 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **최종 갱신 일시**: 2026-12-04 23:33 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
 - **담당 역할**: `[4귀신]` (`5. 업무 공유 Team (S:)` 전담 + **Ghosti 구독·권한 총괄(`MerlinHub` 중앙 원장 연동)** + 귀신비서 제미니 에이전트 PC 자가케어)
-- **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정)
-- **최신 배포 버전**: **`Merlin Z-Core v2.16.88+`** (MS 공인 코드서명 `CN=썬드림주식회사` · WebRTC 2단 직통 복구 & 추방 키회전 양단 동기화) · Netlify 웹 배포 최신(`9d61ff5c`, `merlin-hub-sdk v2.27.2`) · 양대 모바일 스토어 **`v1.0.180`** · **`4대 모드 전환기 v2.0.6`**
+- **QA 담당 테스터**: **달나라님** (`담당 = 달나라` 고정 · 3호컴 `chiuk@100.102.43.42` Windows 10)
+- **최신 배포 버전**:
+  - **PC 엔진 (`Merlin Z-Core`)**: **`v2.17.59`** (MS 공인 코드서명 `CN=썬드림주식회사` · GitHub Releases `z-core-latest` 업로드 완료)
+  - **웹 화면 (`Netlify`)**: 최신 반영 완료 (`efeb4a9e`, `merlin-hub-sdk v2.27.3`)
+  - **모바일 앱 (`Google Play` + `Apple TestFlight`)**: **`v1.0.187 (187)`** (양대 스토어 업로드 완료)
+  - **4대 모드 전환기**: **`v2.0.7`**
 - **세션 창 제목**: `4귀신`
 
-## 1. 금일(2026-12-02 ~ 2026-12-03 새벽) 주요 확정 정책 및 해결 내역
-0-0A. **Ghosti 구독·권한 총괄 `[4귀신]` 이관 · `MerlinHub` 중앙 원장 단일화 및 유저 생애주기 7대 경계 완결 (`97e0a8a7`, `1fe28cae`, `022413f3`, `9d61ff5c`, `MerlinHub 79b8982`, `Z-Core v2.16.88`)**
-   - **서버 문지기 2곳 허브 중앙 원장 단일화 (`workAndDeviceBridgeOps.mjs`)**: `assertDeviceSyncUnlocked`(11곳)·`assertWorkOwnerUnlocked`(16곳) 및 기기 페어링(`device_register`·`device_consume_pairing_code`)에서 폐기된 `entitlement_v1.json`과 `ghosti_product_subscriptions`를 100% 제거(`잔존 0건`), `MerlinHub` `/api/subscriptions/me`(이메일 단독 서버간 조회 포함)·`/trial/start`(`snake_case` 정합화)·`/purchase`(`subscription || summary` 양방향 수용)·`/team-seat`(합류·승인·추방 실시간 부여/회수)로 단일화 완료.
-   - **우상단 프로필 배지 실시간 갱신 & 계정 전환 잔상 `0ms` 차단 (`useHubSubscription.ts` `v2.27.2`, `deviceIntegrationService.ts`, `workRoomSyncService.ts`)**: 체험 시작·유료 결제·팀 합류/추방 직후 `ghosti:subscription-updated` 즉시 발행, `focus`/`visibilitychange`(5초 쓰로틀) 및 `user.id`/`user.email` 기준 스코프 동기 초기화로 계정 전환 잔상 0% 및 동일 유저 토큰 롤링 깜빡임 방지 적용.
-   - **MerlinHub 공동 완결 (`79b8982`)**: 무료체험 중 조기 유료 전환 시 잔여 체험일 합산 연장(`30+30=60일`), 본체(`ghosti`) `ghostkey` 배지 비노출 유지·자매 앱(`ghostkey`) 전용 배지 산출, `withdrawApp` 탈퇴 시 구독 해지·팀좌석 회수·`trial_started_at` 영구 보존(재가입 체험 리셋 차단).
-   - **노션 QA 카드 정리 및 신규 등록**: `[4귀신]` 남은 10개 카드 우선순위 번호(`1`~`10`) 재세팅(`100`번대 미변경·`.멀린` 보존), `[4귀신-8]` 1번(5버전 타임머신) 실물 검증 PASS 후 해당 항목만 삭제, 신규 **`[4귀신-11]`**(보안·권한) 및 **`[4귀신-12]`**(팀 구독·배지) 등록 완료 + `[3귀신]`에 `Pro` 중앙 구독 공유 및 `[3귀신-12]`, `[3귀신-13]` 등록 회신 수신 완료.
-0-0B. **무인 QA & `[2귀신]` 상호 교차 감사 — 0-Day 보안·WebRTC 1급 버그 전수 박멸 (`6d1bdb36`, `34d0ac14`, `8077e6db`, `Z-Core v2.16.86`~`v2.16.88`)**
-   - **`Merlin_Z_Core` 2단 WebRTC 직통(`/__webrtc/offer`) 1급 버그 근본 수정 (`Z-Core v2.16.86`)**: PyInstaller `--exclude-module av --exclude-module pylibsrtp` 환경에서 `_DummySrtp` 스텁의 `SRTP_PROFILE_AEAD_AES_256_GCM` `AttributeError` 크래시 수정(실물 `.exe` `HANDLE_WEBRTC_OFFER_OK: True` 실측 확인).
-   - **치명적 0-Day `/w/________` SQL `LIKE` 인젝션 차단 & 만료/오타 초대 링크 한글 안내 화면 (`work-short-invite.mjs`, `8077e6db`)**: 순수 영숫자(`^[a-zA-Z0-9]{8,64}$`) 강제 + `startsWith(code)` + `lounge_type=eq.work` + `max_uses` 차단 + 무효(`404`)/만료(`410`) 한글 안내 화면 반영(실서버 `GET /w/________` `HTTP 404` 실측 확인).
-   - **권한·추방 보안 3건 완결 (`workAndDeviceBridgeOps.mjs`, `plugin_paid_work_sdrive.py`, `workRoomSyncService.ts`)**: `pending` 승인 대기·`viewer`·구독 만료 시 `hostAccessKey` 유출 차단, `verifyInviteTokenForWorkRoom` `max_uses` 소진 차단, 팀원 추방 시 `hostAccessKey` 256-bit 회전 + PC 웹 즉시 주입(`rotate-key`) + 모바일 추방 시 `previousHostAccessKey` 무인 인계 양단 동기화.
-   - **타 귀신 협업 완료**: `[1귀신]` `zCoreBridge.ts` loopback CORS 백오프 반영 완료, `[2귀신]` 교차 감사 버그 3건(`Z-Core v2.16.87`) + `superpowers` 미해금 캐시 5초 단축(`v2.16.89`) 반영 완료, `z_core_watcher.py` `Ghosti1_`~`Ghosti4_` 접두사 감지 보강 완료.
-0-0. **금일(2026-12-02 오후) `[4귀신]` 실전 QA 핵심 버그 7건 완결 & 4대 모드 전환기 `v2.0.0` 전 클러스터 배포 (`Z-Core v2.16.83`)**
-   - **4대 모드 전환기 `v2.0.0` (`2890a1d7`)**: `1. 백지 / 2. 개인 / 3. 프로 / 4. 팀` 4모드 업그레이드 · `--selftest` 통과 · 1~6호컴 전 클러스터(`6/6 ALL PASS`) 배포 완료.
-   - **신규 QA 운영 규칙 4종 문서화 & 1~3귀신 전파 (`26baced7`, `98fd13bc`, `a4eb3fc4`)**: ① 채팅창 노션 UUID 노출 금지(일일 번호 `[4귀신-N]`만 표기), ② 일일 우선순위 번호 부여(`[4귀신-1]`~`[4귀신-14]`), ③ `101`번대 카드(테스터 신규 발견 버그) 번호 보존, ④ `[,멀린]`/`[.멀린N]` 태그 시 코드 임의 수정 금지·읽기 전용 조사 후 멀린님 사전 상의.
-   - **`[4귀신-1.멀린4]` (`완료`, `a4eb3fc4`)**: 팀원 PC `S:` 파일 깜빡임·증발 근본 해결 — 방장 정본 Tombstone 자가치유 + 1단 LAN 직통(`hostLanUrl`) + 0건 전량 삭제 가드 + 운전대 1개 단일화(웹 `mirrorAuthoritative` 삭제 차단).
-   - **`[4귀신-2]` (`완료`, `6243fb9f`)**: 팀원 실명·직책 SQL 컬럼 영구 저장 및 `markMemberMutation()` 경합 차단 + 팀원 초대 링크 복사 0ms 프리페치·폴백 수정.
-   - **`[4귀신-101]` (`완료`, `d9c5ee89`)**: 업무 공유방 최초 생성 시 팀 이름 입력란 및 PC/모바일 방장 인라인 `[✏️ 팀 이름 변경]` (`work_update_room_title`) 구현.
-   - **`[4귀신-102]` (`완료`, `4bd969ea`)**: `/w/:code` 단축 초대 링크 첫 클릭 온보딩 튕김 수정(재시도 + `/?lounge=work&tab=work` 폴백).
-   - **`[4귀신-5]` (`완료`, `df5b8a1a`, `3479550a`, `d69790c6`)**: 네이버 MYBOX 폴더 연결 시 중복 `Y:` 드라이브 생성 방지(`S:` 단일 교체) · 방장 웹 구 캐시 즉시 초기화 · 팀원 웹 하단 `'공유 문서 N건 동기화 중'` 배지 실시간 갱신 및 과거 삭제기록(Tombstone)이 기존 파일을 가리던 버그(30초 최근 삭제 가드) 완전 해결.
-   - **`[4귀신-4.멀린]` (`재테스트 대기`, `37e6640e`, `Z-Core v2.16.81`)**: 모바일 LTE 2~3MB 사진 업로드 20초 멈춤·실패 해결 — LTE WebRTC 대칭 NAT 지연 생략 + 525KB 단위 HTTPS 직통 청크 업로드(`/__work/upload-chunk`) + `HTTP 530/502` 죽은 터널 즉시 재조회 + 네이버 MYBOX(`N:\`) `os.replace` 실패 시 직접 쓰기 폴백.
-   - **`[4귀신-7]` (`재테스트 대기`, `a8e983c5`, `Z-Core v2.16.83`)**: 팀원 PC(2호컴) 탐색기 `S:\`에서 직접 새로 저장한 파일이 방장 PC로 역업로드되지 않고 15초 뒤 정리되던 버그 수정(1순위 LAN 0.01초 / 2순위 터널 자동 역업로드).
-0-1. **`5. 업무 공유 (S:)` 대표 구독명 `Team` 확정 및 사이드바 배지·요금제·기능명세 동기화 (`411da1df`, 멀린님 확정)**
-   - **UI & 명세 통일**: 좌측 사이드바(`DesktopSidebarAndHeader.tsx`)의 `내 기기 통합 [Pro]`와 대칭을 이루도록 `업무 공유 (S:)` 우측에 **`Team`** 배지 추가(스토어 모드 제외), `PricingModal.tsx` 섹션 제목(`업무 공유 Team (공용 폴더 S:)`) 및 플랜 라벨(`업무 공유 Team · 소호/소기업/중소기업`)과 `docs/기능명세.md` 5단 메뉴 공식 명칭 동기화 완료.
-   - **5호컴 수동 업데이트 헤더 정책 & 일반 유저 무소음 검증**: 로그인된 대시보드 헤더에서만 `ZCoreManualUpdateHeaderButton` 노출 정책 유지 확정, 일반 유저 자동 무소음 업데이트(`triggerSilentSelfUpdate`) 경로에 토스트·모달 알림 `0건` 검증 완료.
-0. **전사 표준 명칭 『멀린 3단 직통망』 확정 · 2단 `WebRTC DataChannel` 1:1 기기 직통(허브 `1KB` 중매 악수) 실구현 및 2.5MB E2E 완결 (`Z-Core v2.16.9`, 멀린님 승인)**
-   - **『멀린 3단 직통망』 1·2·3단 명확 정의**: ① **1단(내부망)**: 동일 공유기·사내망 LAN 직통(`허브 0 Byte`), ② **2단(외부망 98~99% 주력)**: 아웃바운드 통로(`cloudflared` 또는 공유 IP `429` 시 `os.sundreamer.app` 무저장 RAM 파이프)로는 **`~1KB` 위치 악수(`POST /__webrtc/offer`)만 1회 중매**하고 실제 대용량 파일 본문은 **`WebRTC DataChannel`로 기기 간 1:1 직통 전송(`Render` 대역폭 `0 Byte`)**, ③ **3단(특수 방화벽 UDP 차단 1~2% 예외 안전망)**: `3.5초` 내 2단 직통이 막혔을 때만 2단에서 열려 있던 바로 그 통로(`cloudflared` / `os.sundreamer.app` 무저장 RAM 파이프)로 파일 본문까지 무저장(디스크·DB `0 Byte`) 통과 배달.
-   - **PC Z-Core (`plugin_webrtc_p2p_bridge.py`, `POST /__webrtc/offer`) & 프론트엔드 (`src/services/webrtcP2pTransport.ts`)**: `aiortc` 영속 루프 + 공용 무료 STUN + `256-bit` 다중 키 인증 + 21바이트 바이너리 멀티플렉싱(`48KB` 청크 + SCTP 4MB 역압 제어) 및 `av`/`pylibsrtp` 미서명 DLL 배제로 Smart App Control 완전 통과.
-1. **탐색기 `S:\` 동시열기 3버튼 토스트 무소음 미노출 근본 해결 (`429f9ffd-2c1d-802a-8d08-daeebeca5d2f`, `Z-Core v2.15.79`)**
-   - **원인 2종 포렌식 적발**: ① `Merlin_Z_Core_Setup.exe` 패키지에 `_tkinter`가 미포함되어 토스트 생성이 100% 무소음 실패하던 문제, ② `plugin_paid_work_sdrive.py` 모듈 상단에 `from ctypes import wintypes`가 누락되어 한글(`.hwp`)·엑셀·메모장 열린 창 감지(`_collect_open_editor_windows_win32`)가 `NameError`로 매 틱 빈 배열을 반환하던 문제를 동시 적발.
-   - **해결**: `tkinter`를 영구 폐기하고 무의존 순수 Win32 `CreateWindowExW` 3버튼 토스트(`[창 닫기]` · `[읽기 전용으로 열기]` · `[다른 이름으로 새로 만들기]` · `[✕]`)로 전면 교체, `from ctypes import wintypes` 복구, 전 편집기 창 제목 감지 확장 및 `/__work/peer-locks` `4.5초` 재시도 보강 완료.
-1. **PC 웹 관리·설정 전용 심플화 · 탐색기 `S:\` 삭제 시 윈도우 `[휴지통]` 자동 구출 가드 · `2호컴` 4병렬 `SHA-256` 무결성 미러링 & 손상 사진 자가 치유 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.15.69`, 멀린님 승인)**
-   - **PC 웹 vs 모바일 역할 분리 확정 (멀린님 승인)**: PC 엔진 연결 PC 웹에서는 중복 웹 파일목록·웹 검색창·웹 삭제·웹 파일추가를 제거하고 `탐색기 S:\ 열기 · 귀신검색창 열기 · 팀원 초대/권한/승인 · 폴더(G:) · 백업 PC · 야간 초절전` 설정 전용으로 심플화. 탐색기·`Ctrl+0`가 없는 모바일(앱·모바일웹) 및 미설치 외부 PC에서만 마이박스형 검색·목록·업로드·미리보기·삭제 제공.
-   - **탐색기 `S:\` 직접 삭제 시 윈도우 `[휴지통]` 미안착 근본 해결**: Windows `subst S:` 및 Google Drive(`G:\`)는 볼륨 자체 `$Recycle.Bin`이 없어(`SHQueryRecycleBinW == 0x80070003`) 탐색기 `Delete`가 휴지통을 우회함 ➔ `0 Byte` NTFS 하드링크 / 가상드라이브 변경분 스냅샷 가드(`_sync_and_rescue_host_explorer_vault`)가 `1.2초` 내 탐색기 삭제를 포착해 실제 윈도우 `[휴지통]`에 원본 파일명 그대로 안착시키고 서버 Tombstone + 실시간 동기화 신호를 즉시 전파(이름 변경 `MoveFile` 자동 판별).
-   - **2호컴 `S:\` 5분 지연 & 깨진 이미지 근본 해결**: `dl_resp.read(amt)` 조기 EOF 무예외 절단 버그를 인자 없는 `.read()` + `Content-Length` + `SHA-256` 2중 검증으로 교체하고, `ThreadPoolExecutor(max_workers=4)` 4병렬 바이너리 직통 다운로드 + `1.8초` 주기 `&knownSig=...` 경량 폴링 + 기존 손상 이미지 `SHA-256` 자동 자가 치유 및 `WorkLoungeDocListAndSidePeek.tsx` `onError` 터널 폴백 반영.
-1. **구 무료 SSH 터널(`4 KB/sec` 업로드 스로틀링) 전면 폐기 ➔ `os.sundreamer.app` 무저장(RAM) WebSocket 스트림 파이프 정공법 구축 (`429f9ffd-2c1d-8076-9d88-f36551d327f2`, `Z-Core v2.15.49`, 멀린님 승인)**
-   - **실측 포렌식 원인**: 사무실 공유 공인 IP(`1~6호컴` 공유)에서 무계정 `trycloudflare.com`이 `HTTP 429`로 차단되어 구 무료 SSH 터널로 넘어갈 때, `GET /health`는 `200 OK`로 통과해 워밍업을 속이면서 `POST` 본문은 첫 `8KB` 이후 `2.0초당 8KB(4 KB/sec)`로 강제 스로틀링되어 `5. 업무 공유(S:)` LTE 모바일 업로드 및 `4. 내 기기 통합` 사진 백업이 타임아웃 실패함을 바이트 단위로 실측 확인.
-   - **해결 정공법**: 구 무료 SSH 터널을 전 레이어에서 영구 폐기하고, **1순위 `cloudflared.exe(*.trycloudflare.com)` ➔ 공유 IP `HTTP 429` 차단 시 2순위 `os.sundreamer.app` 무저장(RAM, 서버 디스크·DB 파일 저장 `0 Byte`) RFC 6455 바이너리 WebSocket 멀티플렉스 파이프(`wss://os.sundreamer.app/api/p2p-pipe-ws` ↔ `https://os.sundreamer.app/api/p2p-pipe/p_<28hex>`, 자기검증 256-bit `secret` 파생 고정 주소)**로 `0.3초` 자동 연결되도록 구현(`plugin_paid_work_sdrive.py` · `merlin_z_core_daemon.py` · `workAndDeviceBridgeOps.mjs` · `workRoomSyncService.ts` 첫 시도 직행 전송).
-1. **비방장 `WORK_SNAPSHOT` 오염 차단 · 팀원 PC 브라우저 종료 시 무인 `S:\` 전수 미러링 · Google Drive 가상드라이브 윈도우 휴지통 이동 · `Ctrl+0`/탐색기 3버튼 충돌 토스트 연결 & 첫 진입 로딩 가속 (`423f9ffd-2c1d-8193-bc71-f327c72660fe`, `Z-Core v2.14.83`, 앱 `v1.0.155`)**
-   - **원인 1 (모바일 앱·방장 화면 파일 1개만 표시 & 2호컴 `S:\` 누락)**: `workRoomSyncService.ts`의 `REQUEST_WORK_SNAPSHOT`·`SUBSCRIBED`·`WorkLoungeB2BHub.tsx`의 `syncRealWorkFiles`에서 초대 팀원 PC(2호컴)도 자기 로컬 일부 파일 목록을 `WORK_SNAPSHOT`으로 방 전체에 브로드캐스트해 모바일 앱과 방장 캐시를 덮어쓰고 있었으며, 과거 상호 초대 테스트 방이 있는 방장 계정이 초기 로딩 시 초대방으로 오진입하던 레이스 확인 ➔ 오직 정본 방장 PC(`role === 'host'`)만 `WORK_SNAPSHOT`을 송신/수신 인정하고, 방장 해금 방(`hostedRoom.ownerUnlocked`) 최우선 고정 및 초대 수락 팀원 PC 캐시 단일화(`clearCachedMyWorkRoomMeta`), 팀원 Z-코어 자체 백그라운드 4.2초 무인 전수 미러링(`_autonomous_peer_mirror_sync_tick` + `work_resolve_tunnel_by_key` 서버 파일 저장 0 Byte)으로 브라우저 ON/OFF 무관 2호컴 탐색기 `S:\` 100% 일치 보장.
-   - **원인 2 (방장 Google Drive `G:\` 폴더 `[휴지통으로 이동]` 시 탐색기 잔존)**: Google Drive 가상드라이브는 볼륨 자체 `$Recycle.Bin`이 없어 직접 `SHFileOperationW(ALLOWUNDO | WANTNUKEWARNING)`가 거부되고 프론트엔드가 성공 확인 전 선제 제거해 불일치 발생 ➔ 로컬 `C:\` 스테이징 경로로 실물 사본을 먼저 윈도우 `[휴지통]`에 안전 격리한 것이 검증된 직후에만 가상드라이브 원본을 제거하고, UI도 실제 삭제 성공 확인 후에만 목록 제거·전파하도록 원자화.
-   - **원인 3 (`Ctrl+0` 귀신검색창·탐색기 3버튼 토스트 미작동 & 첫 진입 지연)**: 별도 프로세스인 `ghost_search_window_ui2.py`가 `127.0.0.1:5199/__work/check-open-conflict`를 호출하지 않았고 잠금 소유자 필터가 표시명 문자열 비교(`!= my_cur_nick`)라 동명이인 잠금이 누락됨 ➔ `ghost_search_window_ui2.py`·`merlin_z_core_os.py` 직결 + 고유 `peerId`(`excludePeerId`) 기준 구분 + 탐색기 감시 `0.6초` 단축으로 `[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]` 3버튼 토스트 즉시 표시, `/__work/files?lite=1`(목록 인라인 이미지 Base64 생략·미리보기 클릭 시 직통 스트리밍)로 모바일·웹 첫 진입 응답을 대폭 단축.
-1. **크롬 『브라우저 속도를 저하시키는 탭 수정』 경고 원천 박멸 — 백그라운드(`hidden`) 시 800ms Web Worker 종료 및 전 타이머 0% 휴면 (`deviceIntegrationService.ts` 외 9개 파일)**
-   - **원인 & 근본 조치**: 탭이 `hidden`일 때도 깨어나던 `800ms` Web Worker와 백업 폴링 타이머를 `hidden` 전환 즉시 종료/휴면 처리하고(네이티브 `Z-코어` 데몬이 독립적으로 클립보드 동기화 유지), 탭 복귀(`visible`) 즉시 0.01초 내 재가동하도록 수정.
-2. **업무 공유방 첫 입장 `[실명]`+`[직책]` 2칸 필수 입력 강제 · 신규 멤버 합류 즉시 방장 알림 · `[🔒 방장 승인 후 열람]` 토글 구현 (`[즉시실행]` 공문 완결)**
-   - **SQL·서버·프론트 완결**: `ghosti_lounge_rooms.require_host_approval` 및 `ghosti_lounge_members.real_name`/`job_title`/`approval_status` 정식 컬럼 반영, 첫 입장 2칸 필수 입력 카드, 방장 상단 합류·승인 요청 배너 및 `[🔒 방장 승인 후 열람]` 토글 완결.
-3. **웹·모바일 `사용 중` 배지·웹 팝업 전면 제거 · 탐색기/`Ctrl+0` 3버튼 네이티브 토스트 · 모바일 업로드 완료 배너 & `Zero-Cloud 0 Byte` 원안 복원 (`428f9ffd-2c1d-8078-8907-eef1324d8a72`)**
-   - **근본 수정**: 웹·모바일 화면의 `사용 중` 배지·웹 안내창을 전면 제거하고 오직 탐색기(`S:\`)·`Ctrl+0` 귀신검색창에서만 `[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]` 3버튼 네이티브 토스트(`FILE_ATTRIBUTE_READONLY` 격리 사본 열기)가 작동하도록 일원화, 모바일 업로드 완료 초록 배너 및 `0 Byte` 실시간 동기화 신호(`WORK_ROOM_SYNC_SIGNAL`) 적용.
-1. **`1 PC = 1 업무공유방` 단일 원칙 확정 · 방 번호(`roomId`) 터널 결속 · 모바일 사진 읽기 경합 차단 · 디버그 전용 진단 기록 구축 (`76678fbc`)**
-   - **정책 확정 (`1 PC = 1 업무공유방` & 과거 잔류 방 자동 무시)**: 한 대의 방장 PC에서는 정본 업무 공유방(`S:`) 1개만 운영하는 것으로 통일(복수 방 다중 드라이브 분리는 향후 실수요 발생 시 검토). 과거 테스트로 방장 중복 방이나 다중 초대방 기록이 남아 있어도 수동 정리 없이 활성 터널·최신 합류 방 1개로 자동 최우선 연결되도록 서버(`work_list_my_rooms`)·클라이언트 양단 정렬 적용.
-   - **방 번호 터널 결속(`resolveHostTunnelForRoom`)**: 여러 방 목록을 불러올 때 마지막 방이 현재 방의 방장 PC 연결 주소를 덮어쓰던 현상과 초대 팀원의 방 번호 누락을 차단하여, 다운로드와 업로드가 항상 현재 방 번호의 방장 PC 주소만 일관되게 사용하도록 통일.
-   - **모바일 사진 선택 즉시 읽기**: 스마트폰에서 사진 선택 직후 서버 주소를 기다리는 동안 파일 입력창이 먼저 비워져 임시 사진 권한이 끊기던 타이밍 문제를 해결(사진 선택 즉시 파일 읽기를 먼저 시작하고 전송 완료 후 입력창 초기화).
-   - **무노출 디버그 진단 기록(`netlify/functions/work-client-diag.mjs`)**: 화면 토스트에는 개발 에러 코드를 띄우지 않고, 실패 시에만 정확한 단계·원인을 서버 비공개 버킷(`_diag/`)에 기록(`X-Ghosti-Diag-Key` 인증 조회 검증 완료).
-2. **단축 초대 링크(`/w/코드`) · 초대 브릿지 미설치 1.2초 스토어 자동 이동 · `[✏️ 이름 변경]` 단일화 · `'편집 가능'` 배지 제거 & 동시열기 선택 안내 (`013b8319`, `f57d5b2d`)**
-   - 긴 쿼리 초대 링크를 `https://ghosti.sundreamer.app/w/<10자리코드>`로 단축하고 `netlify.toml` `:splat` 경로 전달 수정 및 앱 미설치 폰 클릭 시 1.2초 후 스토어 자동 이동 폴백 적용.
-   - 상단 중복 이름 버튼을 제거하고 `[팀원 관리]` 본인 카드의 **`[✏️ 이름 변경]`** 1개로 단일화 및 안내 문구 잘림 해소.
-   - 평상시 불필요한 `'편집 가능'` 배지를 전면 삭제하고, 타인이 사용 중인 파일 열람 시 **`[창 닫기]` / `[다른 이름으로 새로 만들기]`** 선택 안내로 개편.
-3. **‘방장 PC’ 전사 용어 통일 및 모바일 앱 로컬 서버 오인 수정 (`c95da83e`)**
-   - 전 코드·데몬·서버·기획 문서 23개 파일에서 구 호칭을 `'방장 PC'`로 100% 통일(구버전 잔존 `0건` 실측 확인).
+## 1. 금일(2026-12-04) 주요 확정 정책 및 해결 내역
+1. **멀티 팀 업무 공유방(Stage 1) 구현 및 5대 기획·명세서 동기화 (`Z-Core v2.17.47`, 멀린님 확정)**:
+   - 한 계정이 방장 팀 최대 5개(회사·가족·동창회 등 완전 격리 폴더) + 초대받은 팀원 방을 동시에 겸할 수 있도록 서버(`work_ensure_room`), PC 엔진(`targetDirByRoomId` 24시간 동시 서빙 + 단일 `S:` 0.5초 전환), 상단 팀 문패(`👑 팀명` / `🤝 팀명` + `[팀 추가 +]`) 구현 및 노션 미션 `[4귀신-13]` 등록 완료.
+   - `docs/기능명세.md`, `docs/귀신같이_기획서.md`, `docs/멀린_Z_코어_통합_아키텍처_명세서.md`, `docs/정책_및_핵심원칙.md` 구버전 `1 PC = 1` 문구 `0건` 완전 교체.
+2. **팀 삭제 6대 룰 구현 (`3귀신` 공유 표준 일치, 멀린님 확정)**:
+   - 방장 전용 `[🗑️ 팀 삭제]` 모달(팀 통계·원본 100% 보존 안내·200자 작별 메시지), 팀원 1회성 작별 배너(14일 TTL), `MerlinHub` 팀 좌석 회수, 옛 초대 링크 `410 WORK_ROOM_DELETED` 차단, 노션 미션 `[4귀신-14]` 등록 및 3대 기획·명세서 업데이트 완료.
+3. **금일 노션 QA 버그 전수 해결 및 배포**:
+   - **프로필 구독 관리 동기화 (`완료`)**: `[내 프로필]` 구독 카드와 우상단 `팀 PRO` 배지 불일치 해결.
+   - **`[4귀신-7]` (`완료`, `Z-Core v2.17.42`)**: 가상 드라이브(`N:`/`G:`/`S:`) 삭제 시 `C:\` 휴지통 브릿지 강제 적용 + 1초 실행 취소 복원 실패 시 가짜 성공 UI 제거.
+   - **`[4귀신-6]` (`완료`, `모바일 앱 v1.0.182`)**: 최근 검색어 5개 슬림바 상시 노출 + 자동 저장·검색 버튼 보강.
+   - **`[4귀신-5]` (`재테스트 대기`, `Z-Core v2.17.44`, `모바일 앱 v1.0.187`)**: 모바일 LTE 20MB+ 대용량 파일 멱등 청크 업로드 + 약한 LTE 525KB 적응형 병렬·타임아웃 최적화.
+   - **`[4귀신]` 무료체험 D-Day 문구 통일 (`완료`)** / **`[4귀신-10]` 야간 초절전 모드 (`완료`, `Z-Core v2.17.45`)**: 방장 PC 전용 제한 + 절전 유지 데몬 스레드 및 2초 지연 모니터 끄기.
+   - **`[4귀신-101.멀린]` (`완료`)**: `업무 공유(Team)`과 `내 기기 통합(Pro)` 구독·체험 판정 완전 독립화.
+   - **`[4귀신-8]` (`테스트 중`)**: 예비 서버 1클릭 방장 승격 인라인 2단계 확인 + 실시간 완료 배너.
+   - **`[4귀신-105]` (`재테스트 대기`)**: 상단 팀 문패 목록 계정별 로컬 캐시 0ms 즉시 복원.
+   - **`[4귀신-106]` (`재테스트 대기`)**: 입장 승인 대기 요청 상단 중복 배너 제거(중간 목록 일원화) + `[내보내기]` 즉시 초대 토큰 재발급 + 활성 팀 `roomId` 기준 초대 링크 고정 + 초대 수락 직후 전체 팀 목록 재동기화(상단 팀 탭 유지).
+   - **`[4귀신-107]` (`재테스트 대기`)**: 팀원 화면 `[팀원 초대 링크 복사]` 버튼 3곳 숨김 + 팀 탭 전환 시 멤버 기준선 재설정으로 과거 합류 알림 반복 차단.
+   - **`[4귀신-108]` (`재테스트 대기`)**: 입장 승인 대기 중 거절(`rejected`)과 참여 중 내보내기(`kicked`) 안내 화면·토스트 분리.
+4. **멀린님 일상 채팅 보고 표준 포맷(6항목) 확정 및 배포 버전 표기 규칙 동기화 (`AGENTS.md` 반영)**:
+   - 파일명·함수명·커밋 해시 등 개발자용 군더더기 배제, 핵심 기술 용어 유지 + 6항목 고정(`카드제목 / 증상 / 원인 / 수정 / 해결 완성도(%) / 배포 버전`). 실제 버전업·업로드 완료 시만 버전 기재, 순수 웹(Netlify) 푸시는 해시만 간단 기재(`1귀신` 공유 공문 숙지 완료).
+5. **일반 유저 전원 대상 `Z-Core` 15분 주기 무소음 자가복구(`MerlinZCoreAutoHeal · --auto-heal`) 근본 처치 (`Z-Core v2.17.59`)**:
+   - 엔진이 크래시·보안앱 종료·자동 업데이트 핸드오버 실패로 꺼진 뒤 재부팅 전까지 영원히 방치되어 1시간 주기 자동 업데이트가 중단되던 일반 유저 공통 이슈를 해결.
+   - `core_win32.py` `ensure_auto_heal_scheduled_task()`로 관리자 권한 없이 15분 주기 예약작업 자동 등록·유지, 이미 실행 중이면 풍선 알림 없이 0.05초 종료, 유저가 직접 `[엔진 끄기]`한 상태(`user_paused_zcore.flag`)는 존중. 6호컴 `v2.17.59` 기동 및 `PT15M` 실측 검증 완료.
 
-## 2. 이전 주요 완료 내역 요약
-1. **백업 PC(예비 서버 1·2호) 5버전 타임머신 & 1클릭 수동 방장 승격 · 용량 무관 100% 실물 Undo · 우측 미리보기 라벨링/OCR 직결 · 최근 검색어 5개 FIFO (`v2.13.50`)**
-2. **구글 드라이브 ➔ PC 로컬 폴더 원클릭 이전 및 가상 스텁 정리 (`0e87bbc`) · 소호/무료체험 정원(5인) 초과 미검증 선해금 차단 (`cac4792`)**
+## 2. 이전 주요 확정 내역 요약 (2026-12-02 ~ 12-03)
+- **Ghosti 구독·권한 총괄 `MerlinHub` 중앙 원장 단일화 (`merlin-hub-sdk v2.27.3`)**: 서버 문지기 2곳 + `[내 프로필]` 1클릭 해지·일할 환급 코인 정산 완료.
+- **탐색기 `S:\` 동시열기 0.25초 충돌 감지 & 64비트 읽기전용 뷰어 (`v2.16.97`)**: 순수 Win32 3버튼 토스트 + 원본 편집기 즉시 닫기.
+- **멀린 3단 직통망 (`1단 LAN` ➔ `2단 WebRTC DataChannel` ➔ `3단 os.sundreamer.app 무저장 RAM 파이프`)** 구축 완료.
 
-## 3. 노션 QA 현황 및 대기 항목 (2026-12-03 00:21 체크아웃 기준)
-- **`[4귀신]` 전체 미완료 12건 (`발견된 버그` 0건)**: **`재테스트 대기` 2건** (`[4귀신-1.멀린]`, `[4귀신-2]`) · **`테스트 미션` 10건** (`[4귀신-3]`~`[4귀신-12]`, `100`번대 완료 보존)
-- **다음 체크인 1순위**: `python z_core_watcher.py --watch --role 4` 기동 후 내일 달나라님 `1번 → 12번` 순차 QA 피드백 실시간 대응.
+## 3. 다음 세션 대기 및 인계 사항
+- **1순위**: 체크인 후 `python z_core_watcher.py --watch --role 4` 기동하여 달나라님 `[재테스트 대기]` 카드(`[4귀신-5]`, `[4귀신-8]`, `[4귀신-105]`~`[4귀신-108]`, `[4귀신-13]`, `[4귀신-14]`) 피드백 실시간 대응.
+- **2순위 (멀린님 지시 시 착수 — Stage 2)**: 하위 폴더별 팀원 공유 권한 분기(`ghosti_lounge_members.allowed_folder_prefix` 정식 SQL 컬럼 + PC 엔진 경로 필터링; 상위 폴더 공유자는 하위 전체 열람, 하위 폴더 지정 팀원은 해당 하위 폴더만 열람).
+- **모바일 클라우드 빌드 주의**: 로컬 PC에 `JAVA_HOME`이 없으므로 모바일 출시 시 `D:\Secretary\tools\release_mobile_stores.py --cloud-android` 사용 (`load_secrets`에 `utf-8-sig` 래핑).
