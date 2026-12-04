@@ -430,8 +430,12 @@ export function matchPhotoAgainstRemoteLedger(
       .toLowerCase();
     const sameCleanName = Boolean(candBase && remBase && candBase === remBase);
 
+    const hasAspectInfo =
+      candidate.aspectRatio !== undefined && rem.aspectRatio !== undefined;
+    const aspectCompatible = !hasAspectInfo || sameAspect;
+
     if (
-      (sameTakenSec && sameAspect && dhashDist === 0) ||
+      (dhashDist === 0 && aspectCompatible) ||
       (sameExactSize && (dhashDist <= 2 || sameCleanName))
     ) {
       return 'tier_a_exact_trash';
