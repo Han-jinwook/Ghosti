@@ -3844,6 +3844,7 @@ export async function executeRealDeviceSyncNow(opts: {
         const seenMergedKey = new Set(
           mergedCatalog.map((it) => `${it?.sourceDeviceId || ''}::${it?.id || ''}`)
         );
+        const pulledPeerItemsForLocalDisk: GhostiShadowCatalogItem[] = [];
         for (const peer of peerPcTargets.slice(0, 3)) {
           try {
             const peerResp = await fetchWithTimeout(
@@ -3877,12 +3878,40 @@ export async function executeRealDeviceSyncNow(opts: {
                   if (!seenMergedKey.has(mKey)) {
                     seenMergedKey.add(mKey);
                     mergedCatalog.push(pit);
+                    pulledPeerItemsForLocalDisk.push(pit);
                   }
                 }
               }
             }
           } catch {
             /* ignore offline peer PC */
+          }
+        }
+        // [Ctrl+0 / Ctrl+우클릭 귀신검색창(UI2) 원격 PC 통합 검색 직결]:
+        // 온라인 상대 PC에서 받아온 사진·문서 카탈로그를 내 PC 로컬 Z-코어 카탈로그 JSON에도 함께 저장해
+        // UI2(ghost_search_window_ui2.py)가 0.1ms 만에 상대 PC 파일도 함께 검색할 수 있게 합니다.
+        if (pulledPeerItemsForLocalDisk.length > 0 && zCoreBridge.isConnected) {
+          const toPersist = pulledPeerItemsForLocalDisk.slice(0, 1250);
+          for (let i = 0; i < toPersist.length; i += 250) {
+            const chunk = toPersist.slice(i, i + 250);
+            try {
+              await fetchWithTimeout(
+                getZCoreUrl('/__sync/catalog-exchange'),
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    accountEmail: normOwnerEmail,
+                    items: chunk,
+                    returnItems: false,
+                    callerDeviceId: ident.deviceId,
+                  }),
+                },
+                10_000
+              );
+            } catch {
+              /* ignore local cache persist error */
+            }
           }
         }
       }
