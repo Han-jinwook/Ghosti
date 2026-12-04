@@ -4232,52 +4232,103 @@ def delete_or_apply_tombstones(data: Dict[str, Any] | None = None) -> Dict[str, 
     return {"ok": True, "relPath": rel_p, "deletedAt": deleted_at, "localDeletedTombstones": local_tombs}
 
 
-def _restore_from_windows_recycle_bin(target: Path) -> bool:
-    """Windows OS [휴지통]($Recycle.Bin) $I/$R 메타 매칭으로 원래 경로 파일을 직접 복원합니다."""
+def _restore_from_windows_recycle_bin(target: Path, rel_p: str = "") -> bool:
+    """Windows OS [휴지통]($Recycle.Bin) $I/$R 메타 매칭으로 원래 경로(및 가상드라이브 C:\\ 브리지 경유) 파일을 안전하게 복원합니다."""
     if os.name != "nt" or not target.drive:
         return False
     try:
         import struct
 
-        rb_root = Path(f"{target.drive}\\$Recycle.Bin")
-        if not rb_root.is_dir():
-            return False
+        drives_to_scan: List[str] = []
+        t_drv = target.drive.upper()
+        if t_drv:
+            drives_to_scan.append(t_drv)
+        if "C:" not in drives_to_scan:
+            drives_to_scan.append("C:")
+
         want_norm = os.path.normcase(os.path.abspath(str(target)))
-        candidates: List[Tuple[int, Path, Path]] = []
-        for sid_dir in rb_root.iterdir():
-            try:
-                if not sid_dir.is_dir():
-                    continue
-                for i_file in sid_dir.glob("$I*"):
-                    try:
-                        raw = i_file.read_bytes()[:2048]
-                        if len(raw) < 28:
-                            continue
-                        ver, _sz, del_ft = struct.unpack_from("<QQQ", raw, 0)
-                        if ver == 2:
-                            char_cnt = struct.unpack_from("<I", raw, 24)[0]
-                            orig_str = raw[28 : min(len(raw), 28 + char_cnt * 2)].decode("utf-16-le", errors="ignore").rstrip("\x00").strip()
-                        elif ver == 1:
-                            orig_str = raw[24:544].decode("utf-16-le", errors="ignore").split("\x00", 1)[0].strip()
-                        else:
-                            continue
-                        if not orig_str or os.path.normcase(os.path.abspath(orig_str)) != want_norm:
-                            continue
-                        r_file = i_file.with_name("$R" + i_file.name[2:])
-                        if r_file.is_file():
-                            candidates.append((int(del_ft), r_file, i_file))
-                    except OSError:
-                        continue
-            except OSError:
+        want_rel_lower = (rel_p or "").strip().replace("\\", "/").lstrip("/").lower()
+        bridge_root = _get_recycle_bridge_root()
+        bridge_root_norm = os.path.normcase(os.path.abspath(str(bridge_root)))
+        bridge_manifest: Dict[str, Any] = {}
+        try:
+            mf_path = bridge_root / "_manifest.json"
+            if mf_path.is_file():
+                loaded_mf = json.loads(mf_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_mf, dict):
+                    bridge_manifest = loaded_mf
+        except Exception:
+            bridge_manifest = {}
+
+        candidates: List[Tuple[int, int, Path, Path]] = []
+        for drv in drives_to_scan:
+            rb_root = Path(f"{drv}\\$Recycle.Bin")
+            if not rb_root.is_dir():
                 continue
+            for sid_dir in rb_root.iterdir():
+                try:
+                    if not sid_dir.is_dir():
+                        continue
+                    for i_file in sid_dir.glob("$I*"):
+                        try:
+                            raw = i_file.read_bytes()[:2048]
+                            if len(raw) < 28:
+                                continue
+                            ver, _sz, del_ft = struct.unpack_from("<QQQ", raw, 0)
+                            if ver == 2:
+                                char_cnt = struct.unpack_from("<I", raw, 24)[0]
+                                orig_str = raw[28 : min(len(raw), 28 + char_cnt * 2)].decode("utf-16-le", errors="ignore").rstrip("\x00").strip()
+                            elif ver == 1:
+                                orig_str = raw[24:544].decode("utf-16-le", errors="ignore").split("\x00", 1)[0].strip()
+                            else:
+                                continue
+                            if not orig_str:
+                                continue
+                            orig_norm = os.path.normcase(os.path.abspath(orig_str))
+                            match_priority = 0
+                            if orig_norm == want_norm:
+                                match_priority = 3
+                            elif orig_norm.startswith(bridge_root_norm + os.sep):
+                                orig_p = Path(orig_str)
+                                if orig_p.name.lower() == target.name.lower():
+                                    tok = orig_p.parent.name
+                                    mf_entry = bridge_manifest.get(tok) if isinstance(bridge_manifest.get(tok), dict) else None
+                                    mf_rel = str((mf_entry or {}).get("relPath") or "").strip().replace("\\", "/").lstrip("/").lower()
+                                    if want_rel_lower and mf_rel and mf_rel == want_rel_lower:
+                                        match_priority = 2
+                                    elif not want_rel_lower or not mf_rel:
+                                        match_priority = 1
+                            if match_priority <= 0:
+                                continue
+                            r_file = i_file.with_name("$R" + i_file.name[2:])
+                            if r_file.is_file():
+                                candidates.append((match_priority, int(del_ft), r_file, i_file))
+                        except OSError:
+                            continue
+                except OSError:
+                    continue
         if not candidates:
             return False
-        candidates.sort(key=lambda x: x[0], reverse=True)
-        _ft, best_r, best_i = candidates[0]
+        candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        _prio, _ft, best_r, best_i = candidates[0]
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(best_r), str(target))
+        copied_ok = False
+        try:
+            shutil.copy2(str(best_r), str(target))
+            copied_ok = target.is_file()
+        except OSError:
+            pass
+        if not copied_ok:
+            try:
+                target.write_bytes(best_r.read_bytes())
+                copied_ok = target.is_file()
+            except OSError:
+                copied_ok = False
+        if not copied_ok:
+            return False
+        best_r.unlink(missing_ok=True)
         best_i.unlink(missing_ok=True)
-        return target.is_file()
+        return True
     except Exception:
         return False
 
@@ -4296,7 +4347,7 @@ def restore_deleted_work_file(data: Dict[str, Any] | None = None) -> Dict[str, A
         return {"ok": False, "error": "FILE_CURRENTLY_LOCKED_OPEN"}
 
     restored_real_file = target.is_file()
-    if not restored_real_file and _restore_from_windows_recycle_bin(target):
+    if not restored_real_file and _restore_from_windows_recycle_bin(target, rel_p):
         restored_real_file = True
 
     undo_vault = _get_merlin_appdata_dir() / "work_undo_vault"
@@ -4315,15 +4366,29 @@ def restore_deleted_work_file(data: Dict[str, Any] | None = None) -> Dict[str, A
             if matches:
                 undo_source = matches[0]
         if undo_source.is_file():
+            tmp_r = target.with_name(f".{target.name}.ghosti_restore_tmp")
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                tmp_r = target.with_name(f".{target.name}.ghosti_restore_tmp")
-                shutil.copy2(str(undo_source), str(tmp_r))
-                os.replace(str(tmp_r), str(target))
-                undo_source.unlink(missing_ok=True)
-                restored_real_file = True
+                try:
+                    shutil.copy2(str(undo_source), str(tmp_r))
+                    os.replace(str(tmp_r), str(target))
+                except OSError:
+                    try:
+                        tmp_r.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    try:
+                        shutil.copy2(str(undo_source), str(target))
+                    except OSError:
+                        target.write_bytes(undo_source.read_bytes())
+                if target.is_file():
+                    undo_source.unlink(missing_ok=True)
+                    restored_real_file = True
             except Exception:
-                pass
+                try:
+                    tmp_r.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     if not restored_real_file:
         return {

@@ -3925,22 +3925,35 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
   const handleUndoLastDeletedFile = async () => {
     if (!lastDeletedUndoItem) return;
-    const { doc } = lastDeletedUndoItem;
+    const undoSnapshot = lastDeletedUndoItem;
+    const { doc } = undoSnapshot;
     setLastDeletedUndoItem(null);
-    mergeAndPersistTombstones({}, [doc.relPath]);
 
-    // Z-코어·방장 PC 직통 터널·서버 Tombstone을 동시에 복원해 512KB 초과 대용량 및 원격 파일까지 100% 실물 원복 보장
+    // Z-코어·방장 PC 직통(LAN/터널)·서버 Tombstone을 동시에 복원해 512KB 초과 대용량 및 원격 파일까지 100% 실물 원복 보장
     const restoreRes = await restoreDeletedWorkFileShared({
       roomId: activeWorkRoomId,
       relPath: doc.relPath,
     });
 
-    if (doc.inlineSyncBase64 && isZCoreConnected && !restoreRes.ok) {
+    let recovered = Boolean(restoreRes.ok);
+    if (!recovered && doc.inlineSyncBase64 && isZCoreConnected) {
       await pullSyncRemoteWorkFilesToLocalSDrive([doc], {
         roomId: activeWorkRoomId,
         deletedTombstones: {},
       });
+      recovered = true;
     }
+
+    if (!recovered) {
+      setLastDeletedUndoItem(undoSnapshot);
+      showToast(
+        restoreRes.message ||
+          `'${doc.fileName}' 파일을 방장 PC에서 복원하지 못했습니다. 잠시 후 다시 시도하거나 PC 윈도우 [휴지통]을 확인해 주세요.`
+      );
+      return;
+    }
+
+    mergeAndPersistTombstones({}, [doc.relPath]);
     if (isZCoreConnected) {
       lastWorkFilesSigRef.current = '';
       await syncRealWorkFiles(true);
@@ -3948,7 +3961,6 @@ export const WorkLoungeB2BHub: React.FC = () => {
       const nextRemote = [doc, ...remoteDocsRef.current.filter((d) => d.relPath !== doc.relPath)];
       setRemoteDocs(nextRemote);
       setLocalDocs((prev) => [doc, ...prev.filter((d) => d.relPath !== doc.relPath)]);
-      realtimeRef.current?.broadcastSnapshot(nextRemote);
     }
     showToast(`↩️ '${doc.fileName}' 파일 삭제를 취소하고 공유 폴더(S:\\)에 100% 정상 복원했습니다.`);
   };

@@ -2923,6 +2923,9 @@ export async function deleteWorkFileShared(opts: {
   const deletedAt = opts.deletedAt || new Date().toISOString();
   const actor = opts.actorNickname || '팀원';
 
+  const effectiveRoomId =
+    (opts.roomId || '').trim() || readCachedMyWorkRoomMeta()?.roomId || '';
+
   let localTombstones: WorkDeletedTombstoneMap | undefined;
   if (zCoreBridge.isConnected) {
     try {
@@ -2951,30 +2954,48 @@ export async function deleteWorkFileShared(opts: {
     } catch {
       /* ignore */
     }
-  } else if (activeHostTunnelSession?.tunnelUrl) {
-    // 외부 팀원이 삭제 권한으로 삭제 시 방장 PC 직통 터널을 통해 방장 PC의 OS [휴지통]으로 안전 이동
-    try {
-      await fetch(`${activeHostTunnelSession.tunnelUrl}/__work/delete-file`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(activeHostTunnelSession.accessKey
-            ? { 'X-Ghosti-Work-Key': activeHostTunnelSession.accessKey }
-            : {}),
-        },
-        body: JSON.stringify({
-          relPath: cleanRel,
-          actorNickname: actor,
-          deletedAt,
-        }),
-      });
-    } catch {
-      /* ignore */
+  } else {
+    // 외부 팀원/모바일 삭제 시 방장 PC 직통 터널(만료·실패 시 1회 강제 재조회)로 방장 PC OS [휴지통] 안전 이동 보장
+    const tryRemoteDelete = async (session: WorkHostTunnelEndpointDto | null) => {
+      const base = (session?.tunnelUrl || '').trim().replace(/\/+$/, '');
+      if (!base) return false;
+      try {
+        const r = await fetch(`${base}/__work/delete-file`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(session?.accessKey ? { 'X-Ghosti-Work-Key': session.accessKey } : {}),
+          },
+          body: JSON.stringify({
+            relPath: cleanRel,
+            actorNickname: actor,
+            deletedAt,
+          }),
+        });
+        if (r.ok) {
+          const j = (await r.json().catch(() => ({}))) as { ok?: boolean };
+          if (j?.ok !== false) return true;
+        }
+      } catch {
+        /* ignore */
+      }
+      return false;
+    };
+
+    let sess: WorkHostTunnelEndpointDto | null =
+      activeHostTunnelSession && (!effectiveRoomId || activeHostTunnelSession.roomId === effectiveRoomId)
+        ? activeHostTunnelSession
+        : null;
+    if (!sess && effectiveRoomId) {
+      sess = (await resolveHostTunnelForRoom(effectiveRoomId)).session;
+    }
+    const delOk = await tryRemoteDelete(sess);
+    if (!delOk && effectiveRoomId) {
+      const refreshed = (await resolveHostTunnelForRoom(effectiveRoomId, { forceRefresh: true })).session;
+      await tryRemoteDelete(refreshed);
     }
   }
 
-  const effectiveRoomId =
-    (opts.roomId || '').trim() || readCachedMyWorkRoomMeta()?.roomId || '';
   if (effectiveRoomId && hasAuthenticatedHubAccountSession()) {
     const srv = await callGhostiServerBridge<{
       deletedTombstones?: WorkDeletedTombstoneMap;
@@ -3217,39 +3238,56 @@ export async function restoreDeletedWorkFileShared(opts: {
     }
   }
 
-  // 2) 원격 팀원(또는 방장 PC 터널 경유 삭제 건)인 경우 방장 PC 직통 터널을 통해 방장 PC에서 실물 원복
-  if (activeHostTunnelSession?.tunnelUrl) {
-    try {
-      const res = await fetch(`${activeHostTunnelSession.tunnelUrl}/__work/restore-deleted`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(activeHostTunnelSession.accessKey
-            ? { 'X-Ghosti-Work-Key': activeHostTunnelSession.accessKey }
-            : {}),
-        },
-        body: JSON.stringify({ relPath: cleanRel }),
-      });
-      if (res.ok) {
-        const parsed = (await res.json()) as {
-          ok: boolean;
-          restoredRealFile?: boolean;
-          localDeletedTombstones?: WorkDeletedTombstoneMap;
-          message?: string;
-        };
-        if (parsed?.ok && !restoredRes) {
-          restoredRes = parsed;
+  const effectiveRoomId =
+    (opts.roomId || '').trim() || readCachedMyWorkRoomMeta()?.roomId || '';
+
+  // 2) 원격 팀원/모바일(또는 방장 PC 터널 경유 삭제 건)인 경우 방장 PC 직통 터널(만료·실패 시 1회 강제 재조회)로 실물 원복
+  if (!restoredRes) {
+    const tryRemoteRestore = async (session: WorkHostTunnelEndpointDto | null) => {
+      const base = (session?.tunnelUrl || '').trim().replace(/\/+$/, '');
+      if (!base) return null;
+      try {
+        const res = await fetch(`${base}/__work/restore-deleted`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(session?.accessKey ? { 'X-Ghosti-Work-Key': session.accessKey } : {}),
+          },
+          body: JSON.stringify({ relPath: cleanRel }),
+        });
+        if (res.ok) {
+          const parsed = (await res.json()) as {
+            ok: boolean;
+            restoredRealFile?: boolean;
+            localDeletedTombstones?: WorkDeletedTombstoneMap;
+            message?: string;
+          };
+          if (parsed?.ok) {
+            return parsed;
+          }
         }
+      } catch {
+        /* ignore */
       }
-    } catch {
-      /* ignore */
+      return null;
+    };
+
+    let sess: WorkHostTunnelEndpointDto | null =
+      activeHostTunnelSession && (!effectiveRoomId || activeHostTunnelSession.roomId === effectiveRoomId)
+        ? activeHostTunnelSession
+        : null;
+    if (!sess && effectiveRoomId) {
+      sess = (await resolveHostTunnelForRoom(effectiveRoomId)).session;
+    }
+    restoredRes = await tryRemoteRestore(sess);
+    if (!restoredRes && effectiveRoomId) {
+      const refreshed = (await resolveHostTunnelForRoom(effectiveRoomId, { forceRefresh: true })).session;
+      restoredRes = await tryRemoteRestore(refreshed);
     }
   }
 
-  // 3) 서버 공유 Tombstone 즉시 해제 (15초 주기 조회 시 구 Tombstone으로 재삭제되는 현상 100% 차단)
-  const effectiveRoomId =
-    (opts.roomId || '').trim() || readCachedMyWorkRoomMeta()?.roomId || '';
-  if (effectiveRoomId && hasAuthenticatedHubAccountSession()) {
+  // 3) 실물 복원이 확인된 경우 서버 공유 Tombstone 즉시 해제 (15초 주기 조회 시 구 Tombstone으로 재삭제되는 현상 100% 차단)
+  if (restoredRes?.ok && effectiveRoomId && hasAuthenticatedHubAccountSession()) {
     try {
       const srv = await callGhostiServerBridge<{
         deletedTombstones?: WorkDeletedTombstoneMap;
@@ -3257,7 +3295,7 @@ export async function restoreDeletedWorkFileShared(opts: {
         roomId: effectiveRoomId,
         relPath: cleanRel,
       });
-      if (srv.ok && srv.deletedTombstones && restoredRes) {
+      if (srv.ok && srv.deletedTombstones) {
         restoredRes.localDeletedTombstones = normalizeWorkTombstoneMap(srv.deletedTombstones);
       }
     } catch {
@@ -3265,7 +3303,7 @@ export async function restoreDeletedWorkFileShared(opts: {
     }
   }
 
-  return restoredRes || { ok: false, message: '복원 엔드포인트에 연결할 수 없습니다.' };
+  return restoredRes || { ok: false, message: '방장 PC와 연결되지 않아 실물 파일을 복원하지 못했습니다. 잠시 후 다시 시도하거나 PC 휴지통을 확인해 주세요.' };
 }
 
 export async function updateWorkRoomMemberRoleOnServer(opts: {
