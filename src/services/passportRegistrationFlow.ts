@@ -566,7 +566,20 @@ export function getConfirmedFamilyPassportViews(
       if (!hasAnyEverRejectedAll) {
         const spanYears: 10 | 5 = c.timelineBucket?.bucketSpanYears === 5 ? 5 : 10;
         const anchorYear = c.timelineBucket?.anchorCreationYear || c.representativeYear || new Date().getFullYear();
-        cuts = enforceTimelineBucketCap(clusterCuts(c), spanYears, anchorYear);
+        const rejectedSet = new Set(freshSt.rejectedKeys);
+        const rejectedPhotos = new Set(
+          freshSt.rejectedKeys
+            .filter((k) => k.startsWith(`${c.clusterId}::`))
+            .map((k) => k.split('::')[1])
+            .filter(Boolean)
+        );
+        const filteredFallback = clusterCuts(c).filter((ct) => {
+          const ck = cutKey(c.clusterId, ct);
+          if (rejectedSet.has(ck)) return false;
+          if (ct.representativePhoto && rejectedPhotos.has(ct.representativePhoto)) return false;
+          return true;
+        });
+        cuts = enforceTimelineBucketCap(filteredFallback, spanYears, anchorYear);
       }
     }
     if (cuts.length === 0) continue;
@@ -3274,33 +3287,43 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
       }
     }
   } else {
-    // [근본 수정 — 1장 삭제 시 나머지 사진 및 가족 등록 통째 삭제 버그 차단]:
-    // 클라우드 동기화·자동 매칭으로 등록된 가족 클러스터는 confirmedKeys가 비어 있을 수 있으므로,
-    // 삭제 대상 1장을 제외한 나머지 유효 컷들을 nextConfirmed에 명시적으로 보존합니다.
+    // [근본 수정 — 1장 삭제 시 미확정 숨은 컷 2장이 튀어나오거나 가족 전체가 사라지는 버그 동시 차단]:
+    // 삭제 직전 화면에 실제로 보이고 있던 확정 컷(visibleFamView.cuts)만 SSOT 기준으로 삼고,
+    // 화면에 없던 미확정 서브클러스터 컷(clusterCuts)이 삭제 도중 survivingFamKeys로 강제 승격되는 현상을 100% 차단합니다.
     const curStoreFam = useSaySeeStore.getState();
     const targetFamCluster = (curStoreFam.faceClusters || []).find((c) => c.clusterId === clusterId);
-    const sameNameFamClusters = targetFamCluster?.registeredName
+    const targetFamNameKey = (targetFamCluster?.registeredName || '').trim().toLowerCase();
+    const sameNameFamClusters = targetFamNameKey
       ? (curStoreFam.faceClusters || []).filter(
           (c) =>
             c.clusterId !== st.selfClusterId &&
-            (c.registeredName || '').trim().toLowerCase() === (targetFamCluster.registeredName || '').trim().toLowerCase()
+            (c.registeredName || '').trim().toLowerCase() === targetFamNameKey
         )
       : targetFamCluster
         ? [targetFamCluster]
         : [];
     const sameNameFamIdSet = new Set<string>(sameNameFamClusters.map((fc) => fc.clusterId));
     sameNameFamIdSet.add(clusterId);
+
+    const visibleFamView = getConfirmedFamilyPassportViews(st).find(
+      (v) =>
+        v.cluster.clusterId === clusterId ||
+        (targetFamNameKey && (v.cluster.registeredName || '').trim().toLowerCase() === targetFamNameKey)
+    );
+    const visibleFamPhotoSet = new Set<string>(
+      (visibleFamView?.cuts || []).map((vc) => vc.representativePhoto).filter(Boolean)
+    );
+
     const survivingFamKeys: string[] = [];
     for (const fc of sameNameFamClusters) {
       const baseCuts = confirmedCutsFor(fc, st);
+      // 이미 confirmedKeys가 있는 경우 그 확정 컷만 사용, 비어 있는 경우에도 삭제 직전 화면에 실제로 보이던 사진(visibleFamPhotoSet)에 속한 컷만 인정!
       const effectiveCuts =
         baseCuts.length > 0
           ? baseCuts
-          : enforceTimelineBucketCap(
-              clusterCuts(fc),
-              fc.timelineBucket?.bucketSpanYears === 5 ? 5 : 10,
-              fc.timelineBucket?.anchorCreationYear || fc.representativeYear || new Date().getFullYear()
-            );
+          : visibleFamPhotoSet.size > 0
+            ? clusterCuts(fc).filter((yc) => Boolean(yc.representativePhoto) && visibleFamPhotoSet.has(yc.representativePhoto))
+            : [];
       for (const yc of effectiveCuts) {
         const isDeletedOne = photoName
           ? yc.representativePhoto === photoName
@@ -3313,11 +3336,10 @@ export function deletePassportCut(clusterId: string, cut: YearlyFaceBestCut): vo
           survivingFamKeys.push(cutKey(fc.clusterId, yc));
         }
       }
+      if (photoName) {
+        deletedKeySet.add(`${fc.clusterId}::${photoName}`);
+      }
     }
-    // [근본 수정]:
-    // 1) 화면에 보이지 않는 유령 confirmedKeys는 confirmedKeys에서만 제거하고, 절대 rejectedKeys에 넣지 않아
-    //    정상적인 다른 사진이 연쇄 삭제되는 부작용을 원천 차단!
-    // 2) 유저가 지우기 누른 딱 1장(deletedKeySet)만 rejectedKeys에 기록하고, 나머지 survivingFamKeys는 100% 보존한다.
     const survivingFamKeySet = new Set(survivingFamKeys);
     const otherConfirmed = st.confirmedKeys.filter((x) => {
       if (deletedKeySet.has(x)) return false;
