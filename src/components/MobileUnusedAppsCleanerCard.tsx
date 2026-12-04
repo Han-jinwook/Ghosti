@@ -51,7 +51,7 @@ export const MobileUnusedAppsCleanerCard: React.FC = () => {
   );
   const [completionBanner, setCompletionBanner] = useState<string | null>(null);
   const [cleanerScanning, setCleanerScanning] = useState(false);
-  const [cleanerScannedCount, setCleanerScannedCount] = useState(178);
+  const [cleanerScannedCount, setCleanerScannedCount] = useState(177);
   const [detectedCleaners, setDetectedCleaners] = useState<DetectedBloatCleanerItem[]>([]);
   const [cleanerScanDone, setCleanerScanDone] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -62,7 +62,7 @@ export const MobileUnusedAppsCleanerCard: React.FC = () => {
     try {
       const res = await scanMobileBloatCleaners();
       setDetectedCleaners(res.detected || []);
-      setCleanerScannedCount(res.scannedCount || 178);
+      setCleanerScannedCount(res.scannedCount || 177);
       setCleanerScanDone(true);
     } finally {
       setCleanerScanning(false);

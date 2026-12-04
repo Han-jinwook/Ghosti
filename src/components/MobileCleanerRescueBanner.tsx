@@ -14,7 +14,7 @@ export const MobileCleanerRescueBanner: React.FC = () => {
   const bannerRef = useRef<HTMLElement | null>(null);
 
   const [scanning, setScanning] = useState(false);
-  const [scannedCount, setScannedCount] = useState(178);
+  const [scannedCount, setScannedCount] = useState(177);
   const [detectedList, setDetectedList] = useState<DetectedBloatCleanerItem[]>([]);
   const [lastScanDone, setLastScanDone] = useState(false);
   const [manualRequested, setManualRequested] = useState(false);
@@ -29,7 +29,7 @@ export const MobileCleanerRescueBanner: React.FC = () => {
     try {
       const res = await scanMobileBloatCleaners();
       const nextDetected = res.detected || [];
-      setScannedCount(res.scannedCount || 178);
+      setScannedCount(res.scannedCount || 177);
       setDetectedList(nextDetected);
       setLastScanDone(true);
       if (isManual && nextDetected.length === 0) {
