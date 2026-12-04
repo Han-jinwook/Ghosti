@@ -12,7 +12,7 @@ export const Z_CORE_PORT = 5199;
 export const Z_CORE_ORIGIN = `http://127.0.0.1:${Z_CORE_PORT}`;
 export const Z_CORE_ZIP_URL = 'https://ghosti.sundreamer.app/Merlin_Z_Core.zip';
 /** 현재 배포 중인 최신 Z-코어 버전 (Merlin_Z_Core.zip 안의 Merlin_Z_Core_Setup.exe 버전과 반드시 일치시킬 것 — 불일치 시 self-update 루프 발생) */
-export const LATEST_Z_CORE_VERSION = '2.17.29';
+export const LATEST_Z_CORE_VERSION = '2.17.39';
 
 /**
  * 현재 브라우저 세션이 로그인된 실사용자인지, 아니면 비로그인(크롬 게스트 모드 / 시크릿 창 / 첫 방문자)인지 판별합니다.
@@ -121,6 +121,15 @@ export function getEffectiveLatestZCoreVersion(): string {
   return compareSemverIsLower(runtimeLatestZCoreVersion, LATEST_Z_CORE_VERSION)
     ? LATEST_Z_CORE_VERSION
     : runtimeLatestZCoreVersion;
+}
+
+export function isVersionNewer(
+  candidateVer: string | null | undefined,
+  baseVer: string | null | undefined
+): boolean {
+  if (!candidateVer) return false;
+  if (!baseVer) return true;
+  return compareSemverIsLower(baseVer, candidateVer);
 }
 
 export function isZCoreOutdated(version: string | null | undefined): boolean {
@@ -290,7 +299,11 @@ class ZCoreBridgeManager {
     onStatus?: (label: string) => void
   ): Promise<{ ok: boolean; newVersion?: string; error?: string }> {
     if (typeof window === 'undefined') return { ok: false, error: 'NO_WINDOW' };
-    const targetVersion = getEffectiveLatestZCoreVersion();
+    const latestVer = getEffectiveLatestZCoreVersion();
+    const targetVersion =
+      this.stagedUpdateVersion && isVersionNewer(this.stagedUpdateVersion, this.version)
+        ? this.stagedUpdateVersion
+        : latestVer;
     const prevVersion = this.version;
     this.selfUpdateRequested = true;
     this.selfUpdateGraceUntil = Date.now() + 180 * 1000;

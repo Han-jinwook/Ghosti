@@ -324,6 +324,54 @@ def _clear_recent_search_queries() -> None:
 
 
 
+def _extract_video_frame_pil_image(file_path_str: str, max_px: int = 360) -> Any:
+    """OpenCV(FFmpeg)로 동영상의 실제 영상 프레임을 직접 추출해 PIL.Image로 반환합니다 (HEVC/H.265 포함)."""
+    if Image is None or not file_path_str or not os.path.isfile(file_path_str):
+        return None
+    try:
+        import cv2  # type: ignore
+    except Exception:
+        return None
+    cap = None
+    try:
+        cap = cv2.VideoCapture(file_path_str)
+        if not cap or not cap.isOpened():
+            return None
+        # 첫 프레임이 완전 검정(페이드인)인 경우가 많아 0.5초 지점 우선 시도 후 실패 시 첫 프레임 폴백
+        frame = None
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, 500.0)
+            ok, f1 = cap.read()
+            if ok and f1 is not None and f1.size > 0:
+                frame = f1
+        except Exception:
+            frame = None
+        if frame is None:
+            try:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                ok, f0 = cap.read()
+                if ok and f0 is not None and f0.size > 0:
+                    frame = f0
+            except Exception:
+                frame = None
+        if frame is None:
+            return None
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        im = Image.fromarray(rgb)
+        if max_px > 0:
+            resamp = getattr(getattr(Image, "Resampling", Image), "BILINEAR", Image.NEAREST)
+            im.thumbnail((max_px, max_px), resamp)
+        return im
+    except Exception:
+        return None
+    finally:
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception:
+                pass
+
+
 def _extract_win32_shell_pil_image(file_path_str: str, max_px: int = 360) -> Any:
     """Windows IShellItemImageFactory로 동영상·이미지 썸네일 PIL.Image를 0-Subprocess로 고속 추출합니다."""
     if os.name != "nt" or Image is None or not file_path_str or not os.path.isfile(file_path_str):
@@ -367,9 +415,8 @@ def _extract_win32_shell_pil_image(file_path_str: str, max_px: int = 360) -> Any
             )
             get_image = GetImageProto(vtbl[3])
             hbm = wintypes.HBITMAP()
+            # SIIGBF_THUMBNAILONLY(0x08)만 사용하여 Windows 기본 빈 문서 아이콘(검은 배경+흰 아이콘) 오염을 원천 차단
             hr_img = get_image(ppv, _UI2_SIZE(max_px, max_px), 0x08, ctypes.byref(hbm))
-            if hr_img != 0 or not hbm.value:
-                hr_img = get_image(ppv, _UI2_SIZE(max_px, max_px), 0x00, ctypes.byref(hbm))
             if hr_img != 0 or not hbm.value:
                 return None
             try:
@@ -531,6 +578,8 @@ def _get_or_make_small_thumb_bytes(img_path_str: str) -> bytes:
         tb = b""
         if is_vid or ext_low == ".heic":
             sh_im = _extract_win32_shell_pil_image(img_path_str, max_px=220)
+            if sh_im is None and is_vid:
+                sh_im = _extract_video_frame_pil_image(img_path_str, max_px=220)
             if sh_im is not None:
                 resamp = getattr(getattr(Image, "Resampling", Image), "BILINEAR", Image.NEAREST)
                 sh_im.thumbnail((196, 114), resamp)
@@ -587,6 +636,8 @@ def _get_or_make_preview_bytes(img_path_str: str) -> tuple[bytes, str]:
         out = (b"", "")
         if is_vid or ext_low == ".heic":
             sh_im = _extract_win32_shell_pil_image(img_path_str, max_px=380)
+            if sh_im is None and is_vid:
+                sh_im = _extract_video_frame_pil_image(img_path_str, max_px=380)
             if sh_im is not None:
                 dim_str = "동영상 미리보기" if is_vid else f"{sh_im.width}×{sh_im.height}px"
                 resamp = getattr(getattr(Image, "Resampling", Image), "BILINEAR", Image.NEAREST)
