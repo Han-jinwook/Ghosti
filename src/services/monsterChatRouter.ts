@@ -4091,6 +4091,16 @@ export async function processUnifiedMonsterChatQuery(params: {
     if (ttsEnabled) void speakWithHyunsuOrSunhi(text, 'hyunsu_briefing');
   };
 
+  // [0-00-L] 400자 초과 초장문 최상단 0토큰 기본 안내 차단 게이트
+  // (질문 본문 속 연도·날짜('2008년', '최근' 등)나 일반 단어가 앞단 날짜 파일 검색·PC 손보기 분기에 오인 납치되는 현상을 원천 차단)
+  if (clean.length > 400) {
+    recordOffTopicStrike();
+    speak(OFF_TOPIC_FIXED_REPLY);
+    return reply(sourceTab, OFF_TOPIC_FIXED_REPLY, {
+      followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+    });
+  }
+
   // 0-00-N) [귀신비서 ↔ 내 프로필 닉네임 단일 SSOT 실시간 동기화 가드 (LLM 할루시네이션 원천 차단)]
   {
     const curSecSt = loadGhostSecretaryState();
