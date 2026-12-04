@@ -348,8 +348,8 @@
        * 담당 영역: 웹/모바일 온보딩 + 좌측 `👻 귀신비서` 사진정리·얼굴 인식키·브리핑·대화창·손보기 케어·Z-코어 데몬 + **모바일 검색(모바일 귀신비서가 검색 겸용)** (`[1귀신]` 노션 카드 전담).
        * 전담 모듈: `src/components/GhostiShowroomLanding.tsx` (`OnboardingModal.tsx`), `src/components/stage1/Stage1MinimalCarePreview.tsx`, `src/components/MonsterStandardChatColumn.tsx`, `src/store/slices/assistantOnboardingSlice.ts`, `src/services/ai/facePassportWorker.ts`, `src/services/ai/onDeviceFacePassportEngine.ts`, `universal_z_core/os_agent/merlin_z_core_daemon.py`, `plugin_ghosti_os.py`, `plugin_ghosti_care_suite.py`.
      - **2번 창: `🎯 [2귀신]` (`D:\Ghosti` · `--role 2`) — 2. 귀신검색**:
-       * 담당 영역: **PC 웹 `👻 2. 귀신검색` · `Ctrl+0`/`Ctrl+우클릭` 귀검창** · 사진·동영상 글자뽑기·문서투시·표 OCR·귀신 라벨러 (`[2귀신]` 노션 카드 전담 / **모바일 검색은 `1. 귀신비서`가 겸하므로 `[1귀신]` 전담 — `[2귀신]`이 모바일 검색·귀신비서 코드 임의 수정 금지**).
-       * 전담 모듈: `src/domains/search/GhostSearchPane.tsx`, `src/components/stage1/Stage1MinimalSearchPreview.tsx`, `src/store/slices/searchSlice.ts`, `src/services/ai/aiVideoEngine.ts`, `src/services/ai/aiDocumentEngine.ts`, `universal_z_core/ghost_search_window_ui2.py`.
+       * 담당 영역: **PC 웹 `👻 2. 귀신검색` · `Ctrl+0`/`Ctrl+우클릭` 귀검창 · 모바일 `2. 귀신검색` 탐색기(마이박스·구글드라이브형)** · 사진·동영상 글자뽑기·문서투시·표 OCR·귀신 라벨러 (`[2귀신]` 노션 카드 전담 / **모바일 `1. 귀신비서` 채팅·음성 검색은 `[1귀신]` 전담 — `[2귀신]`이 귀신비서 코드 임의 수정 금지**).
+       * 전담 모듈: `src/domains/search/GhostSearchPane.tsx`, `src/domains/search/MobileExplorerSearchPane.tsx`, `src/components/stage1/Stage1MinimalSearchPreview.tsx`, `src/store/slices/searchSlice.ts`, `src/services/ai/aiVideoEngine.ts`, `src/services/ai/aiDocumentEngine.ts`, `universal_z_core/ghost_search_window_ui2.py`.
    - **🧑 달나라 QA 라인**:
      - **3번 창: `🎯 [3귀신]` (`D:\Ghosti` · `--role 3`) — 3. 사진 공유 + 4. 내 기기 통합 Pro (연결·환경설정 협업)**:
        * 담당 영역: `📸 사진 공유` 무제한 0원 가족·동호회·동창회 공유방 + `👑 내 기기 통합 Pro` 기기 페어링·방 연결·과금 관문 (`[3귀신]` 노션 카드 전담 / 귀신Key 본질 기능인 연속복사·7일 클립보드·상용구는 `귀신Key`가 원소스·기획 주인이며 `3귀신`은 연결·환경설정으로 협업).

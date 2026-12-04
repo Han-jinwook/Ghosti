@@ -43,6 +43,7 @@ import {
   LoungeView,
 } from './LoungeView';
 import { SampleSharedRoomExperienceCard } from '../domains/free_photo_share/SampleSharedRoomExperienceCard';
+import { MobileExplorerSearchPane } from '../domains/search/MobileExplorerSearchPane';
 import { DeviceIntegrationBeforeAfterShowcase } from '../domains/paid_device_sync/DeviceIntegrationBeforeAfterShowcase';
 import {
   PcMasterQuickSendPanel,
@@ -168,6 +169,7 @@ export const MobileAppView: React.FC = () => {
 
   const mobileDocInputRef = useRef<HTMLInputElement | null>(null);
   const [importingMobileDocs, setImportingMobileDocs] = useState<boolean>(false);
+  const [personalSubMode, setPersonalSubMode] = useState<'assistant' | 'explorer'>('assistant');
   const [pendingKakaoOneTapPayload, setPendingKakaoOneTapPayload] =
     useState<MobileKakaoSharePayload | null>(null);
   const [kakaoOneTapBusy, setKakaoOneTapBusy] = useState<boolean>(false);
@@ -1267,17 +1269,68 @@ export const MobileAppView: React.FC = () => {
                     <LoungeFeedContextBanner />
                     <VoiceHeroStage />
                   </div>
+                ) : activeLoungeType === 'personal' ? (
+                  <>
+                    {/* [2026-12-04 멀린님 확정 1안] 모바일 개인 홈 2분할 서브탭: 1. 귀신비서(1귀신) / 2. 귀신검색 탐색기(2귀신) */}
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setPersonalSubMode('assistant')}
+                        className={`py-2 px-3 rounded-lg text-[13px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                          personalSubMode === 'assistant'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <span>👻</span>
+                        <span>1. 귀신비서</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPersonalSubMode('explorer')}
+                        className={`py-2 px-3 rounded-lg text-[13px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                          personalSubMode === 'explorer'
+                            ? 'bg-teal-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <span>🔍</span>
+                        <span>2. 귀신검색</span>
+                      </button>
+                    </div>
+
+                    {personalSubMode === 'explorer' ? (
+                      <>
+                        <input
+                          ref={mobileDocInputRef}
+                          type="file"
+                          multiple
+                          accept=".pdf,.txt,.md,.csv,.json,.xml,.html,.htm,.docx,.xlsx,.pptx,.hwp,.hwpx"
+                          className="hidden"
+                          onChange={(e) => void handleMobileDocumentPick(e.target.files)}
+                        />
+                        <MobileExplorerSearchPane
+                          onImportDocsClick={() => mobileDocInputRef.current?.click()}
+                          importingMobileDocs={importingMobileDocs}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <MobileCleanerRescueBanner />
+                        <Stage1MinimalCarePreview />
+                        <MobileUnusedAppsCleanerCard />
+                        <VoiceHeroStage />
+                      </>
+                    )}
+                  </>
                 ) : (
                   <>
-                    {activeLoungeType !== 'personal' && <LoungeFeedContextBanner />}
-                    {activeLoungeType === 'personal' && <MobileCleanerRescueBanner />}
-                    {activeLoungeType === 'personal' && <Stage1MinimalCarePreview />}
-                    {activeLoungeType === 'personal' && <MobileUnusedAppsCleanerCard />}
-                    {activeLoungeType !== 'work' && <VoiceHeroStage />}
+                    <LoungeFeedContextBanner />
                   </>
                 )}
 
                 {activeLoungeType === 'personal' &&
+                  personalSubMode === 'assistant' &&
                   ((hasExecutedUserSearch && Boolean(activeQuery.trim())) ||
                     hasUserSelectedSearchTab ||
                     searchSpace === 'video' ||
@@ -1356,6 +1409,7 @@ export const MobileAppView: React.FC = () => {
                 )}
 
                 {activeLoungeType !== 'work' &&
+                  !(activeLoungeType === 'personal' && personalSubMode === 'explorer') &&
                   (activeLoungeType !== 'personal' ||
                     hasUserSelectedSearchTab ||
                     searchSpace === 'video' ||
