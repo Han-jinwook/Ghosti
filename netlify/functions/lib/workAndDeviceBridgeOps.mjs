@@ -4368,6 +4368,64 @@ export async function handleAuthedWorkAndDeviceAction({
       return { status: 400, body: { ok: false, reason: 'INVALID_TUNNEL_KEY' } };
     }
     const updatedAt = new Date().toISOString();
+    const prevRec = await readStorageJson(
+      supabaseUrl,
+      serviceKey,
+      DEVICE_BUCKET,
+      `${emailHash}/p2p_sync_tunnel_v1.json`,
+      null
+    );
+    const nowMs = Date.now();
+    const prevPeers = Array.isArray(prevRec?.peers) ? prevRec.peers : [];
+    const mergedPeers = [];
+    const seenPeerIds = new Set();
+    if (hostDeviceId) {
+      mergedPeers.push({
+        deviceId: hostDeviceId,
+        deviceName: hostDeviceName,
+        tunnelUrl,
+        deviceTunnelKey,
+        updatedAt,
+      });
+      seenPeerIds.add(hostDeviceId);
+    }
+    for (const p of prevPeers) {
+      if (!p || typeof p !== 'object') continue;
+      const pid = String(p.deviceId || '').trim();
+      const purl = String(p.tunnelUrl || '').trim().replace(/\/+$/, '');
+      const pkey = String(p.deviceTunnelKey || '').trim();
+      const pTs = Date.parse(String(p.updatedAt || '')) || 0;
+      if (!pid || !purl || !pkey || seenPeerIds.has(pid)) continue;
+      if (pTs > 0 && nowMs - pTs > 24 * 60 * 60 * 1000) continue;
+      seenPeerIds.add(pid);
+      mergedPeers.push({
+        deviceId: pid,
+        deviceName: String(p.deviceName || '내 PC').trim().slice(0, 48),
+        tunnelUrl: purl,
+        deviceTunnelKey: pkey,
+        updatedAt: String(p.updatedAt || updatedAt),
+      });
+      if (mergedPeers.length >= 6) break;
+    }
+    // 하위 호환: 기존 단일 rec에 있던 다른 PC도 peers로 승격
+    if (
+      prevRec &&
+      prevRec.hostDeviceId &&
+      prevRec.tunnelUrl &&
+      prevRec.deviceTunnelKey &&
+      !seenPeerIds.has(String(prevRec.hostDeviceId))
+    ) {
+      const prevTs = Date.parse(String(prevRec.updatedAt || '')) || 0;
+      if (prevTs === 0 || nowMs - prevTs <= 24 * 60 * 60 * 1000) {
+        mergedPeers.push({
+          deviceId: String(prevRec.hostDeviceId),
+          deviceName: String(prevRec.hostDeviceName || '내 PC').trim().slice(0, 48),
+          tunnelUrl: String(prevRec.tunnelUrl).trim().replace(/\/+$/, ''),
+          deviceTunnelKey: String(prevRec.deviceTunnelKey).trim(),
+          updatedAt: String(prevRec.updatedAt || updatedAt),
+        });
+      }
+    }
     const [saved] = await Promise.all([
       writeStorageJson(
         supabaseUrl,
@@ -4379,6 +4437,7 @@ export async function handleAuthedWorkAndDeviceAction({
           deviceTunnelKey,
           hostDeviceId,
           hostDeviceName,
+          peers: mergedPeers,
           ...(requestedStrategy ? { requestedStrategy } : {}),
           ...(triggerRemoteBackupAtMs ? { triggerRemoteBackupAtMs } : {}),
           updatedAt,
@@ -4424,6 +4483,7 @@ export async function handleAuthedWorkAndDeviceAction({
         deviceTunnelKey: String(rec?.deviceTunnelKey || ''),
         hostDeviceId: String(rec?.hostDeviceId || ''),
         hostDeviceName: String(rec?.hostDeviceName || '내 PC'),
+        peers: Array.isArray(rec?.peers) ? rec.peers : [],
         requestedStrategy: rec?.requestedStrategy || undefined,
         triggerRemoteBackupAtMs: Number(rec?.triggerRemoteBackupAtMs || 0) || undefined,
         updatedAt: rec?.updatedAt || null,

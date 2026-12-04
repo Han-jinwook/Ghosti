@@ -3702,8 +3702,111 @@ export async function executeRealDeviceSyncNow(opts: {
     }
   }
 
+  emitMonotonic(95, '연결된 다른 PC 목록 확인 중');
+  let mergedCatalog: GhostiShadowCatalogItem[] = [...syncAttempt.items];
+  const activeDeviceIdSet = new Set<string>();
+  try {
+    const hbRes = await syncDeviceHeartbeatAndList();
+    if (hbRes.ok && Array.isArray(hbRes.devices)) {
+      for (const dev of hbRes.devices) {
+        if (dev?.device_id) activeDeviceIdSet.add(String(dev.device_id).trim());
+      }
+    }
+  } catch {
+    /* ignore heartbeat check error */
+  }
+
+  // [다중 PC (PC ↔ PC) 직통 카탈로그 교환]:
+  // pc_master끼리는 자기 로컬 Z-Core(127.0.0.1)만 조회하면 상대 PC(예: 2호컴)의 사진·문서를 못 받으므로,
+  // 서버 중매 peers 목록의 다른 온라인 PC 터널로 직접 catalog-exchange를 수행해 양방향 통합합니다.
+  if (ident.deviceKind === 'pc_master') {
+    try {
+      const tunInfo = await callGhostiServerBridge<{
+        tunnelUrl?: string;
+        deviceTunnelKey?: string;
+        hostDeviceId?: string;
+        peers?: Array<{
+          deviceId?: string;
+          deviceName?: string;
+          tunnelUrl?: string;
+          deviceTunnelKey?: string;
+        }>;
+      }>('device_get_sync_tunnel', {}).catch(() => null);
+
+      const peerPcTargets: Array<{ deviceId: string; tunnelUrl: string; deviceTunnelKey: string }> = [];
+      const seenPeerUrls = new Set<string>();
+      const pushPeer = (did?: string, url?: string, key?: string) => {
+        const cleanId = String(did || '').trim();
+        const cleanUrl = String(url || '').trim().replace(/\/+$/, '');
+        const cleanKey = String(key || '').trim();
+        if (!cleanUrl || !cleanKey || !/^https?:\/\//i.test(cleanUrl)) return;
+        if (cleanId && cleanId === ident.deviceId) return;
+        if (activeDeviceIdSet.size > 0 && cleanId && !activeDeviceIdSet.has(cleanId)) return;
+        if (seenPeerUrls.has(cleanUrl)) return;
+        seenPeerUrls.add(cleanUrl);
+        peerPcTargets.push({ deviceId: cleanId, tunnelUrl: cleanUrl, deviceTunnelKey: cleanKey });
+      };
+      if (Array.isArray(tunInfo?.peers)) {
+        for (const p of tunInfo.peers) {
+          pushPeer(p?.deviceId, p?.tunnelUrl, p?.deviceTunnelKey);
+        }
+      }
+      if (tunInfo?.hostDeviceId && tunInfo.hostDeviceId !== ident.deviceId) {
+        pushPeer(tunInfo.hostDeviceId, tunInfo.tunnelUrl, tunInfo.deviceTunnelKey);
+      }
+
+      if (peerPcTargets.length > 0) {
+        emitMonotonic(96, '연결된 다른 PC와 사진·문서 직통 교환 중');
+        const seenMergedKey = new Set(
+          mergedCatalog.map((it) => `${it?.sourceDeviceId || ''}::${it?.id || ''}`)
+        );
+        for (const peer of peerPcTargets.slice(0, 3)) {
+          try {
+            const peerResp = await fetchWithTimeout(
+              `${peer.tunnelUrl}/__sync/catalog-exchange`,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Ghosti-Device-Key': peer.deviceTunnelKey,
+                },
+                body: JSON.stringify({
+                  accountEmail: normOwnerEmail,
+                  items: [],
+                  returnItems: true,
+                  callerDeviceId: ident.deviceId,
+                  knownRemoteIds,
+                }),
+              },
+              18_000
+            );
+            if (peerResp.ok) {
+              const peerJson = (await peerResp.json().catch(() => null)) as {
+                ok?: boolean;
+                items?: GhostiShadowCatalogItem[];
+              } | null;
+              if (peerJson?.ok && Array.isArray(peerJson.items)) {
+                for (const pit of peerJson.items) {
+                  if (!pit || pit.sourceDeviceId === ident.deviceId) continue;
+                  const mKey = `${pit.sourceDeviceId || ''}::${pit.id || ''}`;
+                  if (!seenMergedKey.has(mKey)) {
+                    seenMergedKey.add(mKey);
+                    mergedCatalog.push(pit);
+                  }
+                }
+              }
+            }
+          } catch {
+            /* ignore offline peer PC */
+          }
+        }
+      }
+    } catch {
+      /* ignore peer PC exchange error */
+    }
+  }
+
   emitMonotonic(98, '동기화 마무리 중');
-  const mergedCatalog = syncAttempt.items;
   const existingPhotoIds = new Set(opts.photos.map((p) => p.id));
   const existingDocIds = new Set(opts.localDocuments.map((d) => d.id));
   const remotePhotosToMerge: PhotoItem[] = [];
@@ -3711,6 +3814,14 @@ export async function executeRealDeviceSyncNow(opts: {
 
   for (const item of mergedCatalog) {
     if (!item || item.sourceDeviceId === ident.deviceId) continue;
+    // 연동 해제된 기기(현재 connectedDevices에 없는 sourceDeviceId)의 구 카탈로그 잔상은 절대 복원하지 않음
+    if (
+      activeDeviceIdSet.size > 0 &&
+      item.sourceDeviceId &&
+      !activeDeviceIdSet.has(String(item.sourceDeviceId).trim())
+    ) {
+      continue;
+    }
 
     // [반대쪽 기기에서 보낸 PhotoCleanupLedgerV1 수신 및 저장]:
     // 수신 즉시 saveRemotePhotoCleanupLedger(remoteLedger)를 호출하여 1. 귀신비서 상단 1줄 배너가 자동 반응하도록 연결합니다.

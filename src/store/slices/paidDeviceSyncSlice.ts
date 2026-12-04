@@ -715,18 +715,49 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       return false;
     }
     const hasMobile = res.devices.some((d) => d.device_kind === 'mobile');
-    set((state) => ({
-      connectedDevices: res.devices,
-      deviceEntitlement: res.entitlement ?? state.deviceEntitlement,
-      thisDeviceRevoked: res.revokedSelf ? true : state.thisDeviceRevoked,
-      lastRevokedPeerDevice: res.revokedSelf
-        ? null
-        : { deviceId: targetDeviceId, displayName: targetName },
-      pcAgentPairedMobile: hasMobile && res.devices.length >= 2,
-      lastQuarantineToast: res.revokedSelf
-        ? '이 기기의 연결이 해제되었습니다. [다시 연결] 버튼을 눌러 바로 복구할 수 있습니다.'
-        : `${targetName} 연결이 해제되었습니다. [다시 연결] 버튼으로 바로 다시 연결할 수 있습니다.`,
-    }));
+    const remainingOtherDevices = res.devices.filter((d) => d.device_id !== targetDeviceId);
+    const hasOtherPeerLeft = remainingOtherDevices.length >= 2;
+    set((state) => {
+      // 연동 해제된 기기의 원격 사진·문서 잔상이 새로고침 후 잠깐이라도 뜨지 않도록 즉시 정리
+      const shouldPurgeAllRemote = res.revokedSelf || !hasOtherPeerLeft;
+      const nextPhotos = shouldPurgeAllRemote
+        ? state.photos.filter((p) => !p.id.startsWith('shadow-remote-'))
+        : state.photos.filter(
+            (p) =>
+              !p.id.startsWith('shadow-remote-') ||
+              (targetName && p.locationKo !== targetName)
+          );
+      const nextDocs = shouldPurgeAllRemote
+        ? state.localDocuments.filter((d) => !d.id.startsWith('shadow-remote-doc-'))
+        : state.localDocuments.filter(
+            (d) =>
+              !d.id.startsWith('shadow-remote-doc-') ||
+              (targetName && d.deviceSource !== targetName)
+          );
+      const cleanEmail = (
+        state.merlinAuth?.email ||
+        (typeof localStorage !== 'undefined' ? localStorage.getItem('ghosti_hub_user_email') || '' : '')
+      )
+        .trim()
+        .toLowerCase();
+      if (cleanEmail) {
+        saveRemoteShadowCache(cleanEmail, nextPhotos, nextDocs);
+      }
+      return {
+        photos: nextPhotos,
+        localDocuments: nextDocs,
+        connectedDevices: res.devices,
+        deviceEntitlement: res.entitlement ?? state.deviceEntitlement,
+        thisDeviceRevoked: res.revokedSelf ? true : state.thisDeviceRevoked,
+        lastRevokedPeerDevice: res.revokedSelf
+          ? null
+          : { deviceId: targetDeviceId, displayName: targetName },
+        pcAgentPairedMobile: hasMobile && res.devices.length >= 2,
+        lastQuarantineToast: res.revokedSelf
+          ? '이 기기의 연결이 해제되었습니다. [다시 연결] 버튼을 눌러 바로 복구할 수 있습니다.'
+          : `${targetName} 연결이 해제되었습니다. [다시 연결] 버튼으로 바로 다시 연결할 수 있습니다.`,
+      };
+    });
     return true;
   },
 
