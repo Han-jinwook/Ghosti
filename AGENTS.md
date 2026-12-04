@@ -509,8 +509,8 @@
 1. **전담 주체 고정**: 앱 내 **모든 인앱 알림(업데이트·수호 브리핑·정리 리포트·체험 만료 안내)**과 **젠틀한 유료 전환 홍보(`내 기기 통합 Pro` / `업무 공유 S: Team` PLG 후킹)** 및 **고스티 대화 라우팅**은 오직 **`[1귀신]`(`monsterChatRouter.ts`, `MonsterStandardChatColumn.tsx`)이 단독 SSOT로 기록·세팅·관리**합니다 (별도 종 모양 알림함이나 팝업 배너 신설 금지).
 2. **초저원가 & 1초 응답 기술 표준 (목표 원가: `MAU당 월 30~50원 이하`)**:
    - **버튼·번호 스틱(`1/2/3`)·칩 클릭 = `0원(0토큰)` 로컬 직결**, 유저 자유 타이핑만 단일 `Structured Outputs` JSON 호출로 처리.
-   - 백엔드(`netlify/functions/monster-llm-chat.js`) 1순위는 초저원가 **`gemini-2.5-flash-lite`**(`thinkingConfig` 미포함 400 방지 · MAU당 월 8~21원) ➔ 2순위 `gemini-2.5-flash`(`thinkingBudget: 0`) 폴백 + `GHOSTI_AI_ROUTER_MODE=legacy_fallback` 무중단 킬스위치 유지.
-   - 프롬프트 최상단 정적 프리픽스 고정 + **최근 대화 기록 `4턴`(`slice(-4)`)** 제한 + `replyKo` **공백 포함 140자(최대 3문장)** 상한 + `3.5초` 타임아웃 시 4대 핵심 스틱 비상 폴백.
+   - 백엔드(`netlify/functions/monster-llm-chat.js`) 1순위는 초저원가 **`gemini-3.5-flash-lite`**(`thinkingConfig: { thinkingLevel: 'minimal' }` · 허브 중앙 게이트웨이 `thought` 파트 자동 필터링 · MAU당 월 8~21원) ➔ 2순위 OpenAI `gpt-4o-mini` 폴백 + `GHOSTI_AI_ROUTER_MODE=legacy_fallback` 무중단 킬스위치 유지.
+   - **보관료 `$0` 공짜 자동 캐싱(Implicit Caching · 입력 90% 할인) 최적화**: 100% 불변 정적 `STATIC_SYSTEM_INSTRUCTION`(`4,200+` 토큰 이상, 실측 `~6,500 토큰`)을 `systemInstruction`으로 분리 고정하고, 매 호출 바뀌는 동적 정보(유저명·현재 페이지·PC 실측 스펙·최근 `4턴`·현재 발화)만 `contents` 끝(`userPrompt`)으로 분리 전달하며 `replyKo` **공백 포함 140자(최대 3문장)** 상한 + `3.5초` 타임아웃 시 4대 핵심 스틱 비상 폴백을 유지.
 3. **장난·어뷰징 방어 (`1회 친절 안내 ➔ 2회 연속 0원 30분 차단`)**:
    - 앱·기기 무관 질문은 1회차 친절 안내 + 0원 기능 버튼 3개 제시, **2회 연속 시 AI 무호출(0토큰)로 30분간 차단**(기능 버튼 클릭 또는 정상 명령 입력 시 즉시 해제) + 백엔드 IP·디바이스 하드 레이트리밋(게스트 일 5회·분당 2회 / 로그인 일 40회·분당 8회).
 4. **반감 없는 유료 전환 영업 공식 (AI가 아닌 코드로 피로도 강제)**:

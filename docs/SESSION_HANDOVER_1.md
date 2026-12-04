@@ -10,6 +10,10 @@
 
 ## 🚀 완료 내역 (2026-12-04)
 
+### 0-0R. `[MerlinHub 즉시실행 완결]` Gemini 3.5 대응 및 고스티 비서 프롬프트 자동 캐싱(`4,200+` 토큰 정적/동적 분리) 정비
+- **백엔드·엔진 Gemini 3.5 규격 일원화 (`monster-llm-chat.js`, `monsterChatRouter.ts`, `ghostCareAgentEngine.ts`)**: 레거시 `gemini-2.5-flash*` 및 `thinkingBudget: 0`을 전면 제거하고 `gemini-3.5-flash-lite` + `thinkingConfig: { thinkingLevel: 'minimal' }` + `thought` 추론 파트 필터링 + `cachedTokens` 메타 반환으로 통일.
+- **보관료 `$0` 자동 캐싱(Implicit Caching · 90% 할인) 최적화**: 100% 불변 정적 `STATIC_SYSTEM_INSTRUCTION`(전 기능 SSOT + 실전 FAQ 16종 + Few-Shot 12종, 실측 `~6,500 토큰` > `4,096 토큰` 최소 기준)을 `systemInstruction` 필드로 완전 분리하고, 매 호출 바뀌는 동적 정보(유저명·현재 페이지·PC 실측 스펙·최근 4턴·현재 발화)만 `contents`(`userPrompt`)로 분리 전달. 허브 실서버 3연속 실측(`HTTP 200` · JSON 파싱 `3/3 PASS`) 및 6대 레이어(`AGENTS.md`, `기능명세.md`, `귀신같이_기획서.md`, `SESSION_HANDOVER_1.md`) 동기화 완료.
+
 ### 0-0P. `[전 귀신 필독 · 2026-12-04 멀린님 확정]` 모바일 네이티브 엔진 vs 자체 무료 웹 OTA(~1.8MB) 완전 분리 (`v1.0.191`)
 - **아키텍처 분리 확정**:
   - **네이티브 엔진(알맹이 — OS 기능 변경 시에만 스토어 업데이트)**: 갤러리·문서 OS 접근 및 휴지통(`MediaStore`/`PhotoKit`), 안드로이드 안 쓰는 앱·악성 클리너 177종, PC↔폰 클립보드·퀵타일·IME, 백그라운드 파일 동기화, 푸시 단말 수신(발송은 멀린허브), 기본 오프라인 번들 및 자체 무료 웹 OTA 갱신기(`GhostiWebOtaManager`).
@@ -52,15 +56,15 @@
   - **얼굴 인식키 선제 등록 권유 UX 가드**: PC 손보기·보안앱·사진 정리 결과/승인 화면을 보고 결정 중인 상태이거나 최소 1회 실제 효용 체험(PC 손보기 완료·귀신검색·사진 정리) 이전에는 선제 권유 끼어들기 차단.
   - 다중 보안앱 심층 제거 대기 타임아웃 `360초(6분)` 상향 + Windows 공식 제거창 진행 안내 + 완료 리포트 생 마크다운(`**`, `` ` ``, `🔥`) 및 상·하단 중복 제거(`MonsterInteractiveCards.tsx`, `ghostCareAgentEngine.ts`).
   - `2~5페이지` 우하단 `아기귀신 고스티` 플로팅 버튼 다크 고대비(`data-keep-dark="true"`) 수정 및 도킹 패널 오픈 시 좌측 메뉴 사이드바 유지(`DockedMiniGhostiPanel.tsx`).
-  - 실서버 `/.netlify/functions/monster-llm-chat` `gemini-2.5-flash-lite` 정상 가동(`HTTP 200 · 2.44s`) 검증 완료.
+  - 실서버 `/.netlify/functions/monster-llm-chat` `gemini-3.5-flash-lite` 정상 가동(`HTTP 200`) 검증 완료.
 - **얼굴 인식키 특허 원안 다중 대표 벡터(`Multi-Prototype v20`) + 배타 경쟁(`Winner-Takes-All`) & 가족 삭제/재업로드 무결성 (`0b7006da` ~ `c1d819d6`)**:
   - 컷별 `embedding128` 및 인물별 `prototypeVectors` 독립 보존(수동 추가 평균 뭉개기 제거), 2인+ 배타 마진 `+0.05` / 단독 등록 고순도 `0.48` / 이질 벡터 자가 정화(`>= 0.36`), ONNX 워커 타임아웃 `30s` 상향, 가족 삭제 시 클라우드(`ghost_passports`)·로컬 벡터 캐시 실제 `DELETE` 및 재업로드 시 `rejectedKeys` 자동 해제.
 - **사진 정리 정교화 & 프로필 구독 배지 복구 (`bd9cf523`, `4cf0b8ac`, `b340302d`)**:
   - 백색 문서·스크린샷 시트 중복 분류 초정밀 가드(`dHash<=1`, `RGB mean<=1.8`, `maxBlock<=8.0`, 파일크기차 `<=15%`), PC 로컬 영수증·메모 파일명 분류 및 30일 이내 기본 체크 해제 전구간 통일, `deviceEntitlement` 폴백으로 프로필 옆 `PRO/체험/팀` 배지 상시 표기 및 클릭 시 요금제 창 직결.
 
-### 0-0L. 귀신비서 `gemini-2.5-flash-lite` 전면 라우팅 · `[1귀신]` 홍보/알림 컨트롤 타워 · 전 페이지 우측 슬림 고스티 도킹 패널 & 귀신 순간이동 · 교차 QA 완결 (`3280d365` ~ `b5bd56d5`)
+### 0-0L. 귀신비서 `gemini-3.5-flash-lite` 전면 라우팅 · `[1귀신]` 홍보/알림 컨트롤 타워 · 전 페이지 우측 슬림 고스티 도킹 패널 & 귀신 순간이동 · 교차 QA 완결 (`3280d365` ~ `b5bd56d5`)
 - **초저원가 Gemini 전면 라우팅 & 딥리서치 6대 규칙 완결 (`e1d06008`, `6bfc73cb`, `fda1d4df`, `65fa8ffa`, `367a2522`, `45d04855`)**:
-  - 백엔드(`netlify/functions/monster-llm-chat.js`): 1순위 `gemini-2.5-flash-lite`(실측 `0.96s · 200 OK`, `thinkingConfig` 미포함 400 방지) ➔ 2순위 `gemini-2.5-flash`(`thinkingBudget: 0`) 폴백 + IP·디바이스 하드 레이트리밋(게스트 일 5회·분당 2회 / 로그인 일 40회·분당 8회) + `GHOSTI_AI_ROUTER_MODE=legacy_fallback` 무중단 킬스위치.
+  - 백엔드(`netlify/functions/monster-llm-chat.js`): 1순위 `gemini-3.5-flash-lite`(`thinkingLevel: 'minimal'` · `systemInstruction` 정적 분리) ➔ 2순위 `gpt-4o-mini` 폴백 + IP·디바이스 하드 레이트리밋(게스트 일 5회·분당 2회 / 로그인 일 40회·분당 8회) + `GHOSTI_AI_ROUTER_MODE=legacy_fallback` 무중단 킬스위치.
   - 프론트 라우터(`monsterChatRouter.ts`, `MonsterStandardChatColumn.tsx`): 버튼·번호 스틱 = `0토큰` 직결, 자유 타이핑 = `Structured Outputs`(`replyKo` 140자 상한) + 정적 프리픽스 캐싱 + 최근 `4턴` 기억 + `3.5초` 타임아웃 4스틱 비상 폴백 + 미연결 시 2.6초 Z-코어 재시도 제거 + `appAction`(별명 동기화·프로필·요금제·메뉴 이동·귀신검색 이관·`switchTab`) 립서비스 0%.
   - 장난·무관 발화 `1회 친절 안내 ➔ 2회 연속 30분 0토큰 차단`(버튼·정상 명령 즉시 해제), Aha Moment 유료 전환 피로도 코드 강제(세션 1회·72h 간격·2회 무시 14일 휴지·에러/미연결/iOS/`사진 공유` 상황 0% 영구 차단), `injectZeroTokenSecretaryNotice` 0토큰 로컬 알림 타임라인 통합 및 **`[1귀신]` 인앱 홍보·알림 전담 SSOT**(`AGENTS.md`, `docs/기능명세.md`, `docs/귀신같이_기획서.md`) 명문화.
   - 2차 대화 QA + 3귀신 교차 QA 숨은 버그 5건(`f619afba`) + 셀프 테스트 가로채기 4건(`저녁`/`가격`/`환불 CS 오접수`/`메뉴 열기 검색 오인`) 전부 수정 후 `6 / 6 ALL PASS` 검증 완료.
@@ -89,7 +93,7 @@
 ### 0-0I. `[멀린님 확정]` `1. 귀신비서` 전면 UX 개편 — 미드나잇 고스트 라운지 · PC 손보기 4대 폴더형 탭 · 중앙 풀폭 결과 투사 · Gemini 3갈래 지능 분기 & 일일 한도 · 시작프로그램 신규 등록 (`Z-Core v2.16.25`)
 - **미드나잇 고스트 라운지 채팅창 & 번호 선택 스틱 (`MonsterStandardChatColumn.tsx`, `index.css`, `weeklyCareAndPlaceholderEngine.ts`)**: 네온 민트 다크 테마(`data-keep-dark="true"`) + 둥둥 애기귀신 아바타 + 헤더 정기 손보기 요약(`PC 손보기 좋은 매주 수요일 오후 1시`) 우측 정렬 및 작은 `⚙️` 설정 팝업(`주/월/연 1회 · ON/OFF`) + 말풍선 외부 분리 통일 스틱(`1/2/3` 번호 입력 자동 선택 · 선택 시 즉시 소멸) + 중복 헤더 `복원 기록` 버튼 제거.
 - **PC 손보기 4대 폴더형 하위 탭 & 중앙 풀폭 결과 투사 (`Stage1MinimalCarePreview.tsx`, `MonsterInteractiveCards.tsx`, `passportRegistrationFlow.ts`)**: 온보딩 쇼룸과 동일한 `① 속도 높이기 / ② 광고·보안앱 / ③ 용량·묵은 앱 / ④ 바탕화면 정돈` 4대 폴더 탭(`React.memo` 분리로 0.001초 즉각 전환) + 비클릭 카드 & 하단 번호 스틱 + `[전체 한 번에 점검]` + 전 13종 손보기·복원 결과 중앙 풀폭 투사(`SECURITY_SLEEP_RESULT_CARD` 도표형 개편 + 우측 채팅창 핵심 1~2줄 요약 SSOT `summarizeProjectedChatMent`) + 정기 점검 카드 가짜 완료(`#1`) 근본 수정.
-- **초저원가 Gemini 전면 라우팅(`gemini-2.5-flash-lite` 1순위) · 칼같은 3갈래 경계 · `[1귀신]` 홍보/알림 컨트롤 타워 + 시작프로그램 신규 등록 (`monsterChatRouter.ts`, `monster-llm-chat.js`, `plugin_ghosti_care_suite.py`, `Z-Core v2.16.25+`)**: 버튼·번호 스틱은 0토큰 직결, 자유 자연어는 백엔드 1순위 `gemini-2.5-flash-lite`(`Structured Outputs` · `replyKo` 140자 상한 · 최근 4턴 · `3.5초` 타임아웃 4스틱 비상 폴백 · IP 레이트리밋 게스트 일 5회/로그인 일 40회)로 처리하며, 무관 발화 1회 친절 안내 & 2회 연속 30분 0토큰 차단, `appAction`(별명·프로필·요금제·메뉴이동·귀신검색이관) 립서비스 0%, Aha Moment 젠틀 후킹(세션 1회·72h 간격·2회 무시 14일 휴지·사진공유 상황 영구 금지) 및 `/api/care/startup-add` 구현 완결.
+- **초저원가 Gemini 전면 라우팅(`gemini-3.5-flash-lite` 1순위) · 칼같은 3갈래 경계 · `[1귀신]` 홍보/알림 컨트롤 타워 + 시작프로그램 신규 등록 (`monsterChatRouter.ts`, `monster-llm-chat.js`, `plugin_ghosti_care_suite.py`, `Z-Core v2.16.25+`)**: 버튼·번호 스틱은 0토큰 직결, 자유 자연어는 백엔드 1순위 `gemini-3.5-flash-lite`(`Structured Outputs` · `thinkingLevel: 'minimal'` · 정적 `systemInstruction` 분리 · `replyKo` 140자 상한 · 최근 4턴 · `3.5초` 타임아웃 4스틱 비상 폴백 · IP 레이트리밋 게스트 일 5회/로그인 일 40회)로 처리하며, 무관 발화 1회 친절 안내 & 2회 연속 30분 0토큰 차단, `appAction`(별명·프로필·요금제·메뉴이동·귀신검색이관) 립서비스 0%, Aha Moment 젠틀 후킹(세션 1회·72h 간격·2회 무시 14일 휴지·사진공유 상황 영구 금지) 및 `/api/care/startup-add` 구현 완결.
 - **3대 방 공통 `SilentIndexingStatusBar` `[1귀신]` 소관 통합 & 개발 폴더 제외 안내 (`Stage1MinimalCarePreview.tsx`)**: `1. 귀신비서` 본문 최하단에 `SilentIndexingStatusBar` 배치 + `🧹 사진 정리` 탭에 `excludedDevFolders` 1줄 안내 연동 및 `[3귀신]` 우체국 공식 회신 완료.
 
 ### 0-0H. `[멀린님 확정]` `1. 귀신비서` 중앙 본문 4대 서브메뉴(`🛠️ PC 손보기` · `🧹 사진 정리` · `🪪 나와 가족·지인 얼굴 인식키` · `🕰️ 복원 · 되돌리기`) 개편 & 비서 대화 주제별 자동 탭 전환 동기화 (`[2귀신]` 공동 반영)

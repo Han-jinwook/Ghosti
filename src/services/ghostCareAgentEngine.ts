@@ -665,12 +665,12 @@ async function enrichUnknownRatsWithGemini(unknownItems: AgentCareScanItem[]): P
       body: JSON.stringify({
         appId: 'ghosti',
         account: 'beakes',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         messages: [{ role: 'user', content: prompt }],
         config: {
           temperature: 0.15,
           maxOutputTokens: 900,
-          thinkingConfig: { thinkingBudget: 0 },
+          thinkingConfig: { thinkingLevel: 'minimal' },
         },
       }),
       signal: controller.signal,
@@ -1332,12 +1332,12 @@ export async function planCareAgentTurnWithGemini(params: {
       body: JSON.stringify({
         appId: 'ghosti',
         account: 'beakes',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         messages: [{ role: 'user', content: prompt }],
         config: {
           temperature: 0.15,
           maxOutputTokens: 600,
-          thinkingConfig: { thinkingBudget: 0 },
+          thinkingConfig: { thinkingLevel: 'minimal' },
         },
       }),
       signal: controller.signal,
@@ -1860,12 +1860,12 @@ export async function explainCareItemsWithGemini(params: {
       body: JSON.stringify({
         appId: 'ghosti',
         account: 'beakes',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         messages: [{ role: 'user', content: prompt }],
         config: {
           temperature: 0.25,
           maxOutputTokens: 700,
-          thinkingConfig: { thinkingBudget: 0 },
+          thinkingConfig: { thinkingLevel: 'minimal' },
         },
       }),
       signal: controller.signal,

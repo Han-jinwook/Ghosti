@@ -1,5 +1,5 @@
-// 귀신같이 (Ghosti) — 클린몬스터 × 설정몬스터 저가 LLM AI (Gemini 2.5 Flash) 대화 & JSON 코어 위임 게이트웨이
-// 1순위: 중앙 멀린허브 AI 게이트웨이 (https://os.sundreamer.app/api/ai/gemini)
+// 귀신같이 (Ghosti) — 클린몬스터 × 설정몬스터 초저원가 LLM AI (Gemini 3.5 Flash Lite) 대화 & JSON 코어 위임 게이트웨이
+// 1순위: 중앙 멀린허브 AI 게이트웨이 (https://os.sundreamer.app/api/ai/gemini — Gemini 3.5 자동 대응 · Implicit Caching 90% 할인)
 // 2순위: 중앙 멀린허브 OpenAI 게이트웨이 (https://os.sundreamer.app/api/ai/openai)
 // 3순위: Netlify 환경변수 폴백 (GEMINI_API_KEY / OPENAI_API_KEY)
 
@@ -123,7 +123,7 @@ export async function handler(event) {
     const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
     if (geminiKey) {
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`;
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -137,17 +137,23 @@ export async function handler(event) {
                 ],
               },
             ],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 200 },
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 200,
+              thinkingConfig: { thinkingLevel: 'minimal' },
+            },
           }),
         });
         if (res.ok) {
           const data = await res.json();
-          const transcript = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '')
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const answerPart = parts.find((p) => p && !p.thought && typeof p.text === 'string');
+          const transcript = String(answerPart?.text || '')
             .trim()
             .replace(/^["'“”]+|["'“”]+$/g, '')
             .trim();
           if (transcript) {
-            return reply(200, { ok: true, transcript, model: 'gemini-2.5-flash-direct' });
+            return reply(200, { ok: true, transcript, model: 'gemini-3.5-flash-lite-direct' });
           }
         }
       } catch {
@@ -158,6 +164,7 @@ export async function handler(event) {
     return reply(200, { ok: false, transcript: '', error: 'STT transcription empty' });
   }
 
+  const systemInstruction = String(body.systemInstruction || '').trim();
   const prompt = String(body.prompt || '').trim();
   if (!prompt) {
     return reply(400, { ok: false, error: 'Empty prompt' });
@@ -184,7 +191,9 @@ export async function handler(event) {
     ...(body.responseSchema && typeof body.responseSchema === 'object' ? { responseSchema: body.responseSchema } : {}),
   };
 
-  // 1순위: 초저원가·초고속 gemini-2.5-flash-lite (thinkingConfig 미포함 400 방지 실측 확인 · MAU당 월 8~21원)
+  // 1순위: 초저원가·초고속 gemini-3.5-flash-lite
+  // - 불변 정적 systemInstruction(4,200+ 토큰) 분리 전달로 보관료 $0 자동 캐싱(Implicit Caching · 입력 90% 할인) 극대화
+  // - thinkingConfig.thinkingLevel = 'minimal' (Gemini 3.5 공식 규격 · 레거시 thinkingBudget 제거)
   try {
     const resLite = await fetch(HUB_GEMINI_URL, {
       method: 'POST',
@@ -196,11 +205,13 @@ export async function handler(event) {
       body: JSON.stringify({
         appId: 'ghosti',
         account: 'beakes',
-        model: 'gemini-2.5-flash-lite',
+        model: 'gemini-3.5-flash-lite',
+        ...(systemInstruction ? { systemInstruction } : {}),
         messages: [{ role: 'user', content: prompt }],
         config: {
           temperature: 0.25,
           maxOutputTokens: 420,
+          thinkingConfig: { thinkingLevel: 'minimal' },
           ...baseSchemaFields,
         },
       }),
@@ -209,48 +220,28 @@ export async function handler(event) {
       const dataLite = await resLite.json();
       const textLite = String(dataLite?.text || '').trim();
       if (textLite) {
-        return reply(200, { ok: true, model: 'gemini-2.5-flash-lite', text: textLite });
-      }
-    }
-  } catch {
-    // fallback to flash
-  }
-
-  // 2순위 폴백: gemini-2.5-flash (thinkingBudget: 0 강제)
-  try {
-    const res = await fetch(HUB_GEMINI_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-client-id': 'ghosti',
-        'x-ai-account': 'beakes',
-      },
-      body: JSON.stringify({
-        appId: 'ghosti',
-        account: 'beakes',
-        model: 'gemini-2.5-flash',
-        messages: [{ role: 'user', content: prompt }],
-        config: {
-          temperature: 0.25,
-          maxOutputTokens: 420,
-          thinkingConfig: { thinkingBudget: 0 },
-          ...baseSchemaFields,
-        },
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const text = String(data?.text || '').trim();
-      if (text) {
-        return reply(200, { ok: true, model: 'gemini-2.5-flash', text });
+        const usage = dataLite?.raw?.usageMetadata || dataLite?.usageMetadata || {};
+        const cachedTokens = Number(dataLite?.cached_tokens ?? usage?.cachedContentTokenCount ?? 0) || 0;
+        return reply(200, {
+          ok: true,
+          model: dataLite?.modelVersion || 'gemini-3.5-flash-lite',
+          text: textLite,
+          cachedTokens,
+        });
       }
     }
   } catch {
     // fallback to next
   }
 
-  // 2순위: 중앙 멀린허브 OpenAI (gpt-4o-mini) 게이트웨이
+  // 2순위 폴백: 중앙 멀린허브 OpenAI (gpt-4o-mini) 게이트웨이
   try {
+    const openaiMessages = systemInstruction
+      ? [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: prompt },
+        ]
+      : [{ role: 'user', content: prompt }];
     const res = await fetch(HUB_OPENAI_URL, {
       method: 'POST',
       headers: {
@@ -263,7 +254,7 @@ export async function handler(event) {
         account: 'beakes',
         model: 'gpt-4o-mini',
         temperature: 0.4,
-        messages: [{ role: 'user', content: prompt }],
+        messages: openaiMessages,
       }),
     });
     if (res.ok) {
@@ -277,24 +268,32 @@ export async function handler(event) {
     // fallback to env key
   }
 
-  // 3순위: 직접 환경변수 GEMINI_API_KEY 폴백
+  // 3순위: 직접 환경변수 GEMINI_API_KEY 폴백 (Gemini 3.5 규격 · thought 파트 자동 필터링)
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (geminiKey) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.45, maxOutputTokens: 600, thinkingConfig: { thinkingBudget: 0 } },
+          generationConfig: {
+            temperature: 0.25,
+            maxOutputTokens: 600,
+            thinkingConfig: { thinkingLevel: 'minimal' },
+            ...baseSchemaFields,
+          },
         }),
       });
       if (res.ok) {
         const data = await res.json();
-        const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const answerPart = parts.find((p) => p && !p.thought && typeof p.text === 'string');
+        const text = String(answerPart?.text || '').trim();
         if (text) {
-          return reply(200, { ok: true, model: 'gemini-2.5-flash-direct', text });
+          return reply(200, { ok: true, model: 'gemini-3.5-flash-lite-direct', text });
         }
       }
     } catch {
