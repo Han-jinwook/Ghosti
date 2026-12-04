@@ -3287,3 +3287,105 @@ export async function backfillMyUploadedRoomOriginalsToPeerTunnels(opts: {
   }
   return sent;
 }
+
+export interface DeletedPhotoRoomNotice {
+  roomId: string;
+  roomTitle: string;
+  ownerNickname: string;
+  farewellMessage?: string;
+  deletedAt: string;
+}
+
+export async function purgePendingTunnelOriginalsForRoom(targetRoomId: string): Promise<void> {
+  const cleanRoomId = (targetRoomId || '').trim();
+  if (!cleanRoomId) return;
+  try {
+    const allItems = await readAllPendingTunnelOriginals();
+    for (const item of allItems) {
+      if (item.roomId === cleanRoomId) {
+        await deletePendingTunnelOriginal(item.queueKey);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function notifyZCoreRoomDeletedSafe(
+  roomId: string,
+  roomTitle?: string
+): Promise<void> {
+  const cleanRoomId = (roomId || '').trim();
+  if (!cleanRoomId || !zCoreBridge.isConnected) return;
+  try {
+    await fetch(getZCoreUrl('/__club/mark-room-deleted'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: cleanRoomId,
+        roomLabel: (roomTitle || '').trim(),
+      }),
+    });
+  } catch {
+    /* ignore old Z-Core */
+  }
+}
+
+export async function deleteSharedPhotoRoomAsHost(opts: {
+  roomId: string;
+  roomTitle: string;
+  farewellMessage?: string;
+}): Promise<{ ok: boolean; notifiedMemberCount?: number; reason?: string }> {
+  const cleanRoomId = (opts.roomId || '').trim();
+  if (!cleanRoomId || !hasAuthenticatedHubAccountSession()) {
+    return { ok: false, reason: 'AUTH_OR_ROOM_REQUIRED' };
+  }
+  const res = await callGhostiServerBridge<{
+    ok?: boolean;
+    roomId?: string;
+    notifiedMemberCount?: number;
+    reason?: string;
+  }>('photo_delete_shared_room', {
+    roomId: cleanRoomId,
+    roomTitle: (opts.roomTitle || '사진 공유방').trim(),
+    farewellMessage: (opts.farewellMessage || '').trim().slice(0, 240),
+  });
+  if (!res.ok) {
+    return { ok: false, reason: res.reason || 'DELETE_FAILED' };
+  }
+  await purgePendingTunnelOriginalsForRoom(cleanRoomId);
+  await notifyZCoreRoomDeletedSafe(cleanRoomId, opts.roomTitle);
+  return {
+    ok: true,
+    notifiedMemberCount: Number(res.notifiedMemberCount || 0),
+  };
+}
+
+export async function fetchDeletedPhotoRoomNotices(): Promise<DeletedPhotoRoomNotice[]> {
+  if (!hasAuthenticatedHubAccountSession()) return [];
+  try {
+    const res = await callGhostiServerBridge<{
+      ok?: boolean;
+      notices?: DeletedPhotoRoomNotice[];
+    }>('photo_get_deleted_notices', {});
+    if (res.ok && Array.isArray(res.notices)) {
+      return res.notices.filter((n) => n && n.roomId);
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+export async function dismissDeletedPhotoRoomNotice(roomId: string): Promise<boolean> {
+  if (!hasAuthenticatedHubAccountSession()) return false;
+  try {
+    const res = await callGhostiServerBridge<{ ok?: boolean }>(
+      'photo_dismiss_deleted_notice',
+      { roomId: (roomId || '').trim() }
+    );
+    return Boolean(res.ok);
+  } catch {
+    return false;
+  }
+}

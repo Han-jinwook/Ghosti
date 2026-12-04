@@ -5309,6 +5309,140 @@ export async function handleAuthedWorkAndDeviceAction({
     };
   }
 
+  if (action === 'photo_delete_shared_room') {
+    const targetRoomId = String(body.roomId || '').trim();
+    const fallbackTitle = String(body.roomTitle || '사진 공유방').trim().slice(0, 60);
+    const farewellMessage = String(body.farewellMessage || '').trim().slice(0, 240);
+    if (!targetRoomId) {
+      return { status: 400, body: { ok: false, reason: 'MISSING_ROOM_ID' } };
+    }
+    // 1) 방장 소유권 100% 검증
+    const roomRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?id=eq.${encodeURIComponent(
+        targetRoomId
+      )}&select=id,owner_email,room_title,lounge_type,family_room&limit=1`,
+      { headers: srvHeaders(serviceKey) }
+    );
+    const roomRows = roomRes.ok ? await roomRes.json().catch(() => []) : [];
+    const roomRow = Array.isArray(roomRows) ? roomRows[0] : null;
+    if (!roomRow?.id) {
+      return { status: 404, body: { ok: false, reason: 'ROOM_NOT_FOUND' } };
+    }
+    const ownerEmail = String(roomRow.owner_email || '').trim().toLowerCase();
+    if (!ownerEmail || ownerEmail !== email) {
+      return { status: 403, body: { ok: false, reason: 'ONLY_HOST_CAN_DELETE_ROOM' } };
+    }
+    const effectiveTitle = String(roomRow.room_title || fallbackTitle || '사진 공유방').trim();
+    const deletedAt = new Date().toISOString();
+
+    // 2) 방원 목록 조회 후 각 방원에게 1회 작별 안내 큐 기록 (동의 절차 없음 · 친절 통지)
+    const memRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(
+        targetRoomId
+      )}&select=member_email,role&limit=200`,
+      { headers: srvHeaders(serviceKey) }
+    );
+    const memRows = memRes.ok ? await memRes.json().catch(() => []) : [];
+    const notifiedEmails = new Set();
+    const nowMs = Date.now();
+    const NOTICE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+    if (Array.isArray(memRows)) {
+      for (const m of memRows) {
+        const mEmail = String(m?.member_email || '').trim().toLowerCase();
+        if (!mEmail || mEmail === email || notifiedEmails.has(mEmail)) continue;
+        notifiedEmails.add(mEmail);
+        const mHash = sha256Hex(mEmail).slice(0, 24);
+        const noticePath = `deleted_room_notices/${mHash}.json`;
+        const prevList = await readStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, noticePath, []);
+        const validPrev = Array.isArray(prevList)
+          ? prevList.filter(
+              (n) =>
+                n &&
+                n.roomId !== targetRoomId &&
+                nowMs - (Date.parse(String(n.deletedAt || '')) || 0) <= NOTICE_TTL_MS
+            )
+          : [];
+        validPrev.unshift({
+          roomId: targetRoomId,
+          roomTitle: effectiveTitle,
+          ownerNickname: actorNick || '방장님',
+          farewellMessage,
+          deletedAt,
+        });
+        await writeStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, noticePath, validPrev.slice(0, 12));
+      }
+    }
+
+    // 3) 방 메타에 삭제 표시 기록 (옛 초대 링크 클릭 시 '이미 종료된 사진 공유방' 친절 안내용)
+    const prevMeta = await loadPhotoRoomMetaJson(supabaseUrl, serviceKey, targetRoomId);
+    await savePhotoRoomMetaJson(supabaseUrl, serviceKey, targetRoomId, {
+      ...(prevMeta && typeof prevMeta === 'object' ? prevMeta : {}),
+      deleted: true,
+      deletedAt,
+      roomTitle: effectiveTitle,
+      farewellMessage,
+      hostTunnel: null,
+      memberTunnels: {},
+    });
+
+    // 4) 공유방 썸네일 · 멤버 · 방 레코드 순차 삭제 (각자 기기/PC 원본 파일은 0% 건드리지 않음)
+    await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_room_shared_photos?room_id=eq.${encodeURIComponent(targetRoomId)}`,
+      { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
+    ).catch(() => {});
+    await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=eq.${encodeURIComponent(targetRoomId)}`,
+      { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
+    ).catch(() => {});
+    const delRoomRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?id=eq.${encodeURIComponent(
+        targetRoomId
+      )}&owner_email=eq.${encodeURIComponent(email)}`,
+      { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
+    );
+
+    return {
+      status: delRoomRes.ok ? 200 : 500,
+      body: {
+        ok: delRoomRes.ok,
+        roomId: targetRoomId,
+        roomTitle: effectiveTitle,
+        notifiedMemberCount: notifiedEmails.size,
+        deletedAt,
+      },
+    };
+  }
+
+  if (action === 'photo_get_deleted_notices') {
+    const noticePath = `deleted_room_notices/${emailHash.slice(0, 24)}.json`;
+    const prevList = await readStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, noticePath, []);
+    const nowMs = Date.now();
+    const NOTICE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+    const activeNotices = Array.isArray(prevList)
+      ? prevList.filter(
+          (n) => n && n.roomId && nowMs - (Date.parse(String(n.deletedAt || '')) || 0) <= NOTICE_TTL_MS
+        )
+      : [];
+    return {
+      status: 200,
+      body: { ok: true, notices: activeNotices },
+    };
+  }
+
+  if (action === 'photo_dismiss_deleted_notice') {
+    const targetRoomId = String(body.roomId || '').trim();
+    const noticePath = `deleted_room_notices/${emailHash.slice(0, 24)}.json`;
+    const prevList = await readStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, noticePath, []);
+    const nextList = Array.isArray(prevList)
+      ? prevList.filter((n) => n && (!targetRoomId || n.roomId !== targetRoomId))
+      : [];
+    await writeStorageJson(supabaseUrl, serviceKey, DEVICE_BUCKET, noticePath, nextList);
+    return {
+      status: 200,
+      body: { ok: true, remainingCount: nextList.length },
+    };
+  }
+
   if (action === 'photo_set_hidden_state') {
     const rawPhotoId = String(body.photoId || '').trim().replace(/^shared_sb_/, '');
     const hidden = Boolean(body.hidden);

@@ -33,14 +33,20 @@ import {
 import {
   backfillMyUploadedRoomOriginalsToPeerTunnels,
   collectActiveRoomTunnelTargets,
+  deleteSharedPhotoRoomAsHost,
+  dismissDeletedPhotoRoomNotice,
   ensureMyRoomAndInviteToken,
+  fetchDeletedPhotoRoomNotices,
   fetchSharedPhotoRoomTunnel,
   flushPendingRoomTunnelOriginals,
   getPrewarmedRoomInviteTokenSync,
   kickMemberFromSupabaseSharedPhotoRoom,
+  notifyZCoreRoomDeletedSafe,
   registerSharedPhotoRoomTunnel,
   reseedRoomPhotosForInvite,
+  type DeletedPhotoRoomNotice,
 } from '../../services/sharedPhotoRoomSupabase';
+import { removeSharedRoomSlot } from './customFamilyRoomSlots';
 import { resolveAccountScopedNickname } from '../../services/ghostSecretaryEngine';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { LOUNGE_TABS, PLAN_BADGE_LABELS, HostThreeBodyControlPanel } from '../shared/loungeHelpers';
@@ -118,6 +124,208 @@ export const LoungeFeedContextBanner: React.FC = () => {
   );
   const [openingOriginalDir, setOpeningOriginalDir] = useState(false);
   const [pickingOriginalDir, setPickingOriginalDir] = useState(false);
+  const [showDeleteRoomModal, setShowDeleteRoomModal] = useState(false);
+  const [deleteFarewellDraft, setDeleteFarewellDraft] = useState('');
+  const [deletingRoom, setDeletingRoom] = useState(false);
+  const [deletedRoomNotices, setDeletedRoomNotices] = useState<DeletedPhotoRoomNotice[]>([]);
+
+  // 방원 1회 작별 안내 조회 + 삭제된 방 PC 동기화 자동 해제(원본 100% 보존 · 기본 폴더 _(방 삭제됨))
+  useEffect(() => {
+    if (isGuestPreviewMode || !hasAuthenticatedHubAccountSession()) {
+      setDeletedRoomNotices([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchDeletedPhotoRoomNotices().then((notices) => {
+      if (cancelled) return;
+      setDeletedRoomNotices(notices);
+      if (notices.length > 0) {
+        const deletedIds = new Set(notices.map((n) => n.roomId));
+        for (const n of notices) {
+          void notifyZCoreRoomDeletedSafe(n.roomId, n.roomTitle);
+        }
+        const stNow = useSaySeeStore.getState();
+        if (stNow.activeJoinedRoomMeta && deletedIds.has(stNow.activeJoinedRoomMeta.roomId)) {
+          useSaySeeStore.setState({ activeJoinedRoomMeta: null, activeSharedRoomId: null });
+        }
+        const filteredJoined = (stNow.joinedSharedRooms || []).filter(
+          (jr) => !deletedIds.has(jr.roomId)
+        );
+        if (filteredJoined.length !== (stNow.joinedSharedRooms || []).length) {
+          useSaySeeStore.setState({ joinedSharedRooms: filteredJoined });
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isGuestPreviewMode, activeLoungeType]);
+
+  const currentHostRoomTitleForDelete =
+    activeLoungeType === 'family'
+      ? customFamilyRoomLabel
+      : activeLoungeType === 'club'
+      ? clubBannerTitle
+      : alumniBannerTitle;
+
+  const handleConfirmDeleteMyRoom = async () => {
+    if (deletingRoom || activeJoinedRoomMeta || isGuestPreviewMode) return;
+    setDeletingRoom(true);
+    try {
+      const targetId = activeTargetRoomId;
+      let notifiedCount = 0;
+      if (targetId) {
+        const res = await deleteSharedPhotoRoomAsHost({
+          roomId: targetId,
+          roomTitle: currentHostRoomTitleForDelete,
+          farewellMessage: deleteFarewellDraft.trim(),
+        });
+        if (!res.ok) {
+          useSaySeeStore
+            .getState()
+            .showToast('공유방을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
+        notifiedCount = res.notifiedMemberCount || 0;
+      }
+      // 로컬 슬롯 제거 (5칸 중 1칸 즉시 복구) + 동기화 설정 OFF
+      const remainingSlots = removeSharedRoomSlot(activeLoungeType, activeFamilyRoom);
+      persistRoomSyncSetting(false, downloadDirPath);
+      setP2pOriginalSummoned(false);
+      setShowStorageCheckBanner(false);
+      setShowDeleteRoomModal(false);
+      setDeleteFarewellDraft('');
+
+      const st = useSaySeeStore.getState();
+      const cleanedAdded = (st.sharedRoomAddedPhotos || []).filter(
+        (p) => !targetId || p.sharedRoomId !== targetId
+      );
+      useSaySeeStore.setState({
+        sharedRoomAddedPhotos: cleanedAdded,
+        activeSharedRoomId: null,
+        ...(remainingSlots.length > 0 ? { activeFamilyRoom: remainingSlots[0].id } : {}),
+      });
+      void useSaySeeStore.getState().syncActiveSharedRoomFromSupabase();
+
+      const memberMsg =
+        notifiedCount > 0 ? ` (참여 멤버 ${notifiedCount}명에게 작별 안내 전달)` : '';
+      useSaySeeStore
+        .getState()
+        .showToast(
+          `『${currentHostRoomTitleForDelete}』 공유방을 삭제했습니다.${memberMsg} 내 PC/폰 원본 사진은 안전하게 보관되어 있습니다.`
+        );
+    } finally {
+      setDeletingRoom(false);
+    }
+  };
+
+  const renderDeletedRoomNoticesBanner = () => {
+    if (deletedRoomNotices.length === 0) return null;
+    return (
+      <div className="flex flex-col gap-2">
+        {deletedRoomNotices.map((notice) => (
+          <div
+            key={notice.roomId}
+            className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-wrap items-center justify-between gap-2 shadow-2xs"
+          >
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <span className="text-[12.5px] font-bold break-keep">
+                📢 {notice.ownerNickname || '방장님'}이 『{notice.roomTitle}』 사진 공유방을 종료(삭제)했습니다.
+              </span>
+              {notice.farewellMessage && (
+                <span className="text-[12px] text-amber-900 font-medium break-keep">
+                  💬 방장 메시지: &ldquo;{notice.farewellMessage}&rdquo;
+                </span>
+              )}
+              <span className="text-[11.5px] text-amber-800/90 break-keep">
+                내 PC·스마트폰에 저장 및 동기화된 원본 사진은 그대로 안전하게 보관되어 있습니다.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                setDeletedRoomNotices((prev) => prev.filter((n) => n.roomId !== notice.roomId));
+                await dismissDeletedPhotoRoomNotice(notice.roomId);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[12px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              확인
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderDeleteRoomConfirmModal = () => {
+    if (!showDeleteRoomModal) return null;
+    const photoCountNow = activeRoomPhotoCount;
+    return (
+      <div
+        className="fixed inset-0 z-[1200] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+        onClick={() => {
+          if (!deletingRoom) setShowDeleteRoomModal(false);
+        }}
+      >
+        <div
+          className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 flex flex-col gap-3.5 text-slate-900"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-[16px] font-extrabold text-slate-900">
+              『{currentHostRoomTitleForDelete}』 공유방을 삭제할까요?
+            </h3>
+            <button
+              type="button"
+              disabled={deletingRoom}
+              onClick={() => setShowDeleteRoomModal(false)}
+              className="text-slate-400 hover:text-slate-700 text-[18px] leading-none cursor-pointer"
+              aria-label="닫기"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[12.5px] text-slate-700 leading-relaxed flex flex-col gap-1">
+            <span>• 공유방 목록과 초대 링크가 종료되며, 방 안의 공유 사진({photoCountNow}장)이 정리됩니다.</span>
+            <span className="font-bold text-teal-800">
+              • 방장과 멤버 각자의 PC·스마트폰에 저장·동기화된 원본 사진은 절대 삭제되지 않고 그대로 유지됩니다.
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[12px] font-bold text-slate-700">
+              방원들에게 전달할 한마디 (선택 입력)
+            </label>
+            <textarea
+              rows={2}
+              maxLength={200}
+              value={deleteFarewellDraft}
+              onChange={(e) => setDeleteFarewellDraft(e.target.value)}
+              placeholder="예: 사진 모두 잘 보관해서 이 방은 정리합니다. 새 방으로 다시 초대할게요!"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-[12.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-500 resize-none"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={deletingRoom}
+              onClick={() => setShowDeleteRoomModal(false)}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[12.5px] font-bold cursor-pointer"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              disabled={deletingRoom}
+              onClick={() => void handleConfirmDeleteMyRoom()}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-bold cursor-pointer disabled:opacity-50"
+            >
+              {deletingRoom ? '삭제 중...' : '방 삭제하기'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
   const [zCoreConnected, setZCoreConnected] = useState(() => zCoreBridge.isConnected);
   const [pendingHostOriginalCount, setPendingHostOriginalCount] = useState(0);
   const [waitingForHostPcNotice, setWaitingForHostPcNotice] = useState(false);
@@ -1015,6 +1223,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
   if (activeLoungeType === 'family') {
     return (
       <div className="flex flex-col gap-2.5">
+        {renderDeletedRoomNoticesBanner()}
         {renderMobileGuestPreviewBanner()}
         {renderJoinedRoomContextBanner()}
         {!activeJoinedRoomMeta && !isGuestPreviewMode && (
@@ -1032,6 +1241,13 @@ export const LoungeFeedContextBanner: React.FC = () => {
                 className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-400 text-slate-700 hover:text-teal-800 text-[12px] font-medium cursor-pointer transition-colors"
               >
                 방 이름 변경
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDeleteRoomModal(true)}
+                className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-slate-500 hover:text-rose-700 text-[12px] font-medium cursor-pointer transition-colors"
+              >
+                방 삭제
               </button>
             </div>
           </div>
@@ -1062,6 +1278,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
           },
         })}
         {renderStorageCheckAndSyncDetail()}
+        {renderDeleteRoomConfirmModal()}
       </div>
     );
   }
@@ -1070,6 +1287,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
     const isForestTheme = clubBannerBgTheme === 'forest';
     return (
       <div className="flex flex-col gap-2.5">
+        {renderDeletedRoomNoticesBanner()}
         {renderMobileGuestPreviewBanner()}
         {renderJoinedRoomContextBanner()}
         {/* 동호회·모임 전용 헤더 바 (동창회와 동일한 간판·초대장 열기/접기 및 후원 문구 통일) */}
@@ -1082,13 +1300,22 @@ export const LoungeFeedContextBanner: React.FC = () => {
               모임 사진 공유
             </span>
             {!activeJoinedRoomMeta && !isGuestPreviewMode && (
-              <button
-                type="button"
-                onClick={() => useSaySeeStore.getState().setShowRenameSharedRoomModal(true)}
-                className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-400 text-slate-700 hover:text-blue-800 text-[12px] font-medium cursor-pointer transition-colors"
-              >
-                방 이름 변경
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => useSaySeeStore.getState().setShowRenameSharedRoomModal(true)}
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-400 text-slate-700 hover:text-blue-800 text-[12px] font-medium cursor-pointer transition-colors"
+                >
+                  방 이름 변경
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteRoomModal(true)}
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-slate-500 hover:text-rose-700 text-[12px] font-medium cursor-pointer transition-colors"
+                >
+                  방 삭제
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -1223,6 +1450,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
 
         {/* 남은 용량 대비 가능/불가능 안내 및 내 기기 저장 폴더 열기 */}
         {renderStorageCheckAndSyncDetail()}
+        {renderDeleteRoomConfirmModal()}
       </div>
     );
   }
@@ -1234,8 +1462,20 @@ export const LoungeFeedContextBanner: React.FC = () => {
   // student ('🎓 동창회 (사진 공유)')
   return (
     <div className="flex flex-col gap-2.5">
+      {renderDeletedRoomNoticesBanner()}
       {renderMobileGuestPreviewBanner()}
       {renderJoinedRoomContextBanner()}
+      {!activeJoinedRoomMeta && !isGuestPreviewMode && (
+        <div className="flex flex-wrap items-center justify-end gap-2 px-1">
+          <button
+            type="button"
+            onClick={() => setShowDeleteRoomModal(true)}
+            className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-slate-500 hover:text-rose-700 text-[12px] font-medium cursor-pointer transition-colors"
+          >
+            방 삭제
+          </button>
+        </div>
+      )}
       <AlumniRetroBannerAndTwoTrackBar
         onOpenWaitingRoom={() => {
           setDesktopTab('trash');
@@ -1264,6 +1504,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
       })}
 
       {renderStorageCheckAndSyncDetail()}
+      {renderDeleteRoomConfirmModal()}
     </div>
   );
 };

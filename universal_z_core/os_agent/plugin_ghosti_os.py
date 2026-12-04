@@ -8225,6 +8225,50 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
     }
 
 
+def mark_shared_room_deleted(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """공유방 삭제 시 ① room_sync_registry에서 동기화 연결만 즉시 해제(원본 파일 0% 삭제)하고,
+    ② 기본 자동 폴더(Ghosti_Shared_Rooms\\<방이름>)인 경우에만 안전하게 '<방이름>_(방 삭제됨)'으로 이름 변경합니다."""
+    payload = data or {}
+    room_id = _sanitize_room_id(str(payload.get("roomId") or ""))
+    if not room_id:
+        return {"ok": False, "error": "MISSING_ROOM_ID"}
+
+    prev_dir_str = ""
+    with _ROOM_SYNC_REG_LOCK:
+        reg = _load_room_sync_registry_unlocked()
+        entry = reg.pop(room_id, None)
+        if isinstance(entry, dict):
+            prev_dir_str = str(entry.get("targetDir") or "").strip()
+        _save_room_sync_registry_unlocked(reg)
+
+    renamed_to = ""
+    if prev_dir_str:
+        try:
+            cur_dir = Path(prev_dir_str)
+            # 기본 자동 생성 폴더(Ghosti_Shared_Rooms 하위)일 때만 폴더명 변경 (사용자 지정 폴더는 100% 원형 보존)
+            if (
+                cur_dir.exists()
+                and cur_dir.is_dir()
+                and cur_dir.parent.name.lower() == "ghosti_shared_rooms"
+                and "(방 삭제됨)" not in cur_dir.name
+            ):
+                new_dir = cur_dir.with_name(f"{cur_dir.name}_(방 삭제됨)")
+                if not new_dir.exists():
+                    cur_dir.rename(new_dir)
+                    renamed_to = str(new_dir)
+        except Exception:
+            # 탐색기 열림 등 일시 잠금 시 원본 보호 최우선으로 조용히 스킵
+            renamed_to = ""
+
+    return {
+        "ok": True,
+        "roomId": room_id,
+        "unlinked": True,
+        "originalsPreserved": True,
+        "renamedDir": renamed_to,
+    }
+
+
 def handle_quarantine(action: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """사진 정리: OS 기본 휴지통 이동 / 휴지통에서 원위치 복원 / 폴더 열기"""
     data = payload or {}

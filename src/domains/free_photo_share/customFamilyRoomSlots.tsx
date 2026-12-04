@@ -225,6 +225,16 @@ export function renameFamilyRoomSlot(
   return renameSharedRoomSlot('family', roomId, rawNewLabel);
 }
 
+export function removeSharedRoomSlot(
+  loungeType: LoungeType,
+  roomId: FamilyRoomId
+): CustomFamilyRoomSlot[] {
+  const current = loadCustomSharedRoomSlots(loungeType);
+  const nextSlots = current.filter((s) => s.id !== roomId);
+  saveCustomSharedRoomSlots(loungeType, nextSlots);
+  return nextSlots;
+}
+
 export function useCustomSharedRoomSlots(loungeType: LoungeType = 'family') {
   const loungeKey = normalizePhotoShareLoungeKey(loungeType);
   const activeLoungeType = useSaySeeStore((s) => s.activeLoungeType);
