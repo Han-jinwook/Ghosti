@@ -1,11 +1,9 @@
 const RECENT_SEARCHES_STORAGE_KEY = 'ghosti_recent_searches_v1';
 const MAX_RECENT_SEARCHES = 5;
 
-let _initialZCoreSynced = false;
-
 export function syncRecentSearchesToZCore(queries?: string[]): void {
   if (typeof window === 'undefined') return;
-  const list = Array.isArray(queries) ? queries : loadRecentSearches();
+  const list = Array.isArray(queries) ? queries : [];
   if (!list.length) return;
   try {
     void fetch('http://127.0.0.1:5199/__merlin/sync-recent-searches', {
@@ -26,15 +24,10 @@ export function loadRecentSearches(): string[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const list = parsed
+    return parsed
       .map((item) => String(item || '').trim())
       .filter(Boolean)
       .slice(0, MAX_RECENT_SEARCHES);
-    if (list.length > 0 && !_initialZCoreSynced) {
-      _initialZCoreSynced = true;
-      syncRecentSearchesToZCore(list);
-    }
-    return list;
   } catch {
     return [];
   }
@@ -53,6 +46,7 @@ export function pushRecentSearch(query: string): string[] {
   } catch {
     /* ignore storage quota */
   }
-  syncRecentSearchesToZCore(next);
+  // [예전 검색어 부활 방지] 전체 구 목록이 아니라 방금 새로 검색한 1건만 Z-Core로 동기화합니다.
+  syncRecentSearchesToZCore([clean]);
   return next;
 }
