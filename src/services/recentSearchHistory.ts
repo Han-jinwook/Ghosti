@@ -50,3 +50,28 @@ export function pushRecentSearch(query: string): string[] {
   syncRecentSearchesToZCore([clean]);
   return next;
 }
+
+export function removeRecentSearch(query: string): string[] {
+  const clean = String(query || '').trim();
+  const prev = loadRecentSearches();
+  const next = prev.filter((item) => item.toLowerCase() !== clean.toLowerCase());
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(RECENT_SEARCHES_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    /* ignore */
+  }
+  return next;
+}
+
+export function clearAllRecentSearches(): string[] {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(RECENT_SEARCHES_STORAGE_KEY, '[]');
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}

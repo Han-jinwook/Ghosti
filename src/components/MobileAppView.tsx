@@ -170,9 +170,27 @@ export const MobileAppView: React.FC = () => {
   const mobileDocInputRef = useRef<HTMLInputElement | null>(null);
   const [importingMobileDocs, setImportingMobileDocs] = useState<boolean>(false);
   const [personalSubMode, setPersonalSubMode] = useState<'assistant' | 'explorer'>('assistant');
+  const [pendingExplorerQuery, setPendingExplorerQuery] = useState<string | null>(null);
   const [pendingKakaoOneTapPayload, setPendingKakaoOneTapPayload] =
     useState<MobileKakaoSharePayload | null>(null);
   const [kakaoOneTapBusy, setKakaoOneTapBusy] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleOpenExplorer = (e: Event) => {
+      const q = String((e as CustomEvent<{ query?: string }>).detail?.query || '').trim();
+      setActiveLoungeType('personal');
+      setMobileTab('search');
+      setPersonalSubMode('explorer');
+      setPendingExplorerQuery(q || null);
+      window.setTimeout(() => {
+        document.getElementById('ghosti-mobile-explorer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    };
+    window.addEventListener('ghosti:open-mobile-explorer', handleOpenExplorer);
+    return () => {
+      window.removeEventListener('ghosti:open-mobile-explorer', handleOpenExplorer);
+    };
+  }, [setActiveLoungeType, setMobileTab]);
 
   useEffect(() => {
     const handleKakaoOneTapReady = (e: Event) => {
@@ -1314,6 +1332,8 @@ export const MobileAppView: React.FC = () => {
                         <MobileExplorerSearchPane
                           onImportDocsClick={() => mobileDocInputRef.current?.click()}
                           importingMobileDocs={importingMobileDocs}
+                          externalQuery={pendingExplorerQuery}
+                          onExternalQueryConsumed={() => setPendingExplorerQuery(null)}
                         />
                       </>
                     ) : (
@@ -1321,7 +1341,6 @@ export const MobileAppView: React.FC = () => {
                         <MobileCleanerRescueBanner />
                         <Stage1MinimalCarePreview />
                         <MobileUnusedAppsCleanerCard />
-                        <VoiceHeroStage />
                       </>
                     )}
                   </>
@@ -1329,40 +1348,6 @@ export const MobileAppView: React.FC = () => {
                   <>
                     <LoungeFeedContextBanner />
                   </>
-                )}
-
-                {activeLoungeType === 'personal' &&
-                  personalSubMode === 'assistant' &&
-                  ((hasExecutedUserSearch && Boolean(activeQuery.trim())) ||
-                    hasUserSelectedSearchTab ||
-                    searchSpace === 'video' ||
-                    searchSpace === 'vault') && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 text-[12px] font-semibold">
-                    <span className="min-w-0 truncate">
-                      {hasExecutedUserSearch && Boolean(activeQuery.trim())
-                        ? `“${activeQuery}” 검색 결과`
-                        : searchSpace === 'video'
-                        ? `동영상 (${matchedVideoScenes.length || videoSceneItems.length}건)`
-                        : searchSpace === 'vault'
-                        ? `문서 · 서류 (${matchedLocalDocs.length + matchedVaultPhotos.length}건)`
-                        : `사진 (${searchResults.length}장)`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPendingKakaoOneTapPayload(null);
-                        setSearchSpace('gallery');
-                        useSaySeeStore.setState({
-                          activeQuery: '',
-                          hasExecutedUserSearch: false,
-                          hasUserSelectedSearchTab: false,
-                        });
-                      }}
-                      className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium shrink-0 cursor-pointer"
-                    >
-                      닫기
-                    </button>
-                  </div>
                 )}
 
                 {activeLoungeType === 'personal' && pendingKakaoOneTapPayload && (
@@ -1410,20 +1395,10 @@ export const MobileAppView: React.FC = () => {
                   </div>
                 )}
 
-                {activeLoungeType !== 'work' &&
-                  !(activeLoungeType === 'personal' && personalSubMode === 'explorer') &&
-                  (activeLoungeType !== 'personal' ||
-                    hasUserSelectedSearchTab ||
-                    searchSpace === 'video' ||
-                    searchSpace === 'vault' ||
-                    (hasExecutedUserSearch && Boolean(activeQuery.trim()))) && (
+                {activeLoungeType !== 'work' && activeLoungeType !== 'personal' && (
           <div
             id="ghosti-search-results"
-            className={`scroll-mt-36 ${
-              activeLoungeType !== 'personal'
-                ? 'p-3.5 rounded-2xl bg-white border border-slate-300 shadow-xs'
-                : ''
-            }`}
+            className="scroll-mt-36 p-3.5 rounded-2xl bg-white border border-slate-300 shadow-xs"
           >
             {searchSpace === 'video' ? (() => {
               const displayVideos =
