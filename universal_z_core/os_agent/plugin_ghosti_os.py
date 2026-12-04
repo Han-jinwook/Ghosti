@@ -7051,6 +7051,23 @@ def _resolve_listed_photo(name: str) -> Path | None:
     return p
 
 
+def _resolve_listed_media(name: str) -> Path | None:
+    """[사진·영상 정리 휴지통 이동 SSOT]: 사진(_IMAGE_EXTS) 및 로컬 실물 동영상(_VIDEO_EXTS)을 안전하게 해석합니다."""
+    photo_p = _resolve_listed_photo(name)
+    if photo_p is not None:
+        return photo_p
+    raw = str(name or "").strip()
+    if not raw or ".." in raw:
+        return None
+    try:
+        cand = Path(raw)
+        if cand.is_absolute() and cand.exists() and cand.is_file() and cand.suffix.lower() in _VIDEO_EXTS:
+            return cand
+    except Exception:
+        pass
+    return None
+
+
 _ROOM_SYNC_REG_LOCK = threading.RLock()
 
 
@@ -8218,8 +8235,8 @@ def handle_quarantine(action: str, payload: Dict[str, Any] | None = None) -> Dic
     files = [str(x) for x in files if str(x).strip()][:500]
 
     if act == "move":
-        approval_txt = str(data.get("userApprovalTypedText") or "사진 정리 휴지통 이동 승인")
-        return safe.recycle_photos(files, _resolve_listed_photo, user_approval_text=approval_txt)
+        approval_txt = str(data.get("userApprovalTypedText") or "사진·영상 정리 휴지통 이동 승인")
+        return safe.recycle_photos(files, _resolve_listed_media, user_approval_text=approval_txt)
 
     if act == "restore":
         res = safe.restore_photos(files)

@@ -3,6 +3,7 @@ export type TrashCategory =
   | 'memo'
   | 'screenshot'
   | 'blurry'
+  | 'video'
   | 'document'
   | 'object'
   | 'receipt';

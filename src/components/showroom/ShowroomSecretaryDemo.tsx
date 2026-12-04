@@ -529,7 +529,7 @@ export const ShowroomSecretaryDemo: React.FC = () => {
         {(
           [
             { key: 'pc' as const, label: 'PC 손보기 (4대 점검)' },
-            { key: 'photo' as const, label: '사진 정리 (4대 분류)' },
+            { key: 'photo' as const, label: '사진·영상 정리 (5대 분류)' },
           ]
         ).map((st) => {
           const on = subTab === st.key;
