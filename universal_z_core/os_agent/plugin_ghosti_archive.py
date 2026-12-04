@@ -474,12 +474,86 @@ def _has_hangul(s: str) -> bool:
     )
 
 
+_COMPAT_CHO = {
+    "ㄱ": 0, "ㄲ": 1, "ㄴ": 2, "ㄷ": 3, "ㄸ": 4, "ㄹ": 5, "ㅁ": 6,
+    "ㅂ": 7, "ㅃ": 8, "ㅅ": 9, "ㅆ": 10, "ㅇ": 11, "ㅈ": 12, "ㅉ": 13,
+    "ㅊ": 14, "ㅋ": 15, "ㅌ": 16, "ㅍ": 17, "ㅎ": 18,
+}
+_COMPAT_JUNG = {
+    "ㅏ": 0, "ㅐ": 1, "ㅑ": 2, "ㅒ": 3, "ㅓ": 4, "ㅔ": 5, "ㅕ": 6,
+    "ㅖ": 7, "ㅗ": 8, "ㅘ": 9, "ㅙ": 10, "ㅚ": 11, "ㅛ": 12, "ㅜ": 13,
+    "ㅝ": 14, "ㅞ": 15, "ㅟ": 16, "ㅠ": 17, "ㅡ": 18, "ㅢ": 19, "ㅣ": 20,
+}
+_COMPAT_JUNG_COMPOUND = {
+    ("ㅗ", "ㅏ"): "ㅘ", ("ㅗ", "ㅐ"): "ㅙ", ("ㅗ", "ㅣ"): "ㅚ",
+    ("ㅜ", "ㅓ"): "ㅝ", ("ㅜ", "ㅔ"): "ㅞ", ("ㅜ", "ㅣ"): "ㅟ",
+    ("ㅡ", "ㅣ"): "ㅢ",
+}
+_COMPAT_JONG = {
+    "ㄱ": 1, "ㄲ": 2, "ㄳ": 3, "ㄴ": 4, "ㄵ": 5, "ㄶ": 6, "ㄷ": 7,
+    "ㄹ": 8, "ㄺ": 9, "ㄻ": 10, "ㄼ": 11, "ㄽ": 12, "ㄾ": 13, "ㄿ": 14,
+    "ㅀ": 15, "ㅁ": 16, "ㅂ": 17, "ㅄ": 18, "ㅅ": 19, "ㅆ": 20, "ㅇ": 21,
+    "ㅈ": 22, "ㅊ": 23, "ㅋ": 24, "ㅌ": 25, "ㅍ": 26, "ㅎ": 27,
+}
+_COMPAT_JONG_COMPOUND = {
+    ("ㄱ", "ㅅ"): "ㄳ", ("ㄴ", "ㅈ"): "ㄵ", ("ㄴ", "ㅎ"): "ㄶ",
+    ("ㄹ", "ㄱ"): "ㄺ", ("ㄹ", "ㅁ"): "ㄻ", ("ㄹ", "ㅂ"): "ㄼ",
+    ("ㄹ", "ㅅ"): "ㄽ", ("ㄹ", "ㅌ"): "ㄾ", ("ㄹ", "ㅍ"): "ㄿ",
+    ("ㄹ", "ㅎ"): "ㅀ", ("ㅂ", "ㅅ"): "ㅄ",
+}
+
+
+def _compose_hangul_compat_jamo(text: str) -> str:
+    """
+    [한글 자소 분리 완전 복원]
+    - macOS 표준 NFD(U+1100~U+11FF)뿐만 아니라 구형 압축기/웹서버/메신저에서 만들어진
+      호환용 한글 자모(U+3131~U+3163, 예: 'ㅇㅕㄴㅁㅏㄹㅈㅓㅇㅅㅏㄴ')까지
+      완성형 한글 음절(U+AC00~U+D7A3, '연말정산')로 정확히 결합합니다.
+    - 단독 자음('ㅋㅋㅋ', 'ㅎㅎ')이나 모음은 원형 그대로 보존합니다.
+    """
+    s = unicodedata.normalize("NFC", text)
+    if not any("\u3131" <= ch <= "\u3163" for ch in s):
+        return s
+    out: List[str] = []
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if ch in _COMPAT_CHO and (i + 1) < n and s[i + 1] in _COMPAT_JUNG:
+            cho = _COMPAT_CHO[ch]
+            v1 = s[i + 1]
+            i += 2
+            if i < n and (v1, s[i]) in _COMPAT_JUNG_COMPOUND:
+                v1 = _COMPAT_JUNG_COMPOUND[(v1, s[i])]
+                i += 1
+            jung = _COMPAT_JUNG[v1]
+            jong = 0
+            if i < n and s[i] in _COMPAT_JONG:
+                next_is_vowel = (i + 1) < n and s[i + 1] in _COMPAT_JUNG
+                if not next_is_vowel:
+                    if (
+                        (i + 1) < n
+                        and (s[i], s[i + 1]) in _COMPAT_JONG_COMPOUND
+                        and not ((i + 2) < n and s[i + 2] in _COMPAT_JUNG)
+                    ):
+                        jong = _COMPAT_JONG[_COMPAT_JONG_COMPOUND[(s[i], s[i + 1])]]
+                        i += 2
+                    else:
+                        jong = _COMPAT_JONG[s[i]]
+                        i += 1
+            out.append(chr(0xAC00 + (cho * 21 + jung) * 28 + jong))
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def _decode_archive_filename(raw_name: str, flag_bits: int = 0) -> str:
     """
     [한글 복원 핵심]
     - flag 0x800 미설정 시 UTF-8 strict를 CP949보다 먼저 시도하여 '최종'->'理쒖쥌' 오판을 100% 차단합니다.
     - 구형 웹서버/압축기가 CP437·Latin1로 잘못 읽은 문자열을 0x800 플래그와 함께 이중 인코딩한 경우까지 자동 복원합니다.
-    - macOS NFD 자소분리 문자열을 Windows 표준 NFC 완성형으로 결합합니다.
+    - macOS NFD 자소분리(U+1100~U+11FF) 및 호환 자모 자소분리(U+3131~U+3163)를 Windows 표준 NFC 완성형으로 결합합니다.
     """
     fixed = raw_name
     if not (flag_bits & 0x800):
@@ -511,7 +585,7 @@ def _decode_archive_filename(raw_name: str, flag_bits: int = 0) -> str:
             if recovered:
                 fixed = recovered
                 break
-    return unicodedata.normalize("NFC", fixed)
+    return _compose_hangul_compat_jamo(fixed)
 
 
 def _is_macos_or_os_junk(rel_path: str) -> bool:
@@ -531,7 +605,7 @@ def _is_macos_or_os_junk(rel_path: str) -> bool:
 
 
 def _sanitize_single_segment(seg: str) -> str:
-    cleaned = _WIN_FORBIDDEN_CHARS_RE.sub("_", unicodedata.normalize("NFC", seg))
+    cleaned = _WIN_FORBIDDEN_CHARS_RE.sub("_", _compose_hangul_compat_jamo(seg))
     cleaned = cleaned.rstrip(" .")
     if not cleaned:
         return "_"
@@ -685,6 +759,35 @@ def index_extracted_files_immediately(extracted_folder: str, extracted_files: Li
     }
 
 
+def _ensure_windows_friendly_utf8_bom(file_path: Path) -> bool:
+    """
+    [Windows 레거시 뷰어(.txt 워드패드 / .csv 엑셀) 한글 깨짐 근본 방지]
+    - 압축 해제된 .txt / .csv 파일이 BOM 없는 순수 UTF-8이며 한글 등 비ASCII 문자를 포함한 경우
+      UTF-8 BOM(EF BB BF)을 부착해 워드패드·구형 메모장·엑셀에서 ANSI(CP949) 오독을 원천 차단합니다.
+    - 코드/설정 파일(.py/.json/.js/.sh 등)이나 이미 BOM이 있거나 CP949/바이너리인 파일은 절대 건드리지 않습니다.
+    """
+    try:
+        if file_path.suffix.lower() not in (".txt", ".csv"):
+            return False
+        st = file_path.stat()
+        if st.st_size <= 0 or st.st_size > 5 * 1024 * 1024:
+            return False
+        raw = file_path.read_bytes()
+        if raw.startswith((b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")):
+            return False
+        if b"\x00" in raw:
+            return False
+        if all(b < 0x80 for b in raw):
+            return False
+        decoded = raw.decode("utf-8")
+        if any("\u1100" <= ch <= "\u11FF" for ch in decoded):
+            decoded = unicodedata.normalize("NFC", decoded)
+        file_path.write_bytes(b"\xef\xbb\xbf" + decoded.encode("utf-8"))
+        return True
+    except Exception:
+        return False
+
+
 def _finalize_staged_tree_to_folder(
     tmp_stage: Path,
     parent_dir: Path,
@@ -692,7 +795,8 @@ def _finalize_staged_tree_to_folder(
 ) -> Tuple[Path, List[str], int]:
     """
     임시 스테이징 폴더(tmp_stage)에 풀린 파일들에서 맥 쓰레기(__MACOSX/._/.DS_Store)를 제거하고,
-    NFC 한글 정규화·금지문자 치환을 마친 뒤 단일 루트 폴더 자동 판별 + 기존 폴더 덮어쓰기 방지(_1)로 최종 폴더에 안착시킵니다.
+    NFC/호환자모 한글 정규화·금지문자 치환·.txt/.csv UTF-8 BOM 보정을 마친 뒤
+    단일 루트 폴더 자동 판별 + 기존 폴더 덮어쓰기 방지(_1)로 최종 폴더에 안착시킵니다.
     """
     for root_w, dirs_w, files_w in os.walk(tmp_stage, topdown=False):
         root_p = Path(root_w)
@@ -713,8 +817,10 @@ def _finalize_staged_tree_to_folder(
                 if not target_fp.exists():
                     try:
                         fp.rename(target_fp)
+                        fp = target_fp
                     except Exception:
                         pass
+            _ensure_windows_friendly_utf8_bom(fp)
         for dw in dirs_w:
             dp = root_p / dw
             if dw == "__MACOSX":
