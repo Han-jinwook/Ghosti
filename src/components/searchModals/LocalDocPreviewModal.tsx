@@ -10,7 +10,6 @@ import {
   isMobileVoiceEnvironment,
 } from '../../services/setupMonsterTts';
 import { VoiceActorControlPill } from '../VoiceActorControlPill';
-import { triggerUserFavoriteAiLiveVoiceBatonTouch } from '../../services/voiceSearchAndAiBatonEngine';
 import { shareMobileFileToKakaoOneTap } from '../../services/ghostiMobileCareBridge';
 import {
   openLocalDocWithMissingGuard,
@@ -185,33 +184,6 @@ export const LocalDocPreviewModal: React.FC = () => {
           )}
 
           <div className="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
-            {!/(비밀번호|패스워드|password|계정\s*정리|아이디.*비번|암호\s*목록)/i.test(
-              selectedDocModal.title || ''
-            ) ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await triggerUserFavoriteAiLiveVoiceBatonTouch({
-                    docTitle: selectedDocModal.title,
-                    docText: displayDocText,
-                    userQuestion:
-                      activeQuery && hasExecutedUserSearch
-                        ? activeQuery
-                        : '이 문서에서 핵심 내용과 주의사항을 쉽게 설명해 줘.',
-                  });
-                  useSaySeeStore.setState({
-                    lastQuarantineToast: `[${res.detectedAiLabel}] ${res.ttsBriefingKo}`,
-                  });
-                }}
-                className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium transition-colors cursor-pointer"
-              >
-                AI 요약 질문
-              </button>
-            ) : (
-              <span className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-medium">
-                민감 정보 외부 전송 제한
-              </span>
-            )}
             {(() => {
               const gMatch = displayDocText.match(
                 /https:\/\/(?:docs|drive)\.google\.com\/[^\s"'<>]+/

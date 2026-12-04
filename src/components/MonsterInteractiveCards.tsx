@@ -17,7 +17,6 @@ import {
   type MonsterLiteracyLevel,
   type DigitalHealthCheckRecord,
   formatBytes,
-  triggerUserFavoriteAiLiveVoiceBatonTouch,
   executeMissingFileRecovery,
   openMissingFileOrRecycleBinLocation,
   executeMonsterCleanupApproval,
@@ -118,66 +117,6 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
       window.clearInterval(timer);
     };
   }, [message, onUpdateMessage, onToast]);
-
-  const handlePrefillExternalAi = async (provider: 'chatgpt' | 'perplexity') => {
-    if (!message.batonTouchPayload) return;
-    const rawQ = String(message.batonTouchPayload.userQuestion || '').trim();
-    const specBlock = String(message.batonTouchPayload.deviceSpecSummary || '').trim();
-    const fullPrompt = specBlock ? `${rawQ}\n\n[내 PC 환경]\n${specBlock}` : rawQ;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText && fullPrompt) {
-        await navigator.clipboard.writeText(fullPrompt);
-      }
-    } catch {
-      /* ignore clipboard fallback */
-    }
-    const safeQuery = fullPrompt.slice(0, 1800);
-    const encoded = encodeURIComponent(safeQuery);
-    const label = provider === 'chatgpt' ? 'ChatGPT' : 'Perplexity';
-    const targetUrl =
-      provider === 'chatgpt'
-        ? `https://chatgpt.com/?q=${encoded}`
-        : `https://www.perplexity.ai/search?q=${encoded}`;
-    void launchRealOsTopmostOverlay({
-      x: 520,
-      y: 160,
-      text: `👆 [${label}] 질문이 자동 입력되었습니다! [전송] 후 ⬅️ 대화 종료 후 귀신같이 탭으로 복귀하세요.`,
-      durationSec: 15,
-    }).catch(() => {});
-    if (typeof window !== 'undefined') {
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
-    }
-    onToast?.(
-      fullPrompt.length > 1800
-        ? `[${label}] 새 대화창을 열었습니다. 전체 질문도 클립보드에 복사해 두었습니다.`
-        : `[${label}] 새 대화창에 방금 질문만 자동 입력해 열었습니다.`
-    );
-  };
-
-  const handleBatonTouch = async () => {
-    if (!message.batonTouchPayload) return;
-    setBusyId('baton');
-    const res = await triggerUserFavoriteAiLiveVoiceBatonTouch(message.batonTouchPayload);
-    setBusyId(null);
-    if (!res.overlayTriggered) {
-      void launchRealOsTopmostOverlay({
-        x: 520,
-        y: 160,
-        text: `👆 [${res.detectedAiLabel || 'Gemini'}] 입력창에 붙여넣기(Ctrl+V) ➔ [전송] | ⬅️ 끝나면 귀신같이 탭으로 복귀`,
-        durationSec: 15,
-      }).catch(() => {});
-    }
-    onUpdateMessage({
-      ...message,
-      batonTouchPayload: {
-        ...message.batonTouchPayload,
-        result: res,
-      },
-    });
-    onToast?.(
-      `[${res.detectedAiLabel}] 방금 질문을 클립보드에 복사하고 상담 창을 열었습니다.`
-    );
-  };
 
   return (
     <div className="mt-2.5 space-y-2.5 text-slate-900">
@@ -837,70 +776,6 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                 </div>
               )
             )}
-            <button
-              type="button"
-              disabled={busyId === 'spec_baton'}
-              onClick={async () => {
-                const sp = message.pcSpecPayload!;
-                setBusyId('spec_baton');
-                const specSummary = `CPU: ${sp.cpuModel} | RAM: ${sp.ramTotalGb ?? '확인불가'}GB (${sp.ramUsedPercent ?? '?'}% 사용) | GPU: ${sp.gpuModel} | 여유 공간: ${sp.diskFreeGb ?? '?'}GB | 주사율: ${sp.displayHz ?? '?'}Hz | OS: ${sp.osVersion}`;
-
-                const overlayPlan = buildSetupDiagnosisPlan(
-                  'pc',
-                  '내 PC 사양 AI 상담',
-                  'pc_excel_overlay'
-                );
-                useSaySeeStore.getState().openSetupOverlayGuide({
-                  ...overlayPlan,
-                  title: 'AI 상담창 붙여넣기 안내',
-                  overlaySteps: [
-                    {
-                      step: 1,
-                      screenTitle: 'Google Gemini 상담창',
-                      scrapedElements: [{ text: '입력창', rect: [420, 180] }],
-                      targetLabel: '입력창 붙여넣기 (Ctrl+V)',
-                      bubbleMessage: '👆 1. 클립보드에 사양 정보가 복사되었습니다. 입력창에 붙여넣기(Ctrl+V) 후 전송을 누르세요.',
-                      voiceGuideText: '입력창에 붙여넣기 후 전송 버튼을 눌러주세요.',
-                      fingerCoordPct: [50, 85],
-                      rawLogicalRect: [420, 180, 200, 60],
-                    },
-                    {
-                      step: 2,
-                      screenTitle: 'Google Gemini 상담창',
-                      scrapedElements: [{ text: '음성 대화', rect: [540, 180] }],
-                      targetLabel: '라이브 음성',
-                      bubbleMessage: '👆 2. 음성 버튼을 누르면 말로 이어서 질문할 수 있습니다.',
-                      voiceGuideText: '음성 버튼을 눌러 말로 상담할 수 있습니다.',
-                      fingerCoordPct: [65, 85],
-                      rawLogicalRect: [540, 180, 200, 60],
-                    },
-                  ],
-                });
-
-                void launchRealOsTopmostOverlay({
-                  x: 420,
-                  y: 150,
-                  text: '👆 입력창에 붙여넣기(Ctrl+V) 후 전송 버튼을 클릭하세요.',
-                  durationSec: 10,
-                });
-
-                const res = await triggerUserFavoriteAiLiveVoiceBatonTouch({
-                  docTitle: '내 PC 사양 요약',
-                  docText: specSummary,
-                  deviceSpecSummary: specSummary,
-                  userQuestion:
-                    '위 내 PC 사양을 바탕으로 현재 컴퓨터의 성능 수준과 최적화 조언을 쉽게 설명해 줘.',
-                });
-                setBusyId(null);
-                onToast?.(
-                  `[${res.detectedAiLabel}] 내 PC 사양을 복사하고 상담 창을 열었습니다.`
-                );
-              }}
-              className="w-full py-2 px-3 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              사양 복사 후 외부 AI(Gemini)에 질문하기
-            </button>
           </div>
         </div>
       )}
@@ -1045,53 +920,6 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* 7) 외부 AI 바통 터치 카드 */}
-      {message.cardKind === 'BATON_TOUCH_CUTOFF' && message.batonTouchPayload && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-xs font-bold text-slate-900">
-              외부 AI로 방금 질문 이어서 묻기
-            </span>
-            <span className="text-[11px] text-teal-700 font-semibold">새 대화창 자동 입력</span>
-          </div>
-          {message.batonTouchPayload.userQuestion && (
-            <div className="rounded-md bg-white border border-slate-200/80 px-2.5 py-1.5 text-[11px] text-slate-600 line-clamp-2">
-              전달될 질문: {message.batonTouchPayload.userQuestion}
-            </div>
-          )}
-          <div className="text-[11px] text-slate-500 leading-snug">
-            새 대화창에 방금 질문만 자동으로 입력됩니다. (이전 내용이나 다른 질문과 섞이지 않습니다)
-          </div>
-          <button
-            type="button"
-            onClick={() => void handlePrefillExternalAi('chatgpt')}
-            className="w-full py-2 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            ChatGPT로 질문 바로 열기 (자동 입력)
-          </button>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => void handlePrefillExternalAi('perplexity')}
-              className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <ExternalLink className="w-3 h-3" />
-              Perplexity (자동 입력)
-            </button>
-            <button
-              type="button"
-              disabled={busyId === 'baton'}
-              onClick={() => void handleBatonTouch()}
-              className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <ExternalLink className="w-3 h-3" />
-              Gemini (복사 후 열기)
-            </button>
           </div>
         </div>
       )}

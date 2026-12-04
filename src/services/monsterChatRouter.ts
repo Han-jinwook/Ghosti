@@ -5,9 +5,7 @@ import {
   type ShortformTipItem,
 } from './shortformCurationEngine';
 import {
-  copyTextToClipboardDirectly,
   speakWithHyunsuOrSunhi,
-  triggerUserFavoriteAiLiveVoiceBatonTouch,
   parseZeroLlmVoiceDocCommand,
   extractKeywordSentencesZeroLlm,
   resolveTargetDocAndBuildFactAnswer,
@@ -96,10 +94,6 @@ import { searchVideoSceneItems } from './ai/aiVideoEngine';
  *    100% 실제 파일·사양·복원 기록 카드를 말풍선 하단에 부착합니다 (가짜 수치·임의 자동 실행 0%).
  */
 
-export type BatonTouchResult = Awaited<
-  ReturnType<typeof triggerUserFavoriteAiLiveVoiceBatonTouch>
->;
-
 export type MonsterLiteracyLevel = 'easy' | 'normal' | 'expert';
 
 export type MonsterCardKind =
@@ -111,7 +105,6 @@ export type MonsterCardKind =
   | 'PC_SPEC_CONSULTATION'
   | 'DEVICE_REPAIR_GATE'
   | 'DEEP_UNINSTALL_GATE'
-  | 'BATON_TOUCH_CUTOFF'
   | 'GHOSTI_INFO_DESK'
   | 'APP_SETTINGS_CONTROL'
   | 'STUDIO_SUPPORT_PROXY'
@@ -180,7 +173,6 @@ export type MonsterLlmIntent =
   | 'OPEN_PROFILE'
   | 'OPEN_PRICING'
   | 'OUT_OF_SCOPE_FIXED'
-  | 'BATON_TOUCH_CUTOFF'
   | 'GENERAL_CONVERSATION';
 
 export interface MonsterAppAction {
@@ -191,8 +183,7 @@ export interface MonsterAppAction {
     | 'openPricing'
     | 'switchTab'
     | 'navigateMenu'
-    | 'handoffToSearch'
-    | 'copySpecForExternalAI';
+    | 'handoffToSearch';
   nickname?: string;
   tab?: 'pc' | 'photo' | 'passport' | 'restore';
   menu?: 'SECRETARY' | 'SEARCH' | 'PHOTO_SHARE' | 'DEVICE_SYNC' | 'WORK_DRIVE';
@@ -444,13 +435,6 @@ export interface MonsterChatMessage {
   pcSpecPayload?: MonsterPcSpecPayload;
   deviceRepairPayload?: MonsterDeviceRepairPayload;
   deepUninstallPayload?: MonsterDeepUninstallPayload;
-  batonTouchPayload?: {
-    docTitle: string;
-    docText: string;
-    userQuestion: string;
-    deviceSpecSummary?: string;
-    result?: BatonTouchResult;
-  };
   shortformTip?: ShortformTipItem | null;
   healthRecordIssued?: DigitalHealthCheckRecord;
   llmActionJson?: MonsterLlmActionJson;
@@ -860,7 +844,6 @@ const MONSTER_LLM_RESPONSE_SCHEMA = {
         'OPEN_PROFILE',
         'OPEN_PRICING',
         'OUT_OF_SCOPE_FIXED',
-        'BATON_TOUCH_CUTOFF',
         'GENERAL_CONVERSATION',
       ],
     },
@@ -877,7 +860,6 @@ const MONSTER_LLM_RESPONSE_SCHEMA = {
             'switchTab',
             'navigateMenu',
             'handoffToSearch',
-            'copySpecForExternalAI',
           ],
         },
         nickname: { type: 'STRING' },
@@ -1124,11 +1106,10 @@ const STATIC_SYSTEM_PROMPT_PREFIX = [
   '   - 다른 페이지(사진 공유·귀신검색·기기 통합·업무 공유·온보딩)에서 PC 손보기·사진 정리·얼굴 인식키 등록·복원 기록 얘기가 나오면, "그럼 얼굴 인식키 등록하러 저 따라오세요!"처럼 말하고 appAction={type:"switchTab", tab:"pc"|"photo"|"passport"|"restore"}를 반환해 유저를 귀신비서 해당 탭으로 바로 데리고 이동하세요.',
   '   - 파일·문서·사진 검색어를 직접 찾고 싶어 하면 intent="SEARCH_ROUTING", appAction={type:"handoffToSearch", searchQuery:"핵심검색어"}를 반환해 귀신검색 결과 화면으로 즉시 연결하세요.',
   '   - [마케터 후킹 룰]: 하단 [CURRENT_CONTEXT]의 allowUpsell=true일 때만, 유저 발화에 멀티 기기 결핍("폰 사진은?", "집 컴도 돼?", "카톡 나에게 보내기")이 보이면 내 기기 통합 Pro(30일 무료체험)를, 협업/공유 결핍("거래처 계약서", "직원 폴더", "NAS")이 보이면 업무 공유 S:(사장님 1인 구독·직원 0원)를 1줄로 젠틀하게 제안하고 appAction.upsellTriggered=true로 표시하세요. allowUpsell=false이면 요금제 후킹을 절대 넣지 마세요.',
-  '2. [② PC·모바일 관련이지만 범위 초과 (최신 게임/프로그램 요구사양, 상세 부품 견적·병목, 심화 OS 트러블슈팅)]:',
-  '   - intent="PC_SPEC_ADVICE_ESCALATE", appAction={type:"copySpecForExternalAI"}로 설정하고, 아는 선에서 겸손하게 2~3문장 핵심만 답변한 뒤 "더 세밀한 상담을 원하시면 내 PC 사양을 담아 단골 AI로 이어드릴게요!"라고 안내하세요.',
-  '3. [③ PC·모바일·귀신같이 앱과 완전히 무관한 질문 (엑셀 수식, 퇴직금·세무·법률, 점심 메뉴, 주식, 코딩, 장난 채팅)]:',
-  '   - 절대로 직접 답변해 주지 말고 intent="OUT_OF_SCOPE_FIXED", appAction={type:"NONE"}, zCoreCommand={endpoint:"NONE", action:"OUT_OF_SCOPE_FIXED"}로 반환하세요.',
-  '   - replyKo는 "저는 내 PC·스마트폰 정리와 귀신같이 앱 사용을 도와드리는 전담 비서예요! 아래 기능 중 필요한 항목을 골라주시면 바로 도와드릴게요."로 통일하세요.',
+  '2. [② PC·모바일 고급 상담 (최신 게임/프로그램 요구사양, 부품 견적·병목, 심화 OS 트러블슈팅)]:',
+  '   - 외부 AI로 넘기지 말고, 내 PC 사양과 아는 범위 내에서 핵심만 2~3문장으로 친절하고 실용적으로 직접 답변하세요 (intent="PC_SPEC_ADVICE_ESCALATE", appAction={type:"NONE"}).',
+  '3. [③ PC·모바일·귀신같이 앱과 무관한 일반 질문·잡담 (엑셀 수식, 퇴직금·세무·법률, 점심 메뉴, 주식, 코딩, 장난 채팅 등)]:',
+  '   - 외부 AI 이동·바톤터치 안내는 절대 하지 마세요. 첫 1회는 아는 선에서 핵심만 따뜻하고 친절하게 2~3문장으로 직접 답변해 주고, 반드시 intent="OUT_OF_SCOPE_FIXED", appAction={type:"NONE"}로 표시하세요.',
   '4. [화법 & 140자 강제 상한]: 무료 TTS 낭독 피로도 방지를 위해 replyKo는 반드시 **공백 포함 140자 이내(최대 3문장)**의 따뜻하고 젠틀한 애교 해요체("~했어요!", "~해 드릴게요!")로 작성하세요. 임의 삭제 표현 금지("먼저 스캔해 목록을 보여드릴게요!").',
 ].join('\n');
 
@@ -1254,23 +1235,12 @@ export async function callMonsterLowCostLlmJson(params: {
 }): Promise<MonsterLlmActionJson | null> {
   const { query, sourceTab, pcContextText, recentTurns = [] } = params;
 
-  // 🛡️ [과금·어뷰징 1차 가드]: 400자 초과 초장문은 즉시 외부 AI 바통터치로 전환
-  if (query.trim().length > 400) {
-    return {
-      replyKo:
-        '긴 글 분석·번역이나 깊은 상담은 단골 AI가 훨씬 정확해요! 입력하신 내용을 클립보드에 복사해 두었으니 아래 버튼으로 바로 이어서 질문해 보세요.',
-      intent: 'BATON_TOUCH_CUTOFF',
-      appAction: { type: 'NONE' },
-      zCoreCommand: { endpoint: 'NONE', action: 'LONG_TEXT_BATON_TOUCH', params: {} },
-      followUpSuggestions: ['내 PC 속도 원인 진단해줘', '중복·연사 사진 정리해줘'],
-      modelUsed: 'quota-guard-long-text',
-    };
-  }
-
-  // 🔴 [레드팀 #2] 2회 연속 앱 무관/장난 발화 0토큰 차단 + 3대 탈출구
-  // (① 스틱 클릭 시 resetOffTopicGuard, ② 3분 경과 시 자동 해제, ③ PC·사진·앱 핵심어 포함 시 즉시 탈출)
+  // 🛡️ [2026-12-04 멀린님 정책 확정]: 외부 AI 바톤터치 전면 제거
+  // - 앱 무관 질문·장문(400자 초과 포함)도 1회차는 앞 800자 기준 Gemini가 2~3줄 핵심 친절 답변
+  // - 2회차 연속부터는 토큰 소모 0으로 조용히 기본 안내(OFF_TOPIC_FIXED_REPLY)만 반환
+  //   (① 스틱 클릭 시 resetOffTopicGuard, ② 3분 경과 시 자동 해제, ③ PC·사진·앱 핵심어 포함 시 즉시 탈출)
   const offTopicState = readOffTopicGuard();
-  if (offTopicState.count >= 2) {
+  if (offTopicState.count >= 1) {
     if (ON_TOPIC_ESCAPE_RE.test(query)) {
       resetOffTopicGuard();
     } else {
@@ -1285,6 +1255,8 @@ export async function callMonsterLowCostLlmJson(params: {
       };
     }
   }
+
+  const trimmedQueryForLlm = query.trim().slice(0, 800);
 
   // 🔴 [레드팀 #5] Implicit Context Caching 100% 적중:
   // 변하지 않는 STATIC_SYSTEM_PROMPT_PREFIX를 최상단에 고정하고 동적 맥락만 하단에 배치
@@ -1324,12 +1296,12 @@ export async function callMonsterLowCostLlmJson(params: {
       ? '[iOS 전용 필수 규칙]: 현재 기기는 아이폰/아이패드(iOS)입니다. 안드로이드 클리너 안내나 결제창 언급을 절대 금지하며, 구독 문의 시 [아이폰 설정 > 내 이름(Apple 계정) > 구독] 경로만 안내하세요.'
       : '',
     historyBlock ? `[최근 대화 맥락]\n${historyBlock}` : '',
-    `[현재 유저 입력]\n"${query}"`,
+    `[현재 유저 입력]\n"${trimmedQueryForLlm}"`,
   ].filter(Boolean);
 
   const prompt = `${STATIC_SYSTEM_PROMPT_PREFIX}\n\n${dynamicParts.join('\n\n')}`;
 
-  const res = await callMonsterLlmGateway(prompt, 3500);
+  const res = await callMonsterLlmGateway(prompt, trimmedQueryForLlm.length > 300 ? 5500 : 3500);
   if (res.rateLimited) {
     const isLoggedInUser = Boolean(useSaySeeStore.getState().merlinAuth?.email);
     return {
@@ -1383,10 +1355,12 @@ export async function callMonsterLowCostLlmJson(params: {
     recordGentleUpsellStamp();
   }
 
+  // 1회차 앱 무관 질문(OUT_OF_SCOPE_FIXED)도 Gemini의 친절한 2~3줄 답변을 그대로 보여주되 카운트를 +1 기록하여
+  // 2회차 연속부터는 0토큰 기본 안내(OFF_TOPIC_FIXED_REPLY)만 조용히 반환합니다.
   const finalReplyKo =
-    resolvedIntent === 'OUT_OF_SCOPE_FIXED'
-      ? OFF_TOPIC_FIXED_REPLY
-      : clampReplyLength140(sanitizeFaceRecognitionKeyText(parsed.replyKo.trim()));
+    parsed.replyKo.trim().length > 0
+      ? clampReplyLength140(sanitizeFaceRecognitionKeyText(parsed.replyKo.trim()))
+      : OFF_TOPIC_FIXED_REPLY;
 
   return {
     replyKo: finalReplyKo,
@@ -4107,63 +4081,6 @@ export async function processUnifiedMonsterChatQuery(params: {
     if (ttsEnabled) void speakWithHyunsuOrSunhi(text, 'hyunsu_briefing');
   };
 
-  // [0-00-L] 400자 초과 장문 전문 질문 최상단 외부 AI 바통터치 게이트
-  // (질문 본문 속 '디스크·복구·지연·정리' 등 일반 IT 용어가 앞단 파일복구/PC손보기 분기에 오인 납치되는 현상을 원천 차단)
-  if (clean.length > 400) {
-    const store = useSaySeeStore.getState();
-    const hw = store.telemetry;
-    const hwSummary = hw
-      ? `CPU 스레드: ${hw.cpuThreads}코어 | 메모리(RAM): ${hw.deviceMemoryGB ?? '자동감지'}GB | GPU: ${
-          hw.gpuDescription || hw.gpuVendor || '내장 그래픽'
-        } (WebGPU ${hw.webgpu ? '지원' : '미지원'})`
-      : '내 PC/기기 실시간 진단 스펙 (Z-코어 자동 측정)';
-    const isServerOrEnterpriseTechQuery =
-      /(?:데이터베이스|사내\s*서버|스토리지|IOPS|RAID|RPO|RTO|트랜잭션\s*로그|아카이빙|파티셔닝|배치\s*쿼리|API\s*응답|쿠버네티스|도커|AWS|클라우드\s*인프라)/i.test(
-        clean
-      );
-    const isHardwareOrPcSpecQuery =
-      !isServerOrEnterpriseTechQuery &&
-      /(?:내\s*(?:pc|피씨|컴퓨터|노트북)|배그|배틀그라운드|사이버펑크|업그레이드|병목|견적|블루스크린|언더볼팅)/i.test(clean);
-    const preCopyText = isHardwareOrPcSpecQuery
-      ? `[진단 기기 사양 및 상태]\n${hwSummary}\n\n[질문 요청]\n${clean}`
-      : clean;
-    try {
-      void copyTextToClipboardDirectly(preCopyText);
-      // PC Z-코어 연결 시 브라우저 포커스·제스처 제약과 무관하게 OS 클립보드까지 즉시 최신 질문으로 덮어써 이전 문서 잔존을 0%로 차단
-      if (zCoreBridge.isConnected) {
-        void fetch(getZCoreUrl('/__zcore/ai-baton-touch'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            docTitle: isHardwareOrPcSpecQuery ? '내 PC 실측 사양' : '',
-            docText: '',
-            userQuestion: clean,
-            deviceSpecSummary: isHardwareOrPcSpecQuery ? hwSummary : '',
-            showOverlay: false,
-          }),
-        }).catch(() => {});
-      }
-    } catch {
-      /* ignore */
-    }
-    return reply(
-      sourceTab,
-      `전문적인 분석이 필요한 긴 질문이라 ${
-        isHardwareOrPcSpecQuery ? '내 PC 실측 사양과 질문 내용을' : '말씀하신 질문 원문을'
-      } 준비해 두었어요! 아래 **[ChatGPT / Perplexity]** 버튼을 누르시면 새 대화창에 방금 질문만 자동으로 입력되어 바로 답변받으실 수 있어요.`,
-      {
-        cardKind: 'BATON_TOUCH_CUTOFF',
-        batonTouchPayload: {
-          docTitle: isHardwareOrPcSpecQuery ? '내 PC 실측 사양' : '',
-          docText: '',
-          userQuestion: clean,
-          deviceSpecSummary: isHardwareOrPcSpecQuery ? hwSummary : '',
-        },
-        followUpSuggestions: [],
-      }
-    );
-  }
-
   // 0-00-N) [귀신비서 ↔ 내 프로필 닉네임 단일 SSOT 실시간 동기화 가드 (LLM 할루시네이션 원천 차단)]
   {
     const curSecSt = loadGhostSecretaryState();
@@ -6440,23 +6357,6 @@ export async function processUnifiedMonsterChatQuery(params: {
     }
   }
 
-  if (voiceDocCmd.intentType === 'HIGH_DIFFICULTY_AI_BATON_TOUCH') {
-    return reply(
-      sourceTab,
-      `${RED_LINES_TEXT}\n\n 이 질문은 귀신같이 무료 팩트 검색 범위를 넘는 심층 분석 질문입니다. 아래 **[ChatGPT / Perplexity]** 버튼을 누르시면 새 대화창에 방금 질문만 자동으로 입력되어 바로 답변받으실 수 있어요.`,
-      {
-        cardKind: 'BATON_TOUCH_CUTOFF',
-        batonTouchPayload: {
-          docTitle: '',
-          docText: '',
-          userQuestion: clean,
-          deviceSpecSummary: '',
-        },
-        followUpSuggestions: [],
-      }
-    );
-  }
-
   // [무설정 채팅 직결 드라이브 스캔] "D드라이브는 왜 검색안돼?", "D에 사진있는데 찾아줘", "외장하드 찾아줘", "마이박스 사진 찾아줘"
   // 복잡한 설정 페이지나 버튼 없이 채팅창에서 말하면 즉시 해당 드라이브를 스캔·등록하고 검색 엔진에 연결합니다.
   const isDynamicDriveScanRequest =
@@ -7501,29 +7401,12 @@ export async function processUnifiedMonsterChatQuery(params: {
     }
   }
 
-  // [합일안 실행기] 3) PC·모바일 범위 초과 고급 질문(PC_SPEC_ADVICE_ESCALATE) ➔ 2~3줄 겸손 답변 + 선택형 외부 AI 바통터치
-  if (
-    llmDecision?.intent === 'PC_SPEC_ADVICE_ESCALATE' ||
-    llmDecision?.appAction?.type === 'copySpecForExternalAI'
-  ) {
-    const store = useSaySeeStore.getState();
-    const hw = store.telemetry;
-    const hwSummary = hw
-      ? `CPU 스레드: ${hw.cpuThreads}코어 | 메모리(RAM): ${hw.deviceMemoryGB ?? '자동감지'}GB | GPU: ${
-          hw.gpuDescription || hw.gpuVendor || '내장 그래픽'
-        } (WebGPU ${hw.webgpu ? '지원' : '미지원'})`
-      : '내 PC/기기 실시간 진단 스펙 (Z-코어 자동 측정)';
+  // [합일안 실행기] 3) PC·모바일 고급 상담(PC_SPEC_ADVICE_ESCALATE) ➔ 외부 AI 바톤터치 없이 귀신비서 직접 2~3줄 답변
+  if (llmDecision?.intent === 'PC_SPEC_ADVICE_ESCALATE') {
     speak(llmDecision.replyKo);
     return reply(sourceTab, llmDecision.replyKo, {
-      cardKind: 'BATON_TOUCH_CUTOFF',
-      batonTouchPayload: {
-        docTitle: '내 PC 실측 사양',
-        docText: '',
-        userQuestion: clean,
-        deviceSpecSummary: hwSummary,
-      },
       llmActionJson: llmDecision,
-      followUpSuggestions: [],
+      followUpSuggestions: defaultFollowUps,
     });
   }
 
@@ -8509,67 +8392,6 @@ export async function processUnifiedMonsterChatQuery(params: {
     });
   }
 
-  // [멀린님 확정 1안]: 400자 초과 장문 질문 또는 PC 사양 의존 고난도 상담(배그/롤 구동 여부, 그래픽카드·램 업그레이드 추천 등)은
-  // 단순 PC 속도/사양 진단 카드로 가로채지 않고 내 PC 실측 사양을 자동 첨부한 외부 AI 바통터치로 직행
-  const isPcSpecAdviceBatonQuery =
-    /(?:배그|배틀그라운드|롤|발로란트|사이버펑크|게임|포토샵|프리미어|블렌더|영상\s*편집|4k|로컬\s*ai|올라마|ollama|스테이블\s*디퓨전).*?(?:돌아가|가능|될까|충분|추천|원활|어때)|(?:업그레이드|증설|바꾸|교체|견적).*?(?:뭐부터|뭘|좋을까|추천|그래픽|글카|램|ram|cpu|ssd)|(?:그래픽|글카|램|ram|cpu|ssd).*?(?:업그레이드|증설|바꾸|교체|뭐부터)/i.test(
-      clean
-    );
-  const isLongExternalBatonQuery = clean.length > 400;
-
-  // 6) 3대 선 넘기 정직 컷오프 & 애착 AI 바통 터치 (문서 본문 또는 내 PC/폰 실시간 진단 스펙 자동 첨부)
-  if (
-    isLongExternalBatonQuery ||
-    isPcSpecAdviceBatonQuery ||
-    llmDecision?.intent === 'BATON_TOUCH_CUTOFF' ||
-    (!hasLlm && /독소\s*조항|소송|세금\s*계산(?!서)|법률|변호사|번역해|요약해|메인보드\s*타|전원\s*안\s*켜|액정\s*깨/i.test(clean))
-  ) {
-    const store = useSaySeeStore.getState();
-    const hw = store.telemetry;
-    const hwSummary = hw
-      ? `CPU 스레드: ${hw.cpuThreads}코어 | 메모리(RAM): ${hw.deviceMemoryGB ?? '자동감지'}GB | GPU: ${
-          hw.gpuDescription || hw.gpuVendor || '내장 그래픽'
-        } (WebGPU ${hw.webgpu ? '지원' : '미지원'})`
-      : '내 PC/기기 실시간 진단 스펙 (Z-코어 자동 측정)';
-    // [멀린님 확정 정책]:
-    // 1) 무관한 PC 문서 자동 추측 첨부 전면 제거 (엉뚱한 문서 본문 복사 0% 원천 차단)
-    // 2) 내 PC 사양(CPU·RAM·GPU·디스크·OS)은 5대 PC 사양 의존 고난도 상담(게임/편집/로컬AI 구동, 부품 호환·병목·견적,
-    //    블루스크린·발열·언더볼팅, Docker/WSL/듀얼부팅, 4K 다중 모니터·OBS 인코딩)일 때만 정밀 첨부
-    const isHardwareOrPcSpecQuery =
-      /(pc|컴퓨터|노트북|사양|스펙|cpu|ram|램|메모리|gpu|그래픽\s*카드|rtx|gtx|radeon|메인보드|파워|병목|견적|증설|업그레이드|수리|전원|부팅|블루스크린|whea|팬|발열|언더볼팅|bios|프리미어|블렌더|4k|편집|배그|사이버펑크|프레임|obs|인코딩|ollama|올라마|스테이블\s*디퓨전|로컬\s*ai|docker|도커|wsl|에뮬레이터|듀얼\s*부팅|우분투|모니터|144hz|배터리|액정)/i.test(
-        clean
-      );
-
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        const preCopyText = isHardwareOrPcSpecQuery
-          ? `[진단 기기 사양 및 상태]\n${hwSummary}\n\n[질문 요청]\n${clean}`
-          : clean;
-        void navigator.clipboard.writeText(preCopyText).catch(() => {});
-      }
-    } catch {
-      /* ignore */
-    }
-    return reply(
-      sourceTab,
-      `${llmIntro} 이 질문은 귀신비서의 답변 범위를 넘어서는 내용이라 ${
-        isHardwareOrPcSpecQuery ? '내 PC 실측 사양과 질문 내용을' : '말씀하신 질문 내용을'
-      } 준비해 두었어요! 아래 **[ChatGPT / Perplexity]** 버튼을 누르시면 새 대화창에 방금 질문만 자동으로 입력되어 바로 답변받으실 수 있어요.`,
-      {
-        cardKind: 'BATON_TOUCH_CUTOFF',
-        batonTouchPayload: {
-          docTitle: isHardwareOrPcSpecQuery ? '내 PC 실측 사양' : '',
-          docText: '',
-          userQuestion: clean,
-          deviceSpecSummary: isHardwareOrPcSpecQuery ? hwSummary : '',
-        },
-        llmActionJson: llmDecision || undefined,
-        // 외부 AI 바통터치 카드 자체에 연결 버튼이 있으므로, LLM이 생성한 외부 전문 상담 스틱('임대차 보호법 AI 상담 받기' 등) 노출 금지
-        followUpSuggestions: [],
-      }
-    );
-  }
-
   // 7) 단순 찾기 의도 (또는 분실 단서 없이 LLM이 파일 찾기로 오분류한 경우) ➔ [👻 귀신검색] 직행
   const searchIntent = detectZeroLlmPerspectiveSearchIntent(clean);
   if (
@@ -8726,4 +8548,4 @@ export async function processUnifiedMonsterChatQuery(params: {
   );
 }
 
-export { triggerUserFavoriteAiLiveVoiceBatonTouch };
+// 외부 AI 바톤터치 전면 제거됨 (2026-12-04 멀린님 정책 확정)

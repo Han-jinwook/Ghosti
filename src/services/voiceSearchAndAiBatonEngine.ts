@@ -200,21 +200,6 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     };
   }
 
-  // 2) 고난도 심층 분석/법률·유불리 상담 질문 ("이 계약서에서 나한테 불리한 조항 있어?", "독소조항 분석해줘")
-  const highDifficultyRegex =
-    /(불리한|유리한|독소\s*조항|위험한|문제\s*될|법적으로|검토해|분석해|해석해|상담|어떻게\s*해야|주의할\s*점|의견)/i;
-  if (highDifficultyRegex.test(raw)) {
-    const docHintMatch = raw.match(/([가-힣a-zA-Z0-9_]+(?:계약서|합의서|견적서|명세서|규약|문서|서류))/);
-    return {
-      intentType: 'HIGH_DIFFICULTY_AI_BATON_TOUCH',
-      targetDocKeyword: docHintMatch ? docHintMatch[1] : '계약서',
-      extractKeywords: [],
-      kakaoRecipientName: '',
-      rawQuestion: raw,
-      serverTokenCostWon: 0,
-    };
-  }
-
   // 3) 특정 조항/특약/약관/근무시간/휴일 장문 낭독 ("보험증권 특약 사항 낭독해줘", "근로계약서 근무시간 및 휴일 조항 읽어줘", "원상복구 조항 읽어줘") ➔ 【선희 여성 성우】
   const clauseReadMatch = raw.match(
     /(?:(.+?)\s*(?:에서|의)?\s*)?(특약\s*사항|근무\s*시간.*?(?:휴일\s*조항|조항)|근무\s*시간|휴일\s*조항|원상\s*복구|손해\s*배상|비밀\s*유지|위약금|계약\s*해지|면책|하자\s*담보|조항|특약|약관|규정)(?:\s*사항)?(?:이|은|는|가|을|를)?\s*(?:좀\s*)?(?:다\s*)?(읽어|낭독|들려|말해)/i

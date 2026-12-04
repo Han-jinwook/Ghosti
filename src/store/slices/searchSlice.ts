@@ -31,7 +31,6 @@ import {
   parseZeroLlmVoiceDocCommand,
   resolveTargetDocAndBuildFactAnswer,
   speakWithHyunsuOrSunhi,
-  triggerUserFavoriteAiLiveVoiceBatonTouch,
 } from '../../services/voiceSearchAndAiBatonEngine';
 import type {
   AlumniStickChip,
@@ -1321,33 +1320,6 @@ export const createSearchSlice: StateCreator<
         lastQuarantineToast: isMobileVoice
           ? `[선희 아나운서 문서 요약 낭독] ${factAnswerKo}`
           : `[문서 핵심 요약] ${factAnswerKo}`,
-      });
-      return;
-    }
-
-    if (voiceDocCmd.intentType === 'HIGH_DIFFICULTY_AI_BATON_TOUCH') {
-      const { matchedDoc } = resolveTargetDocAndBuildFactAnswer(
-        localDocuments,
-        voiceDocCmd.targetDocKeyword
-      );
-      const batonRes = await triggerUserFavoriteAiLiveVoiceBatonTouch({
-        docTitle: matchedDoc?.title || voiceDocCmd.targetDocKeyword,
-        docText: matchedDoc?.extractedText || '',
-        userQuestion: query,
-      });
-      if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
-      const isMobileVoice = isMobileVoiceEnvironment();
-      set({
-        searchSpace: 'vault',
-        hasExecutedUserSearch: true,
-        activeQuery: query,
-        matchedTags: isMobileVoice
-          ? [`#${batonRes.detectedAiLabel}바톤터치`, '#라이브음성상담', '#0토큰무료']
-          : [`#${batonRes.detectedAiLabel}바톤터치`, '#심층문서분석', '#0토큰무료'],
-        matchedLocalDocs: matchedDoc ? [matchedDoc] : localDocuments,
-        lastQuarantineToast: isMobileVoice
-          ? `[${batonRes.detectedAiLabel} 라이브 음성 바톤터치] ${batonRes.ttsBriefingKo}`
-          : `[${batonRes.detectedAiLabel} 심층 상담 바톤터치] ${batonRes.ttsBriefingKo}`,
       });
       return;
     }
