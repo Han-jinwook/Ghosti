@@ -3550,26 +3550,47 @@ def build_ui2_search_window(
             list_host.pack_propagate(False)
             list_host.grid_propagate(False)
 
-        # [2귀신-103 근본 수정] 검색 결과가 여러 건(18건+)일 때 창 높이 밖으로 잘리지 않고
-        # 마우스 휠·스크롤바 드래그로 끝까지 볼 수 있도록 tk.Canvas + Scrollbar 스크롤 컨테이너 적용
+        # [2귀신-103/104 근본 수정] 검색 결과가 여러 건(18건+)일 때 창 높이 밖으로 잘리지 않고
+        # 마우스 휠·스크롤바 드래그로 맨 밑 마지막 항목까지 끊김 없이 볼 수 있도록 tk.Canvas + Scrollbar 적용
         _list_canvas = tk.Canvas(list_host, bg="#FFFFFF", bd=0, highlightthickness=0)
-        _list_sb = tk.Scrollbar(list_host, orient="vertical", command=_list_canvas.yview, width=12)
+        _list_sb = tk.Scrollbar(list_host, orient="vertical", command=_list_canvas.yview, width=14)
         _list_canvas.configure(yscrollcommand=_list_sb.set)
         _list_sb.pack(side="right", fill="y")
         _list_canvas.pack(side="left", fill="both", expand=True)
+
+        def _on_sb_press(_e=None) -> None:
+            st_state["sb_dragging"] = True
+            if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
+                ui_dragging_ref[0] = True
+
+        def _on_sb_release(_e=None) -> None:
+            st_state["sb_dragging"] = False
+            if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
+                ui_dragging_ref[0] = False
+
+        _list_sb.bind("<ButtonPress-1>", _on_sb_press, add="+")
+        _list_sb.bind("<ButtonRelease-1>", _on_sb_release, add="+")
 
         list_parent = tk.Frame(_list_canvas, bg="#FFFFFF")
         _list_win_id = _list_canvas.create_window((0, 0), window=list_parent, anchor="nw")
 
         def _sync_list_scrollregion(_e=None) -> None:
             try:
-                _list_canvas.configure(scrollregion=_list_canvas.bbox("all"))
+                if not _list_canvas.winfo_exists() or not list_parent.winfo_exists():
+                    return
+                list_parent.update_idletasks()
+                req_h = max(int(list_parent.winfo_reqheight() or 0), int(list_parent.winfo_height() or 0))
+                req_w = max(int(_list_canvas.winfo_width() or 0), int(list_parent.winfo_reqwidth() or 0), 100)
+                bbox = _list_canvas.bbox("all")
+                max_h = max(req_h, int(bbox[3]) if bbox and len(bbox) >= 4 else 0) + 18
+                _list_canvas.configure(scrollregion=(0, 0, req_w, max_h))
             except Exception:
                 pass
 
         def _sync_list_canvas_width(ev) -> None:
             try:
                 _list_canvas.itemconfigure(_list_win_id, width=max(100, int(ev.width)))
+                _sync_list_scrollregion()
             except Exception:
                 pass
 
@@ -3888,6 +3909,8 @@ def build_ui2_search_window(
                 w_it.bind("<Double-Button-1>", _on_dbl_pick)
                 w_it.bind("<Button-3>", lambda e, r=rec: _show_context_menu(e, r))
                 w_it.bind("<MouseWheel>", _on_list_mousewheel)
+
+        win.after_idle(_sync_list_scrollregion)
 
         if pending_thumb_paths:
             _enqueue_ui2_thumbs_bg(
@@ -4522,10 +4545,13 @@ def build_ui2_search_window(
                 if callable(report_ui2_ime_korean):
                     report_ui2_ime_korean(cur_ime_k)
             if st_state.get("bg_ui_dirty"):
-                st_state["bg_ui_dirty"] = False
-                # [창 튐 0% 근본 방어]: 1줄 검색바 대기 상태이거나 우클릭 메뉴가 열려 있을 때는 백그라운드 리렌더링 차단
-                if (not _is_idle_bar_now()) and (_ctx_menu_ref[0] is None):
-                    _render_search_results(force=True)
+                # [창 튐·드래그 끊김 0% 근본 방어]: 1줄 대기, 우클릭 메뉴 오픈, 또는 스크롤바 드래그 중에는 리렌더 보류
+                if st_state.get("sb_dragging"):
+                    pass
+                else:
+                    st_state["bg_ui_dirty"] = False
+                    if (not _is_idle_bar_now()) and (_ctx_menu_ref[0] is None):
+                        _render_search_results(force=True)
             win.after(70, _poll_main_thread_ui2_updates)
         except Exception:
             try:
