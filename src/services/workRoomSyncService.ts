@@ -1897,6 +1897,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   author?: string;
   roomId?: string;
   isHost?: boolean;
+  onProgress?: (percent: number) => void;
 }): Promise<{
   ok: boolean;
   relPath?: string;
@@ -2056,24 +2057,29 @@ export async function uploadWorkFileToNativeSDrive(opts: {
         tunnelHost = ep.tunnelUrl.slice(0, 60);
       }
       try {
-        // 500KB 초과 파일(Base64 700,000자 초과)은 LTE WebRTC 대칭 NAT 6~18초 지연 및
-        // os.sundreamer.app 3단 RAM 파이프 단일 POST 한도(502)를 100% 회피하기 위해
-        // 525KB(Base64 700,000자, 4의 배수 무손실 슬라이스) 단위로 표준 HTTPS 직통 분할 전송합니다!
+        // 500KB 초과 파일은 LTE WebRTC 대칭 NAT 지연 및 3단 RAM 파이프 단일 POST 한도를 회피하기 위해
+        // 1.05MB(Base64 1,400,000자, 4의 배수 무손실 슬라이스) 단위 + 3병렬 멱등 전송으로 20MB+ 대용량도 초고속 완결합니다!
         const pureB64 =
           base64Data.startsWith('data:') && base64Data.includes(',')
             ? base64Data.slice(base64Data.indexOf(',') + 1)
             : base64Data;
-        const CHUNK_B64_CHARS = 700_000;
-        if (pureB64.length > CHUNK_B64_CHARS) {
+        const CHUNK_B64_CHARS = 1_400_000;
+        if (pureB64.length > 700_000) {
           const totalChunks = Math.ceil(pureB64.length / CHUNK_B64_CHARS);
           const uploadId = `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
           const chunkPath = withWorkRoomQuery('/__work/upload-chunk', ep.roomId);
           const cleanTunnelBase = ep.tunnelUrl.replace(/\/+$/, '');
           const chunkUrl = `${cleanTunnelBase}${chunkPath.startsWith('/') ? chunkPath : `/${chunkPath}`}`;
           let chunkUnsupported = false;
-          let finalResp: { ok?: boolean; relPath?: string; sDrivePath?: string; error?: string } | null = null;
+          const uploadState: {
+            finalResp: { ok?: boolean; relPath?: string; sDrivePath?: string; error?: string } | null;
+            abortReason: { ci: number; status: number; err: string } | null;
+          } = { finalResp: null, abortReason: null };
+          let completedChunks = 0;
 
-          for (let ci = 0; ci < totalChunks; ci += 1) {
+          const sendOneChunk = async (ci: number): Promise<boolean> => {
+            if (chunkUnsupported || uploadState.abortReason) return false;
+            const isLast = ci === totalChunks - 1;
             const chunkBase64 = pureB64.slice(ci * CHUNK_B64_CHARS, (ci + 1) * CHUNK_B64_CHARS);
             const chunkBody = JSON.stringify({
               uploadId,
@@ -2086,12 +2092,14 @@ export async function uploadWorkFileToNativeSDrive(opts: {
               author: opts.author || '',
               ...(roomId ? { workRoom: roomId } : {}),
             });
-            let chunkOk = false;
             let lastChunkStatus = 0;
             let lastChunkErr = '';
-            for (let cTry = 0; cTry < 2; cTry += 1) {
+            const maxTries = isLast ? 2 : 3;
+            const perChunkTimeoutMs = isLast ? 45000 : 20000;
+            for (let cTry = 0; cTry < maxTries; cTry += 1) {
+              if (chunkUnsupported || uploadState.abortReason) return false;
               const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-              const timer = ctrl ? setTimeout(() => ctrl.abort(), 14000) : null;
+              const timer = ctrl ? setTimeout(() => ctrl.abort(), perChunkTimeoutMs) : null;
               try {
                 const cRes = await fetch(chunkUrl, {
                   method: 'POST',
@@ -2106,9 +2114,8 @@ export async function uploadWorkFileToNativeSDrive(opts: {
                 lastChunkStatus = cRes.status;
                 if (cRes.status === 404 || cRes.status === 405) {
                   chunkUnsupported = true;
-                  break;
+                  return false;
                 }
-                // Cloudflare Quick Tunnel 사망(530) 또는 파이프 오프라인(502)은 같은 URL 재시도 없이 즉시 최신 터널 재조회로 전환
                 if (cRes.status === 530 || (cRes.status === 502 && ci === 0)) {
                   lastChunkErr = `DEAD_TUNNEL_HTTP_${cRes.status}`;
                   break;
@@ -2121,34 +2128,64 @@ export async function uploadWorkFileToNativeSDrive(opts: {
                   /* non-json */
                 }
                 if (cRes.ok && cj?.ok) {
-                  chunkOk = true;
-                  if (ci === totalChunks - 1) finalResp = cj;
-                  break;
+                  completedChunks += 1;
+                  opts.onProgress?.(
+                    isLast ? 100 : Math.min(95, Math.max(5, Math.round((completedChunks / totalChunks) * 95)))
+                  );
+                  if (isLast) uploadState.finalResp = cj;
+                  return true;
                 }
                 lastChunkErr = cj?.error || `HTTP_${cRes.status}`;
-                if (cTry === 0) await new Promise((r) => setTimeout(r, 350));
+                if (cTry < maxTries - 1) await new Promise((r) => setTimeout(r, 400 * (cTry + 1)));
               } catch (err) {
                 lastChunkErr = err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120);
-                if (cTry === 0) await new Promise((r) => setTimeout(r, 350));
+                if (cTry < maxTries - 1) await new Promise((r) => setTimeout(r, 400 * (cTry + 1)));
               } finally {
                 if (timer) clearTimeout(timer);
               }
             }
-            if (chunkUnsupported) break;
-            if (!chunkOk) {
-              attempts.push({
-                attempt: `${attemptTag}:chunk_${ci}/${totalChunks}`,
-                tunnelHost,
-                sessionRoomId: ep.roomId,
-                httpStatus: lastChunkStatus || 502,
-                serverError: lastChunkErr || 'CHUNK_UPLOAD_FAILED',
-                ms: Date.now() - t0,
-              });
-              return null;
+            if (!uploadState.abortReason) {
+              uploadState.abortReason = { ci, status: lastChunkStatus || 502, err: lastChunkErr || 'CHUNK_UPLOAD_FAILED' };
             }
+            return false;
+          };
+
+          // 0번 청크로 터널 생존 확인 후 1..(totalChunks-2) 청크를 3병렬 전송 ➔ 마지막 청크로 원자적 커밋
+          opts.onProgress?.(2);
+          const firstOk = await sendOneChunk(0);
+          if (firstOk && totalChunks > 2 && !chunkUnsupported && !uploadState.abortReason) {
+            let nextIdx = 1;
+            const lastNonFinal = totalChunks - 2;
+            const workerCount = Math.min(3, lastNonFinal);
+            await Promise.all(
+              Array.from({ length: workerCount }, async () => {
+                while (!chunkUnsupported && !uploadState.abortReason) {
+                  const cur = nextIdx;
+                  if (cur > lastNonFinal) break;
+                  nextIdx += 1;
+                  const ok = await sendOneChunk(cur);
+                  if (!ok) break;
+                }
+              })
+            );
           }
-          if (!chunkUnsupported && finalResp?.ok) {
-            return finalResp as { ok: boolean; relPath?: string; sDrivePath?: string; error?: string };
+          if (firstOk && totalChunks > 1 && !chunkUnsupported && !uploadState.abortReason) {
+            await sendOneChunk(totalChunks - 1);
+          }
+
+          if (uploadState.abortReason && !chunkUnsupported) {
+            attempts.push({
+              attempt: `${attemptTag}:chunk_${uploadState.abortReason.ci}/${totalChunks}`,
+              tunnelHost,
+              sessionRoomId: ep.roomId,
+              httpStatus: uploadState.abortReason.status,
+              serverError: uploadState.abortReason.err,
+              ms: Date.now() - t0,
+            });
+            return null;
+          }
+          if (!chunkUnsupported && uploadState.finalResp?.ok) {
+            return uploadState.finalResp as { ok: boolean; relPath?: string; sDrivePath?: string; error?: string };
           }
         }
 

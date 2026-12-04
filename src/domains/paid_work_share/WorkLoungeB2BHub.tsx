@@ -335,6 +335,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const [docActionNotice, setDocActionNotice] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState<boolean>(false);
   const [uploadingFiles, setUploadingFiles] = useState<boolean>(false);
+  const [uploadProgressPct, setUploadProgressPct] = useState<number>(0);
   const [lastSyncedToLocalCount, setLastSyncedToLocalCount] = useState<number>(0);
   const [presencePeers, setPresencePeers] = useState<WorkRoomPresenceMember[]>([]);
   const readCachedServerMembers = useCallback((roomId: string, email?: string): WorkRoomServerMemberDto[] => {
@@ -3829,6 +3830,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return;
     }
     setUploadingFiles(true);
+    setUploadProgressPct(0);
     if (!isZCoreConnected && files.length > 0) {
       showToast(
         `⏳ '${files[0].name}'${
@@ -3849,6 +3851,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
           author: actorNickname,
           roomId: effectiveRoomIdForUpload,
           isHost: amHost,
+          onProgress: (pct) => setUploadProgressPct(pct),
         });
         if (uploaded.ok) {
           okCount += 1;
@@ -3927,6 +3930,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       }
     } finally {
       setUploadingFiles(false);
+      setUploadProgressPct(0);
     }
   };
 
@@ -5129,7 +5133,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 onClick={() => fileInputRef.current?.click()}
                 className="py-2.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12.5px] font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50 transition-colors"
               >
-                <span>{uploadingFiles ? '업로드 중...' : '+ 업무 파일 추가'}</span>
+                <span>{uploadingFiles ? (uploadProgressPct > 0 ? `업로드 중... ${uploadProgressPct}%` : '업로드 중...') : '+ 업무 파일 추가'}</span>
               </button>
               <button
                 type="button"
@@ -5192,7 +5196,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                   onClick={() => fileInputRef.current?.click()}
                   className="px-3.5 py-2 rounded-lg bg-white hover:bg-teal-50 border border-teal-600 text-teal-800 text-[12.5px] font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50 transition-colors"
                 >
-                  <span>{uploadingFiles ? '⏳ 업로드 중...' : '+ 업무 파일 추가'}</span>
+                  <span>{uploadingFiles ? (uploadProgressPct > 0 ? `⏳ 업로드 중... ${uploadProgressPct}%` : '⏳ 업로드 중...') : '+ 업무 파일 추가'}</span>
                 </button>
               )}
 

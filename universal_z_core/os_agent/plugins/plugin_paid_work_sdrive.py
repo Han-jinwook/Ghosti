@@ -3256,19 +3256,10 @@ def write_uploaded_work_file_chunk(data: Dict[str, Any] | None = None) -> Dict[s
 
     chunks_dir = _get_merlin_appdata_dir() / "_work_upload_chunks"
     chunks_dir.mkdir(parents=True, exist_ok=True)
-    part_path = chunks_dir / f"{upload_id}.part"
+    chunk_file = chunks_dir / f"{upload_id}.{chunk_index:04d}.chk"
 
     try:
-        if chunk_index == 0:
-            part_path.write_bytes(chunk_bytes)
-        else:
-            if not part_path.is_file():
-                return {"ok": False, "error": "CHUNK_SESSION_MISSING"}
-            if part_path.stat().st_size + len(chunk_bytes) > WORK_MAX_FILE_BYTES:
-                part_path.unlink(missing_ok=True)
-                return {"ok": False, "error": "EXCEEDS_50MB_LIMIT"}
-            with open(part_path, "ab") as fp:
-                fp.write(chunk_bytes)
+        chunk_file.write_bytes(chunk_bytes)
     except Exception as exc:
         return {"ok": False, "error": f"CHUNK_WRITE_FAILED: {exc}"}
 
@@ -3281,28 +3272,52 @@ def write_uploaded_work_file_chunk(data: Dict[str, Any] | None = None) -> Dict[s
             "totalChunks": total_chunks,
         }
 
-    # 마지막 청크 수신 완료 -> 원자적으로 S:\ 정본 위치에 저장
+    # 마지막 청크 수신 완료 -> 0..total_chunks-1 멱등 청크를 순서대로 검증·스트리밍 병합 후 S:\ 정본 위치에 저장
+    chunk_paths = [chunks_dir / f"{upload_id}.{i:04d}.chk" for i in range(total_chunks)]
+    missing_idx = [i for i, cp in enumerate(chunk_paths) if not cp.is_file()]
+    if missing_idx:
+        return {"ok": False, "error": f"CHUNK_MISSING_{missing_idx[0]}"}
+
+    final_size = sum(cp.stat().st_size for cp in chunk_paths)
+    if final_size > WORK_MAX_FILE_BYTES:
+        for cp in chunk_paths:
+            cp.unlink(missing_ok=True)
+        return {"ok": False, "error": "EXCEEDS_50MB_LIMIT"}
+
     if detect_file_lock_owner(target):
-        part_path.unlink(missing_ok=True)
+        for cp in chunk_paths:
+            cp.unlink(missing_ok=True)
         return {"ok": False, "error": "FILE_CURRENTLY_LOCKED_OPEN"}
 
-    final_size = part_path.stat().st_size
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_p = target.with_name(f".{target.name}.{upload_id[:8]}.ghosti_sync_tmp")
+    committed = False
     try:
-        shutil.move(str(part_path), str(tmp_p))
+        with open(tmp_p, "wb") as out_fp:
+            for cp in chunk_paths:
+                with open(cp, "rb") as in_fp:
+                    shutil.copyfileobj(in_fp, out_fp, length=262144)
         os.replace(tmp_p, target)
+        committed = True
     except Exception:
-        # 네이버 MYBOX(N:\) 등 가상 드라이브에서 dot 임시파일 rename/replace가 차단될 때 직접 쓰기 폴백
         try:
-            src_fallback = tmp_p if tmp_p.is_file() else part_path
-            target.write_bytes(src_fallback.read_bytes())
             tmp_p.unlink(missing_ok=True)
-            part_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    if not committed:
+        # 네이버 MYBOX(N:\) 등 가상 드라이브에서 dot 임시파일 rename/replace가 차단될 때 직접 스트리밍 쓰기 폴백
+        try:
+            with open(target, "wb") as out_fp:
+                for cp in chunk_paths:
+                    with open(cp, "rb") as in_fp:
+                        shutil.copyfileobj(in_fp, out_fp, length=262144)
+            committed = target.is_file()
         except Exception as exc2:
-            tmp_p.unlink(missing_ok=True)
-            part_path.unlink(missing_ok=True)
+            for cp in chunk_paths:
+                cp.unlink(missing_ok=True)
             return {"ok": False, "error": f"CHUNK_COMMIT_FAILED: {exc2}"}
+    for cp in chunk_paths:
+        cp.unlink(missing_ok=True)
 
     def _apply_upload(cur: Dict[str, Any]) -> None:
         if uploader:
@@ -3316,8 +3331,10 @@ def write_uploaded_work_file_chunk(data: Dict[str, Any] | None = None) -> Dict[s
         cur["deletedTombstones"] = tombs_up
 
     _mutate_sdrive_config(_apply_upload)
-    mount_res = mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
-    letter = mount_res.get("driveLetter") if mount_res.get("mounted") else None
+    letter = WORK_DRIVE_PREFERRED if Path(f"{WORK_DRIVE_PREFERRED}\\").exists() else None
+    if not letter:
+        mount_res = mount_or_unmount_s_drive({"action": "mount", "openExplorer": False})
+        letter = mount_res.get("driveLetter") if mount_res.get("mounted") else None
     return {
         "ok": True,
         "completed": True,
