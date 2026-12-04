@@ -3391,6 +3391,13 @@ def _stage_file_into_undo_vault(src_file: Path, logical_target_for_key: Path) ->
                 except OSError:
                     if src_file.suffix.lower() in _GOOGLE_COWORK_EXTS:
                         undo_dest.write_bytes(read_work_file_bytes_safe(src_file))
+                    else:
+                        undo_dest.write_bytes(src_file.read_bytes())
+                if not undo_dest.is_file():
+                    try:
+                        undo_dest.write_bytes(src_file.read_bytes())
+                    except OSError:
+                        pass
             now_t = time.time()
             staged_files = sorted(
                 [p for p in undo_vault.iterdir() if p.is_file()],
@@ -3571,10 +3578,44 @@ def _reclaim_restored_recycle_bridge_files(vault_dir: Path) -> List[str]:
     return reclaimed
 
 
+def _volume_supports_windows_recycle_bin(target: Path) -> bool:
+    """해당 드라이브가 자체 Windows $Recycle.Bin을 실제 지원하는 로컬 볼륨인지 검증합니다.
+    네이버 MYBOX(N:\\), Google Drive(G:\\), subst(S:\\) 등 가상 드라이브는 SHFileOperationW가
+    윈도우 휴지통을 우회해 영구 삭제하면서 rc=0을 반환하므로 반드시 False를 반환해 C:\\ 브리지 경유를 강제합니다."""
+    if os.name != "nt" or not target or not target.drive:
+        return False
+    drv = target.drive.upper()
+    if drv == "S:":
+        return False
+    try:
+        drive_root = f"{drv}\\"
+        # DRIVE_FIXED (3)만 로컬 고정 디스크로 인정 (가상/네트워크/이동식 드라이브 배제)
+        dtype = ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(drive_root))
+        if dtype != 3:
+            return False
+        if not Path(f"{drv}\\$Recycle.Bin").is_dir():
+            return False
+
+        class SHQUERYRBINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", ctypes.c_uint32),
+                ("i64Size", ctypes.c_int64),
+                ("i64NumItems", ctypes.c_int64),
+            ]
+
+        info = SHQUERYRBINFO()
+        info.cbSize = ctypes.sizeof(SHQUERYRBINFO)
+        hr = ctypes.windll.shell32.SHQueryRecycleBinW(ctypes.c_wchar_p(drive_root), ctypes.byref(info))
+        return hr == 0
+    except Exception:
+        return False
+
+
 def _move_to_recycle_bin_safe(target: Path) -> bool:
     """OS [휴지통]으로만 이동합니다. 휴지통 이동이 실패하면 절대 영구 삭제하지 않고 False를 반환합니다.
     Google Drive(G:\\) · 네이버 MYBOX(N:\\) 등 자체 $Recycle.Bin이 없는 가상 클라우드 드라이브 파일은
-    먼저 로컬 C:\\ 스테이징 경로로 실물 사본을 만든 뒤 윈도우 [휴지통]에 안전 격리한 것이 100% 검증된 경우에만 가상드라이브 원본을 치웁니다."""
+    직접 SHFileOperationW 호출(휴지통 우회 삭제)을 차단하고, 먼저 로컬 C:\\ 스테이징 경로로 실물 사본을 만든 뒤
+    윈도우 [휴지통]에 안전 격리한 것이 100% 검증된 경우에만 가상드라이브 원본을 치웁니다."""
     if not target or not target.exists():
         _purge_explorer_recycle_guard_entry(target)
         return True
@@ -3583,7 +3624,7 @@ def _move_to_recycle_bin_safe(target: Path) -> bool:
     if os.name != "nt":
         return False
 
-    if _shell_recycle_path_win32(target):
+    if _volume_supports_windows_recycle_bin(target) and _shell_recycle_path_win32(target):
         return True
 
     # Google Drive(G:\) · 네이버 MYBOX(N:\) 등 가상 드라이브는 볼륨 자체 $Recycle.Bin이 없어 직접 SHFileOperationW가 거부됨 ->
