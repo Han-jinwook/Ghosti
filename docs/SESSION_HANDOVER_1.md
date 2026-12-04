@@ -20,6 +20,7 @@
 - **VIP 베타 참여자 자동 로그 집계 (`betaMilestoneTracker.ts`, `App.tsx`, `monsterChatRouter.ts`)**: 로그인·PC 엔진 연결·무료 3대장(`귀신비서`/`귀신검색`/`사진 공유`) 5대 마일스톤을 계정당 1회 비차단으로 `MerlinHub`(`POST /api/beta/ghosti-milestone`) + 브릿지 폴백에 자동 기록.
 - **온보딩 기관·기업 무료 보증서(PDF) 자동 발급 폼 (`InstitutionalCertModal.tsx`, `ShowroomLowerSections.tsx`, `GhostiShowroomLanding.tsx`)**: 소속 기관명·부서명·PC 대수·업무 이메일·관심 기능 4종 입력 시 대표이사 백은숙 직인 날인 공식 보증서(PDF 인쇄/저장) 즉시 발급 및 `studio` Supabase 리드(`b2g_certificate_leads` + 폴백) 자동 저장.
 - **모바일 `1. 귀신비서` 음성(운전모드) vs 손타자 검색 엄격 분리 및 `2. 귀신검색` 직행 (`MonsterStandardChatColumn.tsx`, `monsterChatRouter.ts`, `Stage1MinimalCarePreview.tsx`, `DockedMiniGhostiPanel.tsx`)**: `isSpokenVoice` 플래그로 마이크 음성 발화 시에만 0토큰 로컬 검색·요약·카톡 전송을 실행하고, 모바일 손타자 채팅 검색은 `[2. 귀신검색]` 이동 카드(`SEARCH_ROUTING`)로 안내 + `ghosti:open-mobile-explorer` 이벤트로 방금 친 검색어를 자동 주입해 직행(`2귀신` 지적 완결).
+- **긴 자연어 음성 검색 `0토큰` 온디바이스 키워드 추출 & 고난도 추론 전용 단골 AI 바통터치 (`voiceSearchAndAiBatonEngine.ts`, `monsterChatRouter.ts`, `MonsterInteractiveCards.tsx`)**: 말이 길어도 서버 Gemini 호출 0원으로 `analyzeKoreanSearchQuery` 핵심 키워드 추출 직결 + 독소조항 분석·반박 메일 작성 등 고난도 추론 질문만 유저 클릭 시 `[ChatGPT/Gemini 복사·열기]` 0원 바통터치(민감 비밀번호 시트 차단 유지).
 
 ### 0-0R. `[MerlinHub 즉시실행 완결]` Gemini 3.5 대응 및 고스티 비서 프롬프트 자동 캐싱(`4,200+` 토큰 정적/동적 분리) 정비
 - **백엔드·엔진 Gemini 3.5 규격 일원화 (`monster-llm-chat.js`, `monsterChatRouter.ts`, `ghostCareAgentEngine.ts`)**: 레거시 `gemini-2.5-flash*` 및 `thinkingBudget: 0`을 전면 제거하고 `gemini-3.5-flash-lite` + `thinkingConfig: { thinkingLevel: 'minimal' }` + `thought` 추론 파트 필터링 + `cachedTokens` 메타 반환으로 통일.

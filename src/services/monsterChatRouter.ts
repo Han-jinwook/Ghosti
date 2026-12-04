@@ -9,6 +9,7 @@ import {
   parseZeroLlmVoiceDocCommand,
   extractKeywordSentencesZeroLlm,
   resolveTargetDocAndBuildFactAnswer,
+  isDeepDocReasoningQuery,
 } from './voiceSearchAndAiBatonEngine';
 import { isMobileVoiceEnvironment } from './setupMonsterTts';
 import { getZCoreUrl, hasActiveGhostiLoginSession, zCoreBridge } from './zCoreBridge';
@@ -111,6 +112,7 @@ export type MonsterCardKind =
   | 'GHOSTI_INFO_DESK'
   | 'APP_SETTINGS_CONTROL'
   | 'STUDIO_SUPPORT_PROXY'
+  | 'EXTERNAL_AI_DOC_BATON'
   | 'WEEKLY_CARE_BRIEFING'
   | 'BOOT_CARE_PREVIEW_GATE'
   | 'SECURITY_SLEEP_RESULT_CARD'
@@ -149,6 +151,13 @@ export interface MonsterAppSettingsPayload {
   summaryText: string;
   appliedValueLabel: string;
   isBlockedByFilter?: boolean;
+}
+
+export interface MonsterExternalAiDocBatonPayload {
+  docTitle: string;
+  docText: string;
+  userQuestion: string;
+  isSensitiveBlocked?: boolean;
 }
 
 export interface MonsterStudioSupportPayload {
@@ -456,6 +465,7 @@ export interface MonsterChatMessage {
   infoDeskPayload?: MonsterInfoDeskPayload;
   appSettingsPayload?: MonsterAppSettingsPayload;
   studioSupportPayload?: MonsterStudioSupportPayload;
+  externalAiDocBatonPayload?: MonsterExternalAiDocBatonPayload;
   mobileKakaoSharePayload?: MobileKakaoSharePayload;
   proactiveCareBriefing?: ProactiveCareBriefingResult & {
     executed?: boolean;
@@ -1191,6 +1201,7 @@ export function injectZeroTokenSecretaryNotice(params: {
   sourceTab?: 'trash' | 'repair';
   cardKind?: MonsterChatMessage['cardKind'];
   studioSupportPayload?: MonsterStudioSupportPayload;
+  externalAiDocBatonPayload?: MonsterExternalAiDocBatonPayload;
 }): boolean {
   const alreadyExists = sharedChatState.messages.some((m) => m.id === params.id);
   if (alreadyExists) return false;
@@ -7175,6 +7186,52 @@ export async function processUnifiedMonsterChatQuery(params: {
         followUpSuggestions: buildContextualDocFollowUpSuggestions(refLabel, 'KAKAO_REAL_CHATROOM_SEND', true),
       }
     );
+  }
+
+  // [고난도 문서 분석·추론 전용 0원 외부 AI 바통터치]:
+  // "불리한 독소조항 분석해줘", "이 내용으로 반박 메일 써줘" 등 단순 검색·발췌를 넘는 심층 추론 질문은
+  // 우리 Gemini 토큰을 1원도 쓰지 않고, 온디바이스로 찾은 문서 텍스트 + 질문을 유저 클릭 시 클립보드 복사 & 단골 AI로 넘겨줍니다.
+  if (isMobileSpokenVoice && isDeepDocReasoningQuery(clean)) {
+    const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
+    const preferredDocHint = resolveContextLastDocKeyword();
+    const { matchedDoc } = resolveTargetDocAndBuildFactAnswer(
+      allSearchableDocs,
+      voiceDocCmd.targetDocKeyword || clean,
+      voiceDocCmd.extractKeywords,
+      'DOC_SUMMARY_READ',
+      preferredDocHint
+    );
+    const docTitle = matchedDoc?.title || matchedDoc?.fileName || '선택된 문서';
+    const docText = String(matchedDoc?.extractedText || '').trim();
+    const isSensitive = /(비밀번호|패스워드|password|계정\s*정리|아이디.*비번|암호\s*목록)/i.test(docTitle);
+    if (isSensitive) {
+      const guardMsg =
+        '보안 보호 가드가 작동했어요! 비밀번호나 민감 계정 문서는 외부 AI로 절대 넘기지 않고 내 기기 안에서만 안전하게 보실 수 있어요.';
+      speak(guardMsg);
+      return reply(sourceTab, `🔒 **[보안 보호 가드]**\n${guardMsg}`, {
+        cardKind: 'SEARCH_ROUTING',
+        searchKeyword: docTitle,
+      });
+    }
+    if (matchedDoc && docText) {
+      const batonMsg = `'${docTitle}' 문서를 찾았어요! 심층 분석·작성은 아래 버튼을 누르시면 문서 내용과 질문을 클립보드에 복사해 단골 ChatGPT나 Gemini로 바로 열어드릴게요.`;
+      speak(batonMsg);
+      return reply(
+        sourceTab,
+        `🧠 **[고난도 문서 분석 · 단골 AI 바통터치 (0원)]**\n` +
+          `찾은 문서(**${docTitle}**)에 대한 심층 분석·작성이 필요해 보여요!\n` +
+          `아래 버튼을 누르실 때만 문서 내용과 질문을 클립보드에 복사해 평소 쓰시는 AI로 바로 열어드립니다.`,
+        {
+          cardKind: 'EXTERNAL_AI_DOC_BATON',
+          externalAiDocBatonPayload: {
+            docTitle,
+            docText: docText.slice(0, 6000),
+            userQuestion: clean,
+          },
+          searchKeyword: docTitle,
+        }
+      );
+    }
   }
 
   if (voiceDocCmd.intentType === 'DOC_FACT_QA_READ') {

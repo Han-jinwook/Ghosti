@@ -111,6 +111,14 @@ export function isMonsterCareIntentFromSearch(utterance: string): boolean {
   );
 }
 
+export function isDeepDocReasoningQuery(utterance: string): boolean {
+  const raw = (utterance || '').trim();
+  if (!raw) return false;
+  return /(?:불리한|독소\s*조항|위험한\s*(?:조항|부분|내용)|법적\s*(?:문제|리스크|검토)|세무\s*(?:분석|검토|계산)|비교\s*분석|장단점|반박\s*(?:메일|문자|답장)|답장\s*(?:써|작성|만들)|초안\s*(?:써|작성|만들)|수정안|번역해|영어로\s*바꿔|쉽게\s*(?:해석|풀이|분석)|검토\s*의견|조언해|전략\s*짜)/i.test(
+    raw
+  );
+}
+
 /**
  * 100% 무토큰(Zero-LLM) 로컬 자연어 발화 의도 해석기 (0.001초 정규식/형태소 규칙)
  */
@@ -383,10 +391,15 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     };
   }
 
+  const analyzed = analyzeKoreanSearchQuery(raw);
+  const extractedCoreTokens = (analyzed?.targetTokens || []).filter((t) => t.length >= 2).slice(0, 6);
+  const compactKeyword =
+    extractedCoreTokens.length > 0 ? extractedCoreTokens.join(' ') : raw;
+
   return {
     intentType: 'SIMPLE_PERSPECTIVE_SEARCH',
-    targetDocKeyword: raw,
-    extractKeywords: [],
+    targetDocKeyword: compactKeyword,
+    extractKeywords: extractedCoreTokens,
     kakaoRecipientName: '',
     rawQuestion: raw,
     serverTokenCostWon: 0,

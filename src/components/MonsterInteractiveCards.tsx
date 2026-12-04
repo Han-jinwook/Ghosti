@@ -38,7 +38,10 @@ import {
   submitStudioSupportTicket,
   buildStudioSupportJumpUrl,
 } from '../services/merlin-hub-sdk/Support/blackbox';
-import { speakWithHyunsuOrSunhi } from '../services/voiceSearchAndAiBatonEngine';
+import {
+  speakWithHyunsuOrSunhi,
+  triggerUserFavoriteAiLiveVoiceBatonTouch,
+} from '../services/voiceSearchAndAiBatonEngine';
 import { isMobileVoiceEnvironment } from '../services/setupMonsterTts';
 import { shareMobileFileToKakaoOneTap } from '../services/ghostiMobileCareBridge';
 import {
@@ -1079,6 +1082,61 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           )}
         </div>
       )}
+
+      {/* 11-B) 고난도 문서 분석·추론 전용 0원 외부 AI 클립보드 바통터치 카드 (유저 클릭 시에만 복사+열기) */}
+      {message.cardKind === 'EXTERNAL_AI_DOC_BATON' && message.externalAiDocBatonPayload && (() => {
+        const bp = message.externalAiDocBatonPayload;
+        const openExternalAi = async (service: 'chatgpt' | 'gemini') => {
+          const targetUrl = service === 'chatgpt' ? 'https://chatgpt.com/' : 'https://gemini.google.com/app';
+          const res = await triggerUserFavoriteAiLiveVoiceBatonTouch({
+            docTitle: bp.docTitle,
+            docText: bp.docText,
+            userQuestion: bp.userQuestion,
+            openWindow: true,
+          });
+          if (!res.ok && !res.blockedByPrivacyGuard) {
+            try {
+              window.open(targetUrl, '_blank', 'noopener,noreferrer');
+            } catch {}
+          }
+          onToast?.(
+            res.blockedByPrivacyGuard
+              ? '보안 보호 가드로 민감 문서는 외부 AI로 전송할 수 없습니다.'
+              : `문서 내용과 질문을 클립보드에 복사했습니다! 열린 ${service === 'chatgpt' ? 'ChatGPT' : 'Gemini'} 창에 바로 붙여넣기 하세요.`
+          );
+        };
+        return (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[11px] font-semibold">
+                단골 AI 바통터치 (0원)
+              </span>
+              <span className="text-[11px] text-indigo-700 font-medium truncate">
+                대상: {bp.docTitle}
+              </span>
+            </div>
+            <div className="text-[11.5px] text-slate-700 leading-relaxed">
+              버튼을 누르실 때만 찾은 문서 내용과 질문을 클립보드에 복사해 외부 AI 창을 엽니다. (자동 전송 없음)
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => void openExternalAi('chatgpt')}
+                className="py-2 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11.5px] font-semibold cursor-pointer"
+              >
+                🤖 ChatGPT 복사·열기
+              </button>
+              <button
+                type="button"
+                onClick={() => void openExternalAi('gemini')}
+                className="py-2 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11.5px] font-semibold cursor-pointer"
+              >
+                ✨ Gemini 복사·열기
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 11) 고객 문의 · 오류 접수 제안 / 완료 / 수정 / 스튜디오 답변 피드백 카드 */}
       {message.cardKind === 'STUDIO_SUPPORT_PROXY' && message.studioSupportPayload && (() => {
