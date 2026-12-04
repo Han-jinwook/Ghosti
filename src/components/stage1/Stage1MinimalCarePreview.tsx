@@ -30,10 +30,16 @@ import {
 } from '../../services/zCoreBridge';
 import {
   classifyVideoCleanupCandidates,
+  clearAllKeptVideoIds,
+  countKeptVideoCandidates,
   markVideosAsKept,
   unmarkVideosFromKept,
   type VideoCleanupCandidate,
 } from '../../services/videoCleanupClassifier';
+import {
+  clearAllPhotoCleanupKeptKeys,
+  countCleanupKeptPhotos,
+} from '../../services/mobilePhotoPicker';
 import { requestQuarantineOp } from '../../store/slices/storeSharedRefs';
 import { wasLastPhotoDatasetFetchOk } from '../../services/aiEngine';
 import {
@@ -1109,6 +1115,28 @@ export const Stage1MinimalCarePreview: React.FC = () => {
 
   const [quarantinedVideoKeys, setQuarantinedVideoKeys] = useState<Set<string>>(() => new Set());
   const [keptVideoRev, setKeptVideoRev] = useState(0);
+  const [keptPhotoRev, setKeptPhotoRev] = useState(0);
+  const keptVideoCount = React.useMemo(
+    () => countKeptVideoCandidates(videoSceneItems || []),
+    [videoSceneItems, keptVideoRev]
+  );
+  const keptPhotoCount = React.useMemo(
+    () => countCleanupKeptPhotos(photos || []),
+    [photos, keptPhotoRev]
+  );
+  const handleResetKeptVideos = () => {
+    clearAllKeptVideoIds();
+    setKeptVideoRev((n) => n + 1);
+    setVideoCleanupToast('남겨둔 영상을 모두 정리 후보 목록으로 다시 불러왔습니다.');
+  };
+  const handleResetKeptPhotos = () => {
+    clearAllPhotoCleanupKeptKeys();
+    setSkippedGroupIds(new Set());
+    useSaySeeStore.setState((st) => ({
+      photos: (st.photos || []).map((p) => (p.userKeptAsBest ? { ...p, userKeptAsBest: false } : p)),
+    }));
+    setKeptPhotoRev((n) => n + 1);
+  };
   const [videoCleanupMoving, setVideoCleanupMoving] = useState(false);
   const [videoCleanupToast, setVideoCleanupToast] = useState<string | null>(null);
   const [lastVideoUndoBatch, setLastVideoUndoBatch] = useState<{
@@ -2530,11 +2558,20 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-[12px] text-slate-500 leading-relaxed break-keep">
-                    깨진 파일·검은 화면·2초 이하 오촬영은 기본 체크되며, <strong>저화질(480p 이하) 영상은 옛 추억 영상 오삭제 방지를 위해 기본 체크 해제</strong>되어 있습니다. 미리보기 확인 후 체크해 휴지통으로 옮겨 주세요.
+                    깨진 파일·검은 화면·2초 이하 오촬영은 기본 체크되며, <strong>저화질(480p 이하) 영상은 옛 추억 영상 오삭제 방지를 위해 기본 체크 해제</strong>되어 있습니다. 체크를 푼 영상은 <strong>'남겨둘 항목'으로 저장되어 다음부터 목록에 안 뜹니다.</strong>
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {keptVideoCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetKeptVideos}
+                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                    >
+                      🔄 남겨둔 {keptVideoCount}개 다시 검토하기
+                    </button>
+                  )}
                   {videoCleanupCandidates.length > 0 && (
                     <>
                       <button
@@ -2682,6 +2719,15 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   <span className="text-[12px] text-slate-500">
                     현재 내 기기 동영상({(videoSceneItems || []).length}개) 중 손상 파일·검은 화면·480p 이하 저화질 후보가 발견되지 않았어요.
                   </span>
+                  {keptVideoCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetKeptVideos}
+                      className="mt-2 px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                    >
+                      🔄 남겨둔 영상 {keptVideoCount}개 다시 검토하기
+                    </button>
+                  )}
                 </div>
               )}
             </section>
@@ -2691,18 +2737,32 @@ export const Stage1MinimalCarePreview: React.FC = () => {
           {activeSubTab === 'photo_clean' && currentTab !== 'duplicate' && currentTab !== 'video' && currentTab !== 'none' && (
             <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-[16px] text-slate-900 font-bold">
-                    {TRASH_TABS_5.find((t) => t.key === currentTab)?.title || '전체 정리 후보'}
-                  </h2>
-                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[12px] font-medium">
-                    {isShowingSamplePreview
-                      ? `샘플 ${filteredCandidates.length}장`
-                      : `${filteredCandidates.length}장`}
-                  </span>
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[16px] text-slate-900 font-bold">
+                      {TRASH_TABS_5.find((t) => t.key === currentTab)?.title || '전체 정리 후보'}
+                    </h2>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[12px] font-medium">
+                      {isShowingSamplePreview
+                        ? `샘플 ${filteredCandidates.length}장`
+                        : `${filteredCandidates.length}장`}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-500">
+                    체크를 푼 사진은 <strong>'남겨둘 항목'으로 저장되어 다음부터 정리 목록에 안 뜹니다.</strong>
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {keptPhotoCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetKeptPhotos}
+                      className="px-3 py-1.5 rounded-lg text-[12px] font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
+                    >
+                      🔄 남겨둔 {keptPhotoCount}장 다시 검토하기
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveTrashCategoryFilter('duplicate')}

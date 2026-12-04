@@ -2440,6 +2440,25 @@ export function unmarkPhotosFromCleanupKept(
   if (changed) persistPhotoCleanupKeptKeys(set);
 }
 
+export function clearAllPhotoCleanupKeptKeys(): void {
+  persistPhotoCleanupKeptKeys(new Set());
+}
+
+export function countCleanupKeptPhotos(
+  photos: Array<Pick<PhotoItem, 'id' | 'fullPath' | 'name' | 'mtimeMs'> & { userKeptAsBest?: boolean; quarantined?: boolean }>
+): number {
+  if (!Array.isArray(photos) || photos.length === 0) return 0;
+  const keptKeys = loadPhotoCleanupKeptKeys();
+  let count = 0;
+  for (const p of photos) {
+    if (p.quarantined) continue;
+    if (p.userKeptAsBest || buildPhotoCleanupKeptKeys(p).some((k) => keptKeys.has(k))) {
+      count++;
+    }
+  }
+  return count;
+}
+
 export function clearPhotoCleanupKeptKeys(): void {
   persistPhotoCleanupKeptKeys(new Set());
 }

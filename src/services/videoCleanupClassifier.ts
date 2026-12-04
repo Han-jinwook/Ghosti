@@ -55,6 +55,33 @@ export function unmarkVideosFromKept(keys: string[]): void {
   }
 }
 
+export function clearAllKeptVideoIds(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(KEPT_VIDEOS_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function countKeptVideoCandidates(videos: VideoSceneItem[]): number {
+  if (!Array.isArray(videos) || videos.length === 0) return 0;
+  const keptSet = loadKeptVideoIds();
+  if (keptSet.size === 0) return 0;
+  let count = 0;
+  const seen = new Set<string>();
+  for (const v of videos) {
+    if (!v || !v.id) continue;
+    const qKey = getVideoQuarantineKey(v);
+    if (!qKey || seen.has(qKey)) continue;
+    if (keptSet.has(v.id) || keptSet.has(qKey)) {
+      seen.add(qKey);
+      count++;
+    }
+  }
+  return count;
+}
+
 /** 해상도 문자열('640x360', '480p', '320×240', 'SD' 등)에서 짧은 변 픽셀 수를 파싱합니다. */
 export function parseVideoMinResolutionPx(resolution: string | undefined): number | null {
   const raw = String(resolution || '').trim().toLowerCase();
