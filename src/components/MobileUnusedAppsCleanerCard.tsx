@@ -572,7 +572,7 @@ export const MobileUnusedAppsCleanerCard: React.FC = () => {
                     <Trash2 className="w-4 h-4 shrink-0" />
                     {uninstallProgress
                       ? `(${uninstallProgress.current}/${uninstallProgress.total}) ${uninstallProgress.name} 삭제 확인 중...`
-                      : `선택한 ${selectedItemsInBucket.length}개 정리 시작 (${fmtMb(selectedBytes)})`}
+                      : `선택한 ${selectedItemsInBucket.length}개 차례로 삭제하기 (${fmtMb(selectedBytes)})`}
                   </button>
                   <p className="text-[11px] text-slate-500 text-center break-keep">
                     OS 보안 정책에 따라 삭제 확인 창이 차례로 뜹니다. [확인]만 눌러 주시면 바로 정리됩니다.
