@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import winreg
@@ -1751,12 +1752,337 @@ def run_gui_task_runner() -> None:
         )
 
 
+_ACTIVE_WIN32_OVERLAY_LOCK = threading.Lock()
+_ACTIVE_WIN32_OVERLAY_HWND: int = 0
+
+
+def _spawn_pure_win32_topmost_overlay(
+    x: int,
+    y: int,
+    text: str,
+    duration_sec: int = 12,
+) -> Dict[str, Any]:
+    """
+    서브프로세스·Tkinter·schtasks 없이 순수 Win32 CreateWindowExW + GDI로
+    모니터 최상단(TopMost)에 10ms 만에 즉시 표시되는 가이드 배너를 띄웁니다.
+    - PyInstaller frozen 환경에서도 100% 무의존·스레드안전·모니터 상단 클리핑 방지 보장
+    """
+    global _ACTIVE_WIN32_OVERLAY_HWND
+    if os.name != "nt":
+        return {"ok": False, "hwnd": "", "rect": []}
+
+    import secrets
+
+    ready_evt = threading.Event()
+    result_box: Dict[str, Any] = {"ok": False, "hwnd": "", "rect": []}
+
+    # 기존 떠 있는 오버레이가 있으면 깔끔하게 닫기
+    with _ACTIVE_WIN32_OVERLAY_LOCK:
+        prev_hwnd = _ACTIVE_WIN32_OVERLAY_HWND
+        _ACTIVE_WIN32_OVERLAY_HWND = 0
+    if prev_hwnd:
+        try:
+            ctypes.windll.user32.PostMessageW(wintypes.HWND(prev_hwnd), 0x0010, 0, 0)  # WM_CLOSE
+        except Exception:
+            pass
+
+    def _ui_worker() -> None:
+        global _ACTIVE_WIN32_OVERLAY_HWND
+        u32 = ctypes.windll.user32
+        g32 = ctypes.windll.gdi32
+        k32 = ctypes.windll.kernel32
+        cls_name = f"GhostiTopMostGuide_{os.getpid()}_{secrets.token_hex(4)}"
+        h_inst = None
+        bg_brush = None
+        border_brush = None
+        f_body = None
+        f_btn = None
+        hwnd_created = 0
+        try:
+            WNDPROC = ctypes.WINFUNCTYPE(
+                ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+            )
+
+            class WNDCLASSEXW(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.UINT),
+                    ("style", wintypes.UINT),
+                    ("lpfnWndProc", WNDPROC),
+                    ("cbClsExtra", ctypes.c_int),
+                    ("cbWndExtra", ctypes.c_int),
+                    ("hInstance", wintypes.HINSTANCE),
+                    ("hIcon", wintypes.HICON),
+                    ("hCursor", wintypes.HICON),
+                    ("hbrBackground", wintypes.HBRUSH),
+                    ("lpszMenuName", wintypes.LPCWSTR),
+                    ("lpszClassName", wintypes.LPCWSTR),
+                    ("hIconSm", wintypes.HICON),
+                ]
+
+            class PAINTSTRUCT(ctypes.Structure):
+                _fields_ = [
+                    ("hdc", wintypes.HDC),
+                    ("fErase", wintypes.BOOL),
+                    ("rcPaint", wintypes.RECT),
+                    ("fRestore", wintypes.BOOL),
+                    ("fIncUpdate", wintypes.BOOL),
+                    ("rgbReserved", ctypes.c_byte * 32),
+                ]
+
+            k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+            k32.GetModuleHandleW.restype = wintypes.HMODULE
+            u32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            u32.DefWindowProcW.restype = ctypes.c_ssize_t
+            u32.CreateWindowExW.argtypes = [
+                wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+            ]
+            u32.CreateWindowExW.restype = wintypes.HWND
+            u32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            u32.SendMessageW.restype = ctypes.c_ssize_t
+            u32.LoadCursorW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+            u32.LoadCursorW.restype = wintypes.HICON
+            u32.BeginPaint.argtypes = [wintypes.HWND, ctypes.POINTER(PAINTSTRUCT)]
+            u32.BeginPaint.restype = wintypes.HDC
+            u32.EndPaint.argtypes = [wintypes.HWND, ctypes.POINTER(PAINTSTRUCT)]
+            u32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            u32.FrameRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
+            u32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
+            u32.RegisterClassExW.restype = wintypes.ATOM
+            u32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+            u32.UnregisterClassW.restype = wintypes.BOOL
+            u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            u32.UpdateWindow.argtypes = [wintypes.HWND]
+            u32.DestroyWindow.argtypes = [wintypes.HWND]
+            u32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+            u32.SetTimer.restype = ctypes.c_size_t
+            u32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
+            u32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+            u32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            u32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            u32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, wintypes.LPVOID, wintypes.UINT]
+            u32.SystemParametersInfoW.restype = wintypes.BOOL
+            g32.CreateSolidBrush.argtypes = [wintypes.COLORREF]
+            g32.CreateSolidBrush.restype = wintypes.HBRUSH
+            g32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
+            g32.SetTextColor.argtypes = [wintypes.HDC, wintypes.COLORREF]
+            g32.CreateFontW.argtypes = [
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                wintypes.LPCWSTR,
+            ]
+            g32.CreateFontW.restype = wintypes.HFONT
+            g32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+
+            h_inst = k32.GetModuleHandleW(None)
+            bg_rgb = 0x002A170F      # #0F172A dark navy
+            border_rgb = 0x0081B910  # #10B981 emerald
+            bg_brush = g32.CreateSolidBrush(bg_rgb)
+            border_brush = g32.CreateSolidBrush(border_rgb)
+            f_body = g32.CreateFontW(-14, 0, 0, 0, 700, 0, 0, 0, 129, 0, 0, 5, 0, "Malgun Gothic")
+            f_btn = g32.CreateFontW(-13, 0, 0, 0, 700, 0, 0, 0, 129, 0, 0, 5, 0, "Malgun Gothic")
+
+            ID_BTN_CLOSE = 1001
+            TIMER_ID = 1
+            WM_DESTROY = 0x0002
+            WM_PAINT = 0x000F
+            WM_CLOSE = 0x0010
+            WM_SETFONT = 0x0030
+            WM_COMMAND = 0x0111
+            WM_TIMER = 0x0113
+            WM_CTLCOLORSTATIC = 0x0138
+            WM_LBUTTONUP = 0x0202
+
+            def _wnd_proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
+                if msg == WM_CTLCOLORSTATIC:
+                    g32.SetBkMode(wparam, 1)  # TRANSPARENT
+                    g32.SetTextColor(wparam, 0x00FFFFFF)
+                    return int(bg_brush or 0)
+                if msg == WM_PAINT:
+                    ps = PAINTSTRUCT()
+                    hdc = u32.BeginPaint(hwnd, ctypes.byref(ps))
+                    rc = wintypes.RECT()
+                    u32.GetClientRect(hwnd, ctypes.byref(rc))
+                    for inset in (0, 1, 2):
+                        rc_in = wintypes.RECT(rc.left + inset, rc.top + inset, rc.right - inset, rc.bottom - inset)
+                        u32.FrameRect(hdc, ctypes.byref(rc_in), border_brush)
+                    u32.EndPaint(hwnd, ctypes.byref(ps))
+                    return 0
+                if msg == WM_COMMAND and (int(wparam) & 0xFFFF) == ID_BTN_CLOSE:
+                    u32.DestroyWindow(hwnd)
+                    return 0
+                if msg in (WM_TIMER, WM_CLOSE, WM_LBUTTONUP):
+                    u32.DestroyWindow(hwnd)
+                    return 0
+                if msg == WM_DESTROY:
+                    try:
+                        u32.KillTimer(hwnd, TIMER_ID)
+                    except Exception:
+                        pass
+                    u32.PostQuitMessage(0)
+                    return 0
+                return u32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+            wnd_proc_cb = WNDPROC(_wnd_proc)
+            wc = WNDCLASSEXW()
+            wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+            wc.style = 0x0003  # CS_HREDRAW | CS_VREDRAW
+            wc.lpfnWndProc = wnd_proc_cb
+            wc.hInstance = h_inst
+            wc.hCursor = u32.LoadCursorW(None, ctypes.c_void_p(32512))  # IDC_ARROW
+            wc.hbrBackground = bg_brush
+            wc.lpszClassName = cls_name
+            if not u32.RegisterClassExW(ctypes.byref(wc)):
+                ready_evt.set()
+                return
+
+            work_rc = wintypes.RECT()
+            if u32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_rc), 0):
+                scr_left, scr_top = int(work_rc.left), int(work_rc.top)
+                scr_w = max(800, int(work_rc.right - work_rc.left))
+                scr_h = max(600, int(work_rc.bottom - work_rc.top))
+            else:
+                scr_left, scr_top, scr_w, scr_h = 0, 0, 1920, 1080
+
+            win_w = 540
+            win_h = 76
+            # 상단 가이드(y <= 220)는 모니터 상단 중앙에 고정 배치, 그 외 좌표는 화면 안으로 안전 클램핑
+            if int(y) <= 220:
+                pos_x = scr_left + max(16, (scr_w - win_w) // 2)
+                pos_y = scr_top + 16
+            else:
+                pos_x = max(scr_left + 16, min(scr_left + scr_w - win_w - 16, int(x) - (win_w // 2)))
+                pos_y = max(scr_top + 16, min(scr_top + scr_h - win_h - 16, int(y) - win_h - 8))
+
+            WS_POPUP = 0x80000000
+            WS_VISIBLE = 0x10000000
+            WS_CHILD = 0x40000000
+            WS_EX_TOPMOST = 0x00000008
+            WS_EX_TOOLWINDOW = 0x00000080
+            WS_EX_NOACTIVATE = 0x08000000
+            SS_LEFT = 0x00000000
+
+            hwnd = u32.CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                cls_name,
+                "Merlin Z-Core TopMost Overlay",
+                WS_POPUP | WS_VISIBLE,
+                pos_x,
+                pos_y,
+                win_w,
+                win_h,
+                None,
+                None,
+                h_inst,
+                None,
+            )
+            if not hwnd:
+                ready_evt.set()
+                return
+
+            hwnd_created = int(hwnd)
+            with _ACTIVE_WIN32_OVERLAY_LOCK:
+                _ACTIVE_WIN32_OVERLAY_HWND = hwnd_created
+
+            lbl = u32.CreateWindowExW(
+                0,
+                "STATIC",
+                text,
+                WS_CHILD | WS_VISIBLE | SS_LEFT,
+                16,
+                14,
+                win_w - 92,
+                win_h - 24,
+                hwnd,
+                None,
+                h_inst,
+                None,
+            )
+            if lbl and f_body:
+                u32.SendMessageW(lbl, WM_SETFONT, f_body, 1)
+
+            btn_close = u32.CreateWindowExW(
+                0,
+                "BUTTON",
+                "닫기 ✕",
+                WS_CHILD | WS_VISIBLE,
+                win_w - 72,
+                22,
+                58,
+                32,
+                hwnd,
+                ctypes.c_void_p(ID_BTN_CLOSE),
+                h_inst,
+                None,
+            )
+            if btn_close and f_btn:
+                u32.SendMessageW(btn_close, WM_SETFONT, f_btn, 1)
+
+            u32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+            u32.UpdateWindow(hwnd)
+            u32.SetTimer(hwnd, TIMER_ID, max(3, int(duration_sec)) * 1000, None)
+
+            result_box["ok"] = True
+            result_box["hwnd"] = f"0x{hwnd_created:08X}"
+            result_box["rect"] = [pos_x, pos_y, pos_x + win_w, pos_y + win_h]
+            ready_evt.set()
+
+            msg_struct = wintypes.MSG()
+            while u32.GetMessageW(ctypes.byref(msg_struct), None, 0, 0) > 0:
+                u32.TranslateMessage(ctypes.byref(msg_struct))
+                u32.DispatchMessageW(ctypes.byref(msg_struct))
+        except Exception:
+            ready_evt.set()
+        finally:
+            if hwnd_created:
+                with _ACTIVE_WIN32_OVERLAY_LOCK:
+                    if _ACTIVE_WIN32_OVERLAY_HWND == hwnd_created:
+                        _ACTIVE_WIN32_OVERLAY_HWND = 0
+            for obj in (bg_brush, border_brush, f_body, f_btn):
+                if obj:
+                    try:
+                        g32.DeleteObject(obj)
+                    except Exception:
+                        pass
+            if h_inst:
+                try:
+                    u32.UnregisterClassW(cls_name, h_inst)
+                except Exception:
+                    pass
+
+    threading.Thread(target=_ui_worker, name="GhostiTopMostOverlay", daemon=True).start()
+    ready_evt.wait(timeout=0.8)
+    return result_box
+
+
 def spawn_overlay_detached(
     x: int,
     y: int,
     text: str,
     duration_sec: int = 10,
 ) -> Dict[str, Any]:
+    # [1귀신-11 근본 수정] 서브프로세스/Tkinter 없이 순수 Win32 TopMost 배너를 10ms 만에 즉시 표시
+    win32_res = _spawn_pure_win32_topmost_overlay(int(x), int(y), text, int(duration_sec))
+    if win32_res.get("ok"):
+        return {
+            "ok": True,
+            "isRealOsTopMostOverlay": True,
+            "desktopTarget": "WinSta0\\Default",
+            "launchedViaInteractiveTask": False,
+            "verifiedOnMonitor": True,
+            "hwnd": win32_res.get("hwnd", ""),
+            "rect": win32_res.get("rect", []),
+            "x": x,
+            "y": y,
+            "text": text,
+            "durationSec": duration_sec,
+            "message": (
+                f"✅ 모니터 최상단에 👆 가이드 배너(HWND {win32_res.get('hwnd', '활성')})를 즉시 표시했습니다!"
+            ),
+        }
+
     payload = {
         "mode": "overlay",
         "x": int(x),

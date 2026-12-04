@@ -138,15 +138,15 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
       provider === 'chatgpt'
         ? `https://chatgpt.com/?q=${encoded}`
         : `https://www.perplexity.ai/search?q=${encoded}`;
+    void launchRealOsTopmostOverlay({
+      x: 520,
+      y: 160,
+      text: `👆 [${label}] 질문이 자동 입력되었습니다! [전송] 후 ⬅️ 대화 종료 후 귀신같이 탭으로 복귀하세요.`,
+      durationSec: 15,
+    }).catch(() => {});
     if (typeof window !== 'undefined') {
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
     }
-    void launchRealOsTopmostOverlay({
-      x: 420,
-      y: 90,
-      text: `👆 [${label}] 방금 질문이 자동 입력되었습니다! [전송] 후 상담이 끝나면 귀신같이 탭으로 돌아오세요.`,
-      durationSec: 12,
-    }).catch(() => {});
     onToast?.(
       fullPrompt.length > 1800
         ? `[${label}] 새 대화창을 열었습니다. 전체 질문도 클립보드에 복사해 두었습니다.`
@@ -161,10 +161,10 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
     setBusyId(null);
     if (!res.overlayTriggered) {
       void launchRealOsTopmostOverlay({
-        x: 420,
-        y: 90,
-        text: `👆 [${res.detectedAiLabel || 'Gemini'}] 입력창에 붙여넣기(Ctrl+V) 후 [전송] ➔ 끝나면 귀신같이 탭으로 돌아오세요.`,
-        durationSec: 12,
+        x: 520,
+        y: 160,
+        text: `👆 [${res.detectedAiLabel || 'Gemini'}] 입력창에 붙여넣기(Ctrl+V) ➔ [전송] | ⬅️ 끝나면 귀신같이 탭으로 복귀`,
+        durationSec: 15,
       }).catch(() => {});
     }
     onUpdateMessage({
