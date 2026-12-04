@@ -502,6 +502,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     }
     return readPendingKickedWorkRoomNotice(merlinAuth?.email || undefined);
   });
+  const [kickedNoticeKind, setKickedNoticeKind] = useState<'kicked' | 'rejected'>('kicked');
   const [seatLimitExceededNotice, setSeatLimitExceededNotice] =
     useState<WorkSeatLimitExceededNotice | null>(() => {
       if (readActiveWorkRoomInviteMeta().hasWorkInvite) {
@@ -520,6 +521,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const handleConfirmKickedNotice = useCallback(() => {
     clearPendingKickedWorkRoomNotice(merlinAuth?.email || undefined);
     setKickedFromRoomTitle(null);
+    setKickedNoticeKind('kicked');
   }, [merlinAuth?.email]);
 
   const handleConfirmSeatLimitNotice = useCallback(() => {
@@ -804,7 +806,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
   );
 
   const performKickedOrRemovedCleanup = useCallback(
-    (roomIdToClear: string, roomTitleHint?: string, notifyToast = true) => {
+    (
+      roomIdToClear: string,
+      roomTitleHint?: string,
+      notifyToast = true,
+      noticeKind: 'kicked' | 'rejected' = 'kicked'
+    ) => {
       roomCleanupEpochRef.current += 1;
       memberMutationEpochRef.current += 1;
       const resolvedScope = resolveCurrentWorkAccountEmail(merlinAuth?.email || undefined);
@@ -851,7 +858,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
       setMyRoomRole('host');
       setSDriveMounted(false);
       if (roomTitleHint) {
-        savePendingKickedWorkRoomNotice(roomTitleHint, cleanEmail || undefined);
+        if (noticeKind === 'kicked') {
+          savePendingKickedWorkRoomNotice(roomTitleHint, cleanEmail || undefined);
+        } else {
+          clearPendingKickedWorkRoomNotice(cleanEmail || undefined);
+        }
+        setKickedNoticeKind(noticeKind);
         setKickedFromRoomTitle(roomTitleHint);
       }
 
@@ -882,7 +894,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
         markPendingInvitedVaultPurge(cleanEmail || undefined, roomIdToClear);
       }
       if (notifyToast && !roomTitleHint) {
-        showToast('참여 중이던 업무 공유방에서 연결이 해제되었습니다.');
+        showToast(
+          noticeKind === 'rejected'
+            ? '방장님이 업무 공유방 입장 요청을 거절했습니다.'
+            : '참여 중이던 업무 공유방에서 연결이 해제되었습니다.'
+        );
       }
     },
     [deviceEntitlement, isOwnWorkUnlocked, merlinAuth?.email, showToast]
@@ -1046,7 +1062,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
           clearCachedJoinedWorkRoomMeta(resolvedEmail);
           setRemoteRoomLockReason(null);
           if (prevJoined && !prevJoined.isHost) {
-            performKickedOrRemovedCleanup(prevJoined.roomId, prevJoined.roomTitle, false);
+            performKickedOrRemovedCleanup(
+              prevJoined.roomId,
+              prevJoined.roomTitle,
+              false,
+              prevJoined.myApprovalStatus === 'pending' ? 'rejected' : 'kicked'
+            );
             return;
           }
           if (!isOwnWorkUnlocked) {
@@ -1088,7 +1109,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
           clearCachedJoinedWorkRoomMeta(resolvedEmail);
           setJoinedInvitedRoom(null);
           if (prevJoined && !prevJoined.isHost && (!hostedRoom || !hostedRoom.ownerUnlocked)) {
-            performKickedOrRemovedCleanup(prevJoined.roomId, prevJoined.roomTitle, false);
+            performKickedOrRemovedCleanup(
+              prevJoined.roomId,
+              prevJoined.roomTitle,
+              false,
+              prevJoined.myApprovalStatus === 'pending' ? 'rejected' : 'kicked'
+            );
             return;
           }
         }
@@ -1553,9 +1579,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
           performKickedOrRemovedCleanup(
             activeWorkRoomId,
             joinedInvitedRoom?.roomTitle || '업무 공유방',
-            false
+            false,
+            'rejected'
           );
-          showToast('방장님이 입장 요청을 거절했거나 연결이 해제되었습니다.');
+          showToast('방장님이 입장 승인 요청을 거절했습니다.');
         }
         return;
       }
@@ -2631,7 +2658,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
           ) {
             performKickedOrRemovedCleanup(
               activeWorkRoomId,
-              joinedInvitedRoomTitle || inviteMeta.roomTitle || '우리팀 업무 공유방 (S:)'
+              joinedInvitedRoomTitle || inviteMeta.roomTitle || '우리팀 업무 공유방 (S:)',
+              true,
+              isMyApprovalPending ? 'rejected' : 'kicked'
             );
           } else if (
             authed.reason === 'NOT_A_WORK_ROOM_MEMBER' &&
@@ -2984,10 +3013,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
           !inviteMeta.hasWorkInvite &&
           (myRoomRole !== 'host' || hasJoinedInvitedRoom || !isOwnWorkUnlocked)
         ) {
-          // 방장이 나를 내보낸 경우 즉시 초대 세션·업무방 화면·S: 마운트·로컬 캐시 일괄 해제!
+          // 방장이 나를 내보내거나 입장 승인을 거절한 경우 즉시 초대 세션·업무방 화면·S: 마운트·로컬 캐시 일괄 해제!
           performKickedOrRemovedCleanup(
             activeWorkRoomId,
-            joinedInvitedRoomTitle || inviteMeta.roomTitle || '우리팀 업무 공유방 (S:)'
+            joinedInvitedRoomTitle || inviteMeta.roomTitle || '우리팀 업무 공유방 (S:)',
+            true,
+            isMyApprovalPending ? 'rejected' : 'kicked'
           );
           return;
         }
@@ -4818,7 +4849,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
               {kickedFromRoomTitle && (
                 <div className="mb-1.5 p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start justify-between gap-2">
                   <p className="text-[12px] text-rose-800 font-bold leading-relaxed break-keep">
-                    참여 중이던 [{kickedFromRoomTitle}] 업무 공유방에서 연결이 해제되었습니다. 다시 참여하려면 방장님께 새 초대 링크를 요청해 주세요.
+                    {kickedNoticeKind === 'rejected'
+                      ? `[${kickedFromRoomTitle}] 업무 공유방 입장 승인 요청이 거절되었습니다. 다시 입장을 원하시면 방장님께 문의해 주세요.`
+                      : `참여 중이던 [${kickedFromRoomTitle}] 업무 공유방에서 연결이 해제되었습니다. 다시 참여하려면 방장님께 새 초대 링크를 요청해 주세요.`}
                   </p>
                   <button
                     type="button"
@@ -4891,10 +4924,14 @@ export const WorkLoungeB2BHub: React.FC = () => {
         >
           <div className="flex flex-col gap-1">
             <span className="text-[13.5px] text-rose-950 font-extrabold break-keep">
-              참여 중이던 [{kickedFromRoomTitle}] 업무 공유방에서 연결이 해제되었습니다.
+              {kickedNoticeKind === 'rejected'
+                ? `[${kickedFromRoomTitle}] 업무 공유방 입장 요청이 거절되었습니다.`
+                : `참여 중이던 [${kickedFromRoomTitle}] 업무 공유방에서 연결이 해제되었습니다.`}
             </span>
             <span className="text-[12px] text-rose-800 break-keep">
-              이 계정의 공유 문서함 화면이 안전하게 정리되었습니다. 다시 합류하려면 방장님께 새 초대 링크를 요청해 주세요.
+              {kickedNoticeKind === 'rejected'
+                ? '방장님이 입장 승인 요청을 거절하여 입장이 취소되었습니다. 다시 입장을 원하시면 방장님께 문의해 주세요.'
+                : '이 계정의 공유 문서함 화면이 안전하게 정리되었습니다. 다시 합류하려면 방장님께 새 초대 링크를 요청해 주세요.'}
             </span>
           </div>
           <button
