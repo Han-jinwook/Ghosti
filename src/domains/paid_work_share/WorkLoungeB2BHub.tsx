@@ -4897,7 +4897,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                     <span className="text-teal-800 font-semibold">✓ {PLAN_BADGE_LABELS[workPlan]}</span>
                   ) : isWorkTrialActive && !isWorkPaidActive ? (
                     <span className="text-teal-800 font-semibold">
-                      30일 무료체험 중 (D-{deviceEntitlement?.workTrialDaysLeft ?? 30})
+                      Team 무료체험 중 ({deviceEntitlement?.workTrialDaysLeft ?? 30}일 남음)
                     </span>
                   ) : null}
                   <span>
@@ -5101,7 +5101,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
             )}
             {isWorkTrialActive && !isWorkPaidActive && (
               <span className="text-teal-800 font-semibold">
-                · 30일 무료체험 (D-{deviceEntitlement?.workTrialDaysLeft ?? 30} · 정원 {roomSeatLimit}인)
+                · Team 무료체험 ({deviceEntitlement?.workTrialDaysLeft ?? 30}일 남음 · 정원 {roomSeatLimit}인)
               </span>
             )}
             <span>

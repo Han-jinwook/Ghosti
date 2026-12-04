@@ -301,8 +301,8 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
             deviceEntitlement?.trialActive && (
               <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
                 {hidePricingForStore
-                  ? `연동 활성 (${deviceEntitlement.trialDaysLeft}일 남음)`
-                  : `무료체험 중 (${deviceEntitlement.trialDaysLeft}일 남음)`}
+                  ? `연동 활성 (Pro ${deviceEntitlement.trialDaysLeft}일 남음)`
+                  : `Pro 무료체험 중 (${deviceEntitlement.trialDaysLeft}일 남음)`}
               </span>
             )}
           {isLoggedIn &&
