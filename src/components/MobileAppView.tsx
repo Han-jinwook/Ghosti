@@ -1672,9 +1672,9 @@ export const MobileAppView: React.FC = () => {
                         <div className="pt-2 flex items-center justify-end gap-1.5 border-t border-slate-100">
                           <button
                             type="button"
-                            onClick={(e) => {
+                            onClick={async (e) => {
                               e.stopPropagation();
-                              void shareMobileFileToKakaoOneTap({
+                              const res = await shareMobileFileToKakaoOneTap({
                                 fileName: doc.fileName || doc.title,
                                 docId: doc.id,
                                 mediaId: doc.id.startsWith('photo_doc_')
@@ -1683,6 +1683,23 @@ export const MobileAppView: React.FC = () => {
                                 extractedText: doc.extractedText,
                                 deviceSourceLabel: doc.deviceSource || doc.categoryBadge,
                               });
+                              if (res.ok) {
+                                useSaySeeStore.setState({
+                                  lastQuarantineToast: `[${res.fileName}] 공유(카카오톡) 화면을 열었습니다.`,
+                                });
+                              } else if (res.mode !== 'canceled') {
+                                try {
+                                  await navigator.clipboard?.writeText(
+                                    doc.extractedText || doc.title || doc.fileName
+                                  );
+                                } catch {
+                                  /* ignore */
+                                }
+                                useSaySeeStore.setState({
+                                  lastQuarantineToast:
+                                    '현재 브라우저에서는 바로 카톡 열기가 지원되지 않아 문서 본문을 복사했습니다. 카톡 방에 붙여넣기해 주세요.',
+                                });
+                              }
                             }}
                             className="px-2.5 py-1 rounded-md bg-[#FEE500] hover:bg-[#FDD800] text-[#191919] text-[11px] font-bold cursor-pointer"
                           >
@@ -1694,12 +1711,12 @@ export const MobileAppView: React.FC = () => {
                               e.stopPropagation();
                               void navigator.clipboard?.writeText(doc.extractedText);
                               useSaySeeStore.setState({
-                                lastQuarantineToast: `[${doc.title}] 본문이 복사되었습니다.`,
+                                lastQuarantineToast: `[${doc.title}] 본문 글자가 복사되었습니다.`,
                               });
                             }}
                             className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium cursor-pointer"
                           >
-                            복사
+                            본문 복사
                           </button>
                           <button
                             type="button"

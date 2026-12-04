@@ -325,14 +325,29 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={(e) => {
+              onClick={async (e) => {
                 e.stopPropagation();
-                void shareMobileFileToKakaoOneTap({
+                const res = await shareMobileFileToKakaoOneTap({
                   fileName: doc.fileName || doc.title,
                   docId: doc.id,
                   extractedText: doc.extractedText,
                   deviceSourceLabel: doc.deviceSource || doc.categoryBadge,
                 });
+                if (res.ok) {
+                  useSaySeeStore.setState({
+                    lastQuarantineToast: `[${res.fileName}] 공유(카카오톡) 화면을 열었습니다.`,
+                  });
+                } else if (res.mode !== 'canceled') {
+                  try {
+                    await navigator.clipboard?.writeText(doc.extractedText || doc.title || doc.fileName);
+                  } catch {
+                    /* ignore */
+                  }
+                  useSaySeeStore.setState({
+                    lastQuarantineToast:
+                      '현재 브라우저에서는 바로 카톡 열기가 지원되지 않아 문서 본문을 복사했습니다. 카톡 방에 붙여넣기해 주세요.',
+                  });
+                }
               }}
               className="px-2 py-1 rounded-md bg-[#FEE500] text-[#191919] text-[10.5px] font-bold cursor-pointer"
             >
@@ -344,12 +359,12 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
                 e.stopPropagation();
                 void navigator.clipboard?.writeText(doc.extractedText || doc.title);
                 useSaySeeStore.setState({
-                  lastQuarantineToast: `[${doc.title || doc.fileName}] 본문을 복사했습니다.`,
+                  lastQuarantineToast: `[${doc.title || doc.fileName}] 본문 글자를 복사했습니다.`,
                 });
               }}
               className="px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-[10.5px] font-medium cursor-pointer"
             >
-              복사
+              본문 복사
             </button>
           </div>
         </div>
