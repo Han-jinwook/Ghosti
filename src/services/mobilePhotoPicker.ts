@@ -2818,12 +2818,16 @@ export async function extractOriginalPhotoBase64ForRoomTunnel(
     }
   }
 
-  // 3) photo.fullUrl (blob:, 로컬 Z-코어 원본 스트림, Capacitor 로컬 파일, 원본 data:image/)
+  // 3) photo.fullUrl (blob:, 로컬 Z-코어 원본 스트림, Capacitor 로컬 파일 https://localhost/ 포함, 원본 data:image/)
   const fullUrl = String(photo.fullUrl || '').trim();
   const isRemoteSharedThumb = photoIdStr.startsWith('shared_sb_') && fullUrl.startsWith('data:image/webp');
   if (
     fullUrl.startsWith('blob:') ||
-    ((fullUrl.startsWith('http://127.0.0.1:') || fullUrl.startsWith('http://localhost:') || fullUrl.startsWith('capacitor://')) &&
+    ((fullUrl.startsWith('http://127.0.0.1:') ||
+      fullUrl.startsWith('http://localhost:') ||
+      fullUrl.startsWith('https://localhost/') ||
+      fullUrl.startsWith('https://localhost:') ||
+      fullUrl.startsWith('capacitor://')) &&
       !fullUrl.includes('thumb=1'))
   ) {
     try {

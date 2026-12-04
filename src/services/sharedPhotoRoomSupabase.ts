@@ -1927,7 +1927,7 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
     }).catch(() => {});
     await Promise.race([
       pushPromise,
-      new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+      new Promise<void>((resolve) => setTimeout(resolve, 20_000)),
     ]);
   }
 
@@ -2909,37 +2909,45 @@ async function postOriginalToRoomTunnelTargets(opts: {
   }
 
   if (opts.targets.length === 0) return false;
+  const sendOnce = async (target: { tunnelUrl: string; photoTunnelKey: string }): Promise<boolean> => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 35_000) : null;
+    try {
+      const resp = await fetch(`${target.tunnelUrl}/__club/upload-original`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Ghosti-Photo-Key': target.photoTunnelKey,
+        },
+        body: JSON.stringify({
+          roomId: opts.roomId || '',
+          roomLabel: opts.roomLabel,
+          sharedPhotoId: opts.sharedPhotoId,
+          photoId: opts.sharedPhotoId,
+          fileName: opts.fileName,
+          base64Data: opts.base64Data,
+        }),
+        signal: ctrl?.signal,
+      });
+      if (resp.ok) {
+        const json = (await resp.json().catch(() => null)) as { ok?: boolean } | null;
+        return Boolean(json?.ok);
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   const results = await Promise.allSettled(
     opts.targets.map(async (target) => {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 12_000) : null;
-      try {
-        const resp = await fetch(`${target.tunnelUrl}/__club/upload-original`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Ghosti-Photo-Key': target.photoTunnelKey,
-          },
-          body: JSON.stringify({
-            roomId: opts.roomId || '',
-            roomLabel: opts.roomLabel,
-            sharedPhotoId: opts.sharedPhotoId,
-            photoId: opts.sharedPhotoId,
-            fileName: opts.fileName,
-            base64Data: opts.base64Data,
-          }),
-          signal: ctrl?.signal,
-        });
-        if (resp.ok) {
-          const json = (await resp.json().catch(() => null)) as { ok?: boolean } | null;
-          return Boolean(json?.ok);
-        }
-        return false;
-      } catch {
-        return false;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+      const firstOk = await sendOnce(target);
+      if (firstOk) return true;
+      // RAM 파이프 일시적 재연결(PIPE_SUPERSEDED) 등 방어: 1.5초 후 1회 안전 재시도
+      await new Promise<void>((resolve) => setTimeout(resolve, 1_500));
+      return sendOnce(target);
     })
   );
   for (const r of results) {
@@ -2996,8 +3004,9 @@ async function pushOrQueueMobileOriginalsToRoomTunnels(opts: {
     });
   }
 
-  // 2단계: 3장씩 병렬 배치 직송으로 여러 장 업로드 시에도 1장만 도착하고 멈추는 현상 원천 차단
-  const CONCURRENCY = 3;
+  // 2단계: RAM 파이프(/api/p2p-pipe/) 포함 시 동시 폭주(PIPE_SUPERSEDED) 방지를 위해 순차(1장) 안정 직송, 직통 터널은 2장 병렬 직송
+  const hasRamPipeTarget = targets.some((t) => t.tunnelUrl.includes('/api/p2p-pipe/'));
+  const CONCURRENCY = hasRamPipeTarget ? 1 : 2;
   for (let i = 0; i < prepared.length; i += CONCURRENCY) {
     const chunk = prepared.slice(i, i + CONCURRENCY);
     await Promise.allSettled(
@@ -3115,7 +3124,8 @@ export async function backfillMyUploadedRoomOriginalsToPeerTunnels(opts: {
 
   let sent = 0;
   const candidates = opts.myUploadedRoomPhotos.slice(0, 30);
-  const CONCURRENCY = 3;
+  const hasRamPipeTarget = targets.some((t) => t.tunnelUrl.includes('/api/p2p-pipe/'));
+  const CONCURRENCY = hasRamPipeTarget ? 1 : 2;
   for (let i = 0; i < candidates.length; i += CONCURRENCY) {
     const chunk = candidates.slice(i, i + CONCURRENCY);
     await Promise.allSettled(

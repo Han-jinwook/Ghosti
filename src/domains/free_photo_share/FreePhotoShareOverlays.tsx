@@ -29,6 +29,7 @@ import {
   readCurrentInviteDisplayMeta,
 } from '../../services/shareInviteDeepLinkBridge';
 import {
+  backfillMyUploadedRoomOriginalsToPeerTunnels,
   flushPendingRoomTunnelOriginals,
   registerLocalPhotoPreviewDataUrl,
   resolveMyRegisteredRealName,
@@ -731,16 +732,69 @@ export const FreePhotoShareOverlays: React.FC = () => {
         );
       }
       if (!zCoreBridge.isConnected) {
-        void flushPendingRoomTunnelOriginals(activeSharedRoomId || undefined);
+        const triggerMobileOriginalPush = () => {
+          const st = useSaySeeStore.getState();
+          const rId = st.activeJoinedRoomMeta?.roomId || st.activeSharedRoomId || '';
+          void flushPendingRoomTunnelOriginals(rId || undefined);
+          if (!rId || st.isLoadingSharedRoomPhotos) return;
+          const myEmail = (
+            typeof localStorage !== 'undefined' ? localStorage.getItem('ghosti_hub_user_email') || '' : ''
+          )
+            .trim()
+            .toLowerCase();
+          if (!myEmail) return;
+          const myRoomPhotos = (st.sharedRoomHostPhotos || []).filter(
+            (p) => String(p.sharedUploaderEmail || '').trim().toLowerCase() === myEmail
+          );
+          if (myRoomPhotos.length > 0 && (st.photos || []).length > 0) {
+            const rLabel =
+              st.activeLoungeType === 'family'
+                ? `${st.activeFamilyRoom}_가족방`
+                : st.activeLoungeType === 'club'
+                ? '동호회_모임방'
+                : '동창회_추억방';
+            void backfillMyUploadedRoomOriginalsToPeerTunnels({
+              roomId: rId,
+              roomLabel: rLabel,
+              myUploadedRoomPhotos: myRoomPhotos,
+              localPhotos: st.photos,
+            }).catch(() => {});
+          }
+        };
+        triggerMobileOriginalPush();
       }
     }
     const pendingFlushTimer = !zCoreBridge.isConnected
       ? window.setInterval(() => {
           if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-          if (!isSharedPhotoLounge(useSaySeeStore.getState().activeLoungeType)) return;
-          void flushPendingRoomTunnelOriginals(
-            useSaySeeStore.getState().activeSharedRoomId || undefined
+          const st = useSaySeeStore.getState();
+          if (!isSharedPhotoLounge(st.activeLoungeType)) return;
+          const rId = st.activeJoinedRoomMeta?.roomId || st.activeSharedRoomId || '';
+          void flushPendingRoomTunnelOriginals(rId || undefined);
+          if (!rId || st.isLoadingSharedRoomPhotos) return;
+          const myEmail = (
+            typeof localStorage !== 'undefined' ? localStorage.getItem('ghosti_hub_user_email') || '' : ''
+          )
+            .trim()
+            .toLowerCase();
+          if (!myEmail) return;
+          const myRoomPhotos = (st.sharedRoomHostPhotos || []).filter(
+            (p) => String(p.sharedUploaderEmail || '').trim().toLowerCase() === myEmail
           );
+          if (myRoomPhotos.length > 0 && (st.photos || []).length > 0) {
+            const rLabel =
+              st.activeLoungeType === 'family'
+                ? `${st.activeFamilyRoom}_가족방`
+                : st.activeLoungeType === 'club'
+                ? '동호회_모임방'
+                : '동창회_추억방';
+            void backfillMyUploadedRoomOriginalsToPeerTunnels({
+              roomId: rId,
+              roomLabel: rLabel,
+              myUploadedRoomPhotos: myRoomPhotos,
+              localPhotos: st.photos,
+            }).catch(() => {});
+          }
         }, 15_000)
       : null;
     // [PC·모바일 공유방 실시간 자동 반영]: 새로고침(F5) 없이도 타 멤버가 올린 사진이 10초 이내 자동 표시
