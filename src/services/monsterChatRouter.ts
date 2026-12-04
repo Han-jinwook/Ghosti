@@ -505,8 +505,91 @@ interface SharedMonsterChatState {
   busy: boolean;
 }
 
+const CHAT_HISTORY_STORAGE_PREFIX = 'ghosti_secretary_chat_history_v1::';
+const CHAT_HISTORY_MAX_MESSAGES = 60;
+const CHAT_HISTORY_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7일 보관
+
+function resolveChatHistoryScopeKey(explicitEmail?: string | null): string {
+  try {
+    const raw =
+      (explicitEmail !== undefined ? explicitEmail : null) ??
+      useSaySeeStore.getState?.()?.merlinAuth?.email ??
+      (typeof window !== 'undefined'
+        ? window.localStorage.getItem('ghosti_hub_user_email') ||
+          window.localStorage.getItem('userEmail') ||
+          ''
+        : '');
+    const clean = String(raw || '').trim().toLowerCase();
+    return clean && clean.includes('@') ? clean : '__guest__';
+  } catch {
+    return '__guest__';
+  }
+}
+
+function sanitizeChatMessageForStorage(msg: MonsterChatMessage): MonsterChatMessage {
+  const base: MonsterChatMessage = {
+    id: msg.id,
+    role: msg.role,
+    text: typeof msg.text === 'string' ? msg.text.slice(0, 4000) : '',
+    timestamp: msg.timestamp,
+    sourceTab: msg.sourceTab,
+    ...(Array.isArray(msg.followUpSuggestions) && msg.followUpSuggestions.length > 0
+      ? { followUpSuggestions: msg.followUpSuggestions.slice(0, 6) }
+      : {}),
+  };
+  // 고객센터 접수 제안·완료·수정·답변 피드백 카드는 새로고침 후에도 링크·수정·확인 기능이 그대로 유지되도록 100% 보존
+  if (msg.cardKind === 'STUDIO_SUPPORT_PROXY' && msg.studioSupportPayload) {
+    base.cardKind = 'STUDIO_SUPPORT_PROXY';
+    base.studioSupportPayload = msg.studioSupportPayload;
+  } else if (msg.cardKind && msg.infoDeskPayload) {
+    base.cardKind = msg.cardKind;
+    base.infoDeskPayload = msg.infoDeskPayload;
+  }
+  return base;
+}
+
+let activeChatHistoryScope = resolveChatHistoryScopeKey();
+
+function loadPersistedChatMessagesForScope(scopeKey: string): MonsterChatMessage[] | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(`${CHAT_HISTORY_STORAGE_PREFIX}${scopeKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const savedAt = Number(parsed?.savedAt || 0);
+    if (savedAt > 0 && Date.now() - savedAt > CHAT_HISTORY_TTL_MS) {
+      window.localStorage.removeItem(`${CHAT_HISTORY_STORAGE_PREFIX}${scopeKey}`);
+      return null;
+    }
+    const list = Array.isArray(parsed?.messages) ? parsed.messages : [];
+    const valid = list.filter(
+      (m: any) => m && typeof m.id === 'string' && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string'
+    );
+    return valid.length > 0 ? valid.slice(-CHAT_HISTORY_MAX_MESSAGES) : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistChatMessagesForScope(scopeKey: string, messages: MonsterChatMessage[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const trimmed = messages.slice(-CHAT_HISTORY_MAX_MESSAGES).map(sanitizeChatMessageForStorage);
+    const payload = JSON.stringify({ savedAt: Date.now(), messages: trimmed });
+    try {
+      window.localStorage.setItem(`${CHAT_HISTORY_STORAGE_PREFIX}${scopeKey}`, payload);
+    } catch {
+      // 용량 초과 시 최근 25개만 안전 축소 저장
+      const compact = JSON.stringify({ savedAt: Date.now(), messages: trimmed.slice(-25) });
+      window.localStorage.setItem(`${CHAT_HISTORY_STORAGE_PREFIX}${scopeKey}`, compact);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 let sharedChatState: SharedMonsterChatState = {
-  messages: [createWelcomeMessage()],
+  messages: loadPersistedChatMessagesForScope(activeChatHistoryScope) || [createWelcomeMessage()],
   literacyLevel: 'normal',
   ttsEnabled: true,
   busy: false,
@@ -535,11 +618,28 @@ export function subscribeSharedMonsterChat(listener: () => void): () => void {
   };
 }
 
+/**
+ * 계정 로그인·로그아웃·전환 시 해당 계정의 로컬 대화 기록으로 안전하게 격리 전환합니다.
+ */
+export function syncSharedMonsterChatAccountScope(email?: string | null): void {
+  const nextScope = resolveChatHistoryScopeKey(email);
+  if (nextScope === activeChatHistoryScope) return;
+  activeChatHistoryScope = nextScope;
+  const restored = loadPersistedChatMessagesForScope(nextScope);
+  sharedChatState = {
+    ...sharedChatState,
+    messages: restored && restored.length > 0 ? restored : [createWelcomeMessage()],
+    busy: false,
+  };
+  notifySharedChatListeners();
+}
+
 export function setSharedMonsterMessages(
   updater: MonsterChatMessage[] | ((prev: MonsterChatMessage[]) => MonsterChatMessage[])
 ) {
   const next = typeof updater === 'function' ? updater(sharedChatState.messages) : updater;
   sharedChatState = { ...sharedChatState, messages: next };
+  persistChatMessagesForScope(activeChatHistoryScope, next);
   notifySharedChatListeners();
 }
 
@@ -560,11 +660,19 @@ export function setSharedMonsterBusy(busy: boolean) {
 }
 
 export function resetSharedMonsterChatToWelcome() {
+  const welcome = [createWelcomeMessage()];
   sharedChatState = {
     ...sharedChatState,
-    messages: [createWelcomeMessage()],
+    messages: welcome,
     busy: false,
   };
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(`${CHAT_HISTORY_STORAGE_PREFIX}${activeChatHistoryScope}`);
+    }
+  } catch {
+    /* ignore */
+  }
   notifySharedChatListeners();
 }
 
@@ -1092,10 +1200,12 @@ export function injectZeroTokenSecretaryNotice(params: {
     ...(params.cardKind ? { cardKind: params.cardKind } : {}),
     ...(params.studioSupportPayload ? { studioSupportPayload: params.studioSupportPayload } : {}),
   };
+  const nextMessages = [...sharedChatState.messages, noticeMsg];
   sharedChatState = {
     ...sharedChatState,
-    messages: [...sharedChatState.messages, noticeMsg],
+    messages: nextMessages,
   };
+  persistChatMessagesForScope(activeChatHistoryScope, nextMessages);
   notifySharedChatListeners();
   return true;
 }

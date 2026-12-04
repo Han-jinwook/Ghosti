@@ -7,6 +7,7 @@ import {
   MicOff,
   Settings,
   X,
+  RotateCcw,
 } from 'lucide-react';
 import {
   getSharedMonsterChatState,
@@ -17,6 +18,8 @@ import {
   processUnifiedMonsterChatQuery,
   resetOffTopicGuard,
   checkStudioSupportFeedbackLoop,
+  syncSharedMonsterChatAccountScope,
+  resetSharedMonsterChatToWelcome,
   type MonsterChatMessage,
   type DigitalHealthCheckRecord,
 } from '../services/monsterChatRouter';
@@ -701,6 +704,16 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     setIsZCoreLive(zCoreBridge.isConnected);
     return zCoreBridge.subscribe((conn) => setIsZCoreLive(conn));
   }, []);
+
+  // [계정별 로컬 대화 세션 복원 & 계정 전환 격리]: 새로고침 시 직전 대화 즉시 복원(재타이핑 0ms)
+  const currentHubEmail = useSaySeeStore((s) => s.merlinAuth?.email || '');
+  useEffect(() => {
+    syncSharedMonsterChatAccountScope(currentHubEmail);
+    const curMsgs = getSharedMonsterChatState().messages;
+    curMsgs.forEach((m) => {
+      if (m.role !== 'user') completedSecretaryAnimIds.add(m.id);
+    });
+  }, [currentHubEmail]);
 
   // [0토큰 고객센터 확인 피드백 루프]: 접수해 둔 스튜디오 문의의 수정·답변 완료 여부를 비차단 조회해 알림 카드 주입
   useEffect(() => {
@@ -2899,6 +2912,20 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
           </div>
           {isMobileOrStore && (
             <div className="flex items-center justify-end gap-1.5 shrink-0">
+              {messages.length > 1 && ghostScope !== 'showroom' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetSharedMonsterChatToWelcome();
+                    onToast?.('대화 기록을 깔끔하게 비웠습니다.');
+                  }}
+                  title="대화 비우기"
+                  aria-label="대화 비우기"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-full text-teal-100 hover:text-white hover:bg-white/15 transition cursor-pointer shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              )}
               <VoiceActorControlPill compact />
             </div>
           )}
@@ -2915,6 +2942,20 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
             <span className="text-[11.5px] font-medium text-teal-100 truncate leading-snug text-right">
               {careScheduleSummary}
             </span>
+            {messages.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetSharedMonsterChatToWelcome();
+                  onToast?.('대화 기록을 깔끔하게 비웠습니다.');
+                }}
+                title="대화 비우기"
+                aria-label="대화 비우기"
+                className="inline-flex items-center justify-center w-5 h-5 rounded-full text-teal-100 hover:text-white hover:bg-white/15 transition cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            )}
             <button
               type="button"
               onClick={openCareSettingsModal}

@@ -14,6 +14,7 @@
 - **무조건 등록 금지 ➔ 먼저 제안·분류 선택 (`monsterChatRouter.ts`, `MonsterInteractiveCards.tsx`)**: 유저가 불편·버그·아이디어를 말하면 바로 등록하지 않고 Gemini(`gemini-3.5-flash-lite`) 정리 초안과 함께 **`🐛 버그·오류 접수` vs `💡 아이디어 제안 접수`** 선택을 먼저 제안(비로그인 시 고객 이메일 계정 로그인 안내).
 - **고객 계정 대행 접수 + 링크 확인 + 접수 후 수정 (`blackbox.ts` `updateStudioSupportTicket`)**: 유저 승인 시 고객 실제 이메일 계정으로 스튜디오에 접수 대행 후 등록 게시물 직통 링크(`studioJumpUrl`)를 바로 표시하며, 수정 요청 시 동일 접수번호(`#ticketId`)를 `PATCH`로 수정 업데이트.
 - **스튜디오 답글 푸시·채팅 대신 보여주기 + 링크 (`checkStudioSupportFeedbackLoop`)**: 스튜디오 처리 후 답글(`reply`)이 달리면 이메일 안내에 더해 귀신비서가 푸시 알림 및 채팅창에 답글 전문 + 게시물 링크 + 확인 피드백 버튼을 자동 표시. 노션 미션카드도 해당 흐름에 맞춰 갱신 완료.
+- **귀신비서 대화 세션 계정별 로컬 영구 저장 (`monsterChatRouter.ts`, `MonsterStandardChatColumn.tsx`)**: 로그인 이메일 계정별 키(`ghosti_secretary_chat_history_v1::<email>`)로 최근 `60개` 말풍선·최대 `7일` 슬라이딩 경량 보관 및 새로고침 시 `0ms` 재타이핑 없이 즉시 복원(스튜디오 접수·답변 카드 링크 100% 보존 + 계정 전환 시 완전 격리 + 헤더 `[대화 비우기]` 버튼 추가).
 
 ### 0-0R. `[MerlinHub 즉시실행 완결]` Gemini 3.5 대응 및 고스티 비서 프롬프트 자동 캐싱(`4,200+` 토큰 정적/동적 분리) 정비
 - **백엔드·엔진 Gemini 3.5 규격 일원화 (`monster-llm-chat.js`, `monsterChatRouter.ts`, `ghostCareAgentEngine.ts`)**: 레거시 `gemini-2.5-flash*` 및 `thinkingBudget: 0`을 전면 제거하고 `gemini-3.5-flash-lite` + `thinkingConfig: { thinkingLevel: 'minimal' }` + `thought` 추론 파트 필터링 + `cachedTokens` 메타 반환으로 통일.
