@@ -1266,6 +1266,43 @@ const GhostiHubGlobalModals: React.FC = () => {
               appId="ghosti"
               appName="귀신같이"
               hideUpgradeCta={hideCoin}
+              fallbackSubscription={(() => {
+                const st = useSaySeeStore.getState();
+                const ent = st.deviceEntitlement;
+                const rawTier = String(st.merlinAuth?.tier || '').trim().toLowerCase();
+                const isWorkPaid = Boolean(
+                  ent?.workPaidActive ||
+                    ent?.workSubscriptionUnlocked ||
+                    rawTier === 'team' ||
+                    rawTier === 'work' ||
+                    rawTier === 'enterprise'
+                );
+                const isWorkTrial = Boolean(ent?.workTrialActive && !isWorkPaid);
+                const isProPaid = Boolean(
+                  ent?.isPaidUnlimited ||
+                    ent?.ghostkeyPaidActive ||
+                    ent?.unlimitedBindingUnlocked ||
+                    ent?.ghostkeySubscriptionUnlocked ||
+                    rawTier === 'pro' ||
+                    rawTier === 'paid'
+                );
+                const isProTrial = Boolean(
+                  (ent?.trialActive || ent?.ghostkeyTrialActive || rawTier === 'trial' || rawTier === 'pro_trial') &&
+                    !isProPaid
+                );
+                if (!isWorkPaid && !isWorkTrial && !isProPaid && !isProTrial) return null;
+                return {
+                  workUnlocked: isWorkPaid || isWorkTrial,
+                  workSeatRole: isWorkPaid || isWorkTrial ? 'owner' : null,
+                  workTrialActive: isWorkTrial,
+                  workTrialDaysLeft: Number(ent?.workTrialDaysLeft || 0),
+                  proUnlocked: isProPaid || isProTrial || isWorkPaid || isWorkTrial,
+                  isPaidPro: isProPaid,
+                  proTrialActive: isProTrial,
+                  proTrialDaysLeft: Number(ent?.trialDaysLeft ?? ent?.ghostkeyTrialDaysLeft ?? 0),
+                  proPaidDaysLeft: 0,
+                };
+              })()}
               onOpenPricing={() => {
                 setIsProfileOpen(false);
                 useSaySeeStore.getState().setShowProModal(true);

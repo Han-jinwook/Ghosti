@@ -14,6 +14,7 @@ import {
   cancelHubSubscription,
   type HubCancelPlanScope,
   type CancelHubSubscriptionResult,
+  type HubSubscriptionSummary,
 } from './useHubSubscription';
 
 export interface HubSubscriptionCardProps {
@@ -23,6 +24,8 @@ export interface HubSubscriptionCardProps {
   appName?: string;
   /** 모바일 스토어 심사 모드 등 외부 결제/업그레이드 버튼 숨김 여부 */
   hideUpgradeCta?: boolean;
+  /** 허브 중앙 원장 응답이 지연되거나 미반영일 때 앱 측 확정 권한(deviceEntitlement 등)과 일치시키기 위한 폴백 */
+  fallbackSubscription?: Partial<HubSubscriptionSummary> | null;
   /** 무료 이용자가 [요금제 보기] 클릭 시 호출 */
   onOpenPricing?: () => void;
   /** 해지 완료 후 앱 측 추가 동기화가 필요할 때 호출 */
@@ -41,11 +44,12 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
   appId = 'ghosti',
   appName = '귀신같이',
   hideUpgradeCta = false,
+  fallbackSubscription = null,
   onOpenPricing,
   onCancelled,
 }) => {
   const { isLoggedIn, token, refreshBalance } = useHub() as any;
-  const { subscription, loading, refresh } = useHubSubscription(appId, Boolean(isLoggedIn));
+  const { subscription: rawSubscription, loading, refresh } = useHubSubscription(appId, Boolean(isLoggedIn));
 
   const [confirmScope, setConfirmScope] = useState<HubCancelPlanScope | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -55,6 +59,19 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
 
   if (!isLoggedIn) return null;
 
+  const hasLiveActivePlan = Boolean(
+    rawSubscription?.workUnlocked ||
+      rawSubscription?.workTrialActive ||
+      rawSubscription?.proUnlocked ||
+      rawSubscription?.isPaidPro ||
+      rawSubscription?.proTrialActive
+  );
+  const subscription: Partial<HubSubscriptionSummary> | null = hasLiveActivePlan
+    ? rawSubscription
+    : fallbackSubscription
+      ? { ...(rawSubscription || {}), ...fallbackSubscription }
+      : rawSubscription;
+
   const isTeamMemberOnly =
     Boolean(subscription?.workUnlocked) &&
     subscription?.workSeatRole === 'member' &&
@@ -62,8 +79,11 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
     !subscription?.proTrialActive;
 
   const isTeamOwnerActive =
-    Boolean(subscription?.workUnlocked) && subscription?.workSeatRole === 'owner';
-  const isProActive = Boolean(subscription?.isPaidPro || subscription?.proTrialActive);
+    Boolean(subscription?.workUnlocked || subscription?.workTrialActive) &&
+    subscription?.workSeatRole !== 'member';
+  const isProActive = Boolean(
+    subscription?.isPaidPro || subscription?.proTrialActive || subscription?.proUnlocked
+  );
   const hasSelfCancelablePlan = isTeamOwnerActive || isProActive;
 
   const getStatusLabel = (): { badge: string; detail: string; tone: 'free' | 'trial' | 'paid' } => {
@@ -75,7 +95,9 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
       };
     }
     if (isTeamOwnerActive) {
-      const days = subscription.workTrialActive ? subscription.workTrialDaysLeft : subscription.proPaidDaysLeft;
+      const days = subscription.workTrialActive
+        ? Number(subscription.workTrialDaysLeft || 0)
+        : Number(subscription.proPaidDaysLeft || 0);
       return {
         badge: subscription.workTrialActive ? 'Team 무료체험' : 'Team 방장',
         detail:
@@ -92,22 +114,24 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
         tone: 'paid',
       };
     }
-    if (subscription.isPaidPro) {
+    if (subscription.isPaidPro || (subscription.proUnlocked && !subscription.proTrialActive)) {
+      const proDays = Number(subscription.proPaidDaysLeft || 0);
       return {
         badge: 'Pro',
         detail:
-          subscription.proPaidDaysLeft > 0
-            ? `${appName} Pro 이용 중 (남은 기간 ${subscription.proPaidDaysLeft}일)`
+          proDays > 0
+            ? `${appName} Pro 이용 중 (남은 기간 ${proDays}일)`
             : `${appName} Pro 이용 중`,
         tone: 'paid',
       };
     }
     if (subscription.proTrialActive) {
+      const trialDays = Number(subscription.proTrialDaysLeft || 0);
       return {
         badge: 'Pro 무료체험',
         detail:
-          subscription.proTrialDaysLeft > 0
-            ? `${appName} Pro 무료체험 중 (남은 기간 ${subscription.proTrialDaysLeft}일)`
+          trialDays > 0
+            ? `${appName} Pro 무료체험 중 (남은 기간 ${trialDays}일)`
             : `${appName} Pro 무료체험 중`,
         tone: 'trial',
       };
