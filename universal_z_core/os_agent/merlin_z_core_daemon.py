@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.49"
+CORE_VERSION = "2.17.50"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1308,8 +1308,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         if path in ("/__merlin/sync-recent-searches", "/api/ghosti/sync-recent-searches"):
             try:
-                raw_qs = body.get("queries") if isinstance(body, dict) else []
-                rc_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Merlin" / "ui2_recent_searches_v1.json"
+                rc_file = Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "Ghosti" / "data" / "ui2_recent_searches_v1.json"
                 existing: list[str] = []
                 if rc_file.exists():
                     try:
@@ -1318,17 +1317,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                             existing = [str(x or "").strip() for x in prev_d if str(x or "").strip()]
                     except Exception:
                         existing = []
-                merged: list[str] = []
-                seen_l: set[str] = set()
-                for item in (list(raw_qs) if isinstance(raw_qs, list) else []) + existing:
-                    s = str(item or "").strip()
-                    if s and len(s) >= 2 and s.lower() not in seen_l:
-                        seen_l.add(s.lower())
-                        merged.append(s)
-                merged = merged[:5]
-                rc_file.parent.mkdir(parents=True, exist_ok=True)
-                rc_file.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
-                self._send_json({"ok": True, "queries": merged})
+                self._send_json({"ok": True, "queries": existing[:5], "savedPath": str(rc_file)})
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
             return
@@ -1889,7 +1878,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         if path in ("/__merlin/sync-recent-searches", "/api/ghosti/sync-recent-searches"):
             try:
                 raw_qs = body.get("queries") if isinstance(body, dict) else []
-                rc_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Merlin" / "ui2_recent_searches_v1.json"
+                rc_file = Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "Ghosti" / "data" / "ui2_recent_searches_v1.json"
                 existing: list[str] = []
                 if rc_file.exists():
                     try:
@@ -1908,7 +1897,7 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 merged = merged[:5]
                 rc_file.parent.mkdir(parents=True, exist_ok=True)
                 rc_file.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
-                self._send_json({"ok": True, "queries": merged})
+                self._send_json({"ok": True, "queries": merged, "savedPath": str(rc_file)})
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
             return

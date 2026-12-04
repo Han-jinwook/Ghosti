@@ -41,8 +41,9 @@ except Exception:
 
 
 _UI2_RECENT_SEARCH_PATH = (
-    Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
-    / "Merlin"
+    Path(os.environ.get("LOCALAPPDATA") or str(Path.home()))
+    / "Ghosti"
+    / "data"
     / "ui2_recent_searches_v1.json"
 )
 _UI2_PEOPLE_TAGS_PATH = (
@@ -4511,7 +4512,7 @@ def build_ui2_search_window(
     win.bind("<Return>", _on_ret)
     win.bind(
         "<Escape>",
-        lambda _e: None if (time.time() - get_last_rbtn_dismiss_esc_ts()) < 0.45 else close_win(),
+        lambda _e: None if (time.time() - get_last_rbtn_dismiss_esc_ts()) < 0.45 else _close_win_with_menu(),
     )
 
     # [원자적 페인팅 & 첫 실행 0.05초 즉시 오픈]:
