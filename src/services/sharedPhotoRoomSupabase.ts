@@ -3107,7 +3107,9 @@ async function computeQuickDhashFromUrl(url?: string): Promise<string> {
   return new Promise<string>((resolve) => {
     try {
       const img = new Image();
-      if (/^https?:\/\//i.test(cleanUrl)) {
+      const isSameOrigin =
+        typeof window !== 'undefined' && cleanUrl.startsWith(window.location.origin);
+      if (/^https?:\/\//i.test(cleanUrl) && !isSameOrigin) {
         img.crossOrigin = 'anonymous';
       }
       const timer = setTimeout(() => {

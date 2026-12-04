@@ -743,8 +743,15 @@ export const FreePhotoShareOverlays: React.FC = () => {
             .trim()
             .toLowerCase();
           if (!myEmail) return;
-          const myRoomPhotos = (st.sharedRoomHostPhotos || []).filter(
-            (p) => String(p.sharedUploaderEmail || '').trim().toLowerCase() === myEmail
+          const combinedRoomPhotos = [
+            ...(st.sharedRoomAddedPhotos || []),
+            ...(st.sharedRoomHostPhotos || []),
+          ];
+          const myRoomPhotos = combinedRoomPhotos.filter(
+            (p) =>
+              !p.quarantined &&
+              (!p.sharedRoomId || p.sharedRoomId === rId) &&
+              String(p.sharedUploaderEmail || '').trim().toLowerCase() === myEmail
           );
           if (myRoomPhotos.length > 0 && (st.photos || []).length > 0) {
             const rLabel =
@@ -778,8 +785,15 @@ export const FreePhotoShareOverlays: React.FC = () => {
             .trim()
             .toLowerCase();
           if (!myEmail) return;
-          const myRoomPhotos = (st.sharedRoomHostPhotos || []).filter(
-            (p) => String(p.sharedUploaderEmail || '').trim().toLowerCase() === myEmail
+          const combinedRoomPhotos = [
+            ...(st.sharedRoomAddedPhotos || []),
+            ...(st.sharedRoomHostPhotos || []),
+          ];
+          const myRoomPhotos = combinedRoomPhotos.filter(
+            (p) =>
+              !p.quarantined &&
+              (!p.sharedRoomId || p.sharedRoomId === rId) &&
+              String(p.sharedUploaderEmail || '').trim().toLowerCase() === myEmail
           );
           if (myRoomPhotos.length > 0 && (st.photos || []).length > 0) {
             const rLabel =
