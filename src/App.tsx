@@ -11,6 +11,7 @@ import {
 import { DesktopDashboard } from './components/DesktopDashboard';
 import { GhostiHubRootProvider } from './components/GhostiHubInfraBridge';
 import { OFFICIAL_LAUNCH_LIVE } from './components/showroom/showroomDataAndUtils';
+import { MobileWebSmartAppBanner } from './components/MobileWebSmartAppBanner';
 import { startPassportPhotoActivityWatcher } from './services/passportRegistrationFlow';
 import {
   parseWorkInviteInput,
@@ -1615,6 +1616,8 @@ export const App: React.FC = () => {
 
   return (
     <GhostiHubRootProvider>
+      {/* 모바일 웹 브라우저 상단 [귀신같이 앱에서 열기] 스마트 배너 (PC 및 정식 앱 내부에서는 0px 비노출) */}
+      <MobileWebSmartAppBanner />
       <SilentOverlayErrorBoundary resetKey={doorplatePickerClusterId || 'idle'}>
         <Suspense fallback={null}>
           {/* [프로필 내 본인 여권 단독 보관함 — D-35] 쇼룸·워크스페이스·모바일 전 화면 어디서든 프로필 [🛂 여권] 클릭 시 즉시 오픈 */}
