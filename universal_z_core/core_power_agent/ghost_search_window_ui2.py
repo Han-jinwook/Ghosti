@@ -3552,7 +3552,7 @@ def build_ui2_search_window(
 
         # [2귀신-103/104 근본 수정] 검색 결과가 여러 건(18건+)일 때 창 높이 밖으로 잘리지 않고
         # 마우스 휠·스크롤바 드래그로 맨 밑 마지막 항목까지 끊김 없이 볼 수 있도록 tk.Canvas + Scrollbar 적용
-        _list_canvas = tk.Canvas(list_host, bg="#FFFFFF", bd=0, highlightthickness=0)
+        _list_canvas = tk.Canvas(list_host, bg="#FFFFFF", bd=0, highlightthickness=0, yscrollincrement=20)
         _list_sb = tk.Scrollbar(list_host, orient="vertical", command=_list_canvas.yview, width=14)
         _list_canvas.configure(yscrollcommand=_list_sb.set)
         _list_sb.pack(side="right", fill="y")
@@ -3565,6 +3565,11 @@ def build_ui2_search_window(
 
         def _on_sb_release(_e=None) -> None:
             st_state["sb_dragging"] = False
+            try:
+                if _list_canvas.winfo_exists():
+                    st_state["list_scroll_y"] = float(_list_canvas.yview()[0])
+            except Exception:
+                pass
             if isinstance(ui_dragging_ref, list) and ui_dragging_ref:
                 ui_dragging_ref[0] = False
 
@@ -3596,15 +3601,23 @@ def build_ui2_search_window(
 
         def _on_list_mousewheel(ev) -> str:
             try:
+                if not _list_canvas.winfo_exists():
+                    return "break"
                 delta = int(getattr(ev, "delta", 0))
                 if delta != 0:
-                    _list_canvas.yview_scroll(int(-1 * (delta / 120)), "units")
+                    st_state["wheel_active_until"] = time.monotonic() + 0.45
+                    step_units = int(-3 * (delta / 120))
+                    if step_units == 0:
+                        step_units = -3 if delta > 0 else 3
+                    _list_canvas.yview_scroll(step_units, "units")
+                    st_state["list_scroll_y"] = float(_list_canvas.yview()[0])
             except Exception:
                 pass
             return "break"
 
         list_parent.bind("<Configure>", _sync_list_scrollregion)
         _list_canvas.bind("<Configure>", _sync_list_canvas_width)
+        win.bind("<MouseWheel>", _on_list_mousewheel)
         for _sw_w in (_list_canvas, list_parent):
             _sw_w.bind("<MouseWheel>", _on_list_mousewheel)
             _sw_w.bind("<Button-3>", lambda e: _show_context_menu(e, None))
@@ -4545,8 +4558,8 @@ def build_ui2_search_window(
                 if callable(report_ui2_ime_korean):
                     report_ui2_ime_korean(cur_ime_k)
             if st_state.get("bg_ui_dirty"):
-                # [창 튐·드래그 끊김 0% 근본 방어]: 1줄 대기, 우클릭 메뉴 오픈, 또는 스크롤바 드래그 중에는 리렌더 보류
-                if st_state.get("sb_dragging"):
+                # [창 튐·드래그/휠 끊김 0% 근본 방어]: 1줄 대기, 우클릭 메뉴, 스크롤바 드래그, 휠 조작 직후에는 리렌더 보류
+                if st_state.get("sb_dragging") or (time.monotonic() < float(st_state.get("wheel_active_until") or 0.0)):
                     pass
                 else:
                     st_state["bg_ui_dirty"] = False
