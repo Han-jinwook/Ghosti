@@ -108,17 +108,14 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
   const [category, setCategory] = useState<ExplorerCategory>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('latest');
-  // 사용자가 실제 검색을 실행한 적 없을 때 스토어의 시스템 안내 문구('전체 갤러리 사진 (0장)' 등)가 검색창에 박히지 않도록 빈 문자열로 초기화
-  const [inputText, setInputText] = useState<string>(() =>
-    hasExecutedUserSearch && activeQuery && !/^전체\s*갤러리/.test(activeQuery.trim())
-      ? activeQuery.trim()
-      : ''
-  );
+  // 탐색기 진입 시 스토어 내부 라벨('전체 갤러리 사진 (0장)', '최근 서류 1건 통합 (...)' 등)이 박히지 않도록 항상 빈 검색창으로 시작
+  const [inputText, setInputText] = useState<string>('');
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [selectedFolderKey, setSelectedFolderKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const activeCleanQuery = (hasExecutedUserSearch ? activeQuery : inputText).trim();
+  const activeCleanQuery = inputText.trim();
+  const isUserSearching = Boolean(activeCleanQuery) && hasExecutedUserSearch;
   const qLower = activeCleanQuery.toLowerCase();
 
   const executeSearch = (rawTerm: string) => {
@@ -138,43 +135,36 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
 
   // 현재 검색어 기준 후보 풀 계산 (검색 전에는 전체 자산, 검색 후에는 엔진 매칭 결과 + 텍스트 필터)
   const basePhotos = useMemo<PhotoItem[]>(() => {
-    const list =
-      hasExecutedUserSearch && activeQuery.trim()
-        ? searchResults.map((r) => r.photo)
-        : photos;
+    const list = isUserSearching
+      ? searchResults.map((r) => r.photo)
+      : photos;
     return list.filter((p) => {
       const isPc = isPcSourcePath(p.fullPath, p.id);
       if (sourceFilter === 'pc' && !isPc) return false;
       if (sourceFilter === 'phone' && isPc) return false;
       return true;
     });
-  }, [hasExecutedUserSearch, activeQuery, searchResults, photos, sourceFilter]);
+  }, [isUserSearching, searchResults, photos, sourceFilter]);
 
   const baseVideos = useMemo<VideoSceneItem[]>(() => {
-    const list =
-      hasExecutedUserSearch && activeQuery.trim()
-        ? matchedVideoScenes
-        : videoSceneItems;
+    const list = isUserSearching ? matchedVideoScenes : videoSceneItems;
     return list.filter((v) => {
       const isPc = isPcSourcePath(v.fullPath, v.id);
       if (sourceFilter === 'pc' && !isPc) return false;
       if (sourceFilter === 'phone' && isPc) return false;
       return true;
     });
-  }, [hasExecutedUserSearch, activeQuery, matchedVideoScenes, videoSceneItems, sourceFilter]);
+  }, [isUserSearching, matchedVideoScenes, videoSceneItems, sourceFilter]);
 
   const baseDocs = useMemo<LocalDocumentFile[]>(() => {
-    const list =
-      hasExecutedUserSearch && activeQuery.trim()
-        ? matchedLocalDocs
-        : localDocuments;
+    const list = isUserSearching ? matchedLocalDocs : localDocuments;
     return list.filter((d) => {
       const isPc = isPcSourcePath(d.path, d.id, d.deviceSource);
       if (sourceFilter === 'pc' && !isPc) return false;
       if (sourceFilter === 'phone' && isPc) return false;
       return true;
     });
-  }, [hasExecutedUserSearch, activeQuery, matchedLocalDocs, localDocuments, sourceFilter]);
+  }, [isUserSearching, matchedLocalDocs, localDocuments, sourceFilter]);
 
   // 정렬 적용
   const sortedPhotos = useMemo(() => {
