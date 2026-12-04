@@ -457,6 +457,168 @@ _UI2_THUMB_INFLIGHT: set[str] = set()
 _UI2_PREVIEW_BYTES_CACHE: dict[str, tuple[bytes, str]] = {}
 _UI2_PREVIEW_INFLIGHT: set[str] = set()
 _EXTRACTED_QUEUE_UI_CACHE: dict[str, Any] = {"mtime_ns": -1, "size": -1, "items": []}
+_REMOTE_CATALOG_UI_CACHE: dict[str, Any] = {"path": "", "mtime_ns": -1, "size": -1, "items": []}
+
+
+def _sanitize_remote_acct_folder(email_or_id: str) -> str:
+    raw = str(email_or_id or "").strip().lower()
+    if not raw:
+        return ""
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw).strip("._-")
+    return cleaned[:80]
+
+
+def _resolve_active_remote_catalog_file() -> tuple[Path | None, str]:
+    """현재 PC 단독 점유 계정의 device_sync_p2p_catalog_<safe_acct>.json 경로와 safe_acct 반환."""
+    try:
+        local_app = Path(os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local"))
+        cat_dir = local_app / "Merlin_Z_Core"
+        if not cat_dir.is_dir():
+            return None, ""
+        safe_acct = ""
+        owner_file = local_app / "Merlin" / "active_pc_account_owner.json"
+        if owner_file.is_file():
+            try:
+                od = json.loads(owner_file.read_text(encoding="utf-8"))
+                if isinstance(od, dict):
+                    em = str(od.get("email") or od.get("accountEmail") or od.get("userEmail") or "").strip()
+                    safe_acct = _sanitize_remote_acct_folder(em)
+            except Exception:
+                safe_acct = ""
+        if safe_acct:
+            target = cat_dir / f"device_sync_p2p_catalog_{safe_acct}.json"
+            if target.is_file():
+                return target, safe_acct
+        # 폴백: 가장 최근 수정된 카탈로그 파일
+        cands = list(cat_dir.glob("device_sync_p2p_catalog_*.json"))
+        if not cands:
+            return None, safe_acct
+        cands.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0.0, reverse=True)
+        best = cands[0]
+        if not safe_acct:
+            stem = best.stem
+            if stem.startswith("device_sync_p2p_catalog_"):
+                safe_acct = stem[len("device_sync_p2p_catalog_"):]
+        return best, safe_acct
+    except Exception:
+        return None, ""
+
+
+def _parse_iso_or_date_ts(val: str) -> float:
+    s = str(val or "").strip()
+    if not s:
+        return 0.0
+    try:
+        from datetime import datetime
+        if "T" in s:
+            return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+        if len(s) >= 10:
+            return datetime.strptime(s[:10], "%Y-%m-%d").timestamp()
+    except Exception:
+        pass
+    return 0.0
+
+
+def _load_remote_device_sync_catalog_items() -> list[dict[str, Any]]:
+    """[3귀신 연동 · mtime 캐시] 4. 내 기기 통합 원격(타 PC·모바일) 카탈로그를 0.1ms 캐시로 로드합니다."""
+    try:
+        cat_path, safe_acct = _resolve_active_remote_catalog_file()
+        if cat_path is None or not cat_path.is_file():
+            return []
+        st = cat_path.stat()
+        p_str = str(cat_path)
+        if (
+            _REMOTE_CATALOG_UI_CACHE.get("path") == p_str
+            and _REMOTE_CATALOG_UI_CACHE.get("mtime_ns") == st.st_mtime_ns
+            and _REMOTE_CATALOG_UI_CACHE.get("size") == st.st_size
+        ):
+            return list(_REMOTE_CATALOG_UI_CACHE.get("items") or [])
+
+        raw_data = json.loads(cat_path.read_text(encoding="utf-8", errors="ignore") or "{}")
+        raw_items = raw_data.get("items") if isinstance(raw_data, dict) else []
+        if not isinstance(raw_items, list):
+            raw_items = []
+
+        # 스마트폰 백업 로컬 폴더(사진/문서/영상) 실파일 존재 시 바로 열기 지원
+        backup_roots: list[Path] = []
+        if safe_acct:
+            pic_base = Path.home() / "Pictures" / "Ghosti_Phone_Backup" / safe_acct
+            if pic_base.is_dir():
+                backup_roots.extend([pic_base, pic_base / "사진", pic_base / "문서", pic_base / "영상"])
+
+        import base64 as _b64
+
+        parsed: list[dict[str, Any]] = []
+        for it in raw_items[:2500]:
+            if not isinstance(it, dict):
+                continue
+            item_id = str(it.get("id") or "").strip()
+            title = str(it.get("title") or "").strip()
+            if not title:
+                continue
+            # 시스템 내부 원장 제외
+            if title == "__GHOSTI_PHOTO_CLEANUP_LEDGER_V1__" or item_id.startswith("__ghosti_cleanup_ledger__"):
+                continue
+            raw_kind = str(it.get("kind") or "photo").strip().lower()
+            ui_kind = "doc" if raw_kind == "doc" else ("video" if raw_kind == "video" else "image")
+            dev_name = str(it.get("sourceDeviceName") or "연결 기기").strip()
+            dev_id = str(it.get("sourceDeviceId") or "").strip()
+            is_mob = dev_id.startswith("mob_") or ("폰" in dev_name) or ("모바일" in dev_name) or ("Android" in dev_name) or ("iPhone" in dev_name)
+            dev_icon = "📱" if is_mob else "💻"
+            ocr_snip = str(it.get("ocrSnippet") or "").strip()
+            kws = [str(k).strip() for k in (it.get("keywords") or []) if str(k).strip()]
+            shot_date = str(it.get("shotDate") or "").strip()
+            synced_at = str(it.get("syncedAt") or "").strip()
+            ts_val = _parse_iso_or_date_ts(shot_date) or _parse_iso_or_date_ts(synced_at) or float(st.st_mtime)
+            byte_sz = int(it.get("byteSize") or 0)
+
+            # 로컬 백업 실파일 매칭
+            local_fp = ""
+            if bool(it.get("hasMirrorBlob")) and backup_roots:
+                for br in backup_roots:
+                    cand_p = br / title
+                    if cand_p.is_file():
+                        local_fp = str(cand_p)
+                        break
+
+            # thumbWebp base64 디코딩
+            tb_bytes = b""
+            thumb_raw = str(it.get("thumbWebp") or "").strip()
+            if thumb_raw.startswith("data:image/") and "," in thumb_raw:
+                try:
+                    tb_bytes = _b64.b64decode(thumb_raw.split(",", 1)[1])
+                except Exception:
+                    tb_bytes = b""
+
+            kw_str = (" " + " ".join(f"#{k}" for k in kws[:8])) if kws else ""
+            snip_part = f" — {ocr_snip[:160]}" if ocr_snip else ""
+            disp_text = f"[{dev_icon} {dev_name}] {title}{snip_part}{kw_str}"
+
+            rec_out: dict[str, Any] = {
+                "kind": ui_kind,
+                "file_path": local_fp,
+                "img_path": local_fp if (local_fp and ui_kind == "image") else "",
+                "text": disp_text,
+                "ts": ts_val,
+                "_fname": title,
+                "_size": byte_sz,
+                "_name": title[:120],
+                "remote_only": not bool(local_fp),
+                "remote_device_name": dev_name,
+                "remote_device_id": dev_id,
+                "remote_item_id": item_id,
+            }
+            if tb_bytes:
+                rec_out["thumb_bytes"] = tb_bytes
+            parsed.append(rec_out)
+
+        _REMOTE_CATALOG_UI_CACHE["path"] = p_str
+        _REMOTE_CATALOG_UI_CACHE["mtime_ns"] = st.st_mtime_ns
+        _REMOTE_CATALOG_UI_CACHE["size"] = st.st_size
+        _REMOTE_CATALOG_UI_CACHE["items"] = parsed
+        return list(parsed)
+    except Exception:
+        return []
 _UI2_LIVE_EXISTS_CACHE: dict[str, tuple[float, bool]] = {}
 _UI2_LOCAL_NAMES_CACHE: dict[str, Any] = {"list_id": 0, "list_len": -1, "names": set()}
 _UI2_THUMB_BG_PENDING: list[str] = []
@@ -1599,6 +1761,11 @@ def build_ui2_search_window(
                     menu_items.append(("📂  폴더 열기", "Enter", lambda p=fpath: _open_file_in_os(p), "#0F172A", False))
                     menu_items.append(("📁  상위 폴더에서 보기", "", lambda p=fpath: _open_folder_in_explorer(p), "#334155", False))
                     menu_items.append(("🔗  폴더 경로 복사", "", lambda p=fpath: _copy_item_to_clipboard(p, ""), "#475569", False))
+                    menu_items.append(("---", "", None, "", False))
+                elif rec.get("remote_only") and not fpath:
+                    _rdev = str(rec.get("remote_device_name") or "연결 기기")
+                    menu_items.append((f"📡  다른 기기({_rdev[:18]}) 파일", "", lambda d=_rdev: toast_queue.put((f"📡 다른 기기({d})에 저장된 파일입니다. 웹 [2. 귀신검색] 또는 해당 기기에서 확인해 주세요.", 3200)), "#0D9488", False))
+                    menu_items.append(("📋  파일명·내용 복사", "", lambda r=rec: _copy_item_to_clipboard(r.get("text", ""), ""), "#334155", False))
                     menu_items.append(("---", "", None, "", False))
                 elif fpath:
                     menu_items.append(("▶   원본 파일 열기", "Enter", lambda p=fpath: _open_file_in_os(p), "#0F172A", False))
@@ -3110,13 +3277,29 @@ def build_ui2_search_window(
                     continue
                 pool.append(_enrich_video_rec(frec))
         else:
+            local_name_size_seen: set[tuple[str, int]] = set()
             for frec in local_files_list:
                 if not _kind_matches_filter(frec.get("kind")):
                     continue
                 fp_loc = str(frec.get("file_path") or "")
                 if fp_loc and fp_loc.lower() in seen_fpaths:
                     continue
+                fn_low = str(frec.get("_fname") or (os.path.basename(fp_loc) if fp_loc else "")).lower()
+                if fn_low:
+                    local_name_size_seen.add((fn_low, int(frec.get("_size") or 0)))
                 pool.append(_enrich_video_rec(frec))
+            # [3귀신 연동] 4. 내 기기 통합 원격(타 PC·모바일) 카탈로그 항목 편입 (내 PC 중복 자동 스킵)
+            for rrec in _load_remote_device_sync_catalog_items():
+                if not _kind_matches_filter(rrec.get("kind")):
+                    continue
+                rfp = str(rrec.get("file_path") or "")
+                if rfp and rfp.lower() in seen_fpaths:
+                    continue
+                rfn = str(rrec.get("_fname") or "").lower()
+                rsz = int(rrec.get("_size") or 0)
+                if rfn and (rfn, rsz) in local_name_size_seen:
+                    continue
+                pool.append(rrec)
 
         matched: list[tuple[float, dict]] = []
         if q:
@@ -3656,6 +3839,10 @@ def build_ui2_search_window(
                     _render_search_results(force=True)
                     return "break"
                 fpath = str(r.get("file_path") or r.get("img_path") or "").strip()
+                if r.get("remote_only") and not fpath:
+                    _rdev = str(r.get("remote_device_name") or "연결 기기")
+                    toast_queue.put((f"📡 다른 기기({_rdev})에 저장된 파일입니다. 웹 [2. 귀신검색] 또는 해당 기기에서 확인해 주세요.", 3200))
+                    return "break"
                 is_folder_row = (r.get("kind") == "folder") or bool(fpath and os.path.isdir(fpath))
                 if fpath and (is_folder_row or not is_input_context):
                     _open_file_in_os(fpath)
@@ -3667,6 +3854,10 @@ def build_ui2_search_window(
             def _on_dbl_pick(_e=None, r=rec):
                 _close_context_menu()
                 fpath = str(r.get("file_path") or r.get("img_path") or "").strip()
+                if r.get("remote_only") and not fpath:
+                    _rdev = str(r.get("remote_device_name") or "연결 기기")
+                    toast_queue.put((f"📡 다른 기기({_rdev})에 저장된 파일입니다. 웹 [2. 귀신검색] 또는 해당 기기에서 확인해 주세요.", 3200))
+                    return "break"
                 if fpath:
                     _open_file_in_os(fpath)
                 elif is_input_context:
@@ -4411,6 +4602,10 @@ def build_ui2_search_window(
         if st_state["items"]:
             r = st_state["items"][st_state["sel_idx"]]
             fpath = str(r.get("file_path") or r.get("img_path") or "").strip()
+            if r.get("remote_only") and not fpath:
+                _rdev = str(r.get("remote_device_name") or "연결 기기")
+                toast_queue.put((f"📡 다른 기기({_rdev})에 저장된 파일입니다. 웹 [2. 귀신검색] 또는 해당 기기에서 확인해 주세요.", 3200))
+                return "break"
             is_folder_row = (r.get("kind") == "folder") or bool(fpath and os.path.isdir(fpath))
             if fpath and (is_folder_row or not is_input_context):
                 _open_file_in_os(fpath)
