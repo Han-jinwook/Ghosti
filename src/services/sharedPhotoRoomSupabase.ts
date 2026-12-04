@@ -19,7 +19,12 @@ import {
   saveVerifiedInviteRoomMeta,
   stripConsumedInviteParamsFromLoggedInUrl,
 } from './shareInviteDeepLinkBridge';
-import { extractOriginalPhotoBase64ForRoomTunnel } from './mobilePhotoPicker';
+import {
+  computeDhashHammingDistance,
+  computeOpticalDhashAndSharpness,
+  extractOriginalPhotoBase64ForRoomTunnel,
+  getOpticalSigForPhoto,
+} from './mobilePhotoPicker';
 import { resolveAccountScopedNickname } from './ghostSecretaryEngine';
 import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
 
@@ -3092,11 +3097,54 @@ export async function flushPendingRoomTunnelOriginals(targetRoomId?: string): Pr
 }
 
 const backfilledRoomPhotoKeys = new Set<string>();
+const quickDhashCache = new Map<string, string>();
+
+async function computeQuickDhashFromUrl(url?: string): Promise<string> {
+  const cleanUrl = String(url || '').trim();
+  if (!cleanUrl || typeof Image === 'undefined') return '';
+  const cached = quickDhashCache.get(cleanUrl);
+  if (cached !== undefined) return cached;
+  return new Promise<string>((resolve) => {
+    try {
+      const img = new Image();
+      if (/^https?:\/\//i.test(cleanUrl)) {
+        img.crossOrigin = 'anonymous';
+      }
+      const timer = setTimeout(() => {
+        quickDhashCache.set(cleanUrl, '');
+        resolve('');
+      }, 4_000);
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const sig = computeOpticalDhashAndSharpness(img);
+          const dh = sig?.dhash || '';
+          quickDhashCache.set(cleanUrl, dh);
+          resolve(dh);
+        } catch {
+          quickDhashCache.set(cleanUrl, '');
+          resolve('');
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        quickDhashCache.set(cleanUrl, '');
+        resolve('');
+      };
+      img.src = cleanUrl;
+    } catch {
+      quickDhashCache.set(cleanUrl, '');
+      resolve('');
+    }
+  });
+}
 
 /**
  * [기존 업로드 타 멤버 사진 1회 자동 보충 직송(Backfill)]
  * - 과거에 이미 올렸던 내 사진 중 로컬 기기(PC/스마트폰)에 원본이 남아 있으면,
  *   공유방 열람 시 다른 멤버의 온라인 PC 터널로 조용히 보충 전송해 누락을 0%로 맞춥니다.
+ * - 구형 사진(서버 dhash/size 미저장)도 공유방 썸네일에서 즉석 dHash를 산출해
+ *   내 기기 로컬 실물 사진과 Hamming Distance <= 4로 정밀 매칭합니다.
  */
 export async function backfillMyUploadedRoomOriginalsToPeerTunnels(opts: {
   roomId: string;
@@ -3113,14 +3161,57 @@ export async function backfillMyUploadedRoomOriginalsToPeerTunnels(opts: {
   const targets = collectActiveRoomTunnelTargets(tunnelInfo, myEmail);
   if (targets.length === 0) return 0;
 
+  // 진짜 내 기기 로컬 실물 사진만 필터링 (공유방 썸네일 shared_sb_* / 원격 shadow-remote-* 자기 매칭 원천 차단)
+  const realLocalPhotos = opts.localPhotos.filter((lp) => {
+    if (!lp || lp.quarantined) return false;
+    const pid = String(lp.id || '');
+    if (
+      pid.startsWith('shared_sb_') ||
+      pid.startsWith('shared_host_') ||
+      pid.startsWith('shared_added_') ||
+      pid.startsWith('shadow-remote-') ||
+      Boolean(lp.sharedLoungeType)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  if (realLocalPhotos.length === 0) return 0;
+
   const localByDhash = new Map<string, PhotoItem>();
+  const localWithDhash: Array<{ photo: PhotoItem; dhash: string }> = [];
   const localBySize = new Map<number, PhotoItem>();
   const localByName = new Map<string, PhotoItem>();
-  for (const lp of opts.localPhotos) {
-    if (lp.dhash) localByDhash.set(lp.dhash, lp);
-    if (lp.size && lp.size >= 512) localBySize.set(lp.size, lp);
-    if (lp.name) localByName.set(lp.name.trim().toLowerCase(), lp);
+  const localMissingDhash: PhotoItem[] = [];
+
+  for (const lp of realLocalPhotos) {
+    const dh = lp.dhash || getOpticalSigForPhoto(lp.id)?.dhash || '';
+    if (dh) {
+      localByDhash.set(dh, lp);
+      localWithDhash.push({ photo: lp, dhash: dh });
+    } else if (lp.thumbUrl) {
+      localMissingDhash.push(lp);
+    }
+    if (lp.size && lp.size >= 1024 && lp.size !== 13_500) {
+      localBySize.set(lp.size, lp);
+    }
+    if (lp.name) {
+      localByName.set(lp.name.trim().toLowerCase(), lp);
+    }
   }
+
+  let hydratedMissingLocalDhash = false;
+  const ensureMissingLocalDhashes = async () => {
+    if (hydratedMissingLocalDhash || localMissingDhash.length === 0) return;
+    hydratedMissingLocalDhash = true;
+    for (const lp of localMissingDhash.slice(0, 120)) {
+      const dh = await computeQuickDhashFromUrl(lp.thumbUrl);
+      if (dh) {
+        localByDhash.set(dh, lp);
+        localWithDhash.push({ photo: lp, dhash: dh });
+      }
+    }
+  };
 
   let sent = 0;
   const candidates = opts.myUploadedRoomPhotos.slice(0, 30);
@@ -3135,10 +3226,43 @@ export async function backfillMyUploadedRoomOriginalsToPeerTunnels(opts: {
         const doneKey = `${cleanRoomId}::${sharedId}::${targets.map((t) => t.tunnelUrl).join(',')}`;
         if (backfilledRoomPhotoKeys.has(doneKey)) return;
 
-        const matchedLocal =
-          (sp.dhash ? localByDhash.get(sp.dhash) : undefined) ||
-          (sp.size && sp.size >= 512 ? localBySize.get(sp.size) : undefined) ||
-          (sp.name ? localByName.get(sp.name.trim().toLowerCase()) : undefined);
+        let spDhash = sp.dhash || '';
+        if (!spDhash && sp.thumbUrl) {
+          spDhash = await computeQuickDhashFromUrl(sp.thumbUrl);
+        }
+
+        const findBestMatch = (): PhotoItem | undefined => {
+          if (spDhash && localByDhash.has(spDhash)) {
+            return localByDhash.get(spDhash);
+          }
+          if (sp.size && sp.size >= 1024 && sp.size !== 13_500 && localBySize.has(sp.size)) {
+            return localBySize.get(sp.size);
+          }
+          if (spDhash && localWithDhash.length > 0) {
+            let bestPhoto: PhotoItem | undefined;
+            let bestDist = 5; // Hamming Distance <= 4 (WebP 리사이즈·압축 오차 흡수)
+            for (const entry of localWithDhash) {
+              const dist = computeDhashHammingDistance(spDhash, entry.dhash);
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestPhoto = entry.photo;
+                if (dist === 0) break;
+              }
+            }
+            if (bestPhoto) return bestPhoto;
+          }
+          const cleanName = (sp.name || '').trim().toLowerCase();
+          if (cleanName && !cleanName.startsWith('shared_') && localByName.has(cleanName)) {
+            return localByName.get(cleanName);
+          }
+          return undefined;
+        };
+
+        let matchedLocal = findBestMatch();
+        if (!matchedLocal && spDhash && localMissingDhash.length > 0) {
+          await ensureMissingLocalDhashes();
+          matchedLocal = findBestMatch();
+        }
         if (!matchedLocal) return;
 
         const extracted = await extractOriginalPhotoBase64ForRoomTunnel(matchedLocal);

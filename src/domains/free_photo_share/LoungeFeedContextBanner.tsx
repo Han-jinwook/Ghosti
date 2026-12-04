@@ -1003,9 +1003,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
           </button>
         </div>
 
-        {/* 2단: 보조 도구 3열 균등 세그먼트 바 (원본 동기화 · 크게 보기 · 다 같이 보기) */}
-        <div className="p-1.5 rounded-xl bg-slate-100/90 border border-slate-200/90 grid grid-cols-3 sm:flex sm:items-center gap-1.5">
-          <div className="min-w-0">{renderOriginalAutoSyncControl()}</div>
+        {/* 2단: 보조 도구 바 — 모바일은 2열 균등(크게 보기 · 다 같이 보기), PC는 원본 동기화 + 크게 보기 · 다 같이 보기 */}
+        <div className="p-1.5 rounded-xl bg-slate-100/90 border border-slate-200/90 grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-1.5">
+          <div className="hidden sm:block min-w-0">{renderOriginalAutoSyncControl()}</div>
           <GhostCastLiveToolbar loungeLabel={opts.castLoungeLabel} compactGrid={true} />
         </div>
       </div>
