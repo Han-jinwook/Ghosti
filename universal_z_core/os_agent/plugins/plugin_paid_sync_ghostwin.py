@@ -977,40 +977,30 @@ def resolve_phone_backup_dir(account_email: Optional[str] = None) -> Path:
 
 
 def pick_phone_backup_dir(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
-    """Win32 네이티브 탐색기 폴더 선택창으로 스마트폰 원본 백업 폴더(사진·문서·영상 하위 자동 분류)를 변경·저장합니다."""
-    import subprocess as _sp
-
+    """Win32 네이티브 탐색기 공용 폴더 선택창(_pick_folder_dialog_win32)으로 스마트폰 원본 백업 폴더(사진·문서·영상 하위 자동 분류)를 변경·저장합니다."""
     payload = data or {}
     req_email = str(payload.get("accountEmail") or payload.get("email") or "").strip()
     sub = sanitize_account_backup_folder(req_email)
     cur_dir = resolve_phone_backup_dir(req_email)
     init_dir = str(cur_dir) if cur_dir.exists() else str(Path.home())
 
-    selected = ""
     try:
-        ps_script = (
-            "Add-Type -AssemblyName System.Windows.Forms; "
-            "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-            "$f.Description = '스마트폰 원본 백업(사진·문서·영상)을 저장할 폴더를 선택해 주세요'; "
-            f"$f.SelectedPath = '{init_dir.replace(chr(39), chr(39)*2)}'; "
-            "$f.ShowNewFolderButton = $true; "
-            "$top = New-Object System.Windows.Forms.Form; $top.TopMost = $true; "
-            "if ($f.ShowDialog($top) -eq 'OK') { [Console]::Write($f.SelectedPath) }; "
-            "$top.Dispose()"
-        )
-        res = _sp.run(
-            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="ignore",
-            timeout=120,
-            creationflags=getattr(_sp, "CREATE_NO_WINDOW", 0x08000000),
-        )
-        selected = (res.stdout or "").strip()
-    except Exception as exc:
-        return {"ok": False, "error": f"폴더 선택창을 열지 못했습니다: {exc}"}
+        try:
+            from plugins import plugin_paid_work_sdrive as _work_plugin  # type: ignore
+        except Exception:
+            from . import plugin_paid_work_sdrive as _work_plugin  # type: ignore
 
+        picked, picker_err = _work_plugin._pick_folder_dialog_win32(
+            init_dir,
+            dialog_title="스마트폰 원본 백업(사진·문서·영상) 저장 폴더 선택",
+            ok_label="이 폴더에 백업",
+        )
+    except Exception as exc:
+        return {"ok": False, "cancelled": False, "error": f"폴더 선택창을 열지 못했습니다: {exc}"}
+
+    if picker_err:
+        return {"ok": False, "cancelled": False, "error": str(picker_err)}
+    selected = str(picked or "").strip()
     if not selected:
         return {"ok": True, "cancelled": True, "backupDir": str(cur_dir)}
 
