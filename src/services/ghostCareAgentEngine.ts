@@ -1037,10 +1037,12 @@ export async function runAgentCareReadTools(
     it.bucketId = classifyCareItemBucket(it);
   }
   if (unknownRatsToEnrich.length > 0) {
-    await enrichUnknownRatsWithGemini(unknownRatsToEnrich);
-    for (const u of unknownRatsToEnrich) {
-      u.bucketId = classifyCareItemBucket(u);
-    }
+    // [1귀신-8 초고속 응답]: 초기 진단 카드 출력을 가로막지 않도록 Gemini 일괄 해석을 블로킹 대기하지 않고 백그라운드 비동기 처리
+    void enrichUnknownRatsWithGemini(unknownRatsToEnrich).then(() => {
+      for (const u of unknownRatsToEnrich) {
+        u.bucketId = classifyCareItemBucket(u);
+      }
+    });
   }
 
     // 정렬: 보안앱 점검 시 자가보호 상주 보안모듈(AhnLab·nProtect 등)과 위험 애드웨어가 [② 광고·보안앱] 맨 위에 바로 보이도록 정렬
@@ -2121,9 +2123,13 @@ export function detectAgentCareIntent(
     }
   }
 
-  // 『PC 손보기 4 + 1 정규 카테고리』 표준: 4대 영역 중 어느 것을 평소 말투로 시켜도
-  // 5대 Read-Only 스캔을 병렬 실측해 상단 '4칸 요약 성적표'와 해당 칸 세부 내역(3대 안심 힌트 포함)을 한 번에 띄웁니다!
-  const readTools: AgentCareReadTool[] = subFocus ? [...ALL_FOUR_PLUS_ONE_READ_TOOLS] : [];
+  // [1귀신-8 초고속 응답]: '속도·느려짐·버벅임' 단독 질문(SPEED_SLOW)은 불필요한 디스크/바탕화면/설치앱 전체 스캔을 빼고
+  // 핵심 2개(숨은 백그라운드·메모리 과점유 + 보안/애드웨어)만 즉시 실측해 1초 이내로 응답합니다!
+  const readTools: AgentCareReadTool[] = !subFocus
+    ? []
+    : subFocus === 'SPEED_SLOW'
+    ? ['hidden_rats_scan', 'security_2tier_scan']
+    : [...ALL_FOUR_PLUS_ONE_READ_TOOLS];
 
   return {
     matched: readTools.length > 0 || isMultiTurnFilter || isAskingExplain || isSystemIconQuery || isPowerBoostQuery,
