@@ -799,10 +799,6 @@ def execute_browser_speed_boost(
                     }
                 )
 
-            # 브라우저 종료·캐시 삭제 직후 RAM 실측
-            time.sleep(0.35)
-            after_ram = _get_ram_snapshot()
-
             # 실행 중이던 브라우저 재실행 (귀신같이가 열려 있던 active 브라우저를 최우선 복구)
             ordered_relaunch = sorted(target_plans, key=lambda p: (0 if p["isActive"] else 1))
             restarted_ids = set()
@@ -815,6 +811,10 @@ def execute_browser_speed_boost(
 
             for cb in cleaned_browsers:
                 cb["restarted"] = cb["id"] in restarted_ids
+
+            # 브라우저가 다시 열린 뒤 윈도우 작업 관리자와 일치하는 실시간 RAM 측정
+            time.sleep(1.2)
+            after_ram = _get_ram_snapshot()
 
             browser_freed_mb = round(total_browser_freed_bytes / (1024 * 1024), 1)
             temp_freed_mb = float(temp_res.get("freedMb", 0.0))

@@ -295,12 +295,32 @@ export const BrowserSpeedBoostCard: React.FC<BrowserSpeedBoostCardProps> = ({ zC
               <div className="font-bold">
                 총 {formatMbLabel(lastResult.totalFreedMb || 0)}
               </div>
+              {(lastResult.cleanedBrowsers || []).length > 0 && (
+                <div className="text-[10px] text-teal-100/80 mt-0.5 truncate">
+                  {lastResult.cleanedBrowsers!
+                    .map((b) => `${b.nameKo.replace(/^구글 |^마이크로소프트 |^네이버 /, '')} ${formatMbLabel(b.freedMb)}`)
+                    .join(' · ')}
+                </div>
+              )}
             </div>
             <div className="px-2.5 py-1.5 rounded-lg bg-white/10">
-              <div className="text-teal-200/90 text-[10.5px]">메모리 사용량</div>
+              <div className="text-teal-200/90 text-[10.5px]">메모리 사용량 (실시간)</div>
               <div className="font-bold">
-                {lastResult.beforeRam?.percent ?? '-'}% ➔ {lastResult.afterRam?.percent ?? '-'}%
-                {(lastResult.ramFreedMb || 0) > 0 ? ` (-${formatMbLabel(lastResult.ramFreedMb || 0)})` : ''}
+                {(() => {
+                  const beforePct = lastResult.beforeRam?.percent;
+                  const beforeUsed = lastResult.beforeRam?.usedMb ?? 0;
+                  // 브라우저가 다시 열린 뒤 실시간 실측(scan.ram)을 최우선 사용해 윈도우 작업 관리자와 일치시킴
+                  const liveRam = scan?.ram && scan.ram.totalMb > 0 ? scan.ram : lastResult.afterRam;
+                  const afterPct = liveRam?.percent;
+                  const afterUsed = liveRam?.usedMb ?? 0;
+                  const diffMb = beforeUsed > 0 && afterUsed > 0 ? beforeUsed - afterUsed : 0;
+                  return (
+                    <>
+                      {beforePct ?? '-'}% ➔ {afterPct ?? '-'}%
+                      {diffMb >= 50 ? ` (-${formatMbLabel(diffMb)})` : ''}
+                    </>
+                  );
+                })()}
               </div>
             </div>
             <div className="px-2.5 py-1.5 rounded-lg bg-white/10">
