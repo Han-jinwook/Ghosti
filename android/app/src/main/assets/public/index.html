@@ -22,6 +22,28 @@
         if (window.self === window.top && window.location.search.indexOf('ghostSearchWindow=') !== -1) {
           document.title = '귀신검색창 — 귀신같이(Ghosti)';
         }
+        // [배포 직후 구형 캐시/페이지 복구 시 CSS 해시 404 무스타일 깨짐 원천 자동 복구]
+        window.addEventListener(
+          'error',
+          function (ev) {
+            try {
+              var tgt = ev && ev.target;
+              if (tgt && tgt.tagName === 'LINK' && tgt.rel === 'stylesheet') {
+                var href = String(tgt.getAttribute('href') || '');
+                if (href.indexOf('/assets/') !== -1) {
+                  var last = Number(sessionStorage.getItem('ghosti_css_autoreload_ts') || '0');
+                  if (!last || Date.now() - last > 30000) {
+                    sessionStorage.setItem('ghosti_css_autoreload_ts', String(Date.now()));
+                    var u = new URL(window.location.href);
+                    u.searchParams.set('_r', String(Date.now()));
+                    window.location.replace(u.toString());
+                  }
+                }
+              }
+            } catch (_e2) {}
+          },
+          true
+        );
       } catch (_e) {}
     </script>
     <meta
@@ -172,32 +194,30 @@
         });
       } catch (e) {}
     </script>
-    <script type="module" crossorigin src="/assets/index-DY8KHMMQ.js"></script>
+    <script type="module" crossorigin src="/assets/index-BzWyhj3o.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-COiEfhsA.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-core-DUVWS7iK.js">
-    <link rel="modulepreload" crossorigin href="/assets/zCoreBridge-CaCkM3rx.js">
-    <link rel="modulepreload" crossorigin href="/assets/config-ViJO70po.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-ai-DOnw82vz.js">
-    <link rel="modulepreload" crossorigin href="/assets/client-By7T77aC.js">
-    <link rel="modulepreload" crossorigin href="/assets/supabaseClient-jAEWK6wE.js">
+    <link rel="modulepreload" crossorigin href="/assets/aiSharedRuntime-BMpVjVPr.js">
+    <link rel="modulepreload" crossorigin href="/assets/config-Ch-Obw4u.js">
+    <link rel="modulepreload" crossorigin href="/assets/client-CB4XZgAA.js">
     <link rel="modulepreload" crossorigin href="/assets/dist-BYceNgYx.js">
-    <link rel="modulepreload" crossorigin href="/assets/ghostiMobileCareBridge-BbKT03CR.js">
-    <link rel="modulepreload" crossorigin href="/assets/auth-BxVtdLu5.js">
-    <link rel="modulepreload" crossorigin href="/assets/shareInviteDeepLinkBridge-BWHGYcm6.js">
-    <link rel="modulepreload" crossorigin href="/assets/mobilePhotoPicker-2r_shbL0.js">
+    <link rel="modulepreload" crossorigin href="/assets/ghostiMobileCareBridge-IifOAmZ1.js">
+    <link rel="modulepreload" crossorigin href="/assets/mobilePhotoPicker-C4ivECFB.js">
+    <link rel="modulepreload" crossorigin href="/assets/mobileDocumentImportService-D36sfT8M.js">
+    <link rel="modulepreload" crossorigin href="/assets/deviceIntegrationService-Bm6wAD0p.js">
+    <link rel="modulepreload" crossorigin href="/assets/auth-Cz-YYAK1.js">
     <link rel="modulepreload" crossorigin href="/assets/aiPaddleOcrEngine-GGoMFh2E.js">
-    <link rel="modulepreload" crossorigin href="/assets/aiEngine-hR8GD1yR.js">
-    <link rel="modulepreload" crossorigin href="/assets/workRoomSyncService-BkwnEWQO.js">
-    <link rel="modulepreload" crossorigin href="/assets/deviceIntegrationService-BUkgBLjm.js">
-    <link rel="modulepreload" crossorigin href="/assets/useSaySeeStore-sfc_adTg.js">
-    <link rel="modulepreload" crossorigin href="/assets/ghostSearchDojoShared-Cekd3qwr.js">
-    <link rel="modulepreload" crossorigin href="/assets/customFamilyRoomSlots-B4N0ioPU.js">
-    <link rel="modulepreload" crossorigin href="/assets/PhotoDetailModal-BPy1K-J9.js">
-    <link rel="modulepreload" crossorigin href="/assets/GhostPhotoOcrTeleportModal-Bt9DzRV5.js">
-    <link rel="modulepreload" crossorigin href="/assets/wallet-0AAMxXA-.js">
-    <link rel="modulepreload" crossorigin href="/assets/OnboardingModal-DpEQPH8F.js">
-    <link rel="modulepreload" crossorigin href="/assets/GhostSecretaryFirstGuard-D-Fom8Og.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-DyMVgdoN.css">
+    <link rel="modulepreload" crossorigin href="/assets/aiVideoEngine-BRNKsphb.js">
+    <link rel="modulepreload" crossorigin href="/assets/aiEngine-CyGziNVC.js">
+    <link rel="modulepreload" crossorigin href="/assets/wallet-CwX2u846.js">
+    <link rel="modulepreload" crossorigin href="/assets/useSaySeeStore-D5RM2F-R.js">
+    <link rel="modulepreload" crossorigin href="/assets/ghostSearchDojoShared-D8E-N9WO.js">
+    <link rel="modulepreload" crossorigin href="/assets/customFamilyRoomSlots-CZcHZ9Zl.js">
+    <link rel="modulepreload" crossorigin href="/assets/PhotoDetailModal-BY8mwJoF.js">
+    <link rel="modulepreload" crossorigin href="/assets/OnboardingModal-Bae8E6Uh.js">
+    <link rel="modulepreload" crossorigin href="/assets/GhostSecretaryFirstGuard-C91csa_H.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-CSjQHVmt.css">
   </head>
   <body class="bg-surface text-on-surface font-body-md antialiased selection:bg-primary-container selection:text-on-primary-container min-h-screen">
     <div id="root">
@@ -205,6 +225,6 @@
         <h1>귀신같이(Ghosti) — 파일 내용 검색 · 기기 정리 · 원본 사진 공유</h1>
         <p>귀신같이(Ghosti)는 은행 보안프로그램 절전 전환과 중복 사진 정리, 문서 본문·사진·동영상 장면 검색, 가족·모임 원본 사진 공유, 팀 공용 폴더(S: 드라이브)를 지원하는 기기 내 로컬 관리 도구입니다.</p>
       </noscript>
-    </div>
+    </div>
   </body>
 </html>
