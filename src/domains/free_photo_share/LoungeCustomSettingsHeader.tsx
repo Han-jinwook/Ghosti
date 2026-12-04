@@ -64,6 +64,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
   const [revokingSlotDeviceId, setRevokingSlotDeviceId] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [pickingBackupFolder, setPickingBackupFolder] = useState(false);
+  const [brokenRemoteThumbIds, setBrokenRemoteThumbIds] = useState<Record<string, true>>({});
 
   const handlePickPhoneBackupFolder = async () => {
     if (pickingBackupFolder) return;
@@ -1013,7 +1014,7 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                 </div>
               )}
 
-              {isLoggedInUser && isZCoreConnected && (realMobileConnected || Boolean(lastPhoneBackupFolderPath)) && (
+              {isLoggedInUser && isZCoreConnected && (
                 <>
                   <button
                     type="button"
@@ -1080,9 +1081,17 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
           </div>
 
           {(() => {
-            const remoteSyncedPhotos = photos.filter(
-              (p) => !p.quarantined && p.id.startsWith('shadow-remote-')
-            );
+            const isRenderableThumb = (url?: string) => {
+              const u = String(url || '').trim();
+              return u.startsWith('data:image/') || u.startsWith('https://') || u.startsWith('http://');
+            };
+            const remoteSyncedPhotos = photos
+              .filter((p) => !p.quarantined && p.id.startsWith('shadow-remote-'))
+              .sort((a, b) => {
+                const aOk = isRenderableThumb(a.thumbUrl) && !brokenRemoteThumbIds[a.id] ? 1 : 0;
+                const bOk = isRenderableThumb(b.thumbUrl) && !brokenRemoteThumbIds[b.id] ? 1 : 0;
+                return bOk - aOk;
+              });
             const remoteSyncedDocs = localDocuments.filter((d) =>
               d.id.startsWith('shadow-remote-doc-')
             );
@@ -1109,17 +1118,38 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                       </button>
                     </div>
                     <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {remoteSyncedPhotos.slice(0, 10).map((rp) => (
-                        <button
-                          key={rp.id}
-                          type="button"
-                          onClick={() => setSelectedPhoto(rp)}
-                          className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200 hover:border-slate-400 shrink-0 cursor-pointer bg-slate-100 transition-colors"
-                          title={rp.name}
-                        >
-                          <img src={rp.thumbUrl} alt={rp.name} className="w-full h-full object-cover" />
-                        </button>
-                      ))}
+                      {remoteSyncedPhotos.slice(0, 10).map((rp) => {
+                        const showImg = isRenderableThumb(rp.thumbUrl) && !brokenRemoteThumbIds[rp.id];
+                        return (
+                          <button
+                            key={rp.id}
+                            type="button"
+                            onClick={() => setSelectedPhoto(rp)}
+                            className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200 hover:border-slate-400 shrink-0 cursor-pointer bg-slate-100 transition-colors flex items-center justify-center"
+                            title={rp.name}
+                          >
+                            {showImg ? (
+                              <img
+                                src={rp.thumbUrl}
+                                alt={rp.name}
+                                onError={() =>
+                                  setBrokenRemoteThumbIds((prev) =>
+                                    prev[rp.id] ? prev : { ...prev, [rp.id]: true }
+                                  )
+                                }
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center px-1 text-center bg-slate-100 text-slate-500">
+                                <span className="text-[15px] leading-none">🖼️</span>
+                                <span className="text-[9px] leading-tight mt-0.5 line-clamp-1 break-all">
+                                  {rp.name}
+                                </span>
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
                       {remoteSyncedPhotos.length > 10 && (
                         <span className="text-[11.5px] text-slate-400 shrink-0 px-1">
                           +{remoteSyncedPhotos.length - 10}장

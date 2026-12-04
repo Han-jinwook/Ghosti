@@ -1435,8 +1435,15 @@ export async function loadRemoteShadowCache(
       const req = tx.objectStore(REMOTE_SHADOW_STORE).get(norm);
       req.onsuccess = () => {
         const row = req.result as RemoteShadowCachePayload | undefined;
+        const cleanPhotos = (Array.isArray(row?.photos) ? row.photos : []).map((p) => {
+          const t = String(p.thumbUrl || '').trim();
+          const f = String(p.fullUrl || '').trim();
+          const safeThumb = /^blob:/i.test(t) ? '' : t;
+          const safeFull = /^blob:/i.test(f) ? safeThumb : f;
+          return safeThumb === t && safeFull === f ? p : { ...p, thumbUrl: safeThumb, fullUrl: safeFull };
+        });
         resolve({
-          photos: Array.isArray(row?.photos) ? row.photos : [],
+          photos: cleanPhotos,
           docs: Array.isArray(row?.docs) ? row.docs : [],
         });
       };
