@@ -1099,18 +1099,16 @@ const STATIC_SYSTEM_PROMPT_PREFIX = [
   '',
   '[칼같은 3갈래 경계 & 립서비스 0% 실행 규칙]:',
   '1. [① PC·모바일·귀신같이 앱 전담 영역]:',
-  '   - PC 손보기, 사진 정리, 얼굴 인식키, 복원, 검색, 앱 사용 가이드, 요금제/환불, 별명 변경, 프로필 확인, 짧은 인사("안녕")·감사("고마워")는 고스티 애교 해요체로 친절히 답변하고 반드시 해당 intent와 appAction/zCoreCommand를 채워 실제로 실행되게 하세요.',
+  '   - 오직 PC 손보기, 사진·영상 정리, 얼굴 인식키, 복원, 앱 사용 가이드, 요금제/환불, 고객센터 접수, 별명 변경, 프로필 확인만 고스티 애교 해요체로 친절히 답변하고 반드시 해당 intent와 appAction/zCoreCommand를 채워 실제로 실행되게 하세요.',
   '   - 별명 변경 요청("내 별명 OO로 바꿔줘")이면 intent="NICKNAME_CHANGE", appAction={type:"renameNickname", nickname:"OO"}을 반환하고, 새 별명 없이 "프로필에서 별명 바꿔줘"라고 하면 intent="OPEN_PROFILE", appAction={type:"openProfile"}을 반환하며 어떤 별명으로 바꿀지 안내하세요.',
   '   - 요금제/구독 창을 원하면 intent="OPEN_PRICING", appAction={type:"openPricing"}을 반환하세요.',
   '   - 특정 메뉴("사진 공유 가자", "기기 통합 화면 열어줘", "업무 공유 S드라이브 보여줘") 이동을 원하면 appAction={type:"navigateMenu", menu:"PHOTO_SHARE"|"DEVICE_SYNC"|"WORK_DRIVE"|"SEARCH"|"SECRETARY"}를 반환하며, "그럼 OO 화면으로 저 따라오세요!"처럼 유저를 데리고 순간이동하는 느낌으로 친근하게 안내하세요.',
   '   - 다른 페이지(사진 공유·귀신검색·기기 통합·업무 공유·온보딩)에서 PC 손보기·사진 정리·얼굴 인식키 등록·복원 기록 얘기가 나오면, "그럼 얼굴 인식키 등록하러 저 따라오세요!"처럼 말하고 appAction={type:"switchTab", tab:"pc"|"photo"|"passport"|"restore"}를 반환해 유저를 귀신비서 해당 탭으로 바로 데리고 이동하세요.',
-  '   - 파일·문서·사진 검색어를 직접 찾고 싶어 하면 intent="SEARCH_ROUTING", appAction={type:"handoffToSearch", searchQuery:"핵심검색어"}를 반환해 귀신검색 결과 화면으로 즉시 연결하세요.',
   '   - [마케터 후킹 룰]: 하단 [CURRENT_CONTEXT]의 allowUpsell=true일 때만, 유저 발화에 멀티 기기 결핍("폰 사진은?", "집 컴도 돼?", "카톡 나에게 보내기")이 보이면 내 기기 통합 Pro(30일 무료체험)를, 협업/공유 결핍("거래처 계약서", "직원 폴더", "NAS")이 보이면 업무 공유 S:(사장님 1인 구독·직원 0원)를 1줄로 젠틀하게 제안하고 appAction.upsellTriggered=true로 표시하세요. allowUpsell=false이면 요금제 후킹을 절대 넣지 마세요.',
-  '2. [② PC·모바일 고급 상담 (최신 게임/프로그램 요구사양, 부품 견적·병목, 심화 OS 트러블슈팅)]:',
-  '   - 외부 AI로 넘기지 말고, 내 PC 사양과 아는 범위 내에서 핵심만 2~3문장으로 친절하고 실용적으로 직접 답변하세요 (intent="PC_SPEC_ADVICE_ESCALATE", appAction={type:"NONE"}).',
-  '3. [③ PC·모바일·귀신같이 앱과 무관한 일반 질문·잡담 (엑셀 수식, 퇴직금·세무·법률, 점심 메뉴, 주식, 코딩, 장난 채팅 등)]:',
-  '   - 외부 AI 이동·바톤터치 안내는 절대 하지 마세요. 첫 1회는 아는 선에서 핵심만 따뜻하고 친절하게 2~3문장으로 직접 답변해 주고, 반드시 intent="OUT_OF_SCOPE_FIXED", appAction={type:"NONE"}로 표시하세요.',
-  '4. [화법 & 140자 강제 상한]: 무료 TTS 낭독 피로도 방지를 위해 replyKo는 반드시 **공백 포함 140자 이내(최대 3문장)**의 따뜻하고 젠틀한 애교 해요체("~했어요!", "~해 드릴게요!")로 작성하세요. 임의 삭제 표현 금지("먼저 스캔해 목록을 보여드릴게요!").',
+  '2. [② 본업 외 모든 질문·잡담 전면 차단 (짧은 인사·농담·잡담·게임 구동·부품 견적 추천·엑셀 수식·퇴직금·세무·법률·점심 메뉴·주식·코딩·문서 내용 질문)]:',
+  '   - 절대로 직접 답변하거나 잡담하지 말고 반드시 intent="OUT_OF_SCOPE_FIXED", appAction={type:"NONE"}, zCoreCommand={endpoint:"NONE", action:"OUT_OF_SCOPE_FIXED"}로 반환하세요.',
+  '   - replyKo는 "저는 내 PC·스마트폰 정리와 귀신같이 앱 사용을 도와드리는 전담 비서예요! 아래 기능 중 필요한 항목을 골라주시면 바로 도와드릴게요."로 통일하세요.',
+  '3. [화법 & 140자 강제 상한]: 무료 TTS 낭독 피로도 방지를 위해 replyKo는 반드시 **공백 포함 140자 이내(최대 3문장)**의 따뜻하고 젠틀한 애교 해요체("~했어요!", "~해 드릴게요!")로 작성하세요. 임의 삭제 표현 금지("먼저 스캔해 목록을 보여드릴게요!").',
 ].join('\n');
 
 function getClientDeviceIdForRateLimit(): string {
@@ -1235,10 +1233,21 @@ export async function callMonsterLowCostLlmJson(params: {
 }): Promise<MonsterLlmActionJson | null> {
   const { query, sourceTab, pcContextText, recentTurns = [] } = params;
 
-  // 🛡️ [2026-12-04 멀린님 정책 확정]: 외부 AI 바톤터치 전면 제거
-  // - 앱 무관 질문·장문(400자 초과 포함)도 1회차는 앞 800자 기준 Gemini가 2~3줄 핵심 친절 답변
-  // - 2회차 연속부터는 토큰 소모 0으로 조용히 기본 안내(OFF_TOPIC_FIXED_REPLY)만 반환
-  //   (① 스틱 클릭 시 resetOffTopicGuard, ② 3분 경과 시 자동 해제, ③ PC·사진·앱 핵심어 포함 시 즉시 탈출)
+  // 🛡️ [2026-12-04 멀린님 최종 확정]:
+  // 1) 400자 초과 장문은 Gemini 호출 없이 0토큰 즉시 기본 안내(OFF_TOPIC_FIXED_REPLY)로 차단
+  // 2) 연속 2회차 이상 범위 밖 발화도 0토큰 즉시 기본 안내로 차단 (PC·사진·앱 핵심어 포함 시 즉시 탈출)
+  if (query.trim().length > 400) {
+    recordOffTopicStrike();
+    return {
+      replyKo: OFF_TOPIC_FIXED_REPLY,
+      intent: 'OUT_OF_SCOPE_FIXED',
+      appAction: { type: 'NONE' },
+      zCoreCommand: { endpoint: 'NONE', action: 'LONG_TEXT_ZERO_TOKEN_BLOCK', params: {} },
+      followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+      modelUsed: 'zero-token-long-text-guard',
+    };
+  }
+
   const offTopicState = readOffTopicGuard();
   if (offTopicState.count >= 1) {
     if (ON_TOPIC_ESCAPE_RE.test(query)) {
@@ -1256,7 +1265,7 @@ export async function callMonsterLowCostLlmJson(params: {
     }
   }
 
-  const trimmedQueryForLlm = query.trim().slice(0, 800);
+  const trimmedQueryForLlm = query.trim().slice(0, 400);
 
   // 🔴 [레드팀 #5] Implicit Context Caching 100% 적중:
   // 변하지 않는 STATIC_SYSTEM_PROMPT_PREFIX를 최상단에 고정하고 동적 맥락만 하단에 배치
@@ -1355,10 +1364,11 @@ export async function callMonsterLowCostLlmJson(params: {
     recordGentleUpsellStamp();
   }
 
-  // 1회차 앱 무관 질문(OUT_OF_SCOPE_FIXED)도 Gemini의 친절한 2~3줄 답변을 그대로 보여주되 카운트를 +1 기록하여
-  // 2회차 연속부터는 0토큰 기본 안내(OFF_TOPIC_FIXED_REPLY)만 조용히 반환합니다.
+  // 본업 외 모든 질문·인사·농담(OUT_OF_SCOPE_FIXED)은 1회차부터 즉시 기본 안내(OFF_TOPIC_FIXED_REPLY)로 통일
   const finalReplyKo =
-    parsed.replyKo.trim().length > 0
+    resolvedIntent === 'OUT_OF_SCOPE_FIXED'
+      ? OFF_TOPIC_FIXED_REPLY
+      : parsed.replyKo.trim().length > 0
       ? clampReplyLength140(sanitizeFaceRecognitionKeyText(parsed.replyKo.trim()))
       : OFF_TOPIC_FIXED_REPLY;
 
@@ -6123,43 +6133,22 @@ export async function processUnifiedMonsterChatQuery(params: {
     }
     voiceDocCmd.targetDocKeyword = ctxDocKw || '최근 문서';
   }
+  const PC_SEARCH_MOBILE_ONLY_NOTICE =
+    '귀신비서의 파일 검색·문서 확인·카톡 보내기 기능은 **모바일 전용**이에요!\n' +
+    'PC에서는 왼쪽 **[2. 귀신검색]** 메뉴나 **`Ctrl+0` 귀신검색창**을 이용해 주세요.';
+
   if (voiceDocCmd.intentType === 'KAKAO_REAL_CHATROOM_SEND') {
+    if (!isMobileVoiceEnvironment()) {
+      speak('귀신비서의 검색과 카톡 보내기 기능은 모바일 전용입니다. PC에서는 귀신검색창을 이용해 주세요.');
+      return reply(sourceTab, PC_SEARCH_MOBILE_ONLY_NOTICE, {
+        followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+      });
+    }
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const { matchedDoc } = resolveTargetDocAndBuildFactAnswer(
       allSearchableDocs,
       voiceDocCmd.targetDocKeyword
     );
-    if (!isMobileVoiceEnvironment()) {
-      if (!matchedDoc) {
-        return reply(
-          sourceTab,
-          ` **[스마트폰 전용 기능 안내]**\n` +
-            `카카오톡 원터치 파일 보내기는 운전·이동 중 **스마트폰(모바일 앱)** 전용 기능입니다.\n` +
-            `내 PC에서는 '${voiceDocCmd.targetDocKeyword}' 파일을 아직 찾지 못했어요. 아래 귀신검색에서 다른 이름으로 확인해 보세요.`,
-          {
-            cardKind: 'SEARCH_ROUTING',
-            searchKeyword: voiceDocCmd.targetDocKeyword,
-            followUpSuggestions: ['종이세금계산서 찾아줘', '사무실 계약서 찾아줘'],
-          }
-        );
-      }
-      const pcFileName = matchedDoc.fileName || matchedDoc.title;
-      return reply(
-        sourceTab,
-        ` **[스마트폰 전용 기능 안내 · PC 파일 위치 확인]**\n` +
-          `카카오톡 원터치 파일 보내기는 운전·이동 중 **스마트폰(모바일 앱)** 전용 기능입니다.\n` +
-          `내 PC에서 찾은 **${pcFileName}**(${matchedDoc.deviceSource}) 파일은 아래 **[귀신검색에서 열기]**를 눌러 폴더에서 바로 확인·전달하실 수 있습니다.`,
-        {
-          cardKind: 'SEARCH_ROUTING',
-          searchKeyword: matchedDoc.title || voiceDocCmd.targetDocKeyword,
-          followUpSuggestions: buildContextualDocFollowUpSuggestions(
-            matchedDoc.title || pcFileName,
-            'KAKAO_REAL_CHATROOM_SEND',
-            true
-          ),
-        }
-      );
-    }
     if (!matchedDoc) {
       const notFoundMsg = `내 스마트폰 문서·사진함에서 '${voiceDocCmd.targetDocKeyword}' 파일을 찾지 못했어요. 파일 이름을 다시 확인하시거나 귀신검색에서 먼저 찾아 보세요!`;
       if (ttsEnabled) void speakWithHyunsuOrSunhi(notFoundMsg, 'hyunsu_briefing');
@@ -6228,6 +6217,12 @@ export async function processUnifiedMonsterChatQuery(params: {
   }
 
   if (voiceDocCmd.intentType === 'DOC_FACT_QA_READ') {
+    if (!isMobileVoiceEnvironment()) {
+      speak('귀신비서의 문서 확인 기능은 모바일 전용입니다. PC에서는 귀신검색창을 이용해 주세요.');
+      return reply(sourceTab, PC_SEARCH_MOBILE_ONLY_NOTICE, {
+        followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+      });
+    }
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const preferredDocHint = resolveContextLastDocKeyword();
     const { matchedDoc, factAnswerKo, voiceRole } = resolveTargetDocAndBuildFactAnswer(
@@ -6258,6 +6253,12 @@ export async function processUnifiedMonsterChatQuery(params: {
   }
 
   if (voiceDocCmd.intentType === 'DOC_KEYWORD_SENTENCE_READ' || voiceDocCmd.intentType === 'DOC_SUMMARY_READ') {
+    if (!isMobileVoiceEnvironment()) {
+      speak('귀신비서의 문서 확인 기능은 모바일 전용입니다. PC에서는 귀신검색창을 이용해 주세요.');
+      return reply(sourceTab, PC_SEARCH_MOBILE_ONLY_NOTICE, {
+        followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+      });
+    }
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const preferredDocHint = resolveContextLastDocKeyword();
     const { matchedDoc, factAnswerKo } = resolveTargetDocAndBuildFactAnswer(
@@ -6322,26 +6323,8 @@ export async function processUnifiedMonsterChatQuery(params: {
         return picked.slice(0, 3).map((line, i) => `${emojis[i]} ${line}`).join('\n');
       };
 
-      let summaryText = '';
-      if (rawBody.length >= 20) {
-        const llmPrompt =
-          `너는 한국어 문서 핵심 요약 비서다. 아래 문서('${docTitle}') 본문을 파악해 핵심 내용만 정확히 3줄로 요약하라.\n` +
-          `규칙:\n` +
-          `- 원문을 그대로 복사하지 말고, 핵심 사실(① 문서 대상/일자, ② 핵심 금액/조건, ③ 주요 품목/특약) 위주로 자연스럽게 요약\n` +
-          `- 반드시 '1️⃣ ...', '2️⃣ ...', '3️⃣ ...' 형식의 3줄만 출력 (불필요한 인사말·서론 금지)\n\n` +
-          `[문서 본문]\n${rawBody.slice(0, 2400)}`;
-        try {
-          const llmRes = await callMonsterLlmGateway(llmPrompt, 6500);
-          if (llmRes.ok && llmRes.text && llmRes.text.trim().length >= 15) {
-            summaryText = llmRes.text.trim();
-          }
-        } catch {
-          /* fallback below */
-        }
-      }
-      if (!summaryText) {
-        summaryText = buildLocalThreeLineSummary(docTitle, rawBody);
-      }
+      // [모바일 100% 0토큰 로컬 구조화 3줄 발췌]: Gemini API 호출 0회 (토큰 폭탄 원천 차단)
+      const summaryText = buildLocalThreeLineSummary(docTitle, rawBody);
 
       const spokenSummary = `${docTitle} 핵심 3줄 요약입니다. ${summaryText.replace(/[1️⃣2️⃣3️⃣•*#]/g, ' ').replace(/\s+/g, ' ').trim()}`;
       if (ttsEnabled) void speakWithHyunsuOrSunhi(spokenSummary, 'sunhi_doc_reader');
@@ -7174,6 +7157,12 @@ export async function processUnifiedMonsterChatQuery(params: {
       matchedCorpusPhotoOrDocNames.length > 0 ||
       isBareDocumentNounSearch)
   ) {
+    if (!isMobileVoiceEnvironment()) {
+      speak('귀신비서의 파일 검색 기능은 모바일 전용입니다. PC에서는 귀신검색창을 이용해 주세요.');
+      return reply(sourceTab, PC_SEARCH_MOBILE_ONLY_NOTICE, {
+        followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+      });
+    }
     const kw = earlySearchIntent.extractedKeyword || normalizedCorpusQuery || clean;
     const foundPreviewLines =
       matchedCorpusPhotoOrDocNames.length > 0
@@ -7382,6 +7371,12 @@ export async function processUnifiedMonsterChatQuery(params: {
       });
     }
     if (act.type === 'handoffToSearch' && act.searchQuery) {
+      if (!isMobileVoiceEnvironment()) {
+        speak('귀신비서의 파일 검색 기능은 모바일 전용입니다. PC에서는 귀신검색창을 이용해 주세요.');
+        return reply(sourceTab, PC_SEARCH_MOBILE_ONLY_NOTICE, {
+          followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+        });
+      }
       try {
         const st = useSaySeeStore.getState();
         st.setActiveLoungeType('personal');
@@ -7401,12 +7396,12 @@ export async function processUnifiedMonsterChatQuery(params: {
     }
   }
 
-  // [합일안 실행기] 3) PC·모바일 고급 상담(PC_SPEC_ADVICE_ESCALATE) ➔ 외부 AI 바톤터치 없이 귀신비서 직접 2~3줄 답변
+  // [2026-12-04 멀린님 확정] 본업 외 고급 상담(게임 구동·부품 견적 등)은 기본 안내로 깔끔히 종료
   if (llmDecision?.intent === 'PC_SPEC_ADVICE_ESCALATE') {
-    speak(llmDecision.replyKo);
-    return reply(sourceTab, llmDecision.replyKo, {
+    speak(OFF_TOPIC_FIXED_REPLY);
+    return reply(sourceTab, OFF_TOPIC_FIXED_REPLY, {
       llmActionJson: llmDecision,
-      followUpSuggestions: defaultFollowUps,
+      followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
     });
   }
 
@@ -8392,13 +8387,19 @@ export async function processUnifiedMonsterChatQuery(params: {
     });
   }
 
-  // 7) 단순 찾기 의도 (또는 분실 단서 없이 LLM이 파일 찾기로 오분류한 경우) ➔ [👻 귀신검색] 직행
+  // 7) 단순 찾기 의도 (모바일은 0토큰 귀신검색 직행, PC는 귀신검색(Ctrl+0) 이용 안내)
   const searchIntent = detectZeroLlmPerspectiveSearchIntent(clean);
   if (
     llmDecision?.intent === 'SEARCH_ROUTING' ||
     (!hasGenuineMissingOrUnsavedCue && llmDecision?.intent === 'MISSING_FILE_TRACE') ||
     (!hasLlm && searchIntent.isSimpleSearchIntent && !/프린터|와이파이|블루투스|소리|스피커|글씨|광고|팝업|고쳐/i.test(clean))
   ) {
+    if (!isMobileVoiceEnvironment()) {
+      speak('귀신비서의 파일 검색 기능은 모바일 전용입니다. PC에서는 귀신검색창을 이용해 주세요.');
+      return reply(sourceTab, PC_SEARCH_MOBILE_ONLY_NOTICE, {
+        followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+      });
+    }
     const kw = clean || llmDecision?.zCoreCommand?.params?.keyword || searchIntent.extractedKeyword;
     return reply(
       sourceTab,
