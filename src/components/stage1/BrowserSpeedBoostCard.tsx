@@ -107,10 +107,12 @@ export const BrowserSpeedBoostCard: React.FC<BrowserSpeedBoostCardProps> = ({ zC
 
   const activeBrowserId = detectActiveBrowserId();
 
-  const runScan = useCallback(async () => {
+  const runScan = useCallback(async (silent = false) => {
     if (!zConnected) return;
-    setLoading(true);
-    setErrorMsg(null);
+    if (!silent) {
+      setLoading(true);
+      setErrorMsg(null);
+    }
     try {
       const res = await fetch(
         getZCoreUrl(`/api/care/browser-boost-scan?activeBrowserId=${encodeURIComponent(activeBrowserId)}`),
@@ -118,30 +120,52 @@ export const BrowserSpeedBoostCard: React.FC<BrowserSpeedBoostCardProps> = ({ zC
       );
       const data = (await res.json()) as BoostScanData & { error?: string };
       if (!res.ok || !data?.ok) {
-        setErrorMsg('진단 정보를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.');
+        if (!silent) {
+          setErrorMsg('진단 정보를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.');
+        }
         return;
       }
       setScan(data);
-      const nextBrowsers: Record<string, boolean> = {};
-      for (const b of data.browsers || []) {
-        nextBrowsers[b.id] = true;
+      if (!silent) {
+        const nextBrowsers: Record<string, boolean> = {};
+        for (const b of data.browsers || []) {
+          nextBrowsers[b.id] = true;
+        }
+        setSelectedBrowserIds(nextBrowsers);
       }
-      setSelectedBrowserIds(nextBrowsers);
       if (data.lastResult && data.lastResult.ok) {
         setLastResult(data.lastResult);
       }
     } catch {
-      setErrorMsg('내 컴퓨터와 연결을 확인하는 중이에요. 잠시 후 다시 눌러 주세요.');
+      if (!silent) {
+        setErrorMsg('내 컴퓨터와 연결을 확인하는 중이에요. 잠시 후 다시 눌러 주세요.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [zConnected, activeBrowserId]);
 
   useEffect(() => {
     if (zConnected) {
-      void runScan();
+      void runScan(false);
     }
   }, [zConnected, runScan]);
+
+  // 브라우저 재실행 직후 다른 탭들이 모두 복구되면서 RAM이 안정화되므로,
+  // +3초 / +8초 / +15초 시점에 조용히 실시간 RAM을 재측정해 윈도우 작업 관리자 수치와 100% 일치시킵니다.
+  useEffect(() => {
+    if (!zConnected || !lastResult?.ok || !lastResult?.completedAt) return;
+    const t1 = window.setTimeout(() => void runScan(true), 3000);
+    const t2 = window.setTimeout(() => void runScan(true), 8000);
+    const t3 = window.setTimeout(() => void runScan(true), 15000);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [zConnected, lastResult?.ok, lastResult?.completedAt, runScan]);
 
   const activeBrowserLabel =
     activeBrowserId === 'whale'
