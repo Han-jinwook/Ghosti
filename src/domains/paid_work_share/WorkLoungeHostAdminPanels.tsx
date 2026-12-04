@@ -133,6 +133,8 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
   const [showVersionHistory, setShowVersionHistory] = React.useState<boolean>(false);
   const [selectedBackupMemberEmail, setSelectedBackupMemberEmail] = React.useState<string>('');
   const [promotingMasterNow, setPromotingMasterNow] = React.useState<boolean>(false);
+  const [confirmingPromote, setConfirmingPromote] = React.useState<boolean>(false);
+  const [promotedMasterBanner, setPromotedMasterBanner] = React.useState<string>('');
   const [reviewingEmail, setReviewingEmail] = React.useState<string>('');
   const [realNameDraft, setRealNameDraft] = React.useState<string>('');
   const [jobTitleDraft, setJobTitleDraft] = React.useState<string>('');
@@ -323,7 +325,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                     <button
                       type="button"
                       onClick={() => {
-                        const nextName = masterWorkPcName.includes('사내 대장')
+                        const nextName = masterWorkPcName.includes('사내 방장')
                           ? '사무실 메인 업무 서버 (S:)'
                           : '사내 방장 PC (S: 드라이브)';
                         void handleSaveBackupServerConfig(nextName, backupServers);
@@ -397,40 +399,69 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
                 </div>
               )}
 
+              {promotedMasterBanner && (
+                <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-[11.5px] font-bold">
+                  {promotedMasterBanner}
+                </div>
+              )}
+
               {!isMobileOrStore && (isCurrentPcDesignatedBackup || myRoomRole === 'host') && onPromoteBackupPcToMaster && (
                 <div className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11.5px] text-amber-900 font-medium break-keep">
                     방장 PC 전원 OFF·점검 시, 미러링된 백업본을 손실 없이 즉시 사내 방장 PC(S:)로 전환합니다 (1클릭 수동 승격).
                   </span>
-                  <button
-                    type="button"
-                    disabled={promotingMasterNow}
-                    onClick={async () => {
-                      const myNode = backupServers.find(
-                        (b) => (b.memberEmail || '').trim().toLowerCase() === cleanCurrentEmail
-                      );
-                      const nextLabel = myNode?.label || '승격된 백업 방장 PC (S:)';
-                      if (
-                        !window.confirm(
-                          `이 백업 PC를 사내 방장 PC(S:)로 즉시 수동 승격하시겠습니까?\n(현재 백업된 문서를 S: 정본으로 마운트하고 전 팀원 직통 터널을 이 PC로 연결합니다)`
-                        )
-                      ) {
-                        return;
-                      }
-                      setPromotingMasterNow(true);
-                      try {
-                        await onPromoteBackupPcToMaster(nextLabel);
-                      } finally {
-                        setPromotingMasterNow(false);
-                      }
-                    }}
-                    data-testid="work-promote-this-backup-pc-btn"
-                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11.5px] font-bold shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
-                  >
-                    {promotingMasterNow
-                      ? '⚡ 방장 승격 중...'
-                      : '⚡ 이 백업 PC를 방장 PC로 즉시 승격'}
-                  </button>
+                  {confirmingPromote ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={promotingMasterNow}
+                        onClick={async () => {
+                          const myNode = backupServers.find(
+                            (b) => (b.memberEmail || '').trim().toLowerCase() === cleanCurrentEmail
+                          );
+                          const baseName =
+                            myNode?.label ||
+                            backupServers[0]?.label ||
+                            '예비 서버 1호';
+                          const nextLabel = baseName.includes('방장 승격')
+                            ? baseName
+                            : `${baseName} (방장 승격 PC)`;
+                          setPromotingMasterNow(true);
+                          try {
+                            await onPromoteBackupPcToMaster(nextLabel);
+                            setPromotedMasterBanner(
+                              `⚡ 방장 승격 완료: '${nextLabel}'가 현재 메인 방장 PC(S:)로 가동 중입니다.`
+                            );
+                            setConfirmingPromote(false);
+                          } finally {
+                            setPromotingMasterNow(false);
+                          }
+                        }}
+                        data-testid="work-promote-confirm-btn"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                      >
+                        {promotingMasterNow ? '⚡ 방장 승격 중...' : '✅ 지금 방장 PC로 승격 확정'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={promotingMasterNow}
+                        onClick={() => setConfirmingPromote(false)}
+                        className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11.5px] font-medium cursor-pointer"
+                      >
+                        취소
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={promotingMasterNow}
+                      onClick={() => setConfirmingPromote(true)}
+                      data-testid="work-promote-this-backup-pc-btn"
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11.5px] font-bold shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+                    >
+                      ⚡ 이 백업 PC를 방장 PC로 즉시 승격
+                    </button>
+                  )}
                 </div>
               )}
 

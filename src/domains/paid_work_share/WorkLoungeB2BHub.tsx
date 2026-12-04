@@ -4045,7 +4045,16 @@ export const WorkLoungeB2BHub: React.FC = () => {
       showToast('로컬 백업 폴더 마운트 및 터널 전환에 실패했습니다.');
       return;
     }
-    setMasterWorkPcName(localPromoted.masterServerName || nextLabel);
+    const finalMasterName = localPromoted.masterServerName || nextLabel;
+    setMasterWorkPcName(finalMasterName);
+    setBackupServers((prev) =>
+      prev.map((b) =>
+        (b.memberEmail || '').trim().toLowerCase() === (merlinAuth?.email || '').trim().toLowerCase() ||
+        finalMasterName.includes(b.label)
+          ? { ...b, status: '⚡ 방장 PC로 수동 승격 가동 중' }
+          : b
+      )
+    );
     if (localPromoted.targetDir) setDriveTargetPath(localPromoted.targetDir);
     if (localPromoted.mounted) {
       setSDriveMounted(true);
@@ -4065,19 +4074,24 @@ export const WorkLoungeB2BHub: React.FC = () => {
         roomId: activeWorkRoomId,
         tunnelUrl: tUrl,
         accessKey: tKey,
-        masterServerName: localPromoted.masterServerName || nextLabel,
+        masterServerName: finalMasterName,
       });
       if (srvPromoted.ok && srvPromoted.hostTunnel) {
         setHostTunnelStatus('connected');
+        if (srvPromoted.hostTunnel.masterServerName) {
+          setMasterWorkPcName(srvPromoted.hostTunnel.masterServerName);
+        }
         if (srvPromoted.hostTunnel.backupServers) {
           setBackupServers(srvPromoted.hostTunnel.backupServers);
         }
         realtimeRef.current?.broadcastTunnelEndpoint(srvPromoted.hostTunnel);
+      } else if (!srvPromoted.ok && srvPromoted.message) {
+        showToast(srvPromoted.message);
       }
     }
     lastWorkFilesSigRef.current = '';
     await syncRealWorkFiles(true);
-    showToast(`⚡ '${localPromoted.masterServerName || nextLabel}'가 사내 방장 PC(S:)로 1클릭 수동 승격되어 팀원 직통 연결을 이어받았습니다!`);
+    showToast(`⚡ '${finalMasterName}'가 사내 방장 PC(S:)로 1클릭 수동 승격되어 팀원 직통 연결을 이어받았습니다!`);
   };
 
   const handleSaveBackupServerConfig = async (
