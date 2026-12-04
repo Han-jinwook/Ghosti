@@ -3492,12 +3492,18 @@ export async function executeRealDeviceSyncNow(opts: {
     typeof syncAttempt.hasCallerDeviceItems === 'boolean'
       ? syncAttempt.hasCallerDeviceItems
       : syncAttempt.items.some((it) => it && it.sourceDeviceId === ident.deviceId);
-  if (
-    syncAttempt.ok &&
-    deltaPhotos.length === 0 &&
-    activeLocalPhotos.length > 0 &&
-    !pcHasOwnItems
-  ) {
+  const pcHasOwnDocs = syncAttempt.items.some(
+    (it) =>
+      it &&
+      it.sourceDeviceId === ident.deviceId &&
+      it.kind === 'doc' &&
+      !String(it.id || '').startsWith(PHOTO_CLEANUP_LEDGER_CATALOG_ID_PREFIX)
+  );
+  const missingOwnPhotos =
+    deltaPhotos.length === 0 && activeLocalPhotos.length > 0 && !pcHasOwnItems;
+  const missingOwnDocs =
+    deltaDocs.length === 0 && activeLocalDocs.length > 0 && !pcHasOwnDocs;
+  if (syncAttempt.ok && (missingOwnPhotos || missingOwnDocs)) {
     syncedCatalogSigs.clear();
     persistSyncedCatalogSigSet(opts.email);
     const allPhotosToPack = activeLocalPhotos.map((p) => {

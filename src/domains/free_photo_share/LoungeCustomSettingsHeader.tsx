@@ -945,30 +945,36 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200/80">
-                <button
-                  type="button"
-                  onClick={() => setPrivateSyncStrategy('shadow')}
-                  className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer transition-all whitespace-nowrap ${
-                    isShadowMode
-                      ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  용량 절약 (기본)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrivateSyncStrategy('mirror')}
-                  className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer transition-all whitespace-nowrap ${
-                    !isShadowMode
-                      ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  원본 전체 백업
-                </button>
-              </div>
+              {!realMobileConnected && subPcConnected ? (
+                <span className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200/80 text-slate-600 text-[11.5px] font-medium whitespace-nowrap">
+                  PC 간 통합: 파일 복사 없이 썸네일·문서 검색 인덱스 통합
+                </span>
+              ) : (
+                <div className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200/80">
+                  <button
+                    type="button"
+                    onClick={() => setPrivateSyncStrategy('shadow')}
+                    className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer transition-all whitespace-nowrap ${
+                      isShadowMode
+                        ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    용량 절약 (기본)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrivateSyncStrategy('mirror')}
+                    className={`px-3 py-1.5 rounded-md text-[12px] font-medium cursor-pointer transition-all whitespace-nowrap ${
+                      !isShadowMode
+                        ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    원본 전체 백업
+                  </button>
+                </div>
+              )}
 
               {isLoggedInUser && isZCoreConnected && (realMobileConnected || Boolean(lastPhoneBackupFolderPath)) && (
                 <button

@@ -2080,6 +2080,7 @@ export const MobileAppView: React.FC = () => {
                                   type="button"
                                   onClick={() => {
                                     setSearchSpace('gallery');
+                                    setMobileTab('search');
                                     window.setTimeout(() => {
                                       document
                                         .getElementById('ghosti-search-results')
@@ -2127,6 +2128,7 @@ export const MobileAppView: React.FC = () => {
                                   type="button"
                                   onClick={() => {
                                     setSearchSpace('vault');
+                                    setMobileTab('search');
                                     window.setTimeout(() => {
                                       document
                                         .getElementById('ghosti-search-results')
