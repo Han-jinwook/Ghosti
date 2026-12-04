@@ -16,6 +16,9 @@
 - **스튜디오 답글 푸시·채팅 대신 보여주기 + 링크 (`checkStudioSupportFeedbackLoop`)**: 스튜디오 처리 후 답글(`reply`)이 달리면 이메일 안내에 더해 귀신비서가 푸시 알림 및 채팅창에 답글 전문 + 게시물 링크 + 확인 피드백 버튼을 자동 표시. 노션 미션카드도 해당 흐름에 맞춰 갱신 완료.
 - **귀신비서 대화 세션 계정별 로컬 영구 저장 (`monsterChatRouter.ts`, `MonsterStandardChatColumn.tsx`)**: 로그인 이메일 계정별 키(`ghosti_secretary_chat_history_v1::<email>`)로 최근 `60개` 말풍선·최대 `7일` 슬라이딩 경량 보관 및 새로고침 시 `0ms` 재타이핑 없이 즉시 복원(스튜디오 접수·답변 카드 링크 100% 보존 + 계정 전환 시 완전 격리 + 헤더 `[대화 비우기]` 버튼 추가).
 - **모바일 웹 ➔ 정식 앱 스마트 배너 (`index.html`, `MobileWebSmartAppBanner.tsx`, `App.tsx`)**: iOS `Safari` 공식 스마트 앱 배너(`apple-itunes-app`, App ID `6836307976`) 및 안드로이드/인앱브라우저 상단 슬림 `[앱에서 열기]` 바(`intent://`/`ghosti://` 1탭 전환 · 스토어 폴백 · PC/정식 앱 내 `0px` 비노출) 추가.
+- **비로그인 온보딩 크롬 로컬 네트워크(LNA) 권한 팝업 차단 (`zCoreBridge.ts`)**: 비로그인 온보딩 진입 시 `127.0.0.1:5199` 자동 탐지를 차단(`MerlinHub` 요청 완결).
+- **VIP 베타 참여자 자동 로그 집계 (`betaMilestoneTracker.ts`, `App.tsx`, `monsterChatRouter.ts`)**: 로그인·PC 엔진 연결·무료 3대장(`귀신비서`/`귀신검색`/`사진 공유`) 5대 마일스톤을 계정당 1회 비차단으로 `MerlinHub`(`POST /api/beta/ghosti-milestone`) + 브릿지 폴백에 자동 기록.
+- **온보딩 기관·기업 무료 보증서(PDF) 자동 발급 폼 (`InstitutionalCertModal.tsx`, `ShowroomLowerSections.tsx`, `GhostiShowroomLanding.tsx`)**: 소속 기관명·부서명·PC 대수·업무 이메일·관심 기능 4종 입력 시 대표이사 백은숙 직인 날인 공식 보증서(PDF 인쇄/저장) 즉시 발급 및 `studio` Supabase 리드(`b2g_certificate_leads` + 폴백) 자동 저장.
 
 ### 0-0R. `[MerlinHub 즉시실행 완결]` Gemini 3.5 대응 및 고스티 비서 프롬프트 자동 캐싱(`4,200+` 토큰 정적/동적 분리) 정비
 - **백엔드·엔진 Gemini 3.5 규격 일원화 (`monster-llm-chat.js`, `monsterChatRouter.ts`, `ghostCareAgentEngine.ts`)**: 레거시 `gemini-2.5-flash*` 및 `thinkingBudget: 0`을 전면 제거하고 `gemini-3.5-flash-lite` + `thinkingConfig: { thinkingLevel: 'minimal' }` + `thought` 추론 파트 필터링 + `cachedTokens` 메타 반환으로 통일.

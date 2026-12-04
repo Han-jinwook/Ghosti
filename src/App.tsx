@@ -12,6 +12,7 @@ import { DesktopDashboard } from './components/DesktopDashboard';
 import { GhostiHubRootProvider } from './components/GhostiHubInfraBridge';
 import { OFFICIAL_LAUNCH_LIVE } from './components/showroom/showroomDataAndUtils';
 import { MobileWebSmartAppBanner } from './components/MobileWebSmartAppBanner';
+import { recordGhostiBetaMilestone } from './services/betaMilestoneTracker';
 import { startPassportPhotoActivityWatcher } from './services/passportRegistrationFlow';
 import {
   parseWorkInviteInput,
@@ -990,6 +991,40 @@ export const App: React.FC = () => {
     window.addEventListener('popstate', onNavPopState);
     return () => window.removeEventListener('popstate', onNavPopState);
   }, []);
+
+  const merlinAuthEmail = useSaySeeStore((s) => s.merlinAuth?.email || '');
+  const activeSearchQuery = useSaySeeStore((s) => s.activeQuery || '');
+
+  // [VIP 베타 참여자 자동 로그 집계]: 로그인 + PC 엔진 연결 + 무료 3대장(귀신비서·귀신검색·사진공유) 각 1회 완료 자동 기록
+  useEffect(() => {
+    if (!merlinAuthEmail) return;
+    void recordGhostiBetaMilestone('login', { email: merlinAuthEmail });
+    if (zCoreBridge.isConnected) {
+      void recordGhostiBetaMilestone('zcore_connected', { email: merlinAuthEmail });
+    }
+    const onZCoreConnected = () => {
+      void recordGhostiBetaMilestone('zcore_connected', { email: merlinAuthEmail });
+    };
+    window.addEventListener('zCoreConnected', onZCoreConnected);
+    return () => window.removeEventListener('zCoreConnected', onZCoreConnected);
+  }, [merlinAuthEmail]);
+
+  useEffect(() => {
+    if (!merlinAuthEmail || viewMode !== 'workspace') return;
+    if (activeLoungeType === 'family' || activeLoungeType === 'club' || activeLoungeType === 'student') {
+      void recordGhostiBetaMilestone('free3_photo_share', {
+        email: merlinAuthEmail,
+        meta: { lounge: activeLoungeType },
+      });
+    }
+  }, [merlinAuthEmail, viewMode, activeLoungeType]);
+
+  useEffect(() => {
+    if (!merlinAuthEmail || viewMode !== 'workspace') return;
+    if (desktopTab === 'dashboard' && activeSearchQuery.trim().length > 0) {
+      void recordGhostiBetaMilestone('free2_search', { email: merlinAuthEmail });
+    }
+  }, [merlinAuthEmail, viewMode, desktopTab, activeSearchQuery]);
 
   // 2) 유저가 앱 내 탭/라운지/대문을 전환할 때마다 히스토리 스택에 pushState 기록 + Z-코어 전역 라우트 스냅샷 동기화
   useEffect(() => {

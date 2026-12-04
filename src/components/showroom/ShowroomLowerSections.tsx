@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GhostiBrandLogo } from '../GhostiBrandLogo';
+import { InstitutionalCertModal } from './InstitutionalCertModal';
 import {
   SHOWROOM_BEFORE_AFTER_MENU_CASES,
   type ShortsItem,
@@ -13,6 +14,8 @@ export interface ShowroomLowerSectionsProps {
   setActiveShortsModal: React.Dispatch<React.SetStateAction<ShortsItem | null>>;
   certModalOpen: boolean;
   setCertModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  institutionalCertOpen?: boolean;
+  setInstitutionalCertOpen?: React.Dispatch<React.SetStateAction<boolean>>;
   isStoreAppMode: boolean;
   verifiedUserEmail: string;
   scrollToEmailBox: () => void;
@@ -28,6 +31,8 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
   setActiveShortsModal,
   certModalOpen,
   setCertModalOpen,
+  institutionalCertOpen: externalInstitutionalCertOpen,
+  setInstitutionalCertOpen: externalSetInstitutionalCertOpen,
   isStoreAppMode,
   verifiedUserEmail,
   scrollToEmailBox,
@@ -36,6 +41,9 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
 }) => {
   // 마우스 뒤로가기(브라우저 Back) 및 ESC 키로 확인서/쇼츠 모달 즉시 닫기
   const [certCardExpanded, setCertCardExpanded] = useState(false);
+  const [localInstitutionalCertOpen, setLocalInstitutionalCertOpen] = useState(false);
+  const isInstOpen = externalInstitutionalCertOpen ?? localInstitutionalCertOpen;
+  const setInstOpen = externalSetInstitutionalCertOpen ?? setLocalInstitutionalCertOpen;
   const pushedModalHistoryRef = useRef(false);
   const anyModalOpen = Boolean(certModalOpen || activeShortsModal);
 
@@ -245,6 +253,13 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInstOpen(true)}
+                      className="px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[13px] cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+                    >
+                      🏢 기관·기업 무료 보증서 즉시 발급 (PDF)
+                    </button>
                     <button
                       type="button"
                       onClick={() => setCertModalOpen(true)}
@@ -473,6 +488,8 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
           </div>
         </div>
       )}
+
+      <InstitutionalCertModal isOpen={isInstOpen} onClose={() => setInstOpen(false)} />
     </>
   );
 };

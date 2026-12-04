@@ -30,6 +30,7 @@ import {
   buildStudioSupportJumpUrl,
   fetchStudioSupportTicketStatuses,
 } from './merlin-hub-sdk/Support/blackbox';
+import { recordGhostiBetaMilestone } from './betaMilestoneTracker';
 import { cancelHubSubscription } from './merlin-hub-sdk/Session/useHubSubscription';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import { computeLocalPhotoCleanupSummary } from './mobilePhotoPicker';
@@ -640,6 +641,9 @@ export function setSharedMonsterMessages(
   const next = typeof updater === 'function' ? updater(sharedChatState.messages) : updater;
   sharedChatState = { ...sharedChatState, messages: next };
   persistChatMessagesForScope(activeChatHistoryScope, next);
+  if (next.length >= 3 && next.some((m) => m.role === 'user')) {
+    void recordGhostiBetaMilestone('free1_secretary');
+  }
   notifySharedChatListeners();
 }
 

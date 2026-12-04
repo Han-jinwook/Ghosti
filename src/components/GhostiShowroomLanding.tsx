@@ -45,8 +45,9 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
   const [shortsList, setShortsList] = useState<ShortsItem[]>(DEFAULT_SHORTS_DATA);
   const [activeShortsModal, setActiveShortsModal] = useState<ShortsItem | null>(null);
 
-  // 공식 무료 사용 확인서 모달 & 유료 홍보 링크(?from=pro / ?from=b2b / #work-share) 핀셋 감지
+  // 공식 무료 사용 확인서 모달 & 기관·기업 맞춤형 PDF 보증서 모달 & 유료 홍보 링크(?from=pro / ?from=b2b / #work-share) 핀셋 감지
   const [certModalOpen, setCertModalOpen] = useState<boolean>(false);
+  const [institutionalCertOpen, setInstitutionalCertOpen] = useState<boolean>(false);
   const detectPaidEntry = (): 'pro' | 'b2b' | null => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -1367,6 +1368,8 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
         setActiveShortsModal={setActiveShortsModal}
         certModalOpen={certModalOpen}
         setCertModalOpen={setCertModalOpen}
+        institutionalCertOpen={institutionalCertOpen}
+        setInstitutionalCertOpen={setInstitutionalCertOpen}
         isStoreAppMode={isStoreAppMode}
         verifiedUserEmail={verifiedUserEmail}
         scrollToEmailBox={scrollToEmailBox}
@@ -1558,6 +1561,13 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                       >
                         PC 엔진 다운로드
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => setInstitutionalCertOpen(true)}
+                        className="px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[13px] cursor-pointer transition-colors"
+                      >
+                        🏢 기관·기업 무료 보증서 즉시 발급 (PDF)
+                      </button>
                     </div>
                   </div>
                 )}
