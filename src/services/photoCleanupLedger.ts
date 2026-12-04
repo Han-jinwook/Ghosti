@@ -448,6 +448,94 @@ export function matchPhotoAgainstRemoteLedger(
   return hasTierB ? 'tier_b_visual_review' : 'none';
 }
 
+/**
+ * [PC ↔ 모바일 1줄 배너 단일 SSOT 후보 산출기]
+ * - Case A: 상대 기기에서 '보존(kept)' 없이 '삭제(trashed)'만 된 100% 동일 사진 ➔ 즉시 배너 후보 포함.
+ * - Case B: 상대 기기에서 '중복 사진 정리'로 같은 dHash 그룹 중 1장을 대표 보존(kept)하고 나머지를 삭제(trashed)한 경우:
+ *   · 내 기기(모바일)에 해당 사진이 1장만 있으면 대표 컷이므로 100% 보호 (배너 제외).
+ *   · 내 기기(모바일)에도 똑같은 중복 사진이 2장 이상 남아 있으면 최고 화질 베스트 컷 1장은 100% 보호하고,
+ *     나머지 중복 탈락 컷(N - 1장)만 안전하게 1줄 배너 후보에 포함합니다.
+ */
+export function collectCrossDeviceTierATrashPhotoIds(
+  localPhotos: PhotoItem[],
+  remoteEntries: PhotoFingerprintEntry[],
+  origin: LedgerDeviceOrigin = 'mobile'
+): string[] {
+  if (!localPhotos || localPhotos.length === 0 || !remoteEntries || remoteEntries.length === 0) {
+    return [];
+  }
+  const activeLocals = localPhotos.filter((p) => {
+    if (!p || p.quarantined) return false;
+    const pid = String(p.id || '');
+    if (
+      pid.startsWith('shared_sb_') ||
+      pid.startsWith('shared_host_') ||
+      pid.startsWith('shared_added_') ||
+      pid.startsWith('shadow-remote-') ||
+      Boolean(p.sharedLoungeType)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  if (activeLocals.length === 0) return [];
+
+  const matchedIds = new Set<string>();
+  const localFps = activeLocals.map((p) => ({
+    photo: p,
+    fp: buildPhotoFingerprintEntry(p, 'untouched', origin),
+  }));
+
+  // 1) 일반 삭제(kept Veto에 걸리지 않은 Tier A)
+  for (const { photo, fp } of localFps) {
+    if (matchPhotoAgainstRemoteLedger(fp, remoteEntries) === 'tier_a_exact_trash') {
+      matchedIds.add(photo.id);
+    }
+  }
+
+  // 2) 상대 기기에서 중복 정리(같은 dhash에 kept + trashed 공존)된 그룹: 내 기기에도 2장+ 중복이 있으면 베스트 1장 보호 후 나머지(N-1장) 포함
+  const remoteTrashedWithDhash = remoteEntries.filter((r) => r.status === 'trashed' && r.dhash);
+  const remoteKeptWithDhash = remoteEntries.filter((r) => r.status === 'kept' && r.dhash);
+  if (remoteTrashedWithDhash.length > 0 && remoteKeptWithDhash.length > 0) {
+    const visitedLocalIdx = new Set<number>();
+    for (let i = 0; i < localFps.length; i++) {
+      if (visitedLocalIdx.has(i) || matchedIds.has(localFps[i].photo.id)) continue;
+      const baseDhash = localFps[i].fp.dhash;
+      if (!baseDhash) continue;
+
+      // 상대 기기에서 이 dhash 그룹이 실제로 trashed(삭제) 이력이 있는지 확인
+      const hasRemoteTrashed = remoteTrashedWithDhash.some(
+        (r) => computeDhashHammingDistance(baseDhash, r.dhash) <= 2
+      );
+      if (!hasRemoteTrashed) continue;
+
+      // 내 기기에서 이 dhash와 동일한 중복 사진들을 모두 수집
+      const cluster: Array<{ idx: number; photo: PhotoItem; fp: PhotoFingerprintEntry }> = [
+        { idx: i, photo: localFps[i].photo, fp: localFps[i].fp },
+      ];
+      visitedLocalIdx.add(i);
+      for (let j = i + 1; j < localFps.length; j++) {
+        if (visitedLocalIdx.has(j) || matchedIds.has(localFps[j].photo.id)) continue;
+        const candDhash = localFps[j].fp.dhash;
+        if (candDhash && computeDhashHammingDistance(baseDhash, candDhash) <= 2) {
+          cluster.push({ idx: j, photo: localFps[j].photo, fp: localFps[j].fp });
+          visitedLocalIdx.add(j);
+        }
+      }
+
+      // 내 기기에도 2장 이상 중복이 남아 있을 때만: 최고 화질 1장(index 0) 절대 보호, 나머지(1..N-1)만 배너 포함
+      if (cluster.length >= 2) {
+        cluster.sort((a, b) => comparePhotoOriginalQuality(b.fp, a.fp));
+        for (let k = 1; k < cluster.length; k++) {
+          matchedIds.add(cluster[k].photo.id);
+        }
+      }
+    }
+  }
+
+  return Array.from(matchedIds);
+}
+
 const RAW_OR_HEIC_FORMATS = new Set(['heic', 'heif', 'dng', 'raw', 'cr2', 'nef', 'arw']);
 
 /**

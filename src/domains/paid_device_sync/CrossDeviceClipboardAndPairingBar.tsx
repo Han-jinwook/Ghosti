@@ -9,8 +9,7 @@ import {
   type GhostiDirectPhotoDropItem,
 } from '../../services/deviceIntegrationService';
 import {
-  buildPhotoFingerprintEntry,
-  matchPhotoAgainstRemoteLedger,
+  collectCrossDeviceTierATrashPhotoIds,
   loadRemotePhotoCleanupLedger,
   PHOTO_CLEANUP_LEDGER_EVENT,
 } from '../../services/photoCleanupLedger';
@@ -56,18 +55,9 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
     void ledgerTick;
     const remoteLedger = loadRemotePhotoCleanupLedger();
     if (!remoteLedger) return [] as string[];
-    const ids: string[] = [];
     const origin = getThisDeviceIdentity().deviceKind === 'mobile' ? 'mobile' : 'pc';
     const remoteEntries = Object.values(remoteLedger.entries || {});
-    if (remoteEntries.length === 0) return [] as string[];
-    for (const p of photos) {
-      if (p.quarantined) continue;
-      const fp = buildPhotoFingerprintEntry(p, 'kept', origin);
-      if (matchPhotoAgainstRemoteLedger(fp, remoteEntries) === 'tier_a_exact_trash') {
-        ids.push(p.id);
-      }
-    }
-    return ids;
+    return collectCrossDeviceTierATrashPhotoIds(photos, remoteEntries, origin);
   }, [photos, ledgerTick]);
 
   const [codeInput, setCodeInput] = useState('');

@@ -17,10 +17,9 @@ import {
 } from '../../services/mobilePhotoPicker';
 import {
   PHOTO_CLEANUP_LEDGER_EVENT,
-  buildPhotoFingerprintEntry,
+  collectCrossDeviceTierATrashPhotoIds,
   loadLocalPhotoCleanupLedger,
   loadRemotePhotoCleanupLedger,
-  matchPhotoAgainstRemoteLedger,
   setMobilePostSyncMode,
   type MobilePostSyncMode,
 } from '../../services/photoCleanupLedger';
@@ -1005,17 +1004,12 @@ export const Stage1MinimalCarePreview: React.FC = () => {
   const crossDeviceTierATrashIds = React.useMemo(() => {
     if (!remoteLedgerSnapshot) return [] as string[];
     const remoteEntries = Object.values(remoteLedgerSnapshot.entries || {});
-    if (remoteEntries.length === 0) return [];
     const origin = isCapacitorNativeMobileRuntime() ? 'mobile' : 'pc';
-    const matched: string[] = [];
-    for (const p of liveCleanupSummary.activeLocalPhotos) {
-      if (p.quarantined) continue;
-      const fp = buildPhotoFingerprintEntry(p, 'untouched', origin);
-      if (matchPhotoAgainstRemoteLedger(fp, remoteEntries) === 'tier_a_exact_trash') {
-        matched.push(p.id);
-      }
-    }
-    return matched;
+    return collectCrossDeviceTierATrashPhotoIds(
+      liveCleanupSummary.activeLocalPhotos,
+      remoteEntries,
+      origin
+    );
   }, [remoteLedgerSnapshot, liveCleanupSummary.activeLocalPhotos]);
 
   const handleTrashCrossDeviceMatched = React.useCallback(async () => {
