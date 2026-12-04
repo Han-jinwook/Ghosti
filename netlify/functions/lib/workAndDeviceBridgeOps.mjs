@@ -1308,6 +1308,8 @@ export async function handleAuthedWorkAndDeviceAction({
     const gate = await assertWorkOwnerUnlocked(supabaseUrl, serviceKey, email, reqHubCtx);
     const roomTitle = String(body.roomTitle || '💼 우리팀 업무 공유방 (S:)').trim().slice(0, 80);
     const hostNickname = String(body.hostNickname || actorNick || '방장').trim().slice(0, 32);
+    const createNew = Boolean(body.createNew);
+    const requestedRoomId = String(body.roomId || '').trim();
 
     const existRes = await fetch(
       `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?master_email=eq.${encodeURIComponent(email)}&lounge_type=eq.work&select=room_id,room_title,master_email,pricing_plan,created_at&order=created_at.asc&limit=10`,
@@ -1315,31 +1317,40 @@ export async function handleAuthedWorkAndDeviceAction({
     );
     const existRows = existRes.ok ? await existRes.json().catch(() => []) : [];
     const safeExistRooms = Array.isArray(existRows) ? existRows.filter((r) => r?.room_id) : [];
-    let chosenRoom = safeExistRooms[0] || null;
-    if (safeExistRooms.length > 1) {
-      const existIds = safeExistRooms.map((r) => String(r.room_id));
-      const inExist = existIds.map((id) => `"${id.replace(/"/g, '')}"`).join(',');
-      const [memCntRes, p2pPairs] = await Promise.all([
-        fetch(
-          `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=in.(${encodeURIComponent(inExist)})&select=room_id,member_email`,
-          { headers: srvHeaders(serviceKey) }
-        ),
-        Promise.all(
-          existIds.map(async (rid) => [rid, await readWorkRoomP2pState(supabaseUrl, serviceKey, rid)])
-        ),
-      ]);
-      const memCntRows = memCntRes.ok ? await memCntRes.json().catch(() => []) : [];
-      const memCountMap = new Map();
-      for (const mr of Array.isArray(memCntRows) ? memCntRows : []) {
-        const rid = String(mr?.room_id || '');
-        if (rid) memCountMap.set(rid, (memCountMap.get(rid) || 0) + 1);
+
+    let chosenRoom = null;
+    if (!createNew) {
+      if (requestedRoomId) {
+        chosenRoom = safeExistRooms.find((r) => String(r.room_id) === requestedRoomId) || null;
       }
-      chosenRoom = pickCanonicalHostedWorkRoom(
-        safeExistRooms,
-        new Map(p2pPairs),
-        memCountMap,
-        email
-      );
+      if (!chosenRoom) {
+        chosenRoom = safeExistRooms[0] || null;
+        if (safeExistRooms.length > 1) {
+          const existIds = safeExistRooms.map((r) => String(r.room_id));
+          const inExist = existIds.map((id) => `"${id.replace(/"/g, '')}"`).join(',');
+          const [memCntRes, p2pPairs] = await Promise.all([
+            fetch(
+              `${supabaseUrl}/rest/v1/ghosti_lounge_members?room_id=in.(${encodeURIComponent(inExist)})&select=room_id,member_email`,
+              { headers: srvHeaders(serviceKey) }
+            ),
+            Promise.all(
+              existIds.map(async (rid) => [rid, await readWorkRoomP2pState(supabaseUrl, serviceKey, rid)])
+            ),
+          ]);
+          const memCntRows = memCntRes.ok ? await memCntRes.json().catch(() => []) : [];
+          const memCountMap = new Map();
+          for (const mr of Array.isArray(memCntRows) ? memCntRows : []) {
+            const rid = String(mr?.room_id || '');
+            if (rid) memCountMap.set(rid, (memCountMap.get(rid) || 0) + 1);
+          }
+          chosenRoom = pickCanonicalHostedWorkRoom(
+            safeExistRooms,
+            new Map(p2pPairs),
+            memCountMap,
+            email
+          );
+        }
+      }
     }
     let roomId = chosenRoom?.room_id ? String(chosenRoom.room_id) : '';
 
@@ -1355,13 +1366,26 @@ export async function handleAuthedWorkAndDeviceAction({
       };
     }
 
+    if (createNew && safeExistRooms.length >= 5) {
+      return {
+        status: 400,
+        body: {
+          ok: false,
+          reason: 'WORK_ROOM_LIMIT_REACHED',
+          message: '내가 방장인 업무 공유 팀방은 최대 5개까지 만들 수 있습니다.',
+        },
+      };
+    }
+
     const activePlanId = gate.entitlement.workPaidActive
       ? gate.entitlement.workPlanId
       : 'free_trial';
     const seatLimit = gate.entitlement.workSeatLimit || 5;
 
     if (!roomId) {
-      roomId = `room_${sha256Hex(`${email}:work`).slice(0, 16)}`;
+      roomId = createNew
+        ? `room_${sha256Hex(`${email}:work:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`).slice(0, 16)}`
+        : `room_${sha256Hex(`${email}:work`).slice(0, 16)}`;
       const roomIns = await fetch(`${supabaseUrl}/rest/v1/ghosti_lounge_rooms?on_conflict=room_id`, {
         method: 'POST',
         headers: srvHeaders(serviceKey, {

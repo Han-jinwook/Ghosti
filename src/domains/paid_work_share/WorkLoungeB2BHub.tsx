@@ -52,6 +52,7 @@ import {
   notifyWorkRoomSyncSignal,
   openGhostSearchForWorkSDrive,
   promoteBackupPcToMasterOnServer,
+  publishWorkRoomHeaderTabs,
   pullSyncRemoteWorkFilesToLocalSDrive,
   readActiveWorkRoomInviteMeta,
   readCachedHostTunnelEndpointSync,
@@ -337,6 +338,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const [inviteCopied, setInviteCopied] = useState<boolean>(false);
   const [uploadingFiles, setUploadingFiles] = useState<boolean>(false);
   const [uploadProgressPct, setUploadProgressPct] = useState<number>(0);
+  const [allServerWorkRooms, setAllServerWorkRooms] = useState<JoinedWorkRoomSummary[]>([]);
+  const selectedWorkRoomIdRef = useRef<string>('');
+  const [showCreateWorkRoomModal, setShowCreateWorkRoomModal] = useState<boolean>(false);
+  const [newTeamTitleInput, setNewTeamTitleInput] = useState<string>('');
+  const [creatingNewTeam, setCreatingNewTeam] = useState<boolean>(false);
   const [lastSyncedToLocalCount, setLastSyncedToLocalCount] = useState<number>(0);
   const [presencePeers, setPresencePeers] = useState<WorkRoomPresenceMember[]>([]);
   const readCachedServerMembers = useCallback((roomId: string, email?: string): WorkRoomServerMemberDto[] => {
@@ -574,6 +580,77 @@ export const WorkLoungeB2BHub: React.FC = () => {
       deviceEntitlement?.workSubscriptionUnlocked ||
       (serverHostedRoomUnlocked && !isWorkTrialExpired)
   );
+
+  // 상단 팀 문패(👑 방장 / 🤝 팀원) 실시간 동기화 발행
+  useEffect(() => {
+    const visibleTabs = allServerWorkRooms
+      .filter((r) => !r.isHost || r.ownerUnlocked || isOwnWorkUnlocked)
+      .map((r) => ({
+        roomId: r.roomId,
+        roomTitle: (r.roomTitle || '우리팀 업무 공유방').replace(/^💼\s*/, '').trim(),
+        isMaster: Boolean(r.isHost),
+        role: r.role,
+        ownerUnlocked: Boolean(r.ownerUnlocked),
+      }));
+    publishWorkRoomHeaderTabs(visibleTabs, activeWorkRoomId);
+  }, [allServerWorkRooms, activeWorkRoomId, isOwnWorkUnlocked]);
+
+  // 상단 팀 문패 클릭(1클릭 S: 전환) 및 [팀 추가 +] 클릭 수신
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOpenCreateModal = () => {
+      setNewTeamTitleInput('');
+      setShowCreateWorkRoomModal(true);
+    };
+    const onSelectWorkTab = (ev: Event) => {
+      const targetId = String((ev as CustomEvent<{ roomId?: string }>).detail?.roomId || '').trim();
+      if (!targetId) return;
+      const targetRoom = allServerWorkRooms.find((r) => r.roomId === targetId);
+      if (!targetRoom) return;
+      selectedWorkRoomIdRef.current = targetId;
+      setActiveWorkRoomId(targetId);
+      setHostRoomTitle(targetRoom.roomTitle || '우리팀 업무 공유방 (S:)');
+      if (targetRoom.isHost) {
+        setJoinedInvitedRoom(null);
+        setMyRoomRole('host');
+        if (isZCoreConnected) {
+          void mountWorkSDriveNative({
+            action: 'mount',
+            roomId: targetId,
+            openExplorer: false,
+            accountEmail: merlinAuth?.email || undefined,
+          }).then((m) => {
+            if (m.ok && m.targetDir) setDriveTargetPath(m.targetDir);
+            lastWorkFilesSigRef.current = '';
+            void syncRealWorkFiles(true);
+          });
+        }
+        showToast(`👑 '${targetRoom.roomTitle}' 방장 팀으로 전환했습니다. (S: 드라이브 자동 연결)`);
+      } else {
+        setJoinedInvitedRoom(targetRoom);
+        setMyRoomRole(targetRoom.role);
+        if (targetRoom.hostTunnel?.tunnelUrl) {
+          setActiveHostTunnelSession(targetRoom.roomId, targetRoom.hostTunnel);
+          void fetchWorkFilesFromHostTunnel(
+            targetRoom.hostTunnel.tunnelUrl,
+            targetRoom.hostTunnel.accessKey
+          ).then((fromTunnel) => {
+            if (fromTunnel.ok) {
+              setHasLiveTunnelSnapshot(true);
+              setRemoteDocs(fromTunnel.docs);
+            }
+          });
+        }
+        showToast(`🤝 '${targetRoom.roomTitle}' 팀원 방으로 전환했습니다.`);
+      }
+    };
+    window.addEventListener('ghosti:work-room-open-create-modal', onOpenCreateModal);
+    window.addEventListener('ghosti:work-room-select-tab', onSelectWorkTab);
+    return () => {
+      window.removeEventListener('ghosti:work-room-open-create-modal', onOpenCreateModal);
+      window.removeEventListener('ghosti:work-room-select-tab', onSelectWorkTab);
+    };
+  }, [allServerWorkRooms, isZCoreConnected, merlinAuth?.email]);
   const isJoinedInvitedMember = isAuthenticated && Boolean(joinedInvitedRoom);
   const [requireHostApproval, setRequireHostApproval] = useState<boolean>(false);
   const [togglingHostApproval, setTogglingHostApproval] = useState<boolean>(false);
@@ -947,8 +1024,14 @@ export const WorkLoungeB2BHub: React.FC = () => {
           }
           return;
         }
+        setAllServerWorkRooms(res.rooms);
+        const manualSelectedId = selectedWorkRoomIdRef.current;
+        const manualSelectedRoom = manualSelectedId
+          ? res.rooms.find((r) => r.roomId === manualSelectedId) || null
+          : null;
         const nonHostRooms = res.rooms.filter((r) => !r.isHost);
         const invitedRoom =
+          (manualSelectedRoom && !manualSelectedRoom.isHost ? manualSelectedRoom : null) ||
           (inviteMeta.hasWorkInvite && inviteMeta.roomId
             ? nonHostRooms.find((r) => r.roomId === inviteMeta.roomId)
             : null) ||
@@ -956,7 +1039,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
           nonHostRooms.find((r) => r.ownerUnlocked) ||
           nonHostRooms[0] ||
           null;
-        const hostedRoom = res.rooms.find((r) => r.isHost) || null;
+        const hostedRoom =
+          (manualSelectedRoom && manualSelectedRoom.isHost ? manualSelectedRoom : null) ||
+          res.rooms.find((r) => r.isHost && r.roomId === curRoomId) ||
+          res.rooms.find((r) => r.isHost) ||
+          null;
         if (!invitedRoom) {
           const prevJoined = readCachedJoinedWorkRoomMeta(resolvedEmail);
           clearCachedJoinedWorkRoomMeta(resolvedEmail);
@@ -972,10 +1059,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
         const cachedJoinedNow = readCachedJoinedWorkRoomMeta(resolvedEmail);
         const preferInvitedRoom = Boolean(
           invitedRoom &&
-            ((inviteMeta.hasWorkInvite && inviteMeta.roomId === invitedRoom.roomId) ||
-              !hasOwnUnlockedHostedRoom ||
-              curRoomId === invitedRoom.roomId ||
-              cachedJoinedNow?.roomId === invitedRoom.roomId)
+            (manualSelectedRoom
+              ? !manualSelectedRoom.isHost
+              : (inviteMeta.hasWorkInvite && inviteMeta.roomId === invitedRoom.roomId) ||
+                !hasOwnUnlockedHostedRoom ||
+                curRoomId === invitedRoom.roomId ||
+                cachedJoinedNow?.roomId === invitedRoom.roomId)
         );
         // 초대 수락 이력이 명시된 팀원 PC는 방장방에 고정하고, 본인 해금 업무방을 가진 방장 PC(3호컴·방장 모바일 앱)는 과거 초대방에 절대 납치되지 않음!
         if (preferInvitedRoom && invitedRoom) {
@@ -5745,6 +5834,134 @@ export const WorkLoungeB2BHub: React.FC = () => {
         )
       )}
         </>
+      )}
+      {/* ➕ 상단 [팀 추가 +] 클릭 시 열리는 멀티 업무 공유 팀방 생성 모달 (최대 5개) */}
+      {showCreateWorkRoomModal && (
+        <div
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          onClick={() => {
+            if (!creatingNewTeam) setShowCreateWorkRoomModal(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 text-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <span className="text-[18px]">👑</span>
+                <h3 className="text-[16px] font-extrabold text-slate-900">새 업무 공유 팀방 추가</h3>
+              </div>
+              <button
+                type="button"
+                disabled={creatingNewTeam}
+                onClick={() => setShowCreateWorkRoomModal(false)}
+                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[13px] font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
+              회사 팀·가족 문서·동창회 간부 등 용도별로 완전히 분리된 팀방을 최대 5개까지 만들 수 있습니다.
+              팀 문패를 클릭하면 윈도우 탐색기 <strong className="text-slate-900">S: 드라이브</strong>가 선택한 팀 폴더로 0.5초 만에 자동 전환됩니다.
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const cleanTitle = newTeamTitleInput.trim();
+                if (!cleanTitle || creatingNewTeam) return;
+                if (!isOwnWorkUnlocked) {
+                  setShowCreateWorkRoomModal(false);
+                  showToast('새 팀방을 만들려면 먼저 업무 공유 Team 구독 또는 30일 무료체험을 시작해 주세요.');
+                  if (!isStoreAppMode) setShowProModal(true);
+                  return;
+                }
+                setCreatingNewTeam(true);
+                try {
+                  const res = await ensureMyWorkRoomAndInvite({
+                    roomTitle: cleanTitle,
+                    hostNickname: actorNickname || '방장',
+                    accountEmail: merlinAuth?.email || undefined,
+                    createNew: true,
+                  });
+                  if (!res.ok || !res.roomId) {
+                    showToast(res.message || '새 팀방 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+                    return;
+                  }
+                  const createdRoomId = res.roomId;
+                  selectedWorkRoomIdRef.current = createdRoomId;
+                  setJoinedInvitedRoom(null);
+                  setMyRoomRole('host');
+                  setHostRoomTitle(cleanTitle);
+                  setActiveWorkRoomId(createdRoomId);
+                  setAllServerWorkRooms((prev) => [
+                    ...prev.filter((r) => r.roomId !== createdRoomId),
+                    {
+                      roomId: createdRoomId,
+                      roomTitle: cleanTitle,
+                      hostNickname: actorNickname || '방장',
+                      hostEmail: merlinAuth?.email || '',
+                      isHost: true,
+                      role: 'host',
+                      ownerUnlocked: true,
+                      lockReason: null,
+                      seatLimit: res.seatLimit || roomSeatLimit,
+                    },
+                  ]);
+                  if (isZCoreConnected) {
+                    const m = await mountWorkSDriveNative({
+                      action: 'mount',
+                      roomId: createdRoomId,
+                      openExplorer: false,
+                      accountEmail: merlinAuth?.email || undefined,
+                    });
+                    if (m.ok && m.targetDir) setDriveTargetPath(m.targetDir);
+                    lastWorkFilesSigRef.current = '';
+                    await syncRealWorkFiles(true);
+                  }
+                  setNewTeamTitleInput('');
+                  setShowCreateWorkRoomModal(false);
+                  showToast(`👑 '${cleanTitle}' 새 업무 공유 팀방이 생성되어 S: 드라이브에 연결되었습니다.`);
+                } finally {
+                  setCreatingNewTeam(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-[12px] font-bold text-slate-700 mb-1">
+                  팀 이름 (상단 문패에 표시됩니다)
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  maxLength={40}
+                  value={newTeamTitleInput}
+                  onChange={(e) => setNewTeamTitleInput(e.target.value)}
+                  placeholder="예: 영업팀, 동창회 간부, 우리집 가족문서"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 focus:bg-white border border-slate-300 focus:border-teal-600 text-[13.5px] text-slate-900 outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={creatingNewTeam}
+                  onClick={() => setShowCreateWorkRoomModal(false)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12.5px] font-semibold cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingNewTeam || !newTeamTitleInput.trim()}
+                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-[12.5px] font-bold cursor-pointer"
+                >
+                  {creatingNewTeam ? '생성 중...' : '팀방 만들기'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </section>
   );

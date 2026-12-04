@@ -468,15 +468,35 @@ def _default_work_vault_dir() -> Path:
     return _get_merlin_appdata_dir() / "업무공유폴더_S"
 
 
-def get_work_vault_dir(custom_target: Optional[str] = None, ensure_dirs: bool = True) -> Path:
-    """업무 폴더 실제 경로. custom_target은 반드시 _validate_custom_work_target 통과 시에만 저장됩니다.
-    사용자 지정 폴더(예: G:\\내 드라이브\\테스트폴더)일 때는 원래 폴더 구조를 100% 보존하기 위해 기본 4개 서브폴더를 강제 생성하지 않습니다."""
+def _default_room_vault_dir(room_id: str) -> Path:
+    safe_rid = re.sub(r"[^a-zA-Z0-9_-]", "_", str(room_id or "").strip())[:48] or "default"
+    return _get_merlin_appdata_dir() / "업무공유폴더_S_팀별" / safe_rid
+
+
+def get_work_vault_dir(
+    custom_target: Optional[str] = None,
+    ensure_dirs: bool = True,
+    room_id: Optional[str] = None,
+) -> Path:
+    """업무 폴더 실제 경로. room_id가 주어지면 팀별 독립 폴더(targetDirByRoomId)에서 서빙하여
+    방장 PC에서 A팀을 S:로 열어둔 상태에서도 B팀 팀원이 24시간 동시 접속할 수 있습니다."""
+    cfg = _load_sdrive_config()
+    active_rid = str(cfg.get("activeWorkRoomId") or "").strip()
+    req_rid = str(room_id or "").strip()
+    effective_rid = req_rid or active_rid
+    target_by_room: Dict[str, str] = dict(cfg.get("targetDirByRoomId") or {})
+
     if custom_target and str(custom_target).strip():
         valid_p, _reason = _validate_custom_work_target(custom_target)
         if valid_p is not None:
-            _save_sdrive_config({"targetDir": str(valid_p)})
+            patch_cfg: Dict[str, Any] = {"targetDir": str(valid_p)}
+            if effective_rid:
+                target_by_room[effective_rid] = str(valid_p)
+                patch_cfg["targetDirByRoomId"] = target_by_room
+            _save_sdrive_config(patch_cfg)
+            cfg = _load_sdrive_config()
+            target_by_room = dict(cfg.get("targetDirByRoomId") or {})
 
-    cfg = _load_sdrive_config()
     saved_dir = str(cfg.get("targetDir") or "").strip()
     default_dir = _default_work_vault_dir()
     is_invited_mirror_mode = (
@@ -486,12 +506,24 @@ def get_work_vault_dir(custom_target: Optional[str] = None, ensure_dirs: bool = 
     vault_dir: Optional[Path] = None
     is_custom = False
 
-    # 초대받은 팀원 PC는 과거 방장 테스트 때 남아 있던 사용자 지정 폴더(targetDir)를 절대 쓰지 않고 기본 미러 폴더만 사용
-    if saved_dir and not is_invited_mirror_mode:
+    if req_rid and req_rid in target_by_room and not is_invited_mirror_mode:
+        valid_r, _rr = _validate_custom_work_target(target_by_room[req_rid])
+        if valid_r is not None:
+            vault_dir = valid_r
+            is_custom = not _same_path(valid_r, default_dir)
+    elif req_rid and active_rid and req_rid != active_rid and not is_invited_mirror_mode:
+        # 현재 활성 방과 다른 팀방 요청(멀티 팀방 백그라운드 동시 서빙) -> 팀별 독립 폴더 자동 격리
+        vault_dir = _default_room_vault_dir(req_rid)
+        target_by_room[req_rid] = str(vault_dir)
+        _save_sdrive_config({"targetDirByRoomId": target_by_room})
+    elif saved_dir and not is_invited_mirror_mode:
         valid_saved, _r = _validate_custom_work_target(saved_dir)
         if valid_saved is not None:
             vault_dir = valid_saved
             is_custom = not _same_path(valid_saved, default_dir)
+            if effective_rid and effective_rid not in target_by_room:
+                target_by_room[effective_rid] = str(valid_saved)
+                _save_sdrive_config({"targetDirByRoomId": target_by_room})
 
     if vault_dir is None:
         vault_dir = default_dir
@@ -1594,7 +1626,23 @@ def mount_or_unmount_s_drive(data: Dict[str, Any] | None = None) -> Dict[str, An
     custom_target = payload.get("targetDir")
     source_dir_raw = str(payload.get("sourceDir") or "").strip()
     req_email = str(payload.get("email") or payload.get("accountEmail") or "").strip().lower()
-    prev_vault_dir = get_work_vault_dir(ensure_dirs=False)
+    req_room_id = str(payload.get("roomId") or payload.get("workRoom") or "").strip()
+    if action == "mount" and req_room_id and not custom_target:
+        cfg_rm = _load_sdrive_config()
+        t_by_r = dict(cfg_rm.get("targetDirByRoomId") or {})
+        prev_active_rm = str(cfg_rm.get("activeWorkRoomId") or "").strip()
+        if req_room_id in t_by_r and str(t_by_r[req_room_id]).strip():
+            custom_target = str(t_by_r[req_room_id]).strip()
+        elif prev_active_rm and prev_active_rm != req_room_id:
+            if prev_active_rm not in t_by_r and str(cfg_rm.get("targetDir") or "").strip():
+                t_by_r[prev_active_rm] = str(cfg_rm.get("targetDir") or "").strip()
+            new_room_dir = _default_room_vault_dir(req_room_id)
+            new_room_dir.mkdir(parents=True, exist_ok=True)
+            t_by_r[req_room_id] = str(new_room_dir)
+            custom_target = str(new_room_dir)
+        _save_sdrive_config({"activeWorkRoomId": req_room_id, "targetDirByRoomId": t_by_r})
+
+    prev_vault_dir = get_work_vault_dir(ensure_dirs=False, room_id=req_room_id or None)
     migration_stats: Optional[Dict[str, int]] = None
     migration_msg_override: str = ""
 
@@ -2840,7 +2888,8 @@ def list_work_files(params: Dict[str, Any] | None = None) -> Dict[str, Any]:
     include_sync_b64 = str(qp.get("includeSyncBase64") or "").lower() in ("1", "true", "yes")
     lite_list = str(qp.get("lite") or qp.get("skipImages") or "").lower() in ("1", "true", "yes")
     known_sig = str(qp.get("knownSig") or "").strip()
-    vault_dir = get_work_vault_dir(ensure_dirs=True)
+    req_room_id = str(qp.get("workRoom") or qp.get("roomId") or "").strip() or None
+    vault_dir = get_work_vault_dir(ensure_dirs=True, room_id=req_room_id)
     cfg = _load_sdrive_config()
     # [초대 팀원 방 나가기/추방 후 격리 보호]: 비방장 미연결 잠금 상태에서는 이전 업무방의 잔여 파일 목록을 절대 반환하지 않음
     if (
@@ -3137,7 +3186,8 @@ def get_single_work_file_sync_payload(params: Dict[str, Any] | None = None) -> D
 
 def write_uploaded_work_file(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = data or {}
-    vault_dir = get_work_vault_dir(ensure_dirs=True)
+    req_room_id = str(payload.get("workRoom") or payload.get("roomId") or "").strip() or None
+    vault_dir = get_work_vault_dir(ensure_dirs=True, room_id=req_room_id)
     raw_name = os.path.basename(str(payload.get("fileName") or "").strip())
     rel_path = str(payload.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
     folder_id = str(payload.get("folderId") or "").strip()
@@ -3213,7 +3263,8 @@ def write_uploaded_work_file_chunk(data: Dict[str, Any] | None = None) -> Dict[s
     """외부망(LTE/5G) 2~50MB 대용량 사진·문서를 768KB 이하 안전 청크로 분할 수신하여
     os.sundreamer.app 3단 RAM 파이프 단일 요청 크기 제한(502 PIPE_SOCKET_ERROR)을 100% 회피하고 원자적으로 저장합니다."""
     payload = data or {}
-    vault_dir = get_work_vault_dir(ensure_dirs=True)
+    req_room_id = str(payload.get("workRoom") or payload.get("roomId") or "").strip() or None
+    vault_dir = get_work_vault_dir(ensure_dirs=True, room_id=req_room_id)
     upload_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(payload.get("uploadId") or "").strip())[:64]
     raw_name = os.path.basename(str(payload.get("fileName") or "").strip())
     rel_path = str(payload.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
@@ -4261,7 +4312,8 @@ def delete_or_apply_tombstones(data: Dict[str, Any] | None = None) -> Dict[str, 
     deleted_at = str(payload.get("deletedAt") or "").strip() or _iso_utc()
     if not rel_p:
         return {"ok": False, "error": "EMPTY_REL_PATH"}
-    vault_dir = get_work_vault_dir(ensure_dirs=False)
+    req_room_id = str(payload.get("workRoom") or payload.get("roomId") or "").strip() or None
+    vault_dir = get_work_vault_dir(ensure_dirs=False, room_id=req_room_id)
     target = _safe_resolve_inside_vault(vault_dir, rel_p)
     if target is None:
         return {"ok": False, "error": "INVALID_REL_PATH"}
@@ -4397,7 +4449,8 @@ def restore_deleted_work_file(data: Dict[str, Any] | None = None) -> Dict[str, A
     rel_p = str(payload.get("relPath") or "").strip().replace("\\", "/").lstrip("/")
     if not rel_p:
         return {"ok": False, "error": "EMPTY_REL_PATH"}
-    vault_dir = get_work_vault_dir(ensure_dirs=True)
+    req_room_id = str(payload.get("workRoom") or payload.get("roomId") or "").strip() or None
+    vault_dir = get_work_vault_dir(ensure_dirs=True, room_id=req_room_id)
     target = _safe_resolve_inside_vault(vault_dir, rel_p)
     if target is None or target.suffix.lower() in _BLOCKED_EXEC_EXTS:
         return {"ok": False, "error": "INVALID_REL_PATH"}
@@ -4505,7 +4558,8 @@ def toggle_hide_work_file(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
 def resolve_work_download_file(params: Dict[str, Any] | None = None) -> Tuple[Optional[Path], str, int]:
     qp = params or {}
     rel_p = str(qp.get("relPath") or qp.get("p") or "").strip()
-    vault_dir = get_work_vault_dir(ensure_dirs=False)
+    req_room_id = str(qp.get("workRoom") or qp.get("roomId") or "").strip() or None
+    vault_dir = get_work_vault_dir(ensure_dirs=False, room_id=req_room_id)
     target = _safe_resolve_inside_vault(vault_dir, rel_p)
     if target is None or not target.is_file():
         return None, "application/octet-stream", 404

@@ -1011,10 +1011,56 @@ export function readActiveWorkRoomInviteMeta(): WorkRoomInviteMeta {
   return empty;
 }
 
+export interface WorkRoomHeaderTabDto {
+  roomId: string;
+  roomTitle: string;
+  isMaster: boolean;
+  role: 'host' | 'editor' | 'viewer';
+  ownerUnlocked: boolean;
+}
+
+let cachedWorkRoomHeaderTabs: { tabs: WorkRoomHeaderTabDto[]; activeRoomId: string } = {
+  tabs: [],
+  activeRoomId: '',
+};
+
+export function getCachedWorkRoomHeaderTabs(): { tabs: WorkRoomHeaderTabDto[]; activeRoomId: string } {
+  return cachedWorkRoomHeaderTabs;
+}
+
+export function publishWorkRoomHeaderTabs(tabs: WorkRoomHeaderTabDto[], activeRoomId: string): void {
+  cachedWorkRoomHeaderTabs = { tabs: [...tabs], activeRoomId: (activeRoomId || '').trim() };
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('ghosti:work-room-tabs-changed', {
+        detail: cachedWorkRoomHeaderTabs,
+      })
+    );
+  }
+}
+
+export function requestSelectWorkRoomTab(roomId: string): void {
+  if (typeof window !== 'undefined' && roomId) {
+    window.dispatchEvent(
+      new CustomEvent('ghosti:work-room-select-tab', {
+        detail: { roomId: roomId.trim() },
+      })
+    );
+  }
+}
+
+export function requestOpenCreateWorkRoomModal(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ghosti:work-room-open-create-modal'));
+  }
+}
+
 export async function ensureMyWorkRoomAndInvite(opts: {
   roomTitle?: string;
   hostNickname?: string;
   accountEmail?: string;
+  createNew?: boolean;
+  roomId?: string;
 }): Promise<{
   ok: boolean;
   roomId?: string;
@@ -1039,6 +1085,8 @@ export async function ensureMyWorkRoomAndInvite(opts: {
   }>('work_ensure_room', {
     roomTitle,
     hostNickname,
+    ...(opts.createNew ? { createNew: true } : {}),
+    ...(opts.roomId ? { roomId: opts.roomId } : {}),
   });
 
   if (!bridgeRes.ok || !bridgeRes.roomId || !bridgeRes.inviteToken) {

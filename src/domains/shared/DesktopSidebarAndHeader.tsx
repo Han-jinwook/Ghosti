@@ -25,6 +25,12 @@ import {
   PHOTO_SHARE_THEMES,
 } from '../free_photo_share/photoShareTheme';
 import {
+  getCachedWorkRoomHeaderTabs,
+  requestOpenCreateWorkRoomModal,
+  requestSelectWorkRoomTab,
+  type WorkRoomHeaderTabDto,
+} from '../../services/workRoomSyncService';
+import {
   getEffectiveLatestZCoreVersion,
   isVersionNewer,
   isZCoreOutdated,
@@ -754,11 +760,27 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
   } = useCustomSharedRoomSlots(activeLoungeType);
   const setShowAddFamilyRoomModal = useSaySeeStore((s) => s.setShowAddFamilyRoomModal);
   const [roomMembersTick, setRoomMembersTick] = useState(0);
+  const [workRoomTabsState, setWorkRoomTabsState] = useState<{
+    tabs: WorkRoomHeaderTabDto[];
+    activeRoomId: string;
+  }>(() => getCachedWorkRoomHeaderTabs());
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onMembersUpdated = () => setRoomMembersTick((t) => t + 1);
+    const onWorkTabsChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tabs: WorkRoomHeaderTabDto[]; activeRoomId: string }>).detail;
+      if (detail && Array.isArray(detail.tabs)) {
+        setWorkRoomTabsState(detail);
+      } else {
+        setWorkRoomTabsState(getCachedWorkRoomHeaderTabs());
+      }
+    };
     window.addEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
-    return () => window.removeEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
+    window.addEventListener('ghosti:work-room-tabs-changed', onWorkTabsChanged);
+    return () => {
+      window.removeEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
+      window.removeEventListener('ghosti:work-room-tabs-changed', onWorkTabsChanged);
+    };
   }, []);
   const isSharedPhotoLoungeHeader =
     activeLoungeType === 'family' ||
@@ -1009,22 +1031,74 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                       )}
                     </>
                   );
-                })() : (
-                  <button
-                    type="button"
-                    data-own-lounge={activeLoungeType}
-                    onClick={() => {
-                      setDesktopTab('dashboard');
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-[12.5px] border transition-colors cursor-pointer shadow-2xs inline-flex items-center gap-1.5 ${
-                      !activeJoinedRoomMeta && desktopTab === 'dashboard'
-                        ? 'bg-teal-600 text-white border-teal-700 font-semibold'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50 font-medium'
-                    }`}
-                  >
-                    <span>업무 공유 (S:)</span>
-                  </button>
-                )}
+                })() : (() => {
+                  const workTabs = workRoomTabsState.tabs;
+                  const activeWorkId = workRoomTabsState.activeRoomId;
+                  const ownedWorkCount = workTabs.filter((t) => t.isMaster).length;
+                  const canAddMoreWorkTeams =
+                    !isGuestPreviewMode && hasAuthenticatedHubAccountSession() && ownedWorkCount < 5;
+                  return (
+                    <>
+                      {workTabs.length > 0 ? (
+                        workTabs.map((tab) => {
+                          const isTabActive = tab.roomId === activeWorkId && desktopTab === 'dashboard';
+                          return (
+                            <button
+                              key={tab.roomId}
+                              type="button"
+                              data-work-room-tab={tab.roomId}
+                              onClick={() => {
+                                setDesktopTab('dashboard');
+                                requestSelectWorkRoomTab(tab.roomId);
+                              }}
+                              title={tab.isMaster ? '내가 방장(팀장)인 업무 공유방' : '초대받아 팀원으로 참여 중인 업무 공유방'}
+                              className={`px-3 py-1.5 rounded-lg text-[12.5px] border transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs inline-flex items-center gap-1.5 ${
+                                isTabActive
+                                  ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50 font-medium'
+                              }`}
+                            >
+                              <span aria-hidden="true">{tab.isMaster ? '👑' : '🤝'}</span>
+                              <span>{tab.roomTitle}</span>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <button
+                          type="button"
+                          data-own-lounge={activeLoungeType}
+                          onClick={() => {
+                            setDesktopTab('dashboard');
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-[12.5px] border transition-colors cursor-pointer shadow-2xs inline-flex items-center gap-1.5 ${
+                            !activeJoinedRoomMeta && desktopTab === 'dashboard'
+                              ? 'bg-teal-600 text-white border-teal-700 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50 font-medium'
+                          }`}
+                        >
+                          <span>업무 공유 (S:)</span>
+                        </button>
+                      )}
+                      {canAddMoreWorkTeams && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDesktopTab('dashboard');
+                            requestOpenCreateWorkRoomModal();
+                          }}
+                          title="새 업무 공유 팀방 추가 (최대 5개)"
+                          aria-label="팀 추가"
+                          className="px-3 py-1.5 rounded-xl text-[12px] font-extrabold transition-all shrink-0 whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.98] bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 shadow-2xs"
+                        >
+                          <span>팀 추가</span>
+                          <span className="w-4 h-4 rounded-full flex items-center justify-center text-[12px] font-extrabold leading-none bg-teal-600 text-white">
+                            +
+                          </span>
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               {hasAnySharedRoomActivity && (
