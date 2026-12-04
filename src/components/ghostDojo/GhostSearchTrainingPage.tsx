@@ -33,108 +33,24 @@ import {
   jumpToGhostSecretary,
 } from '../GhostSecretaryFirstGuard';
 
-export function ghostSearchWindowUrl(stage: GhostSearchStage, query?: string): string {
-  const q = query && query.trim() ? `&q=${encodeURIComponent(query.trim())}` : '';
-  return `/?dev=true&preview=legacy&ghostSearchWindow=${stage}${q}`;
-}
-
-let _activeRealGhostSearchPopup: Window | null = null;
 let _openGhostSearchInflight = false;
 let _lastOpenGhostSearchTs = 0;
 let _lastGhostSearchWasReused = false;
-
-declare const __GHOSTI_BUILD_ID__: string | undefined;
-const CURRENT_WEB_BUILD_ID = typeof __GHOSTI_BUILD_ID__ !== 'undefined' ? __GHOSTI_BUILD_ID__ : '';
-
-function broadcastFocusToOpenGhostSearchWindow(query?: string): void {
-  try {
-    if (typeof BroadcastChannel !== 'undefined') {
-      const bc = new BroadcastChannel('ghosti_search_window_singleton_v1');
-      bc.postMessage({
-        type: 'FOCUS_AND_QUERY',
-        query: (query || '').trim(),
-        buildId: CURRENT_WEB_BUILD_ID,
-      });
-      bc.close();
-    }
-  } catch {
-    /* ignore */
-  }
-}
 
 export function bringRealGhostSearchPopupToFront(
   stage: GhostSearchStage = 'medium',
   query?: string,
 ): void {
-  broadcastFocusToOpenGhostSearchWindow(query);
-  try {
-    if (_activeRealGhostSearchPopup && !_activeRealGhostSearchPopup.closed) {
-      _activeRealGhostSearchPopup.focus();
-    }
-  } catch {
-    /* ignore */
-  }
-  if (zCoreBridge.isConnected) {
-    const targetStage: GhostSearchStage = stage === 'large' ? 'large' : 'medium';
-    const daemonStage = targetStage === 'large' ? 'gallery' : targetStage;
-    const q = (query || '').trim();
-    void fetch(getZCoreUrl('/api/superpower/open_search_window'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stage: daemonStage, query: q, ui_mode: 'web_monitor', focus_only: true }),
-      signal: AbortSignal.timeout(1500),
-    }).catch(() => {});
-  }
-}
-
-function probeOpenGhostSearchWindowAlive(timeoutMs = 150): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof BroadcastChannel === 'undefined') {
-      resolve(false);
-      return;
-    }
-    let settled = false;
-    let bc: BroadcastChannel | null = null;
-    const finish = (alive: boolean) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      try {
-        bc?.close();
-      } catch {
-        /* ignore */
-      }
-      resolve(alive);
-    };
-    const timer = window.setTimeout(() => finish(false), timeoutMs);
-    try {
-      bc = new BroadcastChannel('ghosti_search_window_singleton_v1');
-      bc.onmessage = (ev: MessageEvent) => {
-        const msg = ev.data as { type?: string } | null;
-        if (msg && msg.type === 'EXISTING_ALIVE') {
-          finish(true);
-        }
-      };
-      // 현재 시각 + 큰 오프셋으로 PROBE_EXISTING 전송 시 살아있는 기존 귀신검색창이 즉시 EXISTING_ALIVE 응답
-      bc.postMessage({ type: 'PROBE_EXISTING', bornAt: Date.now() + 999999 });
-    } catch {
-      finish(false);
-    }
-  });
-}
-
-const GHOST_SEARCH_HB_KEY = 'ghosti_search_win_hb_v1';
-
-function hasFreshGhostSearchLocalHeartbeat(maxAgeMs = 3500): boolean {
-  try {
-    if (typeof localStorage === 'undefined') return false;
-    const raw = localStorage.getItem(GHOST_SEARCH_HB_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as { ts?: number } | null;
-    return typeof parsed?.ts === 'number' && Date.now() - parsed.ts < maxAgeMs;
-  } catch {
-    return false;
-  }
+  if (!zCoreBridge.isConnected) return;
+  const targetStage: GhostSearchStage = stage === 'large' ? 'large' : 'medium';
+  const daemonStage = targetStage === 'large' ? 'gallery' : targetStage;
+  const q = (query || '').trim();
+  void fetch(getZCoreUrl('/api/superpower/open_search_window'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stage: daemonStage, query: q, ui_mode: 'native_webview2', focus_only: true }),
+    signal: AbortSignal.timeout(1500),
+  }).catch(() => {});
 }
 
 export async function openRealGhostSearchWindowViaDaemon(
@@ -142,13 +58,7 @@ export async function openRealGhostSearchWindowViaDaemon(
   query?: string,
 ): Promise<boolean> {
   const now = Date.now();
-  broadcastFocusToOpenGhostSearchWindow(query);
-  // 1차 철벽 싱글톤 방어: 이미 열려 있는 귀신검색창의 1초 하트비트가 살아있거나 직전 3.5초 내 기동 중이면 절대 중복 실행 금지
-  if (
-    _openGhostSearchInflight ||
-    now - _lastOpenGhostSearchTs < 3500 ||
-    hasFreshGhostSearchLocalHeartbeat(3500)
-  ) {
+  if (_openGhostSearchInflight || now - _lastOpenGhostSearchTs < 450) {
     _lastGhostSearchWasReused = true;
     bringRealGhostSearchPopupToFront(stage, query);
     return true;
@@ -157,14 +67,6 @@ export async function openRealGhostSearchWindowViaDaemon(
   _lastGhostSearchWasReused = false;
 
   try {
-    // 2차 싱글톤 방어: 이미 열려 있는 귀신검색창이 BroadcastChannel 응답을 주면 중복 실행하지 않고 전면 포커스만 수행
-    const alreadyOpenInBrowser = await probeOpenGhostSearchWindowAlive(260);
-    if (alreadyOpenInBrowser) {
-      _lastOpenGhostSearchTs = Date.now();
-      _lastGhostSearchWasReused = true;
-      bringRealGhostSearchPopupToFront(stage, query);
-      return true;
-    }
     const targetStage: GhostSearchStage = stage === 'large' ? 'large' : 'medium';
     const daemonStage = targetStage === 'large' ? 'gallery' : targetStage;
     const q = (query || '').trim();
@@ -174,8 +76,8 @@ export async function openRealGhostSearchWindowViaDaemon(
       const res = await fetch(getZCoreUrl('/api/superpower/open_search_window'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stage: daemonStage, query: q, ui_mode: 'web_monitor' }),
-        signal: AbortSignal.timeout(wasZCoreConnected ? 4500 : 1800),
+        body: JSON.stringify({ stage: daemonStage, query: q, ui_mode: 'native_webview2' }),
+        signal: AbortSignal.timeout(wasZCoreConnected ? 3500 : 1600),
       });
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -185,9 +87,9 @@ export async function openRealGhostSearchWindowViaDaemon(
           return true;
         }
       } else if (res.status === 404 || res.status === 405) {
-        const qs = `stage=${encodeURIComponent(daemonStage)}&ui_mode=web_monitor${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+        const qs = `stage=${encodeURIComponent(daemonStage)}&ui_mode=native_webview2${q ? `&q=${encodeURIComponent(q)}` : ''}`;
         const resGet = await fetch(getZCoreUrl(`/__merlin/open-ghost-search?${qs}`), {
-          signal: AbortSignal.timeout(wasZCoreConnected ? 4500 : 1800),
+          signal: AbortSignal.timeout(wasZCoreConnected ? 3500 : 1600),
         });
         if (resGet.ok) {
           const dataGet = await resGet.json().catch(() => ({}));
@@ -198,51 +100,8 @@ export async function openRealGhostSearchWindowViaDaemon(
           }
         }
       }
-    } catch (err) {
-      const errName = (err as { name?: string } | null)?.name || '';
-      if (wasZCoreConnected && (errName === 'TimeoutError' || errName === 'AbortError')) {
-        const openedAfterTimeout = await probeOpenGhostSearchWindowAlive(320);
-        if (openedAfterTimeout) {
-          _lastOpenGhostSearchTs = Date.now();
-          return true;
-        }
-      }
-    }
-
-    const targetUrl = ghostSearchWindowUrl(targetStage, query);
-    if (typeof window !== 'undefined') {
-      try {
-        const availW = window.screen?.availWidth || DEFAULT_WORK_AREA.right;
-        const availH = window.screen?.availHeight || DEFAULT_WORK_AREA.bottom;
-        const anchorX = Math.max(40, Math.round((availW - 960) / 2));
-        const anchorY = Math.max(40, Math.round((availH - 640) / 2));
-        const rect = computeGhostSearchWindowRect(
-          targetStage,
-          anchorX,
-          anchorY,
-          { left: 0, top: 0, right: availW, bottom: availH },
-          20,
-        );
-        const features = `popup=yes,width=${rect.width},height=${rect.height},left=${rect.x},top=${rect.y},menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=yes`;
-        if (_activeRealGhostSearchPopup && !_activeRealGhostSearchPopup.closed) {
-          _lastOpenGhostSearchTs = Date.now();
-          _lastGhostSearchWasReused = true;
-          if (q) {
-            _activeRealGhostSearchPopup.location.href = targetUrl;
-          }
-          _activeRealGhostSearchPopup.focus();
-          return true;
-        }
-        const win = window.open(targetUrl, 'ghosti_real_search_window', features);
-        if (win) {
-          _lastOpenGhostSearchTs = Date.now();
-          _activeRealGhostSearchPopup = win;
-          win.focus();
-          return true;
-        }
-      } catch {
-        /* ignore */
-      }
+    } catch {
+      /* Z-코어 미연결 시 웹 내 가짜/중복 브라우저 검색창 팝업을 띄우지 않고 정직하게 연결 안내로 유도 */
     }
     return false;
   } finally {

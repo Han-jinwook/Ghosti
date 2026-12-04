@@ -289,6 +289,7 @@ def build_with_pyinstaller(console: bool = False) -> Dict[str, Any]:
     baby_ghost_sounds_dir = THIS_DIR / "baby_ghost_sounds"
     ocr_models_dir = THIS_DIR / "models" / "ocr"
     cloudflared_bin = THIS_DIR / "bin" / "cloudflared.exe"
+    webview2_dll = THIS_DIR / "bin" / "webview2" / "WebView2Loader.dll"
     py_root = Path(sys.executable).resolve().parent
     vc_dll_args: list[str] = []
     for dll_pat in ("msvcp140*.dll", "vcruntime140*.dll", "concrt140.dll", "vcomp140.dll"):
@@ -308,6 +309,7 @@ def build_with_pyinstaller(console: bool = False) -> Dict[str, Any]:
         *(["--add-data", f"{whitelist_json};."] if whitelist_json.exists() else []),
         *(["--add-data", f"{seven_zip_dir};bin/7z"] if seven_zip_dir.exists() else []),
         *(["--add-binary", f"{cloudflared_bin};bin"] if cloudflared_bin.exists() else []),
+        *(["--add-binary", f"{webview2_dll};bin/webview2"] if webview2_dll.exists() else []),
         *(["--add-data", f"{assets_dir};assets"] if assets_dir.exists() else []),
         *(["--add-data", f"{baby_ghost_sounds_dir};baby_ghost_sounds"] if baby_ghost_sounds_dir.exists() else []),
         *(["--add-data", f"{ocr_models_dir};models/ocr"] if ocr_models_dir.exists() else []),
@@ -331,6 +333,8 @@ def build_with_pyinstaller(console: bool = False) -> Dict[str, Any]:
         "--hidden-import", "plugin_ghosti_superpowers",
         "--hidden-import", "seq_paste_daemon",
         "--hidden-import", "ghost_search_window_ui2",
+        "--hidden-import", "ghost_search_wv2_engine",
+        "--hidden-import", "ghost_search_wv2_ui_html",
         "--hidden-import", "ghosti_safe_ops",
         "--hidden-import", "sqlite3",
         "--hidden-import", "_sqlite3",

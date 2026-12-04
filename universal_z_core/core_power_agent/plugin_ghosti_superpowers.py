@@ -1128,23 +1128,32 @@ def open_ghost_search_window_api(params: Dict[str, Any] | None = None) -> Dict[s
     focus_only = _parse_bool(data.get("focus_only"), False)
     resize_existing = _parse_bool(data.get("resize_existing"), False)
 
-    res = spd._open_ghost_search_window_popup(
-        stage=stage,
-        query=query,
-        anchor_x=ax,
-        anchor_y=ay,
-        focus_only=focus_only,
-        resize_existing=resize_existing,
-    )
-    reused = bool(res.get("reused") or res.get("deduped"))
+    # [단일 SSOT · 2026-12-04 멀린님 확정]:
+    # 웹에서 호출하더라도 별도 크롬 --app 브라우저 팝업(이중 검색창)을 띄우지 않고,
+    # Ctrl+0과 100% 동일한 네이티브 WebView2 리얼 귀신검색창(51988 __OPEN_UI2__) 단일 창으로 즉시 소환합니다.
+    launched_native = False
+    try:
+        import socket as _sock_u2
+
+        with _sock_u2.create_connection(("127.0.0.1", 51988), timeout=0.6) as _s_u2:
+            _s_u2.sendall(f"__OPEN_UI2__|{stage}|{query}".encode("utf-8"))
+            launched_native = True
+    except Exception:
+        pass
+    if not launched_native:
+        try:
+            spd.show_ghost_toast(f"__UI2_SEARCH__|{stage}|{query}", duration_ms=8000)
+            launched_native = True
+        except Exception:
+            pass
+
     return {
-        "ok": True,
-        **res,
-        "message": (
-            "👻 이미 열려 있는 귀신검색창을 화면 맨 앞으로 불러왔습니다!"
-            if reused and not resize_existing
-            else "👻 내 진짜 PC 사진·서류·얼굴 인식키가 연동된 리얼 귀신검색창을 화면에 즉시 띄웠습니다!"
-        ),
+        "ok": launched_native,
+        "mode": "native_webview2_ui2",
+        "stage": stage,
+        "launched": launched_native,
+        "reused": False,
+        "message": "👻 내 진짜 PC 사진·서류·얼굴 인식키가 연동된 리얼 귀신검색창을 화면에 즉시 띄웠습니다!",
     }
 
 

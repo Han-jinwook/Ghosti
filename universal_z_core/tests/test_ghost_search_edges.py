@@ -46,7 +46,7 @@ def _ko_font(sz: int):
 
 class TestGhostSearchEdges(unittest.TestCase):
     def test_01_three_copy_sha256_parity(self):
-        for fname in ("seq_paste_daemon.py", "ghost_search_window_ui2.py"):
+        for fname in ("seq_paste_daemon.py", "ghost_search_window_ui2.py", "ghost_search_wv2_engine.py", "ghost_search_wv2_ui_html.py"):
             h_os = hashlib.sha256((OS_AGENT_DIR / fname).read_bytes()).hexdigest()
             h_root = hashlib.sha256((UZ_ROOT / fname).read_bytes()).hexdigest()
             h_core = hashlib.sha256((UZ_ROOT / "core_power_agent" / fname).read_bytes()).hexdigest()

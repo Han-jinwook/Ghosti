@@ -144,7 +144,7 @@ def sync_internal_z_core_mirrors():
         os.path.join(UZC_DIR, "os_agent"),
         os.path.join(UZC_DIR, "core_power_agent"),
     ]
-    for fname in ("seq_paste_daemon.py", "ghost_search_window_ui2.py"):
+    for fname in ("seq_paste_daemon.py", "ghost_search_window_ui2.py", "ghost_search_wv2_engine.py", "ghost_search_wv2_ui_html.py"):
         src = os.path.join(UZC_DIR, fname)
         if not os.path.exists(src):
             continue
@@ -177,6 +177,8 @@ def sync_internal_z_core_mirrors():
         os.path.join(UZC_DIR, "os_agent", "plugin_senstalk.py"),
         os.path.join(UZC_DIR, "seq_paste_daemon.py"),
         os.path.join(UZC_DIR, "ghost_search_window_ui2.py"),
+        os.path.join(UZC_DIR, "ghost_search_wv2_engine.py"),
+        os.path.join(UZC_DIR, "ghost_search_wv2_ui_html.py"),
     ]
     h_calc = hashlib.sha256()
     for cf in core_files:
@@ -222,6 +224,8 @@ def sync_internal_z_core_mirrors():
             for rel_f in (
                 "seq_paste_daemon.py",
                 "ghost_search_window_ui2.py",
+                "ghost_search_wv2_engine.py",
+                "ghost_search_wv2_ui_html.py",
                 "deploy_z_core_cluster.py",
                 os.path.join("os_agent", "merlin_z_core_daemon.py"),
                 os.path.join("os_agent", "plugin_ghosti_os.py"),
@@ -240,6 +244,8 @@ def sync_internal_z_core_mirrors():
                 os.path.join("os_agent", "plugin_senstalk.py"),
                 os.path.join("os_agent", "seq_paste_daemon.py"),
                 os.path.join("os_agent", "ghost_search_window_ui2.py"),
+                os.path.join("os_agent", "ghost_search_wv2_engine.py"),
+                os.path.join("os_agent", "ghost_search_wv2_ui_html.py"),
                 os.path.join("core_power_agent", "merlin_z_core_daemon.py"),
                 os.path.join("core_power_agent", "plugin_ghosti_os.py"),
                 os.path.join("core_power_agent", "plugin_ghosti_archive.py"),
@@ -247,6 +253,8 @@ def sync_internal_z_core_mirrors():
                 os.path.join("core_power_agent", "plugins", "plugin_ghosti_agent_care.py"),
                 os.path.join("core_power_agent", "seq_paste_daemon.py"),
                 os.path.join("core_power_agent", "ghost_search_window_ui2.py"),
+                os.path.join("core_power_agent", "ghost_search_wv2_engine.py"),
+                os.path.join("core_power_agent", "ghost_search_wv2_ui_html.py"),
             ):
                 s_p = os.path.join(UZC_DIR, rel_f)
                 d_p = os.path.join(wt_uzc, rel_f)

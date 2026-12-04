@@ -878,7 +878,33 @@ def _load_extracted_queue_fast() -> list[dict[str, Any]]:
         return []
 
 
+_WV2_PREWARM_SCHEDULED = False
+
+
+def _schedule_wv2_prewarm_if_ready() -> None:
+    global _WV2_PREWARM_SCHEDULED
+    if _WV2_PREWARM_SCHEDULED or os.environ.get("GHOSTI_HEADLESS_TEST") == "1":
+        return
+    def_root = getattr(tk, "_default_root", None)
+    if def_root is None:
+        return
+    _WV2_PREWARM_SCHEDULED = True
+    try:
+        def _run_prewarm() -> None:
+            try:
+                import ghost_search_wv2_engine as _wv2_eng
+
+                _wv2_eng.prewarm_ui2_webview2_async(sys.modules[__name__], def_root)
+            except Exception:
+                pass
+
+        def_root.after(1200, _run_prewarm)
+    except Exception:
+        _WV2_PREWARM_SCHEDULED = False
+
+
 def _load_local_video_ocr_by_name(on_async_updated: Any = None) -> dict[str, dict[str, Any]]:
+    _schedule_wv2_prewarm_if_ready()
     """
     [UI 스레드 0.00ms 무블로킹 조회 + mtime 기반 백그라운드 갱신]:
     - 장시간 유휴 후 첫 귀신검색창 호출 시에도 Tkinter UI 스레드에서 1MB+ video_scene_ocr_cache_v2.json을
@@ -998,7 +1024,17 @@ def build_ui2_search_window(
 ) -> None:
     """
     seq_paste_daemon.py로부터 Tkinter 컨텍스트(ctx)를 주입받아 [창 UI ② 👻 귀신검색창]을 렌더링합니다.
+    WebView2 프리미엄 UI를 최우선 구동하며, WebView2 미지원 구형 환경에서는 하단 Tkinter UI로 무중단 폴백합니다.
     """
+    try:
+        import ghost_search_wv2_engine as _wv2_eng
+
+        if _wv2_eng.try_open_ui2_webview2_window(
+            sys.modules[__name__], ctx, win, init_stage, init_query, pt_x, pt_y, work_area
+        ):
+            return
+    except Exception:
+        pass
     root = ctx["root"]
     active_mode = ctx["active_mode"]
     set_current_open_ui_mode = ctx["set_current_open_ui_mode"]

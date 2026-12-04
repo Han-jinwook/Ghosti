@@ -8,7 +8,10 @@ import {
   resolveVideoCardThumbUrl,
 } from '../../services/aiEngine';
 import { VoiceHeroStage } from '../../components/VoiceHeroStage';
-import { Stage1MinimalSearchPreview } from '../../components/Stage1MinimalPreview';
+import {
+  GhostSearchTrainingPage,
+  openRealGhostSearchWindowViaDaemon,
+} from '../../components/ghostDojo/GhostSearchTrainingPage';
 import {
   LoungeFeedContextBanner,
   LoungeView,
@@ -24,7 +27,6 @@ import {
   openLocalDocWithMissingGuard,
   renderDocTextWithInlineCredentialCopy,
 } from '../../components/searchModals/docAndVideoFormatUtils';
-import { GhostSearchTrainingPage } from '../../components/ghostDojo/GhostSearchTrainingPage';
 import { GhostSecretaryFirstGuard } from '../../components/GhostSecretaryFirstGuard';
 import { useDashboardNavStore } from '../shared/dashboardNavState';
 import { SampleSharedRoomExperienceCard } from '../free_photo_share/SampleSharedRoomExperienceCard';
@@ -169,11 +171,14 @@ export const GhostSearchPane: React.FC<{
     };
   }, [ghostSearchWindowStage, desktopTab, activeLoungeType, refreshLiveLocalFilesInSearchWindow]);
 
-  const [isStage1MinimalPreview] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    if (new URLSearchParams(window.location.search).get('ghostSearchWindow')) return false;
-    return !window.location.search.includes('preview=legacy');
-  });
+  useEffect(() => {
+    if (!ghostSearchWindowStage || typeof window === 'undefined') return;
+    const q = new URLSearchParams(window.location.search).get('q') || '';
+    void openRealGhostSearchWindowViaDaemon(
+      ghostSearchWindowStage === 'large' ? 'large' : 'medium',
+      q,
+    );
+  }, [ghostSearchWindowStage]);
 
   const showCanvasResults = true;
 
@@ -271,30 +276,16 @@ export const GhostSearchPane: React.FC<{
       )}
 
       {ghostSearchWindowStage ? (
-        <div className="flex-1 min-h-0 flex overflow-hidden bg-white">
-          <div className="flex-1 min-w-0 h-full overflow-y-auto">
-            <Stage1MinimalSearchPreview
-              initialQuery={
-                typeof window !== 'undefined'
-                  ? new URLSearchParams(window.location.search).get('q') || ''
-                  : ''
-              }
-            />
-          </div>
-        </div>
+        <GhostSearchTrainingPage />
       ) : (
         (desktopTab === 'dashboard' ||
           (desktopTab === 'trial' && activeLoungeType !== 'work')) &&
-        (activeLoungeType === 'personal' && isStage1MinimalPreview ? (
+        (activeLoungeType === 'personal' ? (
           <GhostSearchTrainingPage />
         ) : (
           <GhostSecretaryFirstGuard>
             <div className="flex-1 w-full min-h-full bg-[#D8E1EC]">
-              <main
-                className={`w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pb-20 flex flex-col gap-5 ${
-                  activeLoungeType !== 'personal' ? 'pt-3 sm:pt-3.5' : 'pt-6 sm:pt-8'
-                }`}
-              >
+              <main className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 md:px-10 pb-20 flex flex-col gap-5 pt-3 sm:pt-3.5">
                 {activeLoungeType === 'work' ? (
                   <LoungeFeedContextBanner />
                 ) : (
@@ -304,9 +295,7 @@ export const GhostSearchPane: React.FC<{
                       <div className="flex flex-col gap-1">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <h1 className="text-[22px] sm:text-[25px] font-extrabold text-slate-900 tracking-tight">
-                            {activeLoungeType === 'personal'
-                              ? '내 기기 검색'
-                              : activeLoungeType === 'family'
+                            {activeLoungeType === 'family'
                               ? (() => {
                                   const label = getFamilyRoomDisplayName(activeFamilyRoom);
                                   if (label === '우리집') return '가족 사진방';
@@ -316,24 +305,20 @@ export const GhostSearchPane: React.FC<{
                               ? '모임 · 동호회 사진방'
                               : '동창회 사진방'}
                           </h1>
-                          {activeLoungeType !== 'personal' && (
-                            <span
-                              className={`px-2.5 py-1 rounded-md border text-[12px] font-bold ${
-                                getPhotoShareTheme(activeLoungeType).headerBadge
-                              }`}
-                            >
-                              {activeLoungeType === 'family'
-                                ? '인원·장수 무제한, 모든 가족, 평생 0원'
-                                : activeLoungeType === 'club'
-                                ? '인원·장수 무제한, 모든 모임·동호회, 평생 0원'
-                                : '인원·장수 무제한, 모든 동창회, 평생 0원'}
-                            </span>
-                          )}
+                          <span
+                            className={`px-2.5 py-1 rounded-md border text-[12px] font-bold ${
+                              getPhotoShareTheme(activeLoungeType).headerBadge
+                            }`}
+                          >
+                            {activeLoungeType === 'family'
+                              ? '인원·장수 무제한, 모든 가족, 평생 0원'
+                              : activeLoungeType === 'club'
+                              ? '인원·장수 무제한, 모든 모임·동호회, 평생 0원'
+                              : '인원·장수 무제한, 모든 동창회, 평생 0원'}
+                          </span>
                         </div>
                         <p className="text-[14.5px] sm:text-[15.5px] font-bold text-slate-800 leading-snug break-keep">
-                          {activeLoungeType === 'personal'
-                            ? '파일 이름 몰라도 열지 않고 1초 소환 — 사진, 동영상 장면, 문서 본문까지 바로 찾아줍니다.'
-                            : activeLoungeType === 'family'
+                          {activeLoungeType === 'family'
                             ? '카톡 기간 만료·화질 저하 없이, 흩어진 가족 사진을 얼굴별로 원본 그대로 모아두고 1초 만에 찾습니다.'
                             : activeLoungeType === 'club'
                             ? '카톡 기간 만료·화질 저하 없이, 흩어진 모임·동호회 사진을 얼굴별로 원본 그대로 모아두고 1초 만에 찾습니다.'
@@ -756,75 +741,6 @@ export const GhostSearchPane: React.FC<{
                                     className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium transition-colors cursor-pointer"
                                   >
                                     휴지통 · 숨긴 사진 ({trashedCount}장)
-                                  </button>
-                                );
-                              })()}
-                              {(() => {
-                                // [확정 ④] [⤢ 크게(갤러리)] 인물 검색 시 가족방 연결 버튼 (기존 방 유무 자동 분기)
-                                if (activeLoungeType !== 'personal' || !hasExecutedUserSearch || !activeQuery) {
-                                  return null;
-                                }
-                                const isPersonQuery = Boolean(
-                                  searchResults.some((r) => (r as unknown as { matchedBy?: string }).matchedBy === 'face' || ((r.photo as unknown as { face_person_names?: string[] }).face_person_names && (r.photo as unknown as { face_person_names?: string[] }).face_person_names!.length > 0)) ||
-                                  photos.some((p) => (p as unknown as { face_person_names?: string[] }).face_person_names && (p as unknown as { face_person_names?: string[] }).face_person_names!.some((fn: string) => activeQuery.includes(fn)))
-                                );
-                                if (!isPersonQuery) return null;
-
-                                const hasExistingFamilyRoom = Boolean(activeJoinedRoomMeta || joinedSharedRooms.length > 0 || (sharedRoomAddedPhotos && sharedRoomAddedPhotos.length > 0));
-                                const targetRoomName = (activeJoinedRoomMeta as unknown as { customTitle?: string; room_title?: string; title?: string })?.customTitle || (activeJoinedRoomMeta as unknown as { room_title?: string })?.room_title || activeFamilyRoom || '우리집';
-                                const btnText = hasExistingFamilyRoom
-                                  ? `👨‍👩‍👧‍👦 '${targetRoomName}' 가족방에 담기`
-                                  : '👨‍👩‍👧‍👦 이 사진들로 가족방 만들기';
-
-                                const handleAddToFamilyRoom = async () => {
-                                  try {
-                                    const currentRoomPhotos = sharedRoomAddedPhotos || [];
-                                    const existingPhotoIds = new Set(currentRoomPhotos.map((p) => p.id));
-                                    const existingHashes = new Set(
-                                      currentRoomPhotos.map((p) => (p as { dhash?: string; image_hash?: string }).dhash || (p as { dhash?: string; image_hash?: string }).image_hash).filter(Boolean)
-                                    );
-
-                                    let addedCount = 0;
-                                    let skippedCount = 0;
-                                    const toAdd: typeof searchResults[0]['photo'][] = [];
-
-                                    for (const item of searchResults) {
-                                      const p = item.photo;
-                                      const pHash = (p as { dhash?: string; image_hash?: string }).dhash || (p as { dhash?: string; image_hash?: string }).image_hash;
-                                      if (existingPhotoIds.has(p.id) || (pHash && existingHashes.has(pHash))) {
-                                        skippedCount++;
-                                      } else {
-                                        addedCount++;
-                                        toAdd.push(p);
-                                        if (pHash) existingHashes.add(pHash);
-                                        existingPhotoIds.add(p.id);
-                                      }
-                                    }
-
-                                    if (toAdd.length > 0) {
-                                      useSaySeeStore.setState((prev) => ({
-                                        sharedRoomAddedPhotos: [...(prev.sharedRoomAddedPhotos || []), ...toAdd],
-                                      }));
-                                    }
-
-                                    useSaySeeStore.setState({
-                                      lastQuarantineToast: `새 사진 ${addedCount}장 추가 · 이미 있는 ${skippedCount}장 자동 제외되었습니다!`,
-                                      activeLoungeType: 'family',
-                                    });
-                                  } catch {
-                                    useSaySeeStore.setState({
-                                      lastQuarantineToast: '가족방 사진 담기에 실패했습니다.',
-                                    });
-                                  }
-                                };
-
-                                return (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleAddToFamilyRoom()}
-                                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
-                                  >
-                                    <span>{btnText}</span>
                                   </button>
                                 );
                               })()}
