@@ -1994,14 +1994,15 @@ export async function uploadWorkFileToNativeSDrive(opts: {
   }
 
   const cleanFolderId = rawFolderId && rawFolderId !== 'all' ? rawFolderId : '';
-  const bodyPayload = JSON.stringify({
-    fileName: safeFileName,
-    relPath: resolvedRelPath,
-    folderId: cleanFolderId,
-    base64Data,
-    author: opts.author || '',
-    ...(roomId ? { workRoom: roomId } : {}),
-  });
+  const buildFullBodyPayload = () =>
+    JSON.stringify({
+      fileName: safeFileName,
+      relPath: resolvedRelPath,
+      folderId: cleanFolderId,
+      base64Data,
+      author: opts.author || '',
+      ...(roomId ? { workRoom: roomId } : {}),
+    });
 
   const buildOptimisticUploadedDoc = (): WorkLoungeDocDto =>
     mapRawWorkFileToDto(
@@ -2030,7 +2031,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: bodyPayload,
+          body: buildFullBodyPayload(),
         },
         20000
       );
@@ -2057,14 +2058,14 @@ export async function uploadWorkFileToNativeSDrive(opts: {
         tunnelHost = ep.tunnelUrl.slice(0, 60);
       }
       try {
-        // 500KB 초과 파일은 LTE WebRTC 대칭 NAT 지연 및 3단 RAM 파이프 단일 POST 한도를 회피하기 위해
-        // 1.05MB(Base64 1,400,000자, 4의 배수 무손실 슬라이스) 단위 + 3병렬 멱등 전송으로 20MB+ 대용량도 초고속 완결합니다!
+        // 500KB 초과 파일은 실내 LTE 약전계(2~4Mbps)에서도 타임아웃 없이 진행률이 매 2~3초마다 부드럽게 올라가도록
+        // 525KB(Base64 700,000자, 4의 배수 무손실 슬라이스) 단위 + 2병렬(지연 시 1직렬 자동 감속) + 35초/55초 타임아웃으로 전송합니다!
         const pureB64 =
           base64Data.startsWith('data:') && base64Data.includes(',')
             ? base64Data.slice(base64Data.indexOf(',') + 1)
             : base64Data;
-        const CHUNK_B64_CHARS = 1_400_000;
-        if (pureB64.length > 700_000) {
+        const CHUNK_B64_CHARS = 700_000;
+        if (pureB64.length > CHUNK_B64_CHARS) {
           const totalChunks = Math.ceil(pureB64.length / CHUNK_B64_CHARS);
           const uploadId = `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
           const chunkPath = withWorkRoomQuery('/__work/upload-chunk', ep.roomId);
@@ -2094,8 +2095,8 @@ export async function uploadWorkFileToNativeSDrive(opts: {
             });
             let lastChunkStatus = 0;
             let lastChunkErr = '';
-            const maxTries = isLast ? 2 : 3;
-            const perChunkTimeoutMs = isLast ? 45000 : 20000;
+            const maxTries = isLast ? 3 : 3;
+            const perChunkTimeoutMs = isLast ? 55000 : 35000;
             for (let cTry = 0; cTry < maxTries; cTry += 1) {
               if (chunkUnsupported || uploadState.abortReason) return false;
               const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -2130,16 +2131,16 @@ export async function uploadWorkFileToNativeSDrive(opts: {
                 if (cRes.ok && cj?.ok) {
                   completedChunks += 1;
                   opts.onProgress?.(
-                    isLast ? 100 : Math.min(95, Math.max(5, Math.round((completedChunks / totalChunks) * 95)))
+                    isLast ? 100 : Math.min(97, Math.max(3, Math.round((completedChunks / totalChunks) * 97)))
                   );
                   if (isLast) uploadState.finalResp = cj;
                   return true;
                 }
                 lastChunkErr = cj?.error || `HTTP_${cRes.status}`;
-                if (cTry < maxTries - 1) await new Promise((r) => setTimeout(r, 400 * (cTry + 1)));
+                if (cTry < maxTries - 1) await new Promise((r) => setTimeout(r, 500 * (cTry + 1)));
               } catch (err) {
                 lastChunkErr = err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120);
-                if (cTry < maxTries - 1) await new Promise((r) => setTimeout(r, 400 * (cTry + 1)));
+                if (cTry < maxTries - 1) await new Promise((r) => setTimeout(r, 500 * (cTry + 1)));
               } finally {
                 if (timer) clearTimeout(timer);
               }
@@ -2150,13 +2151,15 @@ export async function uploadWorkFileToNativeSDrive(opts: {
             return false;
           };
 
-          // 0번 청크로 터널 생존 확인 후 1..(totalChunks-2) 청크를 3병렬 전송 ➔ 마지막 청크로 원자적 커밋
+          // 0번 청크로 터널 생존 및 LTE 응답 속도 측정 후 2병렬(느리면 1직렬 자동 전환) ➔ 마지막 청크로 원자적 커밋
           opts.onProgress?.(2);
+          const tFirst = Date.now();
           const firstOk = await sendOneChunk(0);
+          const firstMs = Date.now() - tFirst;
           if (firstOk && totalChunks > 2 && !chunkUnsupported && !uploadState.abortReason) {
             let nextIdx = 1;
             const lastNonFinal = totalChunks - 2;
-            const workerCount = Math.min(3, lastNonFinal);
+            const workerCount = firstMs > 4500 ? 1 : Math.min(2, lastNonFinal);
             await Promise.all(
               Array.from({ length: workerCount }, async () => {
                 while (!chunkUnsupported && !uploadState.abortReason) {
@@ -2199,7 +2202,7 @@ export async function uploadWorkFileToNativeSDrive(opts: {
               'Content-Type': 'application/json',
               ...(ep.accessKey ? { 'X-Ghosti-Work-Key': ep.accessKey } : {}),
             },
-            body: bodyPayload,
+            body: buildFullBodyPayload(),
           },
           timeoutMs
         );
