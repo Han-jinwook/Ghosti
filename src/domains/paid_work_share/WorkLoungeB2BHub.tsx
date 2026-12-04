@@ -70,7 +70,6 @@ import {
   removeWorkRoomMemberOnServer,
   resolveCleanWorkClientNickname,
   resolveCurrentWorkAccountEmail,
-  reviewWorkRoomMemberApprovalOnServer,
   sanitizeWorkLockOwner,
   saveCachedJoinedWorkRoomMeta,
   saveCachedLocalWorkMountMeta,
@@ -1476,7 +1475,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     [activeWorkRoomId, markMemberMutation, merlinAuth?.email, saveCachedServerMembers, showToast]
   );
 
-  // 방장 화면: 신규 멤버 합류 또는 입장 승인 요청 감지 시 즉시 상단 알림 배너 & 토스트 표시
+  // 방장 화면: 신규 멤버 즉시 합류 시 상단 배너 + 토스트, 승인 대기 요청 시 중복 상단 배너 없이 토스트 + 목록 패널 펼침
   useEffect(() => {
     if (!activeWorkRoomId || myRoomRole !== 'host' || isJoinedInvitedMember) {
       return;
@@ -1493,16 +1492,6 @@ export const WorkLoungeB2BHub: React.FC = () => {
       knownHostMemberEmailsRef.current = new Set(
         serverMembers.map((m) => m.email.toLowerCase())
       );
-      const firstPending = serverMembers.find(
-        (m) => m.role !== 'master' && m.email.toLowerCase() !== myLow && m.approvalStatus === 'pending'
-      );
-      if (firstPending) {
-        setHostJoinAlert({
-          email: firstPending.email,
-          name: firstPending.nickname,
-          approvalStatus: 'pending',
-        });
-      }
       return;
     }
 
@@ -1518,16 +1507,17 @@ export const WorkLoungeB2BHub: React.FC = () => {
       const latest = newlyArrived[newlyArrived.length - 1];
       const status: 'approved' | 'pending' =
         latest.approvalStatus === 'pending' ? 'pending' : 'approved';
-      setHostJoinAlert({
-        email: latest.email,
-        name: latest.nickname,
-        approvalStatus: status,
-      });
-      showToast(
-        status === 'pending'
-          ? `🔔 [${latest.nickname} (${latest.email})]님이 입장 승인을 요청했습니다.`
-          : `🔔 [${latest.nickname} (${latest.email})]님이 업무 공유방에 합류했습니다.`
-      );
+      if (status === 'pending') {
+        setShowMemberPermissions(true);
+        showToast(`🔔 [${latest.nickname} (${latest.email})]님이 입장 승인을 요청했습니다. 아래 승인 대기 목록에서 처리해 주세요.`);
+      } else {
+        setHostJoinAlert({
+          email: latest.email,
+          name: latest.nickname,
+          approvalStatus: 'approved',
+        });
+        showToast(`🔔 [${latest.nickname} (${latest.email})]님이 업무 공유방에 합류했습니다.`);
+      }
     }
   }, [activeWorkRoomId, isJoinedInvitedMember, merlinAuth?.email, myRoomRole, serverMembers, showToast]);
 
@@ -4762,75 +4752,22 @@ export const WorkLoungeB2BHub: React.FC = () => {
         </div>
       ) : (
         <>
-      {myRoomRole === 'host' && !isJoinedInvitedMember && hostJoinAlert && (
+      {myRoomRole === 'host' && !isJoinedInvitedMember && hostJoinAlert && hostJoinAlert.approvalStatus === 'approved' && (
         <div
           data-testid="work-host-join-alert-banner"
-          className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 shadow-xs ${
-            hostJoinAlert.approvalStatus === 'pending'
-              ? 'bg-amber-50 border-amber-300 text-amber-950'
-              : 'bg-teal-50 border-teal-200 text-teal-950'
-          }`}
+          className="p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 shadow-xs bg-teal-50 border-teal-200 text-teal-950"
         >
           <span className="text-[13px] font-bold break-keep">
-            {hostJoinAlert.approvalStatus === 'pending'
-              ? `🔔 [${hostJoinAlert.name} (${hostJoinAlert.email})]님이 입장 승인을 요청했습니다.`
-              : `🔔 [${hostJoinAlert.name} (${hostJoinAlert.email})]님이 업무 공유방에 합류했습니다.`}
+            {`🔔 [${hostJoinAlert.name} (${hostJoinAlert.email})]님이 업무 공유방에 합류했습니다.`}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
-            {hostJoinAlert.approvalStatus === 'pending' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!activeWorkRoomId) return;
-                    const res = await reviewWorkRoomMemberApprovalOnServer({
-                      roomId: activeWorkRoomId,
-                      memberEmail: hostJoinAlert.email,
-                      decision: 'approve',
-                    });
-                    if (res.ok && Array.isArray(res.members)) {
-                      setServerMembers(res.members);
-                      saveCachedServerMembers(activeWorkRoomId, res.members, merlinAuth?.email || undefined);
-                      realtimeRef.current?.broadcastMembersUpdated(res.members);
-                      setHostJoinAlert(null);
-                      showToast(`✓ ${hostJoinAlert.name}님의 입장을 승인했습니다.`);
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-bold cursor-pointer"
-                >
-                  ✓ 승인
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!activeWorkRoomId) return;
-                    const res = await reviewWorkRoomMemberApprovalOnServer({
-                      roomId: activeWorkRoomId,
-                      memberEmail: hostJoinAlert.email,
-                      decision: 'reject',
-                    });
-                    if (res.ok && Array.isArray(res.members)) {
-                      setServerMembers(res.members);
-                      saveCachedServerMembers(activeWorkRoomId, res.members, merlinAuth?.email || undefined);
-                      realtimeRef.current?.broadcastMembersUpdated(res.members);
-                      setHostJoinAlert(null);
-                      showToast(`${hostJoinAlert.name}님의 입장 요청을 거절했습니다.`);
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-[12px] font-semibold cursor-pointer"
-                >
-                  ✕ 거절
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setHostJoinAlert(null)}
-                className="px-3 py-1 rounded-lg bg-white hover:bg-teal-100 border border-teal-200 text-teal-900 text-[11.5px] font-bold cursor-pointer"
-              >
-                확인
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setHostJoinAlert(null)}
+              className="px-3 py-1 rounded-lg bg-white hover:bg-teal-100 border border-teal-200 text-teal-900 text-[11.5px] font-bold cursor-pointer"
+            >
+              확인
+            </button>
           </div>
         </div>
       )}
@@ -5431,7 +5368,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
                     : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                 }`}
               >
-                <span>팀원 관리 &amp; S: 연결 ({teamMembers.length}/{roomSeatLimit}명)</span>
+                <span>팀원 관리 &amp; S: 연결 ({teamMembers.filter((m) => m.role === 'host' || m.approvalStatus !== 'pending').length}/{roomSeatLimit}명)</span>
+                {myRoomRole === 'host' &&
+                  teamMembers.some((m) => m.role !== 'host' && m.approvalStatus === 'pending') && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10.5px] font-extrabold leading-none">
+                      대기 {teamMembers.filter((m) => m.role !== 'host' && m.approvalStatus === 'pending').length}
+                    </span>
+                  )}
                 <span>{showMemberPermissions ? '▴' : '▾'}</span>
               </button>
               <button
