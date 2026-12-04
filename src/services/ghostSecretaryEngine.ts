@@ -2007,12 +2007,12 @@ export function buildWelcomeTurn(
   const cleanNextState = st.awaitingNickname ? { ...st, awaitingNickname: false } : st;
   if (isMobileEnv) {
     return {
-      text: `${st.nickname}님, 다시 오셨네요!\n사진 정리 · 얼굴 인식키 · 앱 사용법까지 무엇이든 편하게 물어보세요!`,
+      text: `${st.nickname}님, 다시 오셨네요!\n저는 폰 사진·영상 정리 · 얼굴 인식키 · 앱 사용·고객센터 안내는 물론, 말로 하는 음성 검색과 카톡 파일 보내기까지 도와드려요!`,
       nextState: cleanNextState,
     };
   }
   return {
-    text: `${st.nickname}님, 다시 오셨네요!\nPC 손보기 · 보안앱 절전 · 사진 정리 · 앱 사용법까지 무엇이든 편하게 물어보세요!`,
+    text: `${st.nickname}님, 다시 오셨네요!\n저는 PC 손보기 · 사진·영상 정리 · 얼굴 인식키 · 앱 사용·고객센터 안내를 도와드리는 전담 비서예요. (파일·문서 검색은 왼쪽 [2. 귀신검색]이나 Ctrl+0을 이용해 주세요!)`,
     nextState: cleanNextState,
   };
 }
