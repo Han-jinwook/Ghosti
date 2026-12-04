@@ -20,6 +20,7 @@ import {
   writeNativeMobileClipboardText,
 } from './ghostiMobileCareBridge';
 import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
+import { loadMobileImportedDocBinaryBase64 } from './mobileDocumentImportService';
 import { waitForUserTypingAndModalQuiet } from './ai/aiSharedRuntime';
 import {
   PHOTO_CLEANUP_LEDGER_EVENT,
@@ -3615,6 +3616,7 @@ export async function executeRealDeviceSyncNow(opts: {
                   accountEmail: normOwnerEmail,
                   fileName: safeName,
                   sha256: shaKey,
+                  category: /\.(mp4|mov|avi|mkv|webm|m4v|3gp)$/i.test(safeName) ? 'video' : 'photo',
                   base64Data: b64Payload,
                 }),
               },
@@ -3645,9 +3647,62 @@ export async function executeRealDeviceSyncNow(opts: {
           });
         }
       });
-      if (mirroredUploadCount > 0) {
-        persistUploadedMirrorHashes(opts.email);
+    }
+
+    // [스마트폰 PDF·문서 원본 직통 백업]: 스마트폰에 가져온 PDF·문서도 내 PC 백업 폴더의 [문서\] 하위 폴더로 직송
+    if (activeLocalDocs.length > 0) {
+      const pendingDirectDocs: Array<{ doc: LocalDocumentFile; shaKey: string }> = [];
+      for (const doc of activeLocalDocs) {
+        const docShaKey = `doc-${(await sha256HexBrowser(`doc::${doc.id}::${doc.fileName}`)).slice(0, 36)}`;
+        const baseDocName = (doc.fileName || docShaKey).trim();
+        if (
+          uploadedMirrorHashes.has(docShaKey) ||
+          pcBackedUpShaSet.has(docShaKey) ||
+          pcBackedUpShaSet.has(baseDocName)
+        ) {
+          uploadedMirrorHashes.add(docShaKey);
+          continue;
+        }
+        pendingDirectDocs.push({ doc, shaKey: docShaKey });
       }
+      if (pendingDirectDocs.length > 0) {
+        await runWithConcurrency(pendingDirectDocs, 3, async ({ doc, shaKey }) => {
+          try {
+            const bin = await loadMobileImportedDocBinaryBase64(doc.id);
+            if (!bin || !bin.base64Data || bin.blob.size > 35 * 1024 * 1024) return;
+            const safeDocName = (doc.fileName || bin.fileName || `${shaKey}.pdf`).replace(
+              /[\\/:*?"<>|]/g,
+              '_'
+            );
+            const pushRes = await fetchWithTimeout(
+              `${p2pBaseUrl.replace(/\/+$/, '')}/__sync/push-original`,
+              {
+                method: 'POST',
+                headers: p2pHeaders,
+                body: JSON.stringify({
+                  accountEmail: normOwnerEmail,
+                  fileName: safeDocName,
+                  sha256: shaKey,
+                  category: 'doc',
+                  base64Data: bin.base64Data,
+                }),
+              },
+              25_000
+            );
+            const pj = (await pushRes.json().catch(() => ({}))) as { ok?: boolean };
+            if (pushRes.ok && pj.ok) {
+              uploadedMirrorHashes.add(shaKey);
+              mirroredUploadCount += 1;
+            }
+          } catch {
+            /* continue */
+          }
+        });
+      }
+    }
+
+    if (mirroredUploadCount > 0) {
+      persistUploadedMirrorHashes(opts.email);
     }
     // [PC ↔ 모바일 완료 시점 100% 동시 일치]:
     // 모바일이 업로드를 마친 뒤 PC가 백업 폴더 최종 반영·카탈로그 정리를 끝내고 보내는 pcSyncCompletedAtMs ACK를 대기하여,

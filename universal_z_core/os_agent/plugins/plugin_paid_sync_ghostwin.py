@@ -921,8 +921,49 @@ def set_os_clipboard_text(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
     return {"ok": True, "clipHash": new_hash, "seqNum": after_seq}
 
 
+def _custom_backup_dirs_path() -> Path:
+    local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    p = Path(local_app) / "Merlin_Z_Core"
+    p.mkdir(parents=True, exist_ok=True)
+    return p / "phone_backup_custom_dirs.json"
+
+
+def _load_custom_backup_dirs() -> Dict[str, str]:
+    fp = _custom_backup_dirs_path()
+    if not fp.exists():
+        return {}
+    try:
+        raw = json.loads(fp.read_text(encoding="utf-8", errors="ignore"))
+        if isinstance(raw, dict):
+            return {str(k): str(v) for k, v in raw.items() if isinstance(v, str) and v.strip()}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_custom_backup_dirs(mapping: Dict[str, str]) -> None:
+    fp = _custom_backup_dirs_path()
+    tmp = fp.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(mapping, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, fp)
+    except Exception:
+        pass
+
+
 def resolve_phone_backup_dir(account_email: Optional[str] = None) -> Path:
-    """Windows 탐색기 좌측 [사진] 실제 경로 하위의 계정별 격리 백업 폴더(Ghosti_Phone_Backup/<계정폴더>)를 반환합니다."""
+    """계정별 사용자 지정 백업 폴더가 있으면 우선 사용하고, 없으면 Windows [사진]\\Ghosti_Phone_Backup\\<계정폴더>를 반환합니다."""
+    sub = sanitize_account_backup_folder(account_email)
+    custom_map = _load_custom_backup_dirs()
+    lookup_key = sub or "_default"
+    custom_raw = custom_map.get(lookup_key) or (custom_map.get("_default") if sub else "")
+    if custom_raw:
+        try:
+            cp = Path(custom_raw).expanduser()
+            if cp.is_absolute():
+                return cp
+        except Exception:
+            pass
     base_dir = Path.home() / "Pictures" / "Ghosti_Phone_Backup"
     try:
         import ghosti_safe_ops as _safe_ops  # type: ignore
@@ -932,8 +973,62 @@ def resolve_phone_backup_dir(account_email: Optional[str] = None) -> Path:
             base_dir = Path(pic_dir) / "Ghosti_Phone_Backup"
     except Exception:
         pass
-    sub = sanitize_account_backup_folder(account_email)
     return (base_dir / sub) if sub else base_dir
+
+
+def pick_phone_backup_dir(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    """Win32 네이티브 탐색기 폴더 선택창으로 스마트폰 원본 백업 폴더(사진·문서·영상 하위 자동 분류)를 변경·저장합니다."""
+    import subprocess as _sp
+
+    payload = data or {}
+    req_email = str(payload.get("accountEmail") or payload.get("email") or "").strip()
+    sub = sanitize_account_backup_folder(req_email)
+    cur_dir = resolve_phone_backup_dir(req_email)
+    init_dir = str(cur_dir) if cur_dir.exists() else str(Path.home())
+
+    selected = ""
+    try:
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
+            "$f.Description = '스마트폰 원본 백업(사진·문서·영상)을 저장할 폴더를 선택해 주세요'; "
+            f"$f.SelectedPath = '{init_dir.replace(chr(39), chr(39)*2)}'; "
+            "$f.ShowNewFolderButton = $true; "
+            "$top = New-Object System.Windows.Forms.Form; $top.TopMost = $true; "
+            "if ($f.ShowDialog($top) -eq 'OK') { [Console]::Write($f.SelectedPath) }; "
+            "$top.Dispose()"
+        )
+        res = _sp.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=120,
+            creationflags=getattr(_sp, "CREATE_NO_WINDOW", 0x08000000),
+        )
+        selected = (res.stdout or "").strip()
+    except Exception as exc:
+        return {"ok": False, "error": f"폴더 선택창을 열지 못했습니다: {exc}"}
+
+    if not selected:
+        return {"ok": True, "cancelled": True, "backupDir": str(cur_dir)}
+
+    try:
+        sel_path = Path(selected).expanduser()
+        sel_path.mkdir(parents=True, exist_ok=True)
+        # 기존 폴더의 파일은 절대 삭제하지 않고, 새 경로만 계정별 설정에 영구 저장
+        custom_map = _load_custom_backup_dirs()
+        custom_map[sub or "_default"] = str(sel_path)
+        _save_custom_backup_dirs(custom_map)
+        return {
+            "ok": True,
+            "cancelled": False,
+            "selectedDir": str(sel_path),
+            "backupDir": str(sel_path),
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"선택한 폴더에 접근할 수 없습니다: {exc}"}
 
 
 def send_clip_to_phone_push(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
@@ -1339,8 +1434,19 @@ def save_mirrored_device_file(data: Dict[str, Any] | None = None) -> Dict[str, A
         return {"ok": False, "error": "BLOCKED_EXECUTABLE_EXTENSION"}
 
     backup_dir = resolve_phone_backup_dir(req_email)
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    target = backup_dir / raw_name
+    raw_cat = str(payload.get("category") or payload.get("mediaType") or "").strip().lower()
+    ext_l = Path(raw_name).suffix.lower()
+    if raw_cat in ("doc", "document", "docs") or ext_l in (
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".hwp", ".hwpx", ".txt", ".csv", ".md"
+    ):
+        sub_cat_dir = "문서"
+    elif raw_cat in ("video", "videos") or ext_l in (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".3gp"):
+        sub_cat_dir = "영상"
+    else:
+        sub_cat_dir = "사진"
+    dest_dir = backup_dir / sub_cat_dir
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / raw_name
 
     signed_url = str(payload.get("signedDownloadUrl") or "").strip()
     b64_raw = str(payload.get("base64Data") or "").strip()
@@ -1627,8 +1733,19 @@ def receive_device_sync_original_p2p(data: Dict[str, Any] | None = None) -> Dict
         return {"ok": False, "error": "NO_PAYLOAD"}
 
     backup_dir = resolve_phone_backup_dir(req_email)
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    target = backup_dir / raw_name
+    raw_cat = str(payload.get("category") or payload.get("mediaType") or "").strip().lower()
+    ext_l = Path(raw_name).suffix.lower()
+    if raw_cat in ("doc", "document", "docs") or ext_l in (
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".hwp", ".hwpx", ".txt", ".csv", ".md"
+    ):
+        sub_cat_dir = "문서"
+    elif raw_cat in ("video", "videos") or ext_l in (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".3gp"):
+        sub_cat_dir = "영상"
+    else:
+        sub_cat_dir = "사진"
+    dest_dir = backup_dir / sub_cat_dir
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / raw_name
 
     try:
         if "," in b64_raw and b64_raw.startswith("data:"):

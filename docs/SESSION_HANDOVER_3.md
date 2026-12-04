@@ -1,13 +1,17 @@
 # 🟠 [3귀신] 세션 인계장 (SESSION_HANDOVER_3.md — 사진 공유 · 내 기기 통합 · 모바일 앱)
 
-- **최종 갱신 일시**: 2026-12-04 12:05 (KST · 작업 진행 중 갱신)
+- **최종 갱신 일시**: 2026-12-04 13:20 (KST · 작업 진행 중 갱신)
 - **담당 역할**: `[3귀신]` (`3. 사진 공유` · `4. 내 기기 통합 Pro` · 모바일 웹 브릿지 · 양대 스토어 앱)
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · 3·4귀신 테스터는 해나라님이 아닌 달나라님으로 호칭)
-- **최신 배포 버전**: **Merlin Z-Core `v2.17.48`** · 양대 스토어 **`v1.0.188 (188)`**
-- **노션 QA 상태**: `[3귀신]` **`[3귀신-1.멀린-5]`**, **`[3귀신-5]`**, **`[3귀신-6.멀린]`**, **`[3귀신-101.멀린]`(방 삭제 신규 구현)** 전건 수정·반영 완료
+- **최신 배포 버전**: **Merlin Z-Core `v2.17.52`** · 양대 스토어 **`v1.0.189 (189)`**
+- **노션 QA 상태**: `[3귀신]` **`[3귀신-1.멀린-5]`**, **`[3귀신-5]`**, **`[3귀신-6.멀린]`**, **`[3귀신-101.멀린]`**, **`[3귀신-105.멀린]`** 전건 수정·반영 완료
 
 ## 최근 완료 내역 (2026-12-04 핵심 요약)
-0. **`[멀린님 확정]` `3. 사진 공유` 방장 전용 `[방 삭제]` · 방원 1회 작별 안내 배너 · 원본 100% 보존 & 기본 폴더 `_(방 삭제됨)` 구현 (`[3귀신-101.멀린]`, `Z-Core v2.17.48`, 모바일 `v1.0.187`)**:
+0. **`[멀린님 확정]` `4. 내 기기 통합 Pro` `[백업 폴더 변경]` 네이티브 Win32 폴더 선택 · `사진\·문서\·영상\` 하위 폴더 자동 분류 & 모바일 PDF/문서 원본 백업 (`[3귀신-105.멀린]`, `Z-Core v2.17.52`, 모바일 `v1.0.189`)**:
+   - Z-Core(`plugin_paid_sync_ghostwin.py`, `plugin_ghosti_os.py`, `merlin_z_core_daemon.py` `v2.17.52`): `POST /__sync/pick-backup-folder` 네이티브 Win32 폴더 선택창 + `%LOCALAPPDATA%\Merlin_Z_Core\phone_backup_custom_dirs.json` 계정별 영속 보관(기존 폴더 파일 0% 삭제), `receive_device_sync_original_p2p`/`save_mirrored_device_file`에서 `사진\`·`문서\`·`영상\` 3종 하위 폴더 자동 분류 저장, `openLocalFolder('phone_backup')` 커스텀 경로 직결.
+   - 프론트엔드(`LoungeCustomSettingsHeader.tsx`, `deviceIntegrationService.ts`): `스마트폰 백업 폴더` 옆 **`[백업 폴더 변경]`** 버튼 추가, 모바일 가져온 PDF/문서(`loadMobileImportedDocBinaryBase64`)도 `<백업폴더>\문서\`로 원본 직통 백업.
+   - 문서(`docs/기능명세.md`, `docs/귀신같이_기획서.md`) In-Place 반영 완료 (영상 조용한 자동업로드 규칙 · 썸네일 실시간 탐색 · 단건 `[고화질 원본 보기]` 우선 백업 원칙 명기).
+0-0. **`[멀린님 확정]` `3. 사진 공유` 방장 전용 `[방 삭제]` · 방원 1회 작별 안내 배너 · 원본 100% 보존 & 기본 폴더 `_(방 삭제됨)` 구현 (`[3귀신-101.멀린]`, `Z-Core v2.17.48`, 모바일 `v1.0.187`)**:
    - 서버 브릿지(`workAndDeviceBridgeOps.mjs`): `photo_delete_shared_room` (방장 소유권 검증 · 방원별 14일 TTL 작별 안내 큐 기록 · `photo_room_meta.deleted=true` 마킹 · 방/썸네일/멤버 정리), `photo_get_deleted_notices`, `photo_dismiss_deleted_notice` 구현.
    - 프론트엔드(`sharedPhotoRoomSupabase.ts`, `customFamilyRoomSlots.tsx`, `LoungeFeedContextBanner.tsx`): 방장 전용 `[방 삭제]` 버튼(가족·모임·동창 3탭) + 방원에게 보낼 한마디 입력 확인 모달 + 슬롯 복구 + IndexedDB 대기열 정리 + 방원 1회 작별 안내 배너(`[확인]` 시 소멸).
    - Z-Core(`plugin_ghosti_os.py`, `merlin_z_core_daemon.py` `v2.17.48`): `/__club/mark-room-deleted`로 `room_sync_registry` 해제(원본 0% 삭제) 및 `Ghosti_Shared_Rooms\<방이름>` 기본 폴더만 `_(방 삭제됨)`으로 안전 변경.
@@ -82,6 +86,7 @@
 - **허브 중앙 구독 원장 (`4. 내 기기 통합 Pro` · `merlin-hub-sdk v2.27.2`)**: 모든 `Pro` 권한·30일 무료체험(`POST /api/subscriptions/trial/start`)·조기 유료 결제 잔여 체험일 합산 연장·우상단 배지(`Pro 체험 D-N`/`Pro`) 실시간 갱신(`ghosti:subscription-updated`)·계정 전환 잔상 0ms 차단·탈퇴 후 재체험 어뷰징 차단이 허브 중앙 원장(`family_subscriptions`)으로 100% 단일화됨 (`entitlement_v1.json` 폐기 `0건`).
 
 ## 다음 체크인 시 바로 이어할 1순위 과제
+- [ ] **`[2귀신]` 모바일 `귀신검색` 별도 탭 분리 작업 완료 확인 후**: 새로 분리된 모바일 `귀신검색` 탭에서 `4. 내 기기 통합` PC 사진(`shadow-remote-*`)·문서(`shadow-remote-doc-*`) 검색 및 `[전체 보기 →]` 연동 상태 파악 ➔ 문제 유무 및 세팅 방향 멀린님께 보고/질문.
 - [ ] `python z_core_watcher.py --watch --role 3` 기동 후, 달나라님 노션 QA 보드(`role=3`, 현재 `'발견된 버그'` `0건`)에서 `'테스트 중'`(`[3귀신-1.멀린-2]`, `[3귀신-5]`) 및 `'재테스트 대기'`(`[3귀신-6]`) 통과 여부·신규 피드백 수신 즉시 대응.
 - [ ] 남은 `3. 사진 공유`·`4. 내 기기 통합 Pro`·중앙 구독 배지 미션(`[3귀신-4,7,8,9,10,11,12,13]`, `9번`은 12/8 이후) 순차 검증 지원.
 - [ ] PC1 `Z-Core v2.16.108` 자동 업데이트 후 상태바 `클라우드(G: Google Drive, N: MYBOX)` 정상 표시 및 14,454장 분석 완료 안정성 확인.

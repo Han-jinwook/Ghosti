@@ -3,7 +3,7 @@ import { useSaySeeStore } from '../../store/useSaySeeStore';
 import { resolveLoungePhotoCorpus } from '../../store/slices/storeSharedRefs';
 import type { FamilyRoomId, LoungeType } from '../../types/saysee';
 import { PcMasterQuickSendPanel } from '../../components/PricingModal';
-import { zCoreBridge } from '../../services/zCoreBridge';
+import { getZCoreUrl, zCoreBridge } from '../../services/zCoreBridge';
 import { resolveAccountScopedNickname } from '../../services/ghostSecretaryEngine';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
 import { WorkLoungeB2BHub } from '../paid_work_share/WorkLoungeB2BHub';
@@ -63,6 +63,43 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
 
   const [revokingSlotDeviceId, setRevokingSlotDeviceId] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [pickingBackupFolder, setPickingBackupFolder] = useState(false);
+
+  const handlePickPhoneBackupFolder = async () => {
+    if (pickingBackupFolder) return;
+    setPickingBackupFolder(true);
+    try {
+      const res = await fetch(getZCoreUrl('/__sync/pick-backup-folder'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountEmail: merlinAuth?.email || '' }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        cancelled?: boolean;
+        selectedDir?: string;
+        error?: string;
+      };
+      if (data?.ok && !data?.cancelled && data?.selectedDir) {
+        useSaySeeStore.setState({ lastPhoneBackupFolderPath: data.selectedDir });
+        useSaySeeStore
+          .getState()
+          .showToast(
+            `스마트폰 백업 폴더가 '${data.selectedDir}'(으)로 변경되었습니다. (기존 폴더 파일은 그대로 유지되며 새 백업부터 사진·문서·영상 폴더로 자동 정리됩니다)`
+          );
+      } else if (!data?.cancelled && data?.error) {
+        useSaySeeStore
+          .getState()
+          .showToast(`백업 폴더를 변경하지 못했습니다. (${data.error})`);
+      }
+    } catch {
+      useSaySeeStore
+        .getState()
+        .showToast('Z-코어에 연결할 수 없어 백업 폴더 선택 창을 열지 못했습니다.');
+    } finally {
+      setPickingBackupFolder(false);
+    }
+  };
   const {
     slots: familyRoomSlots,
     canAddMore: canAddMoreFamilyRooms,
@@ -977,15 +1014,31 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
               )}
 
               {isLoggedInUser && isZCoreConnected && (realMobileConnected || Boolean(lastPhoneBackupFolderPath)) && (
-                <button
-                  type="button"
-                  data-testid="open-phone-backup-folder-btn"
-                  onClick={() => void openLocalFolder('phone_backup')}
-                  title="스마트폰에서 원본 백업된 사진이 저장되는 PC 폴더를 엽니다 (PC 간 통합 파일은 복사 없이 귀신검색에서 바로 조회)"
-                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium cursor-pointer whitespace-nowrap"
-                >
-                  스마트폰 백업 폴더
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid="open-phone-backup-folder-btn"
+                    onClick={() => void openLocalFolder('phone_backup')}
+                    title={
+                      lastPhoneBackupFolderPath
+                        ? `스마트폰 원본 백업 폴더 열기 (${lastPhoneBackupFolderPath} · 사진/문서/영상 하위 폴더 자동 정리)`
+                        : '스마트폰에서 원본 백업된 사진·문서·영상이 저장되는 PC 폴더를 엽니다 (PC 간 통합 파일은 복사 없이 귀신검색에서 바로 조회)'
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium cursor-pointer whitespace-nowrap"
+                  >
+                    스마트폰 백업 폴더
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="change-phone-backup-folder-btn"
+                    disabled={pickingBackupFolder}
+                    onClick={() => void handlePickPhoneBackupFolder()}
+                    title="스마트폰 원본 백업이 저장될 PC 폴더 경로를 직접 선택해 변경합니다 (기존 파일 유지)"
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 text-[12px] font-medium cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    {pickingBackupFolder ? '폴더 선택 중...' : '백업 폴더 변경'}
+                  </button>
+                </>
               )}
 
               {!isLoggedInUser ? (

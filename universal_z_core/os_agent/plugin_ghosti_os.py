@@ -8324,22 +8324,19 @@ def handle_quarantine(action: str, payload: Dict[str, Any] | None = None) -> Dic
                 return {"ok": False, "missingFile": True, "error": f"파일이 존재하지 않습니다: {target_path}"}
         if target == "phone_backup":
             acct_email = str(data.get("accountEmail") or data.get("email") or "").strip()
-            sub_folder = ""
+            bdir: Optional[Path] = None
             try:
                 from plugins import plugin_paid_sync_ghostwin as _psg  # type: ignore
 
-                sub_folder = _psg.sanitize_account_backup_folder(acct_email)
+                bdir = _psg.resolve_phone_backup_dir(acct_email)
             except Exception:
-                sub_folder = ""
-            bdir = safe.known_folder("pictures") / "Ghosti_Phone_Backup"
-            if sub_folder:
-                bdir = bdir / sub_folder
+                bdir = None
+            if bdir is None:
+                bdir = safe.known_folder("pictures") / "Ghosti_Phone_Backup"
             try:
                 bdir.mkdir(parents=True, exist_ok=True)
             except Exception:
                 bdir = Path.home() / "Pictures" / "Ghosti_Phone_Backup"
-                if sub_folder:
-                    bdir = bdir / sub_folder
                 bdir.mkdir(parents=True, exist_ok=True)
             zos.open_file_location_on_interactive_desktop(bdir, mode="open_file_location")
             return {"ok": True, "opened": str(bdir)}

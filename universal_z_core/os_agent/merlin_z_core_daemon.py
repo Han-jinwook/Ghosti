@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.51"
+CORE_VERSION = "2.17.52"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -2069,6 +2069,12 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
 
         if path in ("/__sync/push-original", "/api/sync/push-original"):
             self._send_json(plugin_paid_sync_ghostwin.receive_device_sync_original_p2p(body))
+            return
+
+        if path in ("/__sync/pick-backup-folder", "/api/sync/pick-backup-folder"):
+            if self._reject_untrusted():
+                return
+            self._send_json(plugin_paid_sync_ghostwin.pick_phone_backup_dir(body))
             return
 
         if path in ("/__sync/send-to-phone", "/api/sync/send-to-phone"):
