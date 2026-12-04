@@ -1475,6 +1475,21 @@ export async function handleAuthedWorkAndDeviceAction({
       // (방장에게 내보내진 계정은 ghosti_lounge_members에 없으므로 existingCtx === null -> INVALID_OR_EXPIRED_INVITE로 100% 차단됨)
       const fallbackRoomId = String(body.roomId || '').trim();
       if (fallbackRoomId) {
+        const { state: deletedChkState } = await readWorkRoomP2pState(
+          supabaseUrl,
+          serviceKey,
+          fallbackRoomId
+        );
+        if (deletedChkState?.deleted) {
+          return {
+            status: 410,
+            body: {
+              ok: false,
+              reason: 'WORK_ROOM_DELETED',
+              message: '이미 종료(삭제)된 업무 팀입니다.',
+            },
+          };
+        }
         const existingCtx = await getWorkRoomMemberContext(
           supabaseUrl,
           serviceKey,

@@ -29,6 +29,10 @@ import {
   connectWorkRoomRealtimeChannel,
   consumePendingInvitedVaultPurge,
   deleteWorkFileShared,
+  deleteWorkRoomOnServer,
+  dismissDeletedWorkRoomNoticeOnServer,
+  fetchDeletedWorkRoomNoticesOnServer,
+  type DeletedWorkRoomNoticeDto,
   downloadWorkFileOriginal,
   ensureLocalHostOutboundTunnelAndRegister,
   ensureMyWorkRoomAndInvite,
@@ -343,6 +347,24 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const [showCreateWorkRoomModal, setShowCreateWorkRoomModal] = useState<boolean>(false);
   const [newTeamTitleInput, setNewTeamTitleInput] = useState<string>('');
   const [creatingNewTeam, setCreatingNewTeam] = useState<boolean>(false);
+  const [deletedWorkNotices, setDeletedWorkNotices] = useState<DeletedWorkRoomNoticeDto[]>([]);
+  const [showDeleteWorkRoomModal, setShowDeleteWorkRoomModal] = useState<boolean>(false);
+  const [deleteFarewellInput, setDeleteFarewellInput] = useState<string>('');
+  const [deletingWorkRoom, setDeletingWorkRoom] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!merlinAuth?.email || !hasAuthenticatedHubAccountSession()) {
+      setDeletedWorkNotices([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchDeletedWorkRoomNoticesOnServer().then((notices) => {
+      if (!cancelled) setDeletedWorkNotices(notices);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [merlinAuth?.email]);
   const [lastSyncedToLocalCount, setLastSyncedToLocalCount] = useState<number>(0);
   const [presencePeers, setPresencePeers] = useState<WorkRoomPresenceMember[]>([]);
   const readCachedServerMembers = useCallback((roomId: string, email?: string): WorkRoomServerMemberDto[] => {
@@ -2340,6 +2362,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
               setActiveWorkRoomId(ownHostRoomId);
             }
             showToast(notice.message);
+          } else if (accepted.reason === 'WORK_ROOM_DELETED') {
+            completedInviteKeyRef.current = inviteKey;
+            clearActiveWorkRoomInviteMeta();
+            showToast('이미 종료(삭제)된 업무 팀입니다.');
           } else if (
             accepted.reason === 'INVALID_OR_EXPIRED_INVITE' ||
             accepted.reason === 'NOT_A_WORK_ROOM_MEMBER'
@@ -4385,6 +4411,41 @@ export const WorkLoungeB2BHub: React.FC = () => {
         </div>
       )}
 
+      {deletedWorkNotices.length > 0 && (
+        <div className="space-y-2">
+          {deletedWorkNotices.map((notice) => (
+            <div
+              key={notice.roomId}
+              className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-amber-950 shadow-2xs"
+            >
+              <div className="space-y-0.5 min-w-0 flex-1">
+                <div className="text-[13px] font-bold">
+                  📢 {notice.ownerNickname}님이 &lsquo;{notice.roomTitle}&rsquo; 업무 팀을 종료(삭제)했습니다.
+                </div>
+                {notice.farewellMessage && (
+                  <p className="text-[12.5px] text-amber-900 bg-white/70 border border-amber-200/80 rounded-lg px-2.5 py-1.5 mt-1 break-keep">
+                    💬 &ldquo;{notice.farewellMessage}&rdquo;
+                  </p>
+                )}
+                <p className="text-[11.5px] text-amber-800 break-keep">
+                  내 PC·기기에 이미 저장·보관된 원본 파일은 그대로 안전하게 남아 있습니다.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  setDeletedWorkNotices((prev) => prev.filter((n) => n.roomId !== notice.roomId));
+                  await dismissDeletedWorkRoomNoticeOnServer(notice.roomId);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[12px] font-bold shrink-0 cursor-pointer"
+              >
+                확인
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {!isGuestInvitePending && !isPendingWorkInviteVerification && !isMobileSettingsTab && (
         <WorkLoungeBeforeAfterShowcase isStoreAppMode={isStoreAppMode} />
       )}
@@ -5446,6 +5507,20 @@ export const WorkLoungeB2BHub: React.FC = () => {
                   </span>
                 </button>
               )}
+
+              {myRoomRole === 'host' && !isJoinedInvitedMember && activeWorkRoomId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteFarewellInput('');
+                    setShowDeleteWorkRoomModal(true);
+                  }}
+                  className="px-2.5 py-1.5 rounded-md bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-[12px] font-semibold cursor-pointer flex items-center gap-1 transition-colors"
+                  title="이 업무 공유 팀을 삭제합니다 (각자 PC·기기에 저장된 원본 파일은 절대 삭제되지 않습니다)"
+                >
+                  <span>🗑️ 팀 삭제</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -5960,6 +6035,150 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* 🗑️ 팀장 전용 [팀 삭제] 확인 모달 (6대 표준 룰: 원본 100% 보존 + 한마디 최대 200자 + 즉시 깔끔 삭제) */}
+      {showDeleteWorkRoomModal && activeWorkRoomId && (
+        <div
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          onClick={() => {
+            if (!deletingWorkRoom) setShowDeleteWorkRoomModal(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4 text-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <span className="text-[18px]">🗑️</span>
+                <h3 className="text-[16px] font-extrabold text-slate-900">업무 공유 팀 삭제</h3>
+              </div>
+              <button
+                type="button"
+                disabled={deletingWorkRoom}
+                onClick={() => setShowDeleteWorkRoomModal(false)}
+                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[13px] font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[12.5px] space-y-1">
+              <div className="font-bold text-slate-900">
+                대상 팀: {hostRoomTitle || '우리팀 업무 공유방'}
+              </div>
+              <div className="text-slate-600">
+                참여 팀원 {teamMembers.length}명 · 공유 문서 {docs.length}건
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[12px] text-emerald-900 leading-relaxed break-keep">
+              ✅ <strong>원본 파일 100% 안전 보존</strong>: 팀을 삭제하면 공유 연결과 S: 드라이브 마운트만 해제되며, <strong>각자 PC·기기에 저장된 원본 파일은 단 1개도 삭제되지 않습니다.</strong>
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-bold text-slate-700 mb-1">
+                팀원들에게 남길 한마디 (선택 · 최대 200자)
+              </label>
+              <textarea
+                rows={3}
+                maxLength={200}
+                value={deleteFarewellInput}
+                onChange={(e) => setDeleteFarewellInput(e.target.value)}
+                placeholder="예: 프로젝트가 마무리되어 공유방을 정리합니다. 모두 수고하셨습니다!"
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 focus:bg-white border border-slate-300 focus:border-rose-500 text-[12.5px] text-slate-900 outline-none resize-none"
+              />
+              <div className="text-right text-[11px] text-slate-400 mt-0.5">
+                {deleteFarewellInput.length}/200자
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingWorkRoom}
+                onClick={() => setShowDeleteWorkRoomModal(false)}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12.5px] font-semibold cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={deletingWorkRoom}
+                onClick={async () => {
+                  if (deletingWorkRoom) return;
+                  const targetId = activeWorkRoomId;
+                  const targetTitle = hostRoomTitle || '업무 공유 팀';
+                  setDeletingWorkRoom(true);
+                  try {
+                    const res = await deleteWorkRoomOnServer({
+                      roomId: targetId,
+                      roomTitle: targetTitle,
+                      farewellMessage: deleteFarewellInput,
+                    });
+                    if (!res.ok) {
+                      showToast(res.message || '팀 삭제에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+                      return;
+                    }
+                    clearCachedMyWorkRoomMeta(merlinAuth?.email || undefined);
+                    clearCachedHostTunnelEndpoint(targetId);
+                    clearActiveHostTunnelSession();
+                    const remaining = allServerWorkRooms.filter((r) => r.roomId !== targetId);
+                    setAllServerWorkRooms(remaining);
+                    setShowDeleteWorkRoomModal(false);
+                    setDeleteFarewellInput('');
+
+                    const nextRoom = remaining[0] || null;
+                    if (nextRoom) {
+                      selectedWorkRoomIdRef.current = nextRoom.roomId;
+                      setActiveWorkRoomId(nextRoom.roomId);
+                      setHostRoomTitle(nextRoom.roomTitle);
+                      if (nextRoom.isHost) {
+                        setJoinedInvitedRoom(null);
+                        setMyRoomRole('host');
+                        if (isZCoreConnected) {
+                          const m = await mountWorkSDriveNative({
+                            action: 'mount',
+                            roomId: nextRoom.roomId,
+                            openExplorer: false,
+                            accountEmail: merlinAuth?.email || undefined,
+                          });
+                          if (m.ok && m.targetDir) setDriveTargetPath(m.targetDir);
+                          lastWorkFilesSigRef.current = '';
+                          await syncRealWorkFiles(true);
+                        }
+                      } else {
+                        setJoinedInvitedRoom(nextRoom);
+                        setMyRoomRole(nextRoom.role);
+                      }
+                    } else {
+                      selectedWorkRoomIdRef.current = '';
+                      setActiveWorkRoomId('');
+                      setHostRoomTitle('');
+                      setJoinedInvitedRoom(null);
+                      setLocalDocs([]);
+                      setRemoteDocs([]);
+                      setServerMembers([]);
+                      if (isZCoreConnected) {
+                        await mountWorkSDriveNative({
+                          action: 'unmount',
+                          accountEmail: merlinAuth?.email || undefined,
+                        });
+                        setSDriveMounted(false);
+                      }
+                    }
+                    showToast(`🗑️ '${targetTitle}' 팀을 삭제했습니다. 내 PC 원본 파일은 그대로 안전하게 보관됩니다.`);
+                  } finally {
+                    setDeletingWorkRoom(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[12.5px] font-bold cursor-pointer"
+              >
+                {deletingWorkRoom ? '삭제 중...' : '팀 삭제 확정'}
+              </button>
+            </div>
           </div>
         </div>
       )}

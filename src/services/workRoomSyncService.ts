@@ -1055,6 +1055,52 @@ export function requestOpenCreateWorkRoomModal(): void {
   }
 }
 
+export interface DeletedWorkRoomNoticeDto {
+  roomId: string;
+  roomTitle: string;
+  ownerNickname: string;
+  farewellMessage: string;
+  deletedAt: string;
+}
+
+export async function deleteWorkRoomOnServer(opts: {
+  roomId: string;
+  roomTitle?: string;
+  farewellMessage?: string;
+}): Promise<{ ok: boolean; notifiedMemberCount?: number; message?: string }> {
+  if (!opts.roomId || !hasAuthenticatedHubAccountSession()) {
+    return { ok: false, message: '로그인이 필요합니다.' };
+  }
+  const res = await callGhostiServerBridge<{
+    notifiedMemberCount?: number;
+    message?: string;
+  }>('work_delete_room', {
+    roomId: opts.roomId,
+    roomTitle: opts.roomTitle || '',
+    farewellMessage: (opts.farewellMessage || '').trim().slice(0, 200),
+  });
+  return {
+    ok: Boolean(res.ok),
+    notifiedMemberCount: res.notifiedMemberCount,
+    message: res.message,
+  };
+}
+
+export async function fetchDeletedWorkRoomNoticesOnServer(): Promise<DeletedWorkRoomNoticeDto[]> {
+  if (!hasAuthenticatedHubAccountSession()) return [];
+  const res = await callGhostiServerBridge<{ notices?: DeletedWorkRoomNoticeDto[] }>(
+    'work_get_deleted_notices',
+    {}
+  );
+  return res.ok && Array.isArray(res.notices) ? res.notices : [];
+}
+
+export async function dismissDeletedWorkRoomNoticeOnServer(roomId: string): Promise<boolean> {
+  if (!hasAuthenticatedHubAccountSession()) return false;
+  const res = await callGhostiServerBridge('work_dismiss_deleted_notice', { roomId });
+  return Boolean(res.ok);
+}
+
 export async function ensureMyWorkRoomAndInvite(opts: {
   roomTitle?: string;
   hostNickname?: string;
