@@ -533,6 +533,69 @@ export function normalizeStudioProductId(appId?: string): string {
   return appId.trim();
 }
 
+export interface StudioSupportTicketStatusItem {
+  id: string | number;
+  status: string;
+  reply: string;
+  replied_at: string | null;
+  created_at: string | null;
+  isResolvedOrReplied: boolean;
+}
+
+/**
+ * 스튜디오 중앙 CS 테이블(support_tickets)에서 접수 티켓의 처리 상태·답변을 0토큰으로 조회
+ */
+export async function fetchStudioSupportTicketStatuses(
+  ticketIds: Array<string | number>
+): Promise<StudioSupportTicketStatusItem[]> {
+  try {
+    const cleanIds = Array.from(
+      new Set(
+        (ticketIds || [])
+          .map((id) => String(id ?? '').trim())
+          .filter((id) => Boolean(id) && id !== 'MY-INQUIRY')
+      )
+    ).slice(0, 15);
+    if (cleanIds.length === 0) return [];
+
+    const encodedList = cleanIds.map((id) => encodeURIComponent(id)).join(',');
+    const url = `${STUDIO_SUPABASE_URL}/rest/v1/support_tickets?select=id,status,reply,replied_at,created_at&id=in.(${encodedList})`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        apikey: STUDIO_SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${STUDIO_SUPABASE_ANON_KEY}`,
+      },
+    });
+    if (!res.ok) return [];
+    const rows = await res.json().catch(() => []);
+    if (!Array.isArray(rows)) return [];
+
+    return rows.map((r: any) => {
+      const status = String(r?.status || 'open').trim();
+      const reply = String(r?.reply || '').trim();
+      const lower = status.toLowerCase();
+      const isResolvedOrReplied =
+        Boolean(reply) ||
+        lower === 'resolved' ||
+        lower === 'closed' ||
+        lower === 'answered' ||
+        lower === 'done' ||
+        lower === 'completed';
+      return {
+        id: r?.id,
+        status,
+        reply,
+        replied_at: r?.replied_at || null,
+        created_at: r?.created_at || null,
+        isResolvedOrReplied,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export function buildStudioSupportJumpUrl(params: {
   appId: string;
   ticketId?: string | number | null;

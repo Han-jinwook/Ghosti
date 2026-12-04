@@ -16,6 +16,7 @@ import {
   setSharedMonsterBusy,
   processUnifiedMonsterChatQuery,
   resetOffTopicGuard,
+  checkStudioSupportFeedbackLoop,
   type MonsterChatMessage,
   type DigitalHealthCheckRecord,
 } from '../services/monsterChatRouter';
@@ -700,6 +701,15 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     setIsZCoreLive(zCoreBridge.isConnected);
     return zCoreBridge.subscribe((conn) => setIsZCoreLive(conn));
   }, []);
+
+  // [0토큰 고객센터 확인 피드백 루프]: 접수해 둔 스튜디오 문의의 수정·답변 완료 여부를 비차단 조회해 알림 카드 주입
+  useEffect(() => {
+    if (ghostScope === 'showroom') return;
+    const t = window.setTimeout(() => {
+      checkStudioSupportFeedbackLoop().catch(() => {});
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, [ghostScope]);
 
   // [v1.3 귀신비서 1관문] 첫 환영 말풍선: 별명 미등록 시 대본집 ask_nickname_first, 등록 시 별명 호칭 인사
   const pendingReturnShareRoom = useSaySeeStore((s) => s.pendingReturnShareRoom);

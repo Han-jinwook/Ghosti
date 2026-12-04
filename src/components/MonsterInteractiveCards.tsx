@@ -29,6 +29,7 @@ import {
   toggleStartupProgramItem,
   openStartupProgramLocation,
   submitExternalMonsterChatQuery,
+  confirmTrackedStudioTicketFeedback,
 } from '../services/monsterChatRouter';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import {
@@ -1106,11 +1107,44 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
             )}
           </div>
 
-          <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs text-slate-700 space-y-1">
-            <div className="text-[11px] text-slate-400 font-medium">
-              {isSubmitted ? '접수 내용' : '전달 시도 내용'}
-            </div>
-            <div className="font-medium text-slate-900">{message.studioSupportPayload.userComment}</div>
+          <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs text-slate-700 space-y-1.5">
+            {message.studioSupportPayload.summaryTitle ? (
+              <>
+                <div className="text-[11px] text-slate-400 font-medium">
+                  {message.studioSupportPayload.isFeedbackLoopNotice
+                    ? '접수 건명'
+                    : isSubmitted
+                    ? '고스티가 정리해 등록한 내용'
+                    : '전달 시도 내용'}
+                </div>
+                <div className="font-semibold text-slate-900">
+                  {message.studioSupportPayload.summaryTitle}
+                </div>
+                {Array.isArray(message.studioSupportPayload.summaryLines) &&
+                  message.studioSupportPayload.summaryLines.length > 0 && (
+                    <ul className="space-y-0.5 text-[11.5px] text-slate-600 list-disc pl-4">
+                      {message.studioSupportPayload.summaryLines.map((line, idx) => (
+                        <li key={idx}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+              </>
+            ) : (
+              <>
+                <div className="text-[11px] text-slate-400 font-medium">
+                  {isSubmitted ? '접수 내용' : '전달 시도 내용'}
+                </div>
+                <div className="font-medium text-slate-900">{message.studioSupportPayload.userComment}</div>
+              </>
+            )}
+            {message.studioSupportPayload.studioReply && (
+              <div className="mt-2 pt-2 border-t border-emerald-100 rounded-md bg-emerald-50/70 p-2 space-y-1">
+                <div className="text-[11px] font-semibold text-emerald-700">스튜디오 답변 · 처리 결과</div>
+                <div className="text-[12px] text-slate-800 whitespace-pre-line">
+                  {message.studioSupportPayload.studioReply}
+                </div>
+              </div>
+            )}
           </div>
 
           <a
@@ -1123,9 +1157,48 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span>
-              {isSubmitted ? '나의 문의방에서 처리 현황 보기' : '스튜디오 고객센터에서 직접 접수하기'}
+              {message.studioSupportPayload.isFeedbackLoopNotice
+                ? '나의 문의방에서 답변 자세히 보기'
+                : isSubmitted
+                ? '등록된 문의 게시물 바로 보기'
+                : '스튜디오 고객센터에서 직접 접수하기'}
             </span>
           </a>
+
+          {message.studioSupportPayload.isFeedbackLoopNotice && message.studioSupportPayload.ticketId && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const tid = message.studioSupportPayload?.ticketId;
+                  if (tid) confirmTrackedStudioTicketFeedback(tid);
+                  onUpdateMessage({
+                    ...message,
+                    studioSupportPayload: {
+                      ...message.studioSupportPayload!,
+                      badgeLabel: '해결 확인 완료',
+                      isFeedbackLoopNotice: false,
+                    },
+                  });
+                  onToast?.('확인 피드백 감사합니다! 잘 해결되셔서 다행이에요.');
+                }}
+                className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-semibold cursor-pointer"
+              >
+                잘 해결됐어요 👍
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExtraSupportKind('AS_BUG');
+                  setExtraSupportText(`#${message.studioSupportPayload?.ticketId} 관련 추가 불편: `);
+                  onToast?.('아래 입력칸에 남은 불편을 적어 전송해 주시면 바로 추가 접수해 드릴게요.');
+                }}
+                className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11.5px] font-semibold cursor-pointer"
+              >
+                아직 불편이 남아 있어요
+              </button>
+            </div>
+          )}
 
           <div className="pt-2 border-t border-slate-200 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">

@@ -27,6 +27,7 @@ import {
 import {
   submitStudioSupportTicket,
   buildStudioSupportJumpUrl,
+  fetchStudioSupportTicketStatuses,
 } from './merlin-hub-sdk/Support/blackbox';
 import { cancelHubSubscription } from './merlin-hub-sdk/Session/useHubSubscription';
 import { useSaySeeStore } from '../store/useSaySeeStore';
@@ -153,9 +154,15 @@ export interface MonsterStudioSupportPayload {
   badgeLabel: string;
   userEmail: string;
   userComment: string;
+  summaryTitle?: string;
+  summaryLines?: string[];
   ticketId?: string | number;
   studioJumpUrl: string;
   submittedOk: boolean;
+  ticketStatus?: string;
+  studioReply?: string;
+  repliedAt?: string | null;
+  isFeedbackLoopNotice?: boolean;
 }
 
 export type MonsterLlmIntent =
@@ -172,6 +179,7 @@ export type MonsterLlmIntent =
   | 'NICKNAME_CHANGE'
   | 'OPEN_PROFILE'
   | 'OPEN_PRICING'
+  | 'SUPPORT_TICKET_SUBMIT'
   | 'OUT_OF_SCOPE_FIXED'
   | 'GENERAL_CONVERSATION';
 
@@ -843,6 +851,7 @@ const MONSTER_LLM_RESPONSE_SCHEMA = {
         'NICKNAME_CHANGE',
         'OPEN_PROFILE',
         'OPEN_PRICING',
+        'SUPPORT_TICKET_SUBMIT',
         'OUT_OF_SCOPE_FIXED',
         'GENERAL_CONVERSATION',
       ],
@@ -1058,12 +1067,14 @@ export function maybeAppendGentleAhaHook(
   return `${baseText}${hookLine.trimEnd()}`;
 }
 
-// 🔵 [블루팀 #3] 앱 알림 0토큰 로컬 시스템 말풍선 인젝션 (업데이트·정리 리포트·체험 만료 D-3 등)
+// 🔵 [블루팀 #3] 앱 알림 0토큰 로컬 시스템 말풍선 인젝션 (업데이트·정리 리포트·체험 만료 D-3·고객센터 답변 피드백 등)
 export function injectZeroTokenSecretaryNotice(params: {
   id: string;
   text: string;
   followUpSuggestions?: string[];
   sourceTab?: 'trash' | 'repair';
+  cardKind?: MonsterChatMessage['cardKind'];
+  studioSupportPayload?: MonsterStudioSupportPayload;
 }): boolean {
   const alreadyExists = sharedChatState.messages.some((m) => m.id === params.id);
   if (alreadyExists) return false;
@@ -1074,6 +1085,8 @@ export function injectZeroTokenSecretaryNotice(params: {
     sourceTab: params.sourceTab || 'trash',
     text: params.text,
     followUpSuggestions: params.followUpSuggestions || [],
+    ...(params.cardKind ? { cardKind: params.cardKind } : {}),
+    ...(params.studioSupportPayload ? { studioSupportPayload: params.studioSupportPayload } : {}),
   };
   sharedChatState = {
     ...sharedChatState,
@@ -1174,6 +1187,7 @@ const STATIC_SYSTEM_INSTRUCTION = [
   '   - 오직 PC 손보기, 사진·영상 정리, 얼굴 인식키, 복원, 앱 사용 가이드, 요금제/구독 해지/환불, 고객센터 접수, 별명 변경, 프로필 확인만 친절히 답변하고 반드시 정확한 intent와 appAction/zCoreCommand를 채워 실제로 실행되게 하세요.',
   '   - 별명 변경 요청("내 별명 OO로 바꿔줘") ➔ intent="NICKNAME_CHANGE", appAction={type:"renameNickname", nickname:"OO"}. 새 별명 없이 요청하면 intent="OPEN_PROFILE", appAction={type:"openProfile"}.',
   '   - 요금제/구독 창 요청 ➔ intent="OPEN_PRICING", appAction={type:"openPricing"}.',
+  '   - 귀신같이 앱 사용 중 버그·오류·화면 멈춤·불편 제보나 개발팀 전달/개선 건의 요청("이 버튼이 안 눌려요", "사진 정리할 때 멈췄어 개발자한테 알려줘", "이런 기능 넣어주세요") ➔ intent="SUPPORT_TICKET_SUBMIT", appAction={type:"NONE"}로 반환하세요. (PC가 느리거나 용량이 부족한 일반 PC 손보기 요청과 혼동하지 마세요.)',
   '   - 메뉴 이동 요청("사진 공유 가자", "기기 통합 열어줘", "업무 공유 S드라이브 보여줘") ➔ appAction={type:"navigateMenu", menu:"PHOTO_SHARE"|"DEVICE_SYNC"|"WORK_DRIVE"|"SEARCH"|"SECRETARY"} + 데리고 이동하는 친근한 안내.',
   '   - 타 페이지(2~5번 메뉴)에서 PC 손보기·사진 정리·얼굴 인식키·복원 요청 시 ➔ appAction={type:"switchTab", tab:"pc"|"photo"|"passport"|"restore"}로 1. 귀신비서 해당 탭으로 자동 점핑.',
   '   - [마케터 후킹 룰]: 유저 컨텍스트의 allowUpsell=true일 때만, 멀티 기기 결핍("폰 사진은?", "집 컴도 돼?", "카톡 나에게 보내기")에는 내 기기 통합 Pro(30일 무료체험)를, 협업 결핍("거래처 계약서", "직원 폴더", "NAS")에는 업무 공유 S:(사장님 1인 구독·직원 0원)를 1문장으로 젠틀하게 제안하고 appAction.upsellTriggered=true로 설정하세요. allowUpsell=false이거나 가족·동호회 사진 공유·에러·미연결·iOS 상황에서는 유료 후킹을 절대 넣지 마세요.',
@@ -1219,6 +1233,9 @@ const STATIC_SYSTEM_INSTRUCTION = [
   '',
   '예시 12) 유저: "바탕화면이 너무 지저분해 정리해줘" (currentPage=1. 귀신비서)',
   '출력: {"replyKo":"바탕화면 파일과 숨길 아이콘을 먼저 스캔해 미리보기 목록으로 깔끔하게 보여드릴게요!","intent":"CLEANUP_FOLDER_REORG","appAction":{"type":"switchTab","tab":"pc"},"zCoreCommand":{"endpoint":"CARE_DESKTOP","action":"CLEANUP_FOLDER_REORG"},"followUpSuggestions":["바탕화면 상세 분석해줘","C드라이브 용량 도둑 스캔해줘"]}',
+  '',
+  '예시 13) 유저: "아까 사진 정리 탭 눌렀는데 버튼이 먹통이고 화면이 멈췄어요 개발팀에 전달해줘"',
+  '출력: {"replyKo":"불편을 드려 죄송해요! 말씀하신 증상을 깔끔하게 정리해 스튜디오 고객센터에 바로 접수하고 링크를 드릴게요!","intent":"SUPPORT_TICKET_SUBMIT","appAction":{"type":"NONE"},"zCoreCommand":{"endpoint":"NONE","action":"SUPPORT_TICKET_SUBMIT"},"followUpSuggestions":["접수 처리 현황 확인해줘","추가 설명 더 보태기"]}',
 ].join('\n');
 
 function getClientDeviceIdForRateLimit(): string {
@@ -2886,6 +2903,372 @@ async function handleHubSubscriptionCancelIfMatched(
   );
 }
 
+interface TrackedStudioTicket {
+  ticketId: string;
+  title: string;
+  badgeLabel: string;
+  ticketKind: 'CLAIM' | 'AS_BUG' | 'IDEA';
+  userEmail: string;
+  createdAt: string;
+  notifiedReplySig?: string;
+  userConfirmedAt?: string;
+}
+
+const TRACKED_STUDIO_TICKETS_KEY = 'ghosti_studio_tracked_tickets_v1';
+let lastFeedbackLoopCheckMs = 0;
+
+function loadTrackedStudioTickets(): TrackedStudioTicket[] {
+  try {
+    if (typeof window === 'undefined') return [];
+    const raw = window.localStorage.getItem(TRACKED_STUDIO_TICKETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => x && x.ticketId) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTrackedStudioTickets(items: TrackedStudioTicket[]): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(TRACKED_STUDIO_TICKETS_KEY, JSON.stringify(items.slice(0, 20)));
+  } catch {
+    /* ignore */
+  }
+}
+
+function recordTrackedStudioTicket(item: TrackedStudioTicket): void {
+  const prev = loadTrackedStudioTickets().filter((x) => String(x.ticketId) !== String(item.ticketId));
+  saveTrackedStudioTickets([item, ...prev]);
+}
+
+export function confirmTrackedStudioTicketFeedback(ticketId: string | number): void {
+  const tid = String(ticketId || '').trim();
+  if (!tid) return;
+  const list = loadTrackedStudioTickets().map((x) =>
+    String(x.ticketId) === tid ? { ...x, userConfirmedAt: new Date().toISOString() } : x
+  );
+  saveTrackedStudioTickets(list);
+}
+
+async function summarizeSupportTicketWithGemini(params: {
+  rawInput: string;
+  ticketKind: 'CLAIM' | 'AS_BUG' | 'IDEA';
+  badgeLabel: string;
+  currentPageLabel: string;
+}): Promise<{
+  title: string;
+  summaryLines: string[];
+  cleanedDescription: string;
+  category: 'BUG' | 'INQUIRY';
+}> {
+  const { rawInput, ticketKind, badgeLabel, currentPageLabel } = params;
+  const recentUserTurns = sharedChatState.messages
+    .filter((m) => m.role === 'user' && m.text && m.text.trim().length > 1)
+    .slice(-5)
+    .map((m) => m.text.trim().slice(0, 180));
+
+  const fallbackTitle = `[${currentPageLabel}] ${rawInput.replace(/\s+/g, ' ').trim().slice(0, 42)}`;
+  const fallbackSummaryLines = [
+    `증상·요청: ${rawInput.replace(/\s+/g, ' ').trim().slice(0, 140)}`,
+    `발생 위치: ${currentPageLabel} (${zCoreBridge.isConnected ? 'PC 엔진 연결됨' : '웹/모바일 단독'})`,
+  ];
+  const fallbackDesc = [
+    `[${badgeLabel}] ${fallbackTitle}`,
+    ...fallbackSummaryLines.map((l) => `- ${l}`),
+    recentUserTurns.length > 1 ? `- 직전 대화 맥락: ${recentUserTurns.slice(-3).join(' / ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const summarySchema = {
+    type: 'OBJECT',
+    properties: {
+      title: { type: 'STRING' },
+      category: { type: 'STRING', enum: ['BUG', 'INQUIRY'] },
+      summaryLines: { type: 'ARRAY', items: { type: 'STRING' } },
+      cleanedDescription: { type: 'STRING' },
+    },
+    required: ['title', 'category', 'summaryLines', 'cleanedDescription'],
+  };
+
+  const summaryPrompt = [
+    '유저가 귀신같이(Ghosti) 앱 사용 중 대화로 편하게 말한 불편·버그·개선 제안을 스튜디오 고객센터에 깔끔하게 정리해 등록해야 합니다.',
+    '최근 유저 발화 맥락과 현재 발화를 합쳐 핵심만 구조화 JSON으로 작성하세요. 추측은 금지하고 유저가 말한 사실만 정리하세요.',
+    '- title: 35자 이내 한 줄 제목 (예: "[사진 정리] 중복 사진 선택 시 화면 멈춤")',
+    '- category: 버그/오류/멈춤/불편이면 "BUG", 기능 제안/문의/환불이면 "INQUIRY"',
+    '- summaryLines: 2~3줄 핵심 요약 배열 (증상, 발생 화면/상황, 기대 동작)',
+    '- cleanedDescription: 스튜디오 담당자가 3초 만에 파악할 수 있는 3~5줄 깔끔한 한국어 정리본',
+    '',
+    `[현재 화면]: ${currentPageLabel}`,
+    `[PC 엔진 연결]: ${zCoreBridge.isConnected ? '연결됨' : '미연결/모바일'}`,
+    `[최근 유저 발화 맥락]: ${recentUserTurns.length > 0 ? recentUserTurns.join(' | ') : '(없음)'}`,
+    `[이번 접수 요청 원문]: ${rawInput.slice(0, 500)}`,
+  ].join('\n');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch('/.netlify/functions/monster-llm-chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-ghosti-device-id': getClientDeviceIdForRateLimit(),
+      },
+      body: JSON.stringify({
+        systemInstruction:
+          '당신은 귀신같이(Ghosti) 고객센터 접수 정리 전용 비서입니다. 유저의 띄엄띄엄한 대화를 사실 기반으로만 간결·명확한 고객센터 티켓 JSON으로 요약하세요.',
+        prompt: summaryPrompt,
+        isLoggedIn: Boolean(useSaySeeStore.getState().merlinAuth?.email),
+        deviceId: getClientDeviceIdForRateLimit(),
+        responseMimeType: 'application/json',
+        responseSchema: summarySchema,
+      }),
+      signal: controller.signal,
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const parsed = extractJsonObject(String(data?.text || ''));
+      if (parsed && typeof parsed.title === 'string' && parsed.title.trim()) {
+        const lines = Array.isArray(parsed.summaryLines)
+          ? parsed.summaryLines.map((s: any) => String(s || '').trim()).filter(Boolean).slice(0, 3)
+          : fallbackSummaryLines;
+        return {
+          title: parsed.title.trim().slice(0, 60),
+          summaryLines: lines.length > 0 ? lines : fallbackSummaryLines,
+          cleanedDescription: String(parsed.cleanedDescription || fallbackDesc).trim().slice(0, 1000),
+          category: parsed.category === 'INQUIRY' ? 'INQUIRY' : ticketKind === 'IDEA' ? 'INQUIRY' : 'BUG',
+        };
+      }
+    }
+  } catch {
+    /* fallback to local structured summary */
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return {
+    title: fallbackTitle,
+    summaryLines: fallbackSummaryLines,
+    cleanedDescription: fallbackDesc,
+    category: ticketKind === 'IDEA' ? 'INQUIRY' : 'BUG',
+  };
+}
+
+/**
+ * [0토큰 확인 피드백 루프]:
+ * - 앱 재방문/채팅 진입 시(10분 쿨다운) 또는 수동 확인 요청 시 스튜디오 support_tickets의 수정·답변 완료 여부를 0토큰으로 조회합니다.
+ * - 새 답변/완료가 감지되면 귀신비서 채팅 타임라인에 확인 피드백 카드와 직통 링크를 자동 주입합니다.
+ */
+export async function checkStudioSupportFeedbackLoop(options?: {
+  force?: boolean;
+}): Promise<{ checkedCount: number; newlyReplied: Array<TrackedStudioTicket & { status: string; reply: string; repliedAt: string | null }> }> {
+  const now = Date.now();
+  if (!options?.force && now - lastFeedbackLoopCheckMs < 10 * 60 * 1000) {
+    return { checkedCount: 0, newlyReplied: [] };
+  }
+  const tracked = loadTrackedStudioTickets().filter((t) => !t.userConfirmedAt);
+  if (tracked.length === 0) return { checkedCount: 0, newlyReplied: [] };
+
+  lastFeedbackLoopCheckMs = now;
+  const statuses = await fetchStudioSupportTicketStatuses(tracked.map((t) => t.ticketId));
+  if (statuses.length === 0) return { checkedCount: tracked.length, newlyReplied: [] };
+
+  const statusMap = new Map(statuses.map((s) => [String(s.id), s]));
+  const newlyReplied: Array<TrackedStudioTicket & { status: string; reply: string; repliedAt: string | null }> = [];
+  let dirty = false;
+
+  const updated = loadTrackedStudioTickets().map((t) => {
+    const st = statusMap.get(String(t.ticketId));
+    if (!st || !st.isResolvedOrReplied) return t;
+    const replySig = `${st.status}|${st.replied_at || ''}|${st.reply.slice(0, 60)}`;
+    if (t.notifiedReplySig === replySig && !options?.force) return t;
+
+    newlyReplied.push({
+      ...t,
+      status: st.status,
+      reply: st.reply,
+      repliedAt: st.replied_at,
+    });
+    dirty = true;
+    return { ...t, notifiedReplySig: replySig };
+  });
+
+  if (dirty) {
+    saveTrackedStudioTickets(updated);
+  }
+
+  for (const item of newlyReplied.slice(0, 2)) {
+    const jumpUrl = buildStudioSupportJumpUrl({
+      appId: 'Ghosti',
+      ticketId: item.ticketId,
+      email: item.userEmail,
+    });
+    const shortReply = item.reply
+      ? item.reply.slice(0, 140) + (item.reply.length > 140 ? '...' : '')
+      : '요청하신 건의 수정·처리가 완료되었습니다.';
+    injectZeroTokenSecretaryNotice({
+      id: `studio-feedback-${item.ticketId}-${item.repliedAt || item.status}`,
+      text:
+        `🎉 **[고객센터 수정·답변 도착 — #${item.ticketId}]**\n` +
+        `이전에 접수하신 **${item.title}** 건에 스튜디오 답변·처리가 완료됐어요!\n` +
+        `확인해 보시고 잘 해결되셨는지 알려주세요.`,
+      cardKind: 'STUDIO_SUPPORT_PROXY',
+      studioSupportPayload: {
+        ticketKind: item.ticketKind,
+        badgeLabel: '수정·답변 완료 확인',
+        userEmail: item.userEmail,
+        userComment: item.title,
+        summaryTitle: item.title,
+        summaryLines: [shortReply],
+        ticketId: item.ticketId,
+        studioJumpUrl: jumpUrl,
+        submittedOk: true,
+        ticketStatus: item.status,
+        studioReply: item.reply || '스튜디오에서 수정·처리를 완료했습니다.',
+        repliedAt: item.repliedAt,
+        isFeedbackLoopNotice: true,
+      },
+      followUpSuggestions: [
+        `#${item.ticketId} 잘 해결됐어요`,
+        `#${item.ticketId} 아직 불편이 남아 있어요`,
+      ],
+    });
+  }
+
+  return { checkedCount: tracked.length, newlyReplied };
+}
+
+async function submitSummarizedStudioSupportTicket(params: {
+  rawInput: string;
+  ticketKind: 'CLAIM' | 'AS_BUG' | 'IDEA';
+  sourceTab: 'trash' | 'repair';
+  speak: (text: string) => void;
+}): Promise<MonsterChatMessage> {
+  const { rawInput, ticketKind, sourceTab, speak } = params;
+  const badgeLabel =
+    ticketKind === 'CLAIM'
+      ? '불편·클레임 정리 접수'
+      : ticketKind === 'IDEA'
+      ? '아이디어·기능 제안 접수'
+      : '버그·오류 정리 접수';
+
+  const storeState = useSaySeeStore.getState();
+  const userEmail =
+    storeState?.merlinAuth?.email ||
+    (typeof window !== 'undefined' ? localStorage.getItem('userEmail') || '' : '') ||
+    'merlin_member@sundreamer.app';
+  const userHubId = storeState?.merlinAuth?.userId || 'ghosti_member';
+  const currentPageLabel =
+    storeState.activeLoungeType === 'work'
+      ? '5. 업무 공유 (S:)'
+      : storeState.desktopTab === 'sync'
+      ? '4. 내 기기 통합 Pro'
+      : storeState.activeLoungeType === 'family' ||
+        storeState.activeLoungeType === 'club' ||
+        storeState.activeLoungeType === 'student'
+      ? '3. 사진 공유'
+      : storeState.desktopTab === 'dashboard'
+      ? '2. 귀신검색'
+      : '1. 귀신비서';
+
+  const summarized = await summarizeSupportTicketWithGemini({
+    rawInput,
+    ticketKind,
+    badgeLabel,
+    currentPageLabel,
+  });
+
+  const submitRes = await submitStudioSupportTicket({
+    appId: 'Ghosti',
+    appVersion: 'v2026.12',
+    userEmail,
+    userHubId,
+    category: summarized.category,
+    userComment: `[${badgeLabel}] ${summarized.title}\n${summarized.cleanedDescription}`,
+  });
+
+  const isSubmitted = Boolean(submitRes.ok && submitRes.ticketId);
+  const resolvedTicketId = isSubmitted ? String(submitRes.ticketId) : '';
+  const directSupportUrl = 'https://studio.sundreamer.app/support?app=Ghosti';
+  const studioJumpUrl = isSubmitted
+    ? buildStudioSupportJumpUrl({
+        appId: 'Ghosti',
+        ticketId: resolvedTicketId,
+        email: userEmail,
+      })
+    : directSupportUrl;
+
+  if (isSubmitted) {
+    recordTrackedStudioTicket({
+      ticketId: resolvedTicketId,
+      title: summarized.title,
+      badgeLabel,
+      ticketKind,
+      userEmail,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  const payload: MonsterStudioSupportPayload = {
+    ticketKind,
+    badgeLabel,
+    userEmail,
+    userComment: rawInput,
+    summaryTitle: summarized.title,
+    summaryLines: summarized.summaryLines,
+    ticketId: resolvedTicketId,
+    studioJumpUrl,
+    submittedOk: isSubmitted,
+    ticketStatus: isSubmitted ? 'open' : undefined,
+  };
+
+  const isRefundOrCancelClaim = ticketKind === 'CLAIM' && /(?:환불|결제\s*취소|해지)/i.test(rawInput);
+
+  if (!isSubmitted) {
+    speak('스튜디오 고객센터 자동 전달이 일시적으로 실패했습니다. 아래 버튼을 눌러 스튜디오 고객센터에서 직접 접수해 주세요.');
+    return reply(
+      sourceTab,
+      `⚠️ **[스튜디오 고객센터 자동 전달 실패 — ${badgeLabel}]**\n` +
+        `일시적인 서버 연결 문제로 대리 접수가 완료되지 않았습니다.\n` +
+        `아래 **[스튜디오 고객센터에서 직접 접수하기]** 버튼을 눌러 바로 접수해 주세요.`,
+      {
+        cardKind: 'STUDIO_SUPPORT_PROXY',
+        studioSupportPayload: payload,
+        followUpSuggestions: isRefundOrCancelClaim
+          ? [
+              '스튜디오 고객센터로 다시 대리 접수 시도해줘',
+              '프로 요금제 가격과 환불 규정 다시 알려줘',
+            ]
+          : [
+              '스튜디오 고객센터로 다시 대리 접수 시도해줘',
+              '추가로 문의할 내용이 있어',
+            ],
+      }
+    );
+  }
+
+  speak(
+    `${summarized.title} 내용으로 깔끔하게 정리해 스튜디오 고객센터에 대신 등록했어요! 아래 링크에서 등록된 게시물을 바로 확인하실 수 있고, 수정이나 답변이 완료되면 제가 다시 알려드릴게요.`
+  );
+
+  return reply(
+    sourceTab,
+    `✅ **[스튜디오 고객센터 자동 정리·접수 완료 — #${resolvedTicketId}]**\n` +
+      `말씀하신 내용을 핵심만 정리해 **썬드리머 스튜디오 고객센터**에 대신 등록했어요!\n` +
+      `아래 **[등록된 문의 게시물 바로 보기]** 버튼으로 바로 확인하실 수 있고, 추후 수정·답변이 완료되면 제가 이 대화창에서 바로 다시 알려드릴게요.`,
+    {
+      cardKind: 'STUDIO_SUPPORT_PROXY',
+      studioSupportPayload: payload,
+      followUpSuggestions: [
+        '접수 처리 현황 확인해줘',
+        '방금 접수한 내역 스튜디오 문의방 링크 다시 보여줘',
+      ],
+    }
+  );
+}
+
 async function handleStudioSupportProxyIfMatched(
   clean: string,
   sourceTab: 'trash' | 'repair',
@@ -2943,106 +3326,106 @@ async function handleStudioSupportProxyIfMatched(
     );
   }
 
+  // [0] 확인 피드백 응답 처리 ("#번호 잘 해결됐어요" / "아직 불편이 남아 있어요" / "접수 처리 현황 확인해줘")
+  const confirmSolvedMatch = clean.match(/(?:#?(\d+)\s*)?(?:잘\s*해결|해결\s*됐|고쳐졌|정상\s*작동|문제\s*없|확인\s*완료)/i);
+  if (confirmSolvedMatch && loadTrackedStudioTickets().length > 0 && /(?:해결|고쳐|확인\s*완료|문의|접수|#\d+)/i.test(clean)) {
+    const tracked = loadTrackedStudioTickets();
+    const targetTid = confirmSolvedMatch[1] || tracked[0]?.ticketId;
+    if (targetTid) {
+      confirmTrackedStudioTicketFeedback(targetTid);
+      speak('잘 해결되셨다니 정말 다행이에요! 사용하시다가 불편한 점이 생기면 언제든 편하게 말씀해 주세요.');
+      return reply(
+        sourceTab,
+        `😊 **접수번호 #${targetTid} 확인 피드백이 완료되었어요!**\n` +
+          `잘 해결되셨다니 정말 다행입니다. 테스트하시다가 또 불편하거나 바라는 점이 생기면 언제든 편하게 말씀해 주세요!`,
+        {
+          followUpSuggestions: ['내 PC 속도 원인 진단해줘', '중복·연사 사진 정리해줘'],
+        }
+      );
+    }
+  }
+
+  const stillBrokenMatch = clean.match(/(?:#?(\d+)\s*)?(?:아직\s*(?:불편|안\s*돼|안돼|오류|버그|문제)|여전히\s*(?:안\s*돼|안돼|멈춰|오류))/i);
+  if (stillBrokenMatch && loadTrackedStudioTickets().length > 0) {
+    return await submitSummarizedStudioSupportTicket({
+      rawInput: clean,
+      ticketKind: 'AS_BUG',
+      sourceTab,
+      speak,
+    });
+  }
+
+  const isStatusCheckQuery =
+    /(?:접수|문의|신고)\s*(?:처리\s*)?(?:현황|결과|상태|답변)\s*(?:확인|알려|보여|왔어|어때)|문의\s*답변\s*왔/i.test(clean);
+  if (isStatusCheckQuery) {
+    const tracked = loadTrackedStudioTickets();
+    if (tracked.length === 0) {
+      speak('아직 이 기기에서 고객센터로 접수하신 내역이 없어요. 불편한 점이나 버그를 말씀해 주시면 바로 정리해 접수해 드릴게요!');
+      return reply(
+        sourceTab,
+        `아직 이 기기에서 접수하신 고객센터 내역이 없어요.\n불편한 점이나 오류를 편하게 말씀해 주시면 제가 정리해서 스튜디오 고객센터에 바로 접수해 드릴게요!`,
+        {
+          followUpSuggestions: ['버그·불편 사항 스튜디오에 접수해줘', '기능 제안 접수해줘'],
+        }
+      );
+    }
+    const checkRes = await checkStudioSupportFeedbackLoop({ force: true });
+    if (checkRes.newlyReplied.length > 0) {
+      const latest = checkRes.newlyReplied[0];
+      speak(`접수하신 ${latest.ticketId}번 문의에 답변이 도착해 위 카드로 띄워 드렸어요!`);
+      return reply(
+        sourceTab,
+        `🎉 방금 스튜디오에서 **#${latest.ticketId} (${latest.title})** 건의 답변·처리 완료를 확인해 위에 카드로 띄워 드렸어요! 확인 후 잘 해결되셨는지 알려주세요.`,
+        {
+          followUpSuggestions: [`#${latest.ticketId} 잘 해결됐어요`, `#${latest.ticketId} 아직 불편이 남아 있어요`],
+        }
+      );
+    }
+    const latest = tracked[0];
+    const jumpUrl = buildStudioSupportJumpUrl({
+      appId: 'Ghosti',
+      ticketId: latest.ticketId,
+      email: latest.userEmail,
+    });
+    speak('아직 스튜디오에서 확인·작업 중이에요. 수정이나 답변이 완료되면 제가 자동으로 알려드릴게요.');
+    return reply(
+      sourceTab,
+      `⏳ **접수번호 #${latest.ticketId} (${latest.title})** 건은 현재 스튜디오에서 확인·처리 중이에요.\n수정이나 답변이 완료되면 앱에 들어오실 때 제가 바로 알려드릴게요!`,
+      {
+        cardKind: 'STUDIO_SUPPORT_PROXY',
+        studioSupportPayload: {
+          ticketKind: latest.ticketKind,
+          badgeLabel: '처리 진행 중',
+          userEmail: latest.userEmail,
+          userComment: latest.title,
+          summaryTitle: latest.title,
+          summaryLines: ['현재 스튜디오에서 접수 내용을 확인·작업 중입니다.'],
+          ticketId: latest.ticketId,
+          studioJumpUrl: jumpUrl,
+          submittedOk: true,
+          ticketStatus: 'open',
+        },
+        followUpSuggestions: ['추가로 문의할 내용이 있어'],
+      }
+    );
+  }
+
   const isIdea =
     /아이디어|건의|제안|기능\s*(추가|넣어|만들어)|업데이트\s*요청|개선\s*요청|이런\s*기능/i.test(clean);
   const isAsBug =
-    /a\/s|as\s*접수|에이에스|고장\s*신고|버그\s*(신고|접수|리포트)|오류\s*(신고|접수|리포트)|스튜디오.*접수|문의방.*접수/i.test(
+    /a\/s|as\s*접수|에이에스|고장\s*신고|버그\s*(신고|접수|리포트|있어|제보)|오류\s*(신고|접수|리포트|제보)|스튜디오.*(?:접수|등록|올려|전달)|문의방.*접수|개발(?:자|팀).*(?:전달|알려|보내|접수)|고객\s*센터.*(?:전달|등록|올려|말해)/i.test(
       clean
     );
 
   if (!isClaim && !isIdea && !isAsBug) return null;
 
   const ticketKind: 'CLAIM' | 'AS_BUG' | 'IDEA' = isClaim ? 'CLAIM' : isIdea ? 'IDEA' : 'AS_BUG';
-  const badgeLabel =
-    ticketKind === 'CLAIM'
-      ? '클레임(불만·환불·개선) 접수'
-      : ticketKind === 'IDEA'
-      ? '신규 아이디어·기능 제안 접수'
-      : 'A/S · 오류 · 버그 수리 접수';
-
-  const storeState = useSaySeeStore.getState();
-  const userEmail =
-    storeState?.merlinAuth?.email ||
-    (typeof window !== 'undefined' ? localStorage.getItem('userEmail') || '' : '') ||
-    'merlin_member@sundreamer.app';
-  const userHubId = storeState?.merlinAuth?.userId || 'ghosti_member';
-
-  const submitRes = await submitStudioSupportTicket({
-    appId: 'Ghosti',
-    appVersion: 'v2026.11',
-    userEmail,
-    userHubId,
-    category: ticketKind === 'IDEA' ? 'INQUIRY' : 'BUG',
-    userComment: `[${badgeLabel}] ${clean}`,
-  });
-
-  const isSubmitted = Boolean(submitRes.ok && submitRes.ticketId);
-  const resolvedTicketId = isSubmitted ? String(submitRes.ticketId) : '';
-  const directSupportUrl = 'https://studio.sundreamer.app/support?app=Ghosti';
-  const studioJumpUrl = isSubmitted
-    ? buildStudioSupportJumpUrl({
-        appId: 'Ghosti',
-        ticketId: resolvedTicketId,
-        email: userEmail,
-      })
-    : directSupportUrl;
-
-  const payload: MonsterStudioSupportPayload = {
+  return await submitSummarizedStudioSupportTicket({
+    rawInput: clean,
     ticketKind,
-    badgeLabel,
-    userEmail,
-    userComment: clean,
-    ticketId: resolvedTicketId,
-    studioJumpUrl,
-    submittedOk: isSubmitted,
-  };
-
-  const isRefundOrCancelClaim = ticketKind === 'CLAIM' && /(?:환불|결제\s*취소|해지)/i.test(clean);
-
-  if (!isSubmitted) {
-    speak('스튜디오 고객센터 자동 전달이 일시적으로 실패했습니다. 아래 버튼을 눌러 스튜디오 고객센터에서 직접 접수해 주세요.');
-    return reply(
-      sourceTab,
-      `⚠️ **[스튜디오 고객센터 자동 전달 실패 — ${badgeLabel}]**\n` +
-        `일시적인 서버 연결 문제로 대리 접수가 완료되지 않았습니다.\n` +
-        `아래 **[스튜디오 고객센터에서 직접 접수하기]** 버튼을 눌러 바로 접수해 주세요.`,
-      {
-        cardKind: 'STUDIO_SUPPORT_PROXY',
-        studioSupportPayload: payload,
-        followUpSuggestions: isRefundOrCancelClaim
-          ? [
-              '스튜디오 고객센터로 다시 대리 접수 시도해줘',
-              '프로 요금제 가격과 환불 규정 다시 알려줘',
-            ]
-          : [
-              '스튜디오 고객센터로 다시 대리 접수 시도해줘',
-              '추가로 문의할 내용이 있어',
-            ],
-      }
-    );
-  }
-
-  speak(`${badgeLabel}를 회원님 성함으로 스튜디오에 대신 접수했습니다. 아래 링크를 누르시면 스튜디오 나의 문의방에서 자동 처리 결과를 바로 확인하실 수 있습니다.`);
-
-  return reply(
     sourceTab,
-    ` **[스튜디오 통합 CS 대리 접수 완료 — ${badgeLabel}]**\n` +
-      `회원님 계정(**${userEmail}**)으로 말씀하신 내용을 **썬드리머 스튜디오**에 즉시 전달·접수했습니다 (접수번호: **#${resolvedTicketId}**).\n` +
-      `스튜디오의 자동화 IDE 에이전트가 내용을 분석·작업하여 결과를 안내해 드리오니, 아래 **[나의 문의방에서 처리 현황 보기]** 버튼을 눌러 진행 상황과 답변을 확인해 주세요!`,
-    {
-      cardKind: 'STUDIO_SUPPORT_PROXY',
-      studioSupportPayload: payload,
-      followUpSuggestions: isRefundOrCancelClaim
-        ? [
-            '방금 접수한 내역 스튜디오 문의방 링크 다시 보여줘',
-            '프로 요금제 가격과 환불 규정 다시 알려줘',
-          ]
-        : [
-            '방금 접수한 내역 스튜디오 문의방 링크 다시 보여줘',
-            '추가로 문의할 내용이 있어',
-          ],
-    }
-  );
+    speak,
+  });
 }
 
 async function handleAppSettingsControlIfMatched(
@@ -7471,6 +7854,14 @@ export async function processUnifiedMonsterChatQuery(params: {
       return reply(sourceTab, llmDecision.replyKo, {
         followUpSuggestions: defaultFollowUps,
         llmActionJson: llmDecision,
+      });
+    }
+    if (llmDecision.intent === 'SUPPORT_TICKET_SUBMIT') {
+      return await submitSummarizedStudioSupportTicket({
+        rawInput: clean,
+        ticketKind: /아이디어|건의|제안|기능\s*(?:추가|넣어|만들어)/i.test(clean) ? 'IDEA' : 'AS_BUG',
+        sourceTab,
+        speak,
       });
     }
     if (act.type === 'switchTab' && act.tab) {

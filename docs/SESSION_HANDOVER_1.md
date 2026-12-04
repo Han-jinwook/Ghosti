@@ -10,6 +10,10 @@
 
 ## 🚀 완료 내역 (2026-12-04)
 
+### 0-0S. `[Secretary 공문 · 멀린님 승인]` 귀신비서 고객센터 자동 정리 접수 · 스튜디오 직통 링크 · 0토큰 확인 피드백 루프 완결 & 노션 QA 미션카드 등록
+- **Gemini 핵심 요약·자동 접수 (`monsterChatRouter.ts`, `MonsterInteractiveCards.tsx`)**: 유저가 띄엄띄엄 일상어로 버그·불편·기능 제안을 말하면 최근 대화 맥락·현재 화면·기기 환경을 `gemini-3.5-flash-lite`가 한 줄 제목 + 핵심 3줄 요약으로 구조화해 스튜디오(`studio.sundreamer.app/support`)에 대신 등록하고, 정리 요약 + 접수번호 + `[등록된 문의 게시물 바로 보기]` 직통 링크를 즉시 반환(LLM `SUPPORT_TICKET_SUBMIT` 의도 포함 단일 SSOT).
+- **0토큰 확인 피드백 루프 (`blackbox.ts` `fetchStudioSupportTicketStatuses`, `checkStudioSupportFeedbackLoop`, `MonsterStandardChatColumn.tsx`)**: 접수한 티켓 ID를 로컬 추적 보관하고, 앱 재방문·채팅 진입 시(10분 쿨다운) 또는 `"접수 처리 현황 확인해줘"` 발화 시 스튜디오 `support_tickets`의 `status`/`reply`/`replied_at`을 0토큰 조회 ➔ 답변·수정 완료 감지 즉시 채팅 타임라인에 피드백 카드 + `[잘 해결됐어요 👍]` / `[아직 불편이 남아 있어요]` 확인 버튼을 자동 주입.
+
 ### 0-0R. `[MerlinHub 즉시실행 완결]` Gemini 3.5 대응 및 고스티 비서 프롬프트 자동 캐싱(`4,200+` 토큰 정적/동적 분리) 정비
 - **백엔드·엔진 Gemini 3.5 규격 일원화 (`monster-llm-chat.js`, `monsterChatRouter.ts`, `ghostCareAgentEngine.ts`)**: 레거시 `gemini-2.5-flash*` 및 `thinkingBudget: 0`을 전면 제거하고 `gemini-3.5-flash-lite` + `thinkingConfig: { thinkingLevel: 'minimal' }` + `thought` 추론 파트 필터링 + `cachedTokens` 메타 반환으로 통일.
 - **보관료 `$0` 자동 캐싱(Implicit Caching · 90% 할인) 최적화**: 100% 불변 정적 `STATIC_SYSTEM_INSTRUCTION`(전 기능 SSOT + 실전 FAQ 16종 + Few-Shot 12종, 실측 `~6,500 토큰` > `4,096 토큰` 최소 기준)을 `systemInstruction` 필드로 완전 분리하고, 매 호출 바뀌는 동적 정보(유저명·현재 페이지·PC 실측 스펙·최근 4턴·현재 발화)만 `contents`(`userPrompt`)로 분리 전달. 허브 실서버 3연속 실측(`HTTP 200` · JSON 파싱 `3/3 PASS`) 및 6대 레이어(`AGENTS.md`, `기능명세.md`, `귀신같이_기획서.md`, `SESSION_HANDOVER_1.md`) 동기화 완료.
