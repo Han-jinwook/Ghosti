@@ -631,6 +631,21 @@ export const WorkLoungeB2BHub: React.FC = () => {
       const targetRoom = allServerWorkRooms.find((r) => r.roomId === targetId);
       if (!targetRoom) return;
       selectedWorkRoomIdRef.current = targetId;
+      // 탭 전환 시 이전 팀의 멤버 목록이 새 팀의 합류 알림으로 오인되지 않도록 즉시 상태 초기화
+      setHostJoinAlert(null);
+      knownHostMemberRoomRef.current = targetId;
+      knownHostMemberEmailsRef.current = null;
+      if (Array.isArray(targetRoom.members) && targetRoom.members.length > 0) {
+        const sortedTargetMembers = sortWorkRoomServerMembers(targetRoom.members);
+        authoritativeMembersRoomRef.current = targetId;
+        knownHostMemberEmailsRef.current = new Set(
+          sortedTargetMembers.map((m) => m.email.toLowerCase())
+        );
+        setServerMembers(sortedTargetMembers);
+      } else {
+        authoritativeMembersRoomRef.current = '';
+        setServerMembers([]);
+      }
       setActiveWorkRoomId(targetId);
       setHostRoomTitle(targetRoom.roomTitle || '우리팀 업무 공유방 (S:)');
       if (targetRoom.isHost) {
@@ -1478,6 +1493,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
   // 방장 화면: 신규 멤버 즉시 합류 시 상단 배너 + 토스트, 승인 대기 요청 시 중복 상단 배너 없이 토스트 + 목록 패널 펼침
   useEffect(() => {
     if (!activeWorkRoomId || myRoomRole !== 'host' || isJoinedInvitedMember) {
+      setHostJoinAlert(null);
       return;
     }
     if (knownHostMemberRoomRef.current !== activeWorkRoomId) {
@@ -1485,6 +1501,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
       knownHostMemberEmailsRef.current = null;
       setHostJoinAlert(null);
     }
+    // 다른 팀 탭에서 방금 전환된 직후 아직 이전 팀 멤버 잔상이 남아있는 동안에는 베이스라인/알림 판정 전면 보류
+    if (authoritativeMembersRoomRef.current !== activeWorkRoomId) return;
     if (serverMembers.length === 0) return;
 
     const myLow = resolveCurrentWorkAccountEmail(merlinAuth?.email || undefined);
@@ -5119,17 +5137,19 @@ export const WorkLoungeB2BHub: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyWorkInviteLink()}
-                  className={`flex-1 min-w-[160px] py-2.5 px-3.5 rounded-lg text-[12.5px] font-bold cursor-pointer text-center transition-colors ${
-                    inviteCopied
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-teal-600 hover:bg-teal-700 text-white shadow-xs'
-                  }`}
-                >
-                  {inviteCopied ? '✓ 업무방 초대 링크 복사됨!' : '팀원 초대 링크 복사'}
-                </button>
+                {myRoomRole === 'host' && !isJoinedInvitedMember && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyWorkInviteLink()}
+                    className={`flex-1 min-w-[160px] py-2.5 px-3.5 rounded-lg text-[12.5px] font-bold cursor-pointer text-center transition-colors ${
+                      inviteCopied
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-teal-600 hover:bg-teal-700 text-white shadow-xs'
+                    }`}
+                  >
+                    {inviteCopied ? '✓ 업무방 초대 링크 복사됨!' : '팀원 초대 링크 복사'}
+                  </button>
+                )}
                 {isJoinedInvitedMember && activeWorkRoomId && hasAuthenticatedHubAccountSession() && (
                   <button
                     type="button"
@@ -5326,7 +5346,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
         {/* Zone 2: 핵심 작업 버튼 (모바일은 2열 핵심 버튼만 깔끔 배치 / PC는 핵심 작업 + 보조 관리 줄 분리) */}
         {isMobileLayout ? (
           <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${myRoomRole === 'host' && !isJoinedInvitedMember ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <button
                 type="button"
                 disabled={uploadingFiles}
@@ -5335,19 +5355,21 @@ export const WorkLoungeB2BHub: React.FC = () => {
               >
                 <span>{uploadingFiles ? (uploadProgressPct > 0 ? `업로드 중... ${uploadProgressPct}%` : '업로드 중...') : '+ 업무 파일 추가'}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyWorkInviteLink()}
-                className={`py-2.5 px-3 rounded-lg border text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1 transition-colors ${
-                  inviteCopied
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
-                }`}
-              >
-                <span className="truncate">
-                  {inviteCopied ? '✓ 초대 링크 복사됨!' : '팀원 초대 링크 복사'}
-                </span>
-              </button>
+              {myRoomRole === 'host' && !isJoinedInvitedMember && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWorkInviteLink()}
+                  className={`py-2.5 px-3 rounded-lg border text-[12.5px] font-semibold cursor-pointer flex items-center justify-center gap-1 transition-colors ${
+                    inviteCopied
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+                  }`}
+                >
+                  <span className="truncate">
+                    {inviteCopied ? '✓ 초대 링크 복사됨!' : '팀원 초대 링크 복사'}
+                  </span>
+                </button>
+              )}
             </div>
             {uploadSuccessBanner && (
               <div
@@ -5400,17 +5422,19 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => void handleCopyWorkInviteLink()}
-                className={`px-3.5 py-2 rounded-lg border text-[12.5px] font-semibold cursor-pointer flex items-center gap-1 transition-colors ${
-                  inviteCopied
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
-                }`}
-              >
-                <span>{inviteCopied ? '✓ 업무방 초대 링크 복사됨!' : '팀원 초대 링크 복사'}</span>
-              </button>
+              {myRoomRole === 'host' && !isJoinedInvitedMember && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWorkInviteLink()}
+                  className={`px-3.5 py-2 rounded-lg border text-[12.5px] font-semibold cursor-pointer flex items-center gap-1 transition-colors ${
+                    inviteCopied
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-800'
+                  }`}
+                >
+                  <span>{inviteCopied ? '✓ 업무방 초대 링크 복사됨!' : '팀원 초대 링크 복사'}</span>
+                </button>
+              )}
             </div>
             {uploadSuccessBanner && (
               <div
