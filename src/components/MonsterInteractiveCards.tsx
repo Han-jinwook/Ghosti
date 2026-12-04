@@ -73,6 +73,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
 }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedDetails, setExpandedDetails] = useState(false);
+  const [copiedSpec, setCopiedSpec] = useState(false);
   const [showAllRestorePoints, setShowAllRestorePoints] = useState(false);
   const [restoreFilterText, setRestoreFilterText] = useState('');
   const [extraSupportKind, setExtraSupportKind] = useState<'CLAIM' | 'AS_BUG' | 'IDEA'>('IDEA');
@@ -682,9 +683,31 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
               <Cpu className="w-4 h-4 text-slate-500 shrink-0" />
               내 PC 하드웨어 요약
             </span>
-            <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 text-[11.5px] font-semibold">
-              {message.pcSpecPayload.verdictBadge}
-            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  const p = message.pcSpecPayload!;
+                  const copyText = [
+                    `CPU: ${p.cpuModel || '확인 불가'}`,
+                    `메모리(RAM): ${p.ramTotalGb !== null ? `${p.ramTotalGb}GB` : '확인 불가'}`,
+                    `그래픽(GPU): ${p.gpuModel || '확인 불가'}`,
+                    `여유 공간: ${p.diskFreeGb !== null ? `${p.diskFreeGb}GB` : '확인 불가'}`,
+                  ].join(' / ');
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(copyText);
+                  }
+                  setCopiedSpec(true);
+                  window.setTimeout(() => setCopiedSpec(false), 2000);
+                }}
+                className="px-2 py-0.5 rounded bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-semibold cursor-pointer transition"
+              >
+                {copiedSpec ? '✅ 사양 복사됨' : '📋 내 PC 사양 복사'}
+              </button>
+              <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 text-[11.5px] font-semibold">
+                {message.pcSpecPayload.verdictBadge}
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px]">

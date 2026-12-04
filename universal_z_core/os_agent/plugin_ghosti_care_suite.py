@@ -5204,6 +5204,7 @@ def start_care_suite_background_watchers() -> None:
             from plugins import plugin_ghosti_agent_care as _ag_care
             _ag_care.sweep_disabled_pup_remnants_to_recycle()
             _ag_care.cleanup_legacy_duplicate_merlin_daemons()
+            threading.Thread(target=_ag_care.scan_hidden_background_rats, daemon=True).start()
         except Exception:
             pass
 

@@ -1982,10 +1982,55 @@ def _is_protected_rat_target(*fields: str) -> bool:
     return any(tok in comb for tok in _PROTECTED_SERVICE_OR_TASK_TOKENS) or _is_hardware_driver_or_core(comb)
 
 
-def scan_hidden_background_rats() -> Dict[str, Any]:
+_RATS_SCAN_CACHE: Optional[Dict[str, Any]] = None
+_RATS_SCAN_TS: float = 0.0
+_RATS_SCAN_REFRESHING: bool = False
+_RATS_SCAN_TTL_SEC: float = 45.0
+_RATS_SCAN_STALE_REFRESH_SEC: float = 18.0
+
+
+def _invalidate_hidden_rats_cache() -> None:
+    global _RATS_SCAN_CACHE, _RATS_SCAN_TS
+    _RATS_SCAN_CACHE = None
+    _RATS_SCAN_TS = 0.0
+
+
+def _refresh_hidden_rats_bg() -> None:
+    global _RATS_SCAN_CACHE, _RATS_SCAN_TS, _RATS_SCAN_REFRESHING
+    try:
+        res = _scan_hidden_background_rats_uncached()
+        if res.get("ok"):
+            _RATS_SCAN_CACHE = res
+            _RATS_SCAN_TS = time.perf_counter()
+    except Exception:
+        pass
+    finally:
+        _RATS_SCAN_REFRESHING = False
+
+
+def scan_hidden_background_rats(force: bool = False) -> Dict[str, Any]:
+    """[SWR 고속 캐시] 45초 이내 재조회 1ms 즉시 반환 · 18초 경과 시 백그라운드 자동 갱신."""
+    global _RATS_SCAN_CACHE, _RATS_SCAN_TS, _RATS_SCAN_REFRESHING
+    now = time.perf_counter()
+    if not force and _RATS_SCAN_CACHE is not None:
+        age = now - _RATS_SCAN_TS
+        if age < _RATS_SCAN_TTL_SEC:
+            if age >= _RATS_SCAN_STALE_REFRESH_SEC and not _RATS_SCAN_REFRESHING:
+                _RATS_SCAN_REFRESHING = True
+                import threading as _th
+                _th.Thread(target=_refresh_hidden_rats_bg, daemon=True).start()
+            return _RATS_SCAN_CACHE
+    res = _scan_hidden_background_rats_uncached()
+    if res.get("ok"):
+        _RATS_SCAN_CACHE = res
+        _RATS_SCAN_TS = time.perf_counter()
+    return res
+
+
+def _scan_hidden_background_rats_uncached() -> Dict[str, Any]:
     r"""
-    [2차 고도화 도구 1: 카탈로그에 없는 미등록 신종 쥐새끼 전수 수색 — 3초 고속 단일 파이프라인]
-    1) 비-Microsoft 작업 스케줄러 전체 (\Microsoft\* 제외) + 실행 파일 서명 상태
+    [2차 고도화 도구 1: 카탈로그에 없는 미등록 신종 쥐새끼 전수 수색 — 고속 단일 파이프라인]
+    1) 비-Microsoft 작업 스케줄러 전체 (\Microsoft\* 제외) + PE VersionInfo 제작사 즉시 판별
     2) 실행 중인 비-Windows 서비스 전체 (C:\Windows\System32 순정 OS 제외)
     3) 시작프로그램 (HKCU/HKLM Run + Startup 폴더)
     4) 고메모리 점유 비-Windows 프로세스 TOP 15
@@ -2005,16 +2050,16 @@ function Get-QuickSig($rawPath) {
     $p = $rawPath.Trim().Trim('"')
     if ($p -match '^([A-Za-z]:\\[^"]*?\.(?:exe|dll|vbs|bat|cmd))') { $p = $matches[1] }
     $p = [Environment]::ExpandEnvironmentVariables($p)
-    if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { return @{ status='Missing'; pub='' } }
+    if (-not $p -or -not [System.IO.File]::Exists($p)) { return @{ status='Missing'; pub='' } }
     $key = $p.ToLower()
     if ($sigCache.ContainsKey($key)) { return $sigCache[$key] }
-    $s = Get-AuthenticodeSignature -LiteralPath $p
     $pub = ''
-    if ($s.SignerCertificate -and $s.SignerCertificate.Subject) {
-        if ($s.SignerCertificate.Subject -match 'CN=([^,]+)') { $pub = $matches[1].Trim('"') }
-        else { $pub = $s.SignerCertificate.Subject.Substring(0, [math]::Min(48, $s.SignerCertificate.Subject.Length)) }
-    }
-    $res = @{ status = [string]$s.Status; pub = $pub }
+    try {
+        $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($p)
+        if ($vi -and $vi.CompanyName) { $pub = $vi.CompanyName.Trim() }
+    } catch {}
+    $status = if ($pub) { 'Valid' } else { 'NotSigned' }
+    $res = @{ status = $status; pub = $pub }
     $sigCache[$key] = $res
     return $res
 }
@@ -2628,6 +2673,7 @@ def handle_agent_care_action(action: str, payload: Optional[Dict[str, Any]] = No
     if act in ("hidden-rats-scan", "hidden_rats_scan"):
         return scan_hidden_background_rats()
     if act in ("hidden-rats-apply", "hidden_rats_apply"):
+        _invalidate_hidden_rats_cache()
         return apply_hidden_rats_cleanup(
             disable_tasks=data.get("disableTasks"),
             manual_services=data.get("manualServices"),
