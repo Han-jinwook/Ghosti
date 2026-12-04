@@ -108,7 +108,12 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
   const [category, setCategory] = useState<ExplorerCategory>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('latest');
-  const [inputText, setInputText] = useState<string>(activeQuery || '');
+  // 사용자가 실제 검색을 실행한 적 없을 때 스토어의 시스템 안내 문구('전체 갤러리 사진 (0장)' 등)가 검색창에 박히지 않도록 빈 문자열로 초기화
+  const [inputText, setInputText] = useState<string>(() =>
+    hasExecutedUserSearch && activeQuery && !/^전체\s*갤러리/.test(activeQuery.trim())
+      ? activeQuery.trim()
+      : ''
+  );
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [selectedFolderKey, setSelectedFolderKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
