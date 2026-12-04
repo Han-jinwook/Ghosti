@@ -2368,6 +2368,7 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         sourceTab,
         literacyLevel,
         ttsEnabled: mirroredTtsEnabled,
+        isSpokenVoice: inputMode === 'voice',
       });
       setSharedMonsterMessages((prev) => [...prev, assistantMsg]);
       if (sourceTab === 'trash' && !assistantMsg.cardKind) {

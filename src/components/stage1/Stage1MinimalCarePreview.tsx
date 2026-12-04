@@ -763,8 +763,22 @@ export const Stage1MinimalCarePreview: React.FC = () => {
           }
           onHealthRecordAdded={() => {}}
           onJumpToSearch={(q) => {
-            if (q && q.trim()) {
-              void openRealGhostSearchWindowViaDaemon('large', q.trim());
+            const cleanKw = (q || '').trim();
+            if (isMobileOrStoreView || layout === 'mobile') {
+              try {
+                sessionStorage.setItem('ghosti_pending_mobile_explorer_query', cleanKw);
+              } catch {
+                /* ignore */
+              }
+              window.dispatchEvent(
+                new CustomEvent('ghosti:open-mobile-explorer', {
+                  detail: { query: cleanKw },
+                })
+              );
+              return;
+            }
+            if (cleanKw) {
+              void openRealGhostSearchWindowViaDaemon('large', cleanKw);
             }
           }}
           onToast={(t) => {
@@ -2969,39 +2983,31 @@ export const Stage1MinimalCarePreview: React.FC = () => {
               useSaySeeStore.getState().setShowSetupMonsterModal(true, layout === 'mobile' ? 'mobile' : 'pc');
             }}
             onJumpToSearch={(kw) => {
-              if (layout === 'mobile') {
-                setMobileTab('search');
-                const cleanKw = kw.trim();
-                if (cleanKw) {
-                  void runTextQuery(cleanKw).then(() => {
-                    window.setTimeout(() => {
-                      document
-                        .getElementById('ghosti-search-results')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }, 80);
-                  });
-                } else {
-                  window.setTimeout(() => {
-                    const searchInput = document.getElementById(
-                      'ghosti-voice-hero-search-input'
-                    ) as HTMLInputElement | null;
-                    searchInput?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    searchInput?.focus();
-                  }, 120);
+              const cleanKw = (kw || '').trim();
+              if (layout === 'mobile' || isMobileOrStoreView) {
+                try {
+                  sessionStorage.setItem('ghosti_pending_mobile_explorer_query', cleanKw);
+                } catch {
+                  /* ignore */
                 }
+                window.dispatchEvent(
+                  new CustomEvent('ghosti:open-mobile-explorer', {
+                    detail: { query: cleanKw },
+                  })
+                );
                 return;
               }
-              if (zCoreBridge.isConnected && kw.trim()) {
-                void openRealGhostSearchWindowViaDaemon('medium', kw.trim());
+              if (zCoreBridge.isConnected && cleanKw) {
+                void openRealGhostSearchWindowViaDaemon('medium', cleanKw);
                 return;
               }
               try {
-                sessionStorage.setItem('ghosti_pending_ghost_search_query', kw);
+                sessionStorage.setItem('ghosti_pending_ghost_search_query', cleanKw);
               } catch {
                 /* ignore */
               }
               setDesktopTab('dashboard');
-              void runTextQuery(kw);
+              void runTextQuery(cleanKw);
             }}
             onToast={(msg) => useSaySeeStore.setState({ lastQuarantineToast: msg })}
           />

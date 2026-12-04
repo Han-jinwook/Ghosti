@@ -173,8 +173,22 @@ export const DockedMiniGhostiPanel: React.FC<DockedMiniGhostiPanelProps> = ({
           onEnterWorkspace={onEnterWorkspace}
           onHealthRecordAdded={() => {}}
           onJumpToSearch={(keyword) => {
+            const cleanKw = (keyword || '').trim();
             setActiveLoungeType('personal');
-            void runTextQuery(keyword);
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+              try {
+                sessionStorage.setItem('ghosti_pending_mobile_explorer_query', cleanKw);
+              } catch {
+                /* ignore */
+              }
+              window.dispatchEvent(
+                new CustomEvent('ghosti:open-mobile-explorer', {
+                  detail: { query: cleanKw },
+                })
+              );
+              return;
+            }
+            void runTextQuery(cleanKw);
             setDesktopTab('dashboard');
             setMobileTab('search');
           }}

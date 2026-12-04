@@ -4987,8 +4987,21 @@ export async function processUnifiedMonsterChatQuery(params: {
   sourceTab: 'trash' | 'repair';
   literacyLevel: MonsterLiteracyLevel;
   ttsEnabled: boolean;
+  isSpokenVoice?: boolean;
 }): Promise<MonsterChatMessage> {
-  const { query, sourceTab, literacyLevel, ttsEnabled } = params;
+  const { query, sourceTab, literacyLevel, ttsEnabled, isSpokenVoice = false } = params;
+  const isMobileSpokenVoice = isMobileVoiceEnvironment() && Boolean(isSpokenVoice);
+  const buildMobileTypingSearchRedirect = (keyword: string) => {
+    const cleanKw = (keyword || clean).trim();
+    return reply(
+      sourceTab,
+      `파일·사진·문서 검색은 **[2. 귀신검색]** 화면에서 바로 찾아드릴게요!\n아래 버튼을 누르면 입력하신 **"${cleanKw}"** 검색 결과로 바로 이동합니다.`,
+      {
+        cardKind: 'SEARCH_ROUTING',
+        searchKeyword: cleanKw,
+      }
+    );
+  };
   const clean = query
     .trim()
     .replace(/^['"‘’“”`]+|['"‘’“”`]+$/g, '')
@@ -7089,6 +7102,9 @@ export async function processUnifiedMonsterChatQuery(params: {
         followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
       });
     }
+    if (!isMobileSpokenVoice) {
+      return buildMobileTypingSearchRedirect(voiceDocCmd.targetDocKeyword || clean);
+    }
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const { matchedDoc } = resolveTargetDocAndBuildFactAnswer(
       allSearchableDocs,
@@ -7168,6 +7184,9 @@ export async function processUnifiedMonsterChatQuery(params: {
         followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
       });
     }
+    if (!isMobileSpokenVoice) {
+      return buildMobileTypingSearchRedirect(voiceDocCmd.targetDocKeyword || clean);
+    }
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const preferredDocHint = resolveContextLastDocKeyword();
     const { matchedDoc, factAnswerKo, voiceRole } = resolveTargetDocAndBuildFactAnswer(
@@ -7203,6 +7222,9 @@ export async function processUnifiedMonsterChatQuery(params: {
       return reply(sourceTab, PC_SEARCH_MOBILE_ONLY_NOTICE, {
         followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
       });
+    }
+    if (!isMobileSpokenVoice) {
+      return buildMobileTypingSearchRedirect(voiceDocCmd.targetDocKeyword || clean);
     }
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
     const preferredDocHint = resolveContextLastDocKeyword();
@@ -7857,6 +7879,9 @@ export async function processUnifiedMonsterChatQuery(params: {
         followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
       });
     }
+    if (!isMobileSpokenVoice) {
+      return buildMobileTypingSearchRedirect(clean);
+    }
     if (!isMobileRuntimeForChat() && !zCoreBridge.isConnected) {
       speak('PC 엔진을 연결해 주시면 요청하신 날짜의 내 PC 사진과 파일을 바로 찾아드릴 수 있습니다.');
       return reply(
@@ -8114,16 +8139,23 @@ export async function processUnifiedMonsterChatQuery(params: {
       });
     }
     const kw = earlySearchIntent.extractedKeyword || normalizedCorpusQuery || clean;
+    if (!isMobileSpokenVoice) {
+      return buildMobileTypingSearchRedirect(kw);
+    }
     const foundPreviewLines =
       matchedCorpusPhotoOrDocNames.length > 0
         ? `\n• **찾은 항목**: ${matchedCorpusPhotoOrDocNames.slice(0, 3).map((n) => `**\`${n}\`**`).join(', ')}`
         : '';
     const singleMatchedDocName =
       matchedCorpusPhotoOrDocNames.length === 1 ? matchedCorpusPhotoOrDocNames[0] : '';
-    speak(`말씀하신 ${kw} 검색 결과를 귀신검색 화면에서 바로 띄워드릴게요.`);
+    speak(
+      matchedCorpusPhotoOrDocNames.length > 0
+        ? `${kw} 관련 파일 ${matchedCorpusPhotoOrDocNames.length}건을 찾았어요! 아래 버튼으로 바로 보실 수 있습니다.`
+        : `말씀하신 ${kw} 검색 결과를 귀신검색 화면에서 바로 띄워드릴게요.`
+    );
     return reply(
       sourceTab,
-      ` **[양방향 자동 토스   귀신검색 즉시 실행]**\n"${kw}"검색 결과를 **[귀신검색]** 화면에서 바로 찾아 띄워드릴게요!${foundPreviewLines}`,
+      `🎙️ **[음성 검색 결과]**\n"${kw}" 관련 파일·사진을 바로 찾았어요!${foundPreviewLines}`,
       {
         cardKind: 'SEARCH_ROUTING',
         searchKeyword: singleMatchedDocName || kw,
@@ -9358,10 +9390,32 @@ export async function processUnifiedMonsterChatQuery(params: {
         followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
       });
     }
-    const kw = clean || llmDecision?.zCoreCommand?.params?.keyword || searchIntent.extractedKeyword;
+    const kw = llmDecision?.zCoreCommand?.params?.keyword || searchIntent.extractedKeyword || clean;
+    if (!isMobileSpokenVoice) {
+      return buildMobileTypingSearchRedirect(kw);
+    }
+    // 모바일 마이크(운전모드) 단순 찾기 발화 시 0토큰 로컬 즉시 검색·음성 안내
+    const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
+    const { matchedDoc, factAnswerKo } = resolveTargetDocAndBuildFactAnswer(allSearchableDocs, kw);
+    if (matchedDoc) {
+      const targetName = matchedDoc.title || matchedDoc.fileName || kw;
+      const voiceSummary = factAnswerKo || `'${targetName}' 파일을 찾았어요! 아래 버튼으로 바로 열거나 카카오톡으로 보내실 수 있어요.`;
+      speak(voiceSummary);
+      return reply(
+        sourceTab,
+        `🎙️ **[운전모드 음성 검색 완료]**\n• 찾은 파일: **${targetName}**\n${voiceSummary}`,
+        {
+          cardKind: 'SEARCH_ROUTING',
+          searchKeyword: targetName,
+          llmActionJson: llmDecision || undefined,
+          followUpSuggestions: [`${targetName} 카톡으로 보내줘`, `${targetName} 핵심 내용 요약해줘`],
+        }
+      );
+    }
+    speak(`내 폰에서 ${kw} 파일을 바로 찾지 못했어요. 귀신검색 화면에서 전체를 확인해 보세요.`);
     return reply(
       sourceTab,
-      `${llmIntro} **[귀신검색 바로가기]**\n"${kw}"찾기는 **[귀신검색]**에서 사진·문서를 바로 찾아드려요! 아래 버튼을 누르면 검색 결과로 이동해요.`,
+      `🎙️ **[음성 검색 안내]**\n"${kw}"와 일치하는 파일을 바로 찾지 못했어요. 아래 버튼을 누르면 **[2. 귀신검색]**에서 전체 검색 결과를 확인하실 수 있어요.`,
       {
         cardKind: 'SEARCH_ROUTING',
         searchKeyword: kw,
