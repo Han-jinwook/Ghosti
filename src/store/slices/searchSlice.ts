@@ -708,20 +708,30 @@ export const createSearchSlice: StateCreator<
         };
       });
 
-      const sharedKeptPhotos = cur.photos.filter(
+      const sharedAndRemoteKeptPhotos = cur.photos.filter(
         (p) =>
           String(p.id || '').startsWith('shared_host_') ||
           String(p.id || '').startsWith('shared_added_') ||
+          String(p.id || '').startsWith('shadow-remote-') ||
           Boolean(p.sharedLoungeType)
       );
-      nextPhotos = [...mergedPersonalPhotos, ...sharedKeptPhotos];
+      nextPhotos = [...mergedPersonalPhotos, ...sharedAndRemoteKeptPhotos];
     } else {
       mergedPersonalPhotos = isolatePersonalPhotos(cur.photos);
       nextPhotos = cur.photos;
     }
 
     // 일시적 통신 지연/재시작으로 docsFetchOk === false일 때는 기존 문서 목록을 0건으로 덮어쓰지 않고 그대로 유지
-    const effectiveDocs = docsFetchOk ? docsRes.docs : cur.localDocuments;
+    // (docsFetchOk === true여도 4. 내 기기 통합으로 동기화된 타 PC·스마트폰 원격 문서 shadow-remote-doc-* 100% 보존)
+    const remoteKeptDocs = cur.localDocuments.filter((d) =>
+      String(d.id || '').startsWith('shadow-remote-doc-')
+    );
+    const effectiveDocs = docsFetchOk
+      ? [
+          ...docsRes.docs,
+          ...remoteKeptDocs.filter((rd) => !docsRes.docs.some((ld) => ld.id === rd.id)),
+        ]
+      : cur.localDocuments;
 
     let shouldCloseStaleDocModal = false;
     let deletedOpenFileToast: string | null = null;

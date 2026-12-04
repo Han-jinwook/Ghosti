@@ -970,14 +970,15 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
                 </button>
               </div>
 
-              {isLoggedInUser && isZCoreConnected && (
+              {isLoggedInUser && isZCoreConnected && (realMobileConnected || Boolean(lastPhoneBackupFolderPath)) && (
                 <button
                   type="button"
                   data-testid="open-phone-backup-folder-btn"
                   onClick={() => void openLocalFolder('phone_backup')}
+                  title="스마트폰에서 원본 백업된 사진이 저장되는 PC 폴더를 엽니다 (PC 간 통합 파일은 복사 없이 귀신검색에서 바로 조회)"
                   className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium cursor-pointer whitespace-nowrap"
                 >
-                  백업 폴더 열기
+                  스마트폰 백업 폴더
                 </button>
               )}
 
