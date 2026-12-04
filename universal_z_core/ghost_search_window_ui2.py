@@ -974,46 +974,57 @@ def build_ui2_search_window(
                 pass
             opened = False
             if sys.platform == "win32":
-                com_inited = False
-                try:
-                    # Windows ShellExecuteW(한컴PDF/사진앱/DDE 핸들러 포함)는 STA COM 초기화가 필수이며
-                    # DETACHED_PROCESS 데몬 스레드에서 단순 os.startfile이 무응답 실패하는 문제를 원천 차단합니다.
-                    hr = ctypes.windll.ole32.CoInitializeEx(None, 0x2)  # COINIT_APARTMENTTHREADED
-                    com_inited = hr in (0, 1)
-                except Exception:
-                    pass
-                try:
-                    shell32 = ctypes.windll.shell32
-                    shell32.ShellExecuteW.argtypes = [
-                        wintypes.HWND,
-                        wintypes.LPCWSTR,
-                        wintypes.LPCWSTR,
-                        wintypes.LPCWSTR,
-                        wintypes.LPCWSTR,
-                        ctypes.c_int,
-                    ]
-                    shell32.ShellExecuteW.restype = ctypes.c_void_p
-                    rc = int(
-                        shell32.ShellExecuteW(
-                            None,
-                            "open",
-                            target_p,
-                            None,
-                            os.path.dirname(target_p) or None,
-                            1,  # SW_SHOWNORMAL
+                if os.path.isdir(target_p):
+                    try:
+                        subprocess.Popen(
+                            ["explorer.exe", os.path.normpath(target_p)],
+                            creationflags=0x08000000,
+                            close_fds=True,
                         )
-                        or 0
-                    )
-                    if rc > 32:
                         opened = True
-                except Exception:
-                    pass
-                finally:
-                    if com_inited:
-                        try:
-                            ctypes.windll.ole32.CoUninitialize()
-                        except Exception:
-                            pass
+                    except Exception:
+                        pass
+                if not opened:
+                    com_inited = False
+                    try:
+                        # Windows ShellExecuteW(한컴PDF/사진앱/DDE 핸들러 포함)는 STA COM 초기화가 필수이며
+                        # DETACHED_PROCESS 데몬 스레드에서 단순 os.startfile이 무응답 실패하는 문제를 원천 차단합니다.
+                        hr = ctypes.windll.ole32.CoInitializeEx(None, 0x2)  # COINIT_APARTMENTTHREADED
+                        com_inited = hr in (0, 1)
+                    except Exception:
+                        pass
+                    try:
+                        shell32 = ctypes.windll.shell32
+                        shell32.ShellExecuteW.argtypes = [
+                            wintypes.HWND,
+                            wintypes.LPCWSTR,
+                            wintypes.LPCWSTR,
+                            wintypes.LPCWSTR,
+                            wintypes.LPCWSTR,
+                            ctypes.c_int,
+                        ]
+                        shell32.ShellExecuteW.restype = ctypes.c_void_p
+                        rc = int(
+                            shell32.ShellExecuteW(
+                                None,
+                                "open",
+                                target_p,
+                                None,
+                                os.path.dirname(target_p) or None,
+                                1,  # SW_SHOWNORMAL
+                            )
+                            or 0
+                        )
+                        if rc > 32:
+                            opened = True
+                    except Exception:
+                        pass
+                    finally:
+                        if com_inited:
+                            try:
+                                ctypes.windll.ole32.CoUninitialize()
+                            except Exception:
+                                pass
                 if not opened:
                     try:
                         os.startfile(target_p)
@@ -1468,15 +1479,20 @@ def build_ui2_search_window(
         if not fpath:
             return
         try:
-            if os.path.exists(fpath):
+            norm_p = os.path.normpath(fpath)
+            if os.path.exists(norm_p):
+                # '/select,'와 경로를 별도 인자로 분리해야 공백 포함 경로에서 explorer.exe가 엉뚱한 기본 폴더를 여는 버그를 차단합니다.
                 subprocess.Popen(
-                    ["explorer.exe", f"/select,{os.path.normpath(fpath)}"],
+                    ["explorer.exe", "/select,", norm_p],
                     creationflags=0x08000000 if sys.platform == "win32" else 0,
                 )
             else:
-                parent_d = str(Path(fpath).parent)
+                parent_d = str(Path(norm_p).parent)
                 if os.path.isdir(parent_d):
-                    os.startfile(parent_d)
+                    subprocess.Popen(
+                        ["explorer.exe", os.path.normpath(parent_d)],
+                        creationflags=0x08000000 if sys.platform == "win32" else 0,
+                    )
         except Exception:
             pass
 
@@ -3617,7 +3633,8 @@ def build_ui2_search_window(
                     _render_search_results(force=True)
                     return "break"
                 fpath = str(r.get("file_path") or r.get("img_path") or "").strip()
-                if fpath and not is_input_context:
+                is_folder_row = (r.get("kind") == "folder") or bool(fpath and os.path.isdir(fpath))
+                if fpath and (is_folder_row or not is_input_context):
                     _open_file_in_os(fpath)
                 elif is_input_context:
                     paste_to_target(text_val=r.get("text", ""), file_path=fpath)
@@ -4369,7 +4386,8 @@ def build_ui2_search_window(
         if st_state["items"]:
             r = st_state["items"][st_state["sel_idx"]]
             fpath = str(r.get("file_path") or r.get("img_path") or "").strip()
-            if fpath and not is_input_context:
+            is_folder_row = (r.get("kind") == "folder") or bool(fpath and os.path.isdir(fpath))
+            if fpath and (is_folder_row or not is_input_context):
                 _open_file_in_os(fpath)
             elif is_input_context:
                 paste_to_target(r.get("text", ""), fpath)
