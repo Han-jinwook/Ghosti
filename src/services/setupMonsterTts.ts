@@ -490,14 +490,18 @@ function speakOfflineFallbackWithoutHeami(text: string): boolean {
     // [현수/선희 외 엉뚱한 목소리 원천 차단]
     // 오직 MS 신경망 성우인 Hyunsu(현수) 또는 SunHi(선희)만 허용합니다.
     // InJoon, Google 한국의 등 다른 사람/OS 로봇 목소리는 절대 재생하지 않고 조용히 무음 종료합니다.
-    const exactVoice = voices.find((v) =>
-      isFemalePref
-        ? /SunHi/i.test(v.name)
-        : /Hyunsu/i.test(v.name)
-    );
+    const exactVoice =
+      voices.find((v) =>
+        isFemalePref
+          ? /SunHi/i.test(v.name)
+          : /Hyunsu/i.test(v.name)
+      ) ||
+      (isMobileVoiceEnvironment()
+        ? voices.find((v) => /^ko/i.test(v.lang || '') && !/heami/i.test(v.name || ''))
+        : undefined);
 
     if (!exactVoice) {
-      // 현수/선희가 없는 환경에서는 다른 목소리 공해를 막기 위해 일체 발화하지 않음
+      // 현수/선희가 없는 데스크톱 환경에서는 다른 목소리 공해를 막기 위해 일체 발화하지 않음
       return false;
     }
 
@@ -524,6 +528,22 @@ function speakOfflineFallbackWithoutHeami(text: string): boolean {
     notifyVoicePrefListeners();
     return false;
   }
+}
+
+function resolveCloudEdgeTtsUrl(): string {
+  if (typeof window === 'undefined') return '/api/edge-tts';
+  const isNativeCap = Boolean((window as any).Capacitor?.isNativePlatform?.());
+  const proto = window.location?.protocol || '';
+  const host = window.location?.hostname || '';
+  if (
+    isNativeCap ||
+    proto === 'capacitor:' ||
+    proto === 'file:' ||
+    (isMobileVoiceEnvironment() && (host === 'localhost' || host === '127.0.0.1'))
+  ) {
+    return 'https://ghosti.sundreamer.app/api/edge-tts';
+  }
+  return '/api/edge-tts';
 }
 
 /**
@@ -591,11 +611,15 @@ export async function speakSetupMonsterTts(
     }
   }
 
-  // 1·2단계: 로컬 Z-코어가 연결된 환경에서만 tts_cache 조회 (모바일 클라우드 접속 시 타임아웃 지연 없이 즉시 /api/edge-tts 직행)
+  // 1·2단계: 로컬 Z-코어가 연결된 PC 환경에서만 tts_cache 조회 (모바일 앱 https://localhost 오탐 타임아웃 차단 ➔ 즉시 클라우드 /api/edge-tts 직행)
+  const isNativeCapMobile =
+    typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
   const canTryLocalZCore =
-    zCoreBridge.isConnected ||
-    (typeof window !== 'undefined' &&
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'));
+    !isNativeCapMobile &&
+    (zCoreBridge.isConnected ||
+      (!isMobileVoiceEnvironment() &&
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')));
   if (canTryLocalZCore) {
     try {
       const zcoreController = new AbortController();
@@ -639,7 +663,7 @@ export async function speakSetupMonsterTts(
     const cloudController = new AbortController();
     activeTtsFetchController = cloudController;
     const cloudTimer = setTimeout(() => cloudController.abort(), 5500);
-    const cloudRes = await fetch('/api/edge-tts', {
+    const cloudRes = await fetch(resolveCloudEdgeTtsUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: cleanText, voice, rate }),
@@ -730,7 +754,7 @@ export function prefetchVoiceActorCacheInBackground(text?: string, rate: string 
   for (const item of targets) {
     const key = `${item.v}|${rate}|${item.t}`;
     if (memoryAudioUrlCache.has(key)) continue;
-    void fetch('/api/edge-tts', {
+    void fetch(resolveCloudEdgeTtsUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: item.t, voice: item.v, rate }),
