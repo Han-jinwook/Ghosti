@@ -1930,7 +1930,7 @@ def build_ui2_search_window(
     # 초기에는 검색창이 비어있으면 노출
     recent_q_chips: list[tk.Widget] = []
 
-    def _render_recent_queries_bar(current_q: str) -> None:
+    def _render_recent_queries_bar(current_q: str, idle_mode: bool = False) -> bool:
         clean_q = str(current_q or "").strip()
         for w in recent_q_chips:
             try:
@@ -1940,14 +1940,17 @@ def build_ui2_search_window(
         recent_q_chips.clear()
         if clean_q:
             recent_q_frame.pack_forget()
-            return
+            return False
         qs = _load_recent_search_queries()
         if not qs:
             recent_q_frame.pack_forget()
-            return
+            return False
         recent_q_frame.pack_forget()
-        # fbar 바로 아래, body_frame 위에 배치
-        recent_q_frame.pack(fill="x", before=body_frame)
+        # 1줄 대기 모드에서는 검색바 바로 아래에, 확장 모드에서는 body_frame 위에 배치
+        if (not idle_mode) and body_frame.winfo_manager():
+            recent_q_frame.pack(fill="x", before=body_frame)
+        else:
+            recent_q_frame.pack(fill="x", pady=(2, 0))
         title_l = tk.Label(
             recent_q_frame,
             text="⏱️ 최근:",
@@ -2028,6 +2031,7 @@ def build_ui2_search_window(
             ),
         )
         recent_q_chips.append(clear_all_b)
+        return True
 
 
     # 3단 결과 영역 (빈 영역 우클릭도 메뉴 오픈 + 좌클릭 시 열린 메뉴 닫기)
@@ -2788,18 +2792,20 @@ def build_ui2_search_window(
             _sync_search_placeholder("")
             title_badge.config(text="귀검창")
             _draw_toggle_arrow(False, False)
-            if not force and _last_ui_render_sig[0] == ("IDLE_BAR",):
+            _idle_recent_qs = tuple(_load_recent_search_queries())
+            if not force and _last_ui_render_sig[0] == ("IDLE_BAR", _idle_recent_qs):
                 return
-            _last_ui_render_sig[0] = ("IDLE_BAR",)
+            _last_ui_render_sig[0] = ("IDLE_BAR", _idle_recent_qs)
             for _hf in (fbar, idx_prog_bar, smart_tip_frame, recent_q_frame, body_frame):
                 try:
                     _hf.pack_forget()
                 except Exception:
                     pass
+            _has_recent_bar = bool(_idle_recent_qs) and _render_recent_queries_bar("", idle_mode=True)
             _set_resize_handles_visible(False)
             st_state["stage"] = "small"
             st_state["custom_w"] = None
-            st_state["custom_h"] = 62
+            st_state["custom_h"] = 92 if _has_recent_bar else 62
             st_state["items"] = []
             if st_state.get("initial_mapped"):
                 _resize_for_stage(activate=True)
