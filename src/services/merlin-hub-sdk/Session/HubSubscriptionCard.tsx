@@ -147,8 +147,8 @@ export const HubSubscriptionCard: React.FC<HubSubscriptionCardProps> = ({
   const storePlatform = hideUpgradeCta ? detectMobileStorePlatform() : 'web';
 
   const openCashRefundSupport = () => {
-    const baseUrl = (getConfig()?.hubUrl || 'https://os.sundreamer.app').replace(/\/+$/, '');
-    const supportUrl = `${baseUrl}/support?app=${encodeURIComponent(appId)}&category=refund`;
+    const normalizedApp = appId.toLowerCase() === 'ghosti' ? 'Ghosti' : appId;
+    const supportUrl = `https://studio.sundreamer.app/support?app=${encodeURIComponent(normalizedApp)}&category=refund`;
     if (typeof window !== 'undefined') {
       window.open(supportUrl, '_blank', 'noopener,noreferrer');
     }

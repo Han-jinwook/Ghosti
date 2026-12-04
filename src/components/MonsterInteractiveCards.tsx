@@ -119,6 +119,35 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
     };
   }, [message, onUpdateMessage, onToast]);
 
+  const handlePrefillExternalAi = async (provider: 'chatgpt' | 'perplexity') => {
+    if (!message.batonTouchPayload) return;
+    const rawQ = String(message.batonTouchPayload.userQuestion || '').trim();
+    const specBlock = String(message.batonTouchPayload.deviceSpecSummary || '').trim();
+    const fullPrompt = specBlock ? `${rawQ}\n\n[내 PC 환경]\n${specBlock}` : rawQ;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText && fullPrompt) {
+        await navigator.clipboard.writeText(fullPrompt);
+      }
+    } catch {
+      /* ignore clipboard fallback */
+    }
+    const safeQuery = fullPrompt.slice(0, 1800);
+    const encoded = encodeURIComponent(safeQuery);
+    const label = provider === 'chatgpt' ? 'ChatGPT' : 'Perplexity';
+    const targetUrl =
+      provider === 'chatgpt'
+        ? `https://chatgpt.com/?q=${encoded}`
+        : `https://www.perplexity.ai/search?q=${encoded}`;
+    if (typeof window !== 'undefined') {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    }
+    onToast?.(
+      fullPrompt.length > 1800
+        ? `[${label}] 새 대화창을 열었습니다. 전체 질문도 클립보드에 복사해 두었습니다.`
+        : `[${label}] 새 대화창에 방금 질문만 자동 입력해 열었습니다.`
+    );
+  };
+
   const handleBatonTouch = async () => {
     if (!message.batonTouchPayload) return;
     setBusyId('baton');
@@ -132,7 +161,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
       },
     });
     onToast?.(
-      `[${res.detectedAiLabel}] 본문을 클립보드에 복사하고 상담 창을 열었습니다.`
+      `[${res.detectedAiLabel}] 방금 질문을 클립보드에 복사하고 상담 창을 열었습니다.`
     );
   };
 
@@ -1011,67 +1040,45 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs font-bold text-slate-900">
-              외부 AI(Gemini)에 이어서 질문하기
+              외부 AI로 방금 질문 이어서 묻기
             </span>
-            <span className="text-[11px] text-slate-500">방금 질문만 클립보드 복사</span>
+            <span className="text-[11px] text-teal-700 font-semibold">새 대화창 자동 입력</span>
           </div>
           {message.batonTouchPayload.userQuestion && (
             <div className="rounded-md bg-white border border-slate-200/80 px-2.5 py-1.5 text-[11px] text-slate-600 line-clamp-2">
-              복사될 질문: {message.batonTouchPayload.userQuestion}
+              전달될 질문: {message.batonTouchPayload.userQuestion}
             </div>
           )}
           <div className="text-[11px] text-slate-500 leading-snug">
-            💡 열린 Gemini 입력창에 이전 미전송 글이 남아 있으면 <strong>Ctrl+A</strong>로 지운 뒤 <strong>Ctrl+V</strong>로 붙여넣어 주세요.
+            새 대화창에 방금 질문만 자동으로 입력됩니다. (이전 내용이나 다른 질문과 섞이지 않습니다)
           </div>
-          {message.batonTouchPayload.result ? (
-            <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs text-slate-700 space-y-2">
-              <div className="font-semibold text-slate-900">
-                {message.batonTouchPayload.result.detectedAiLabel} 상담 창을 열었습니다.
-              </div>
-              <div className="text-[11.5px] text-slate-600 leading-relaxed">
-                {message.batonTouchPayload.result.ttsBriefingKo}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {message.batonTouchPayload.result.targetUrl && (
-                  <button
-                    type="button"
-                    onClick={() => void handleBatonTouch()}
-                    className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[11.5px] font-semibold flex items-center gap-1 cursor-pointer"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    상담 창 다시 열기
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const label = message.batonTouchPayload?.result?.detectedAiLabel || 'Gemini';
-                    await launchRealOsTopmostOverlay({
-                      x: 420,
-                      y: 150,
-                      text: `👆 [${label}] 입력창에 붙여넣기(Ctrl+V) 후 전송을 클릭하세요.`,
-                      durationSec: 10,
-                    });
-                    onToast?.('화면 위에 위치 안내(👆)를 표시했습니다.');
-                  }}
-                  className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-medium flex items-center gap-1 cursor-pointer"
-                >
-                  <span>👆</span>
-                  <span>위치 안내 보기</span>
-                </button>
-              </div>
-            </div>
-          ) : (
+          <button
+            type="button"
+            onClick={() => void handlePrefillExternalAi('chatgpt')}
+            className="w-full py-2 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            ChatGPT로 질문 바로 열기 (자동 입력)
+          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handlePrefillExternalAi('perplexity')}
+              className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <ExternalLink className="w-3 h-3" />
+              Perplexity (자동 입력)
+            </button>
             <button
               type="button"
               disabled={busyId === 'baton'}
               onClick={() => void handleBatonTouch()}
-              className="w-full py-2 px-3 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
-              내용 복사 후 AI 상담 창 열기
+              <ExternalLink className="w-3 h-3" />
+              Gemini (복사 후 열기)
             </button>
-          )}
+          </div>
         </div>
       )}
 
