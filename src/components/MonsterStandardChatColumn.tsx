@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Send,
   User,
@@ -670,39 +671,27 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     formatCompactScheduleLabelKo(loadWeeklyCareSchedule())
   );
   const [careSettingsOpen, setCareSettingsOpen] = useState<boolean>(false);
-  const [draftCareEnabled, setDraftCareEnabled] = useState<boolean>(true);
-  const [draftCareFreq, setDraftCareFreq] = useState<CareScheduleFrequency>('weekly');
-  const [draftCareDayOfWeek, setDraftCareDayOfWeek] = useState<number>(3);
-  const [draftCareMonth, setDraftCareMonth] = useState<number>(1);
-  const [draftCareDayOfMonth, setDraftCareDayOfMonth] = useState<number>(1);
-  const [draftCareHour, setDraftCareHour] = useState<number>(13);
 
-  const openCareSettingsModal = () => {
-    const cur = loadWeeklyCareSchedule();
-    setDraftCareEnabled(Boolean(cur.enabled));
-    setDraftCareFreq(cur.frequency || 'weekly');
-    setDraftCareDayOfWeek(typeof cur.dayOfWeek === 'number' ? cur.dayOfWeek : 3);
-    setDraftCareMonth(cur.monthOfYear || 1);
-    setDraftCareDayOfMonth(cur.dayOfMonth || 1);
-    setDraftCareHour(typeof cur.hour === 'number' ? cur.hour : 13);
+  const openCareSettingsModal = useCallback(() => {
     setCareSettingsOpen(true);
-  };
+  }, []);
 
-  const handleSaveCareSettings = () => {
-    const saved = saveWeeklyCareSchedule({
-      enabled: draftCareEnabled,
-      frequency: draftCareFreq,
-      dayOfWeek: draftCareDayOfWeek,
-      monthOfYear: draftCareMonth,
-      dayOfMonth: draftCareDayOfMonth,
-      hour: draftCareHour,
-      minute: 0,
-    });
-    const summary = formatCompactScheduleLabelKo(saved);
-    setCareScheduleSummary(summary);
+  const closeCareSettingsModal = useCallback(() => {
     setCareSettingsOpen(false);
-    onToast?.(saved.enabled ? `정기 손보기 일정이 '${summary}'(으)로 저장되었습니다.` : '정기 손보기가 꺼졌습니다.');
-  };
+  }, []);
+
+  const handleSavedCareSchedule = useCallback(
+    (saved: { enabled: boolean }, summary: string) => {
+      setCareScheduleSummary(summary);
+      setCareSettingsOpen(false);
+      onToast?.(
+        saved.enabled
+          ? `정기 손보기 일정이 '${summary}'(으)로 저장되었습니다.`
+          : '정기 손보기가 꺼졌습니다.'
+      );
+    },
+    [onToast]
+  );
   const [awaitingNickname, setAwaitingNickname] = useState<boolean>(() => !loadGhostSecretaryState().nickname);
   const [welcomeChipsDismissed, setWelcomeChipsDismissed] = useState<boolean>(false);
   const [isZCoreLive, setIsZCoreLive] = useState<boolean>(zCoreBridge.isConnected);
@@ -2900,190 +2889,12 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         )}
       </div>
 
-      {/* 정기 손보기 설정 작은 팝업 모달 */}
-      {careSettingsOpen && (
-        <div
-          data-keep-dark="true"
-          className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
-          onClick={() => setCareSettingsOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: 'linear-gradient(165deg, #0d172b 0%, #111f38 100%)',
-            }}
-            className="w-full max-w-[340px] rounded-2xl border border-teal-400/30 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)] p-4 text-slate-100 space-y-4"
-          >
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
-              <div className="flex items-center gap-2">
-                <Settings className="w-4 h-4 text-teal-300" />
-                <span className="text-[14px] font-bold text-white">정기 손보기 일정 설정</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCareSettingsOpen(false)}
-                aria-label="닫기"
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* ON / OFF 토글 */}
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white/[0.06] border border-white/10">
-              <div>
-                <div className="text-[13px] font-semibold text-white">정기 손보기 자동 알림</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {draftCareEnabled ? '설정한 일정에 맞춰 자동으로 알려드려요' : '꺼짐 (원할 때 직접 호출 가능)'}
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draftCareEnabled}
-                onClick={() => setDraftCareEnabled((prev) => !prev)}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                  draftCareEnabled ? 'bg-teal-400' : 'bg-slate-600'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-slate-950 shadow transition-transform ${
-                    draftCareEnabled ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* 주기 선택 (주 1회 / 월 1회 / 연 1회) */}
-            <div className={`space-y-3 transition-opacity ${draftCareEnabled ? 'opacity-100' : 'opacity-45 pointer-events-none'}`}>
-              <div className="space-y-1.5">
-                <label className="text-[11.5px] font-semibold text-teal-200">반복 주기</label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { key: 'weekly', label: '주 1회' },
-                      { key: 'monthly', label: '월 1회' },
-                      { key: 'yearly', label: '연 1회' },
-                    ] as const
-                  ).map((item) => {
-                    const active = draftCareFreq === item.key;
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setDraftCareFreq(item.key)}
-                        className={`py-2 rounded-xl text-[12.5px] font-bold border transition cursor-pointer ${
-                          active
-                            ? 'bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 border-teal-300 shadow-[0_0_12px_rgba(45,212,191,0.35)]'
-                            : 'bg-white/[0.06] hover:bg-white/10 text-slate-200 border-white/15'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 주 1회: 요일 선택 */}
-              {draftCareFreq === 'weekly' && (
-                <div className="space-y-1.5">
-                  <label className="text-[11.5px] font-semibold text-teal-200">요일</label>
-                  <div className="grid grid-cols-7 gap-1">
-                    {['일', '월', '화', '수', '목', '금', '토'].map((dLabel, dIdx) => {
-                      const active = draftCareDayOfWeek === dIdx;
-                      return (
-                        <button
-                          key={dLabel}
-                          type="button"
-                          onClick={() => setDraftCareDayOfWeek(dIdx)}
-                          className={`py-1.5 rounded-lg text-[12px] font-bold border transition cursor-pointer ${
-                            active
-                              ? 'bg-teal-400 text-slate-950 border-teal-300'
-                              : 'bg-white/[0.06] hover:bg-white/10 text-slate-200 border-white/15'
-                          }`}
-                        >
-                          {dLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* 월 1회 / 연 1회: 월·일 선택 */}
-              {(draftCareFreq === 'monthly' || draftCareFreq === 'yearly') && (
-                <div className={`grid ${draftCareFreq === 'yearly' ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
-                  {draftCareFreq === 'yearly' && (
-                    <div className="space-y-1">
-                      <label className="text-[11.5px] font-semibold text-teal-200">월</label>
-                      <select
-                        value={draftCareMonth}
-                        onChange={(e) => setDraftCareMonth(Number(e.target.value))}
-                        className="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-teal-400/30 text-[12.5px] text-white focus:outline-none focus:border-teal-300"
-                      >
-                        {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                          <option key={m} value={m} className="bg-slate-900 text-white">
-                            매년 {m}월
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  <div className="space-y-1">
-                    <label className="text-[11.5px] font-semibold text-teal-200">날짜</label>
-                    <select
-                      value={draftCareDayOfMonth}
-                      onChange={(e) => setDraftCareDayOfMonth(Number(e.target.value))}
-                      className="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-teal-400/30 text-[12.5px] text-white focus:outline-none focus:border-teal-300"
-                    >
-                      {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                        <option key={d} value={d} className="bg-slate-900 text-white">
-                          {d}일
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              {/* 시간 선택 */}
-              <div className="space-y-1">
-                <label className="text-[11.5px] font-semibold text-teal-200">시간</label>
-                <select
-                  value={draftCareHour}
-                  onChange={(e) => setDraftCareHour(Number(e.target.value))}
-                  className="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-teal-400/30 text-[12.5px] text-white focus:outline-none focus:border-teal-300"
-                >
-                  {[8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((h) => (
-                    <option key={h} value={h} className="bg-slate-900 text-white">
-                      {h < 12 ? `오전 ${h}시` : h === 12 ? '오후 12시 (정오)' : `오후 ${h - 12}시`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* 하단 버튼 */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
-              <button
-                type="button"
-                onClick={() => setCareSettingsOpen(false)}
-                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-[12.5px] font-semibold transition cursor-pointer"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveCareSettings}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 hover:from-teal-300 hover:to-cyan-300 text-slate-950 text-[12.5px] font-extrabold shadow-[0_0_14px_rgba(45,212,191,0.35)] transition cursor-pointer"
-              >
-                저장
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 정기 손보기 설정 팝업 모달 (Portal + React.memo 격리: 뷰포트 정중앙 · GPU 블러 경합 0ms) */}
+      <WeeklyCareSettingsModal
+        isOpen={careSettingsOpen}
+        onClose={closeCareSettingsModal}
+        onSaved={handleSavedCareSchedule}
+      />
 
       {/* 대화 본문 */}
       <div
@@ -3520,3 +3331,241 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     </aside>
   );
 };
+
+interface WeeklyCareSettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSaved: (saved: { enabled: boolean }, summary: string) => void;
+}
+
+const WeeklyCareSettingsModal: React.FC<WeeklyCareSettingsModalProps> = React.memo(
+  ({ isOpen, onClose, onSaved }) => {
+    const [draftCareEnabled, setDraftCareEnabled] = useState<boolean>(true);
+    const [draftCareFreq, setDraftCareFreq] = useState<CareScheduleFrequency>('weekly');
+    const [draftCareDayOfWeek, setDraftCareDayOfWeek] = useState<number>(3);
+    const [draftCareMonth, setDraftCareMonth] = useState<number>(1);
+    const [draftCareDayOfMonth, setDraftCareDayOfMonth] = useState<number>(1);
+    const [draftCareHour, setDraftCareHour] = useState<number>(13);
+
+    useEffect(() => {
+      if (!isOpen) return;
+      const cur = loadWeeklyCareSchedule();
+      setDraftCareEnabled(Boolean(cur.enabled));
+      setDraftCareFreq(cur.frequency || 'weekly');
+      setDraftCareDayOfWeek(typeof cur.dayOfWeek === 'number' ? cur.dayOfWeek : 3);
+      setDraftCareMonth(cur.monthOfYear || 1);
+      setDraftCareDayOfMonth(cur.dayOfMonth || 1);
+      setDraftCareHour(typeof cur.hour === 'number' ? cur.hour : 13);
+
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') onClose();
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isOpen, onClose]);
+
+    if (!isOpen || typeof document === 'undefined') return null;
+
+    const handleSave = () => {
+      const saved = saveWeeklyCareSchedule({
+        enabled: draftCareEnabled,
+        frequency: draftCareFreq,
+        dayOfWeek: draftCareDayOfWeek,
+        monthOfYear: draftCareMonth,
+        dayOfMonth: draftCareDayOfMonth,
+        hour: draftCareHour,
+        minute: 0,
+      });
+      const summary = formatCompactScheduleLabelKo(saved);
+      onSaved(saved, summary);
+    };
+
+    return createPortal(
+      <div
+        data-keep-dark="true"
+        role="dialog"
+        aria-modal="true"
+        aria-label="정기 손보기 일정 설정"
+        className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 p-4"
+        onClick={onClose}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            background: 'linear-gradient(165deg, #0d172b 0%, #111f38 100%)',
+          }}
+          className="w-full max-w-[340px] rounded-2xl border border-teal-400/30 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75)] p-4 text-slate-100 space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+            <div className="flex items-center gap-2">
+              <Settings className="w-4 h-4 text-teal-300" />
+              <span className="text-[14px] font-bold text-white">정기 손보기 일정 설정</span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="닫기"
+              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* ON / OFF 토글 */}
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white/[0.06] border border-white/10">
+            <div>
+              <div className="text-[13px] font-semibold text-white">정기 손보기 자동 알림</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                {draftCareEnabled ? '설정한 일정에 맞춰 자동으로 알려드려요' : '꺼짐 (원할 때 직접 호출 가능)'}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draftCareEnabled}
+              onClick={() => setDraftCareEnabled((prev) => !prev)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                draftCareEnabled ? 'bg-teal-400' : 'bg-slate-600'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-slate-950 shadow transition-transform ${
+                  draftCareEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* 주기 선택 (주 1회 / 월 1회 / 연 1회) */}
+          <div className={`space-y-3 transition-opacity ${draftCareEnabled ? 'opacity-100' : 'opacity-45 pointer-events-none'}`}>
+            <div className="space-y-1.5">
+              <label className="text-[11.5px] font-semibold text-teal-200">반복 주기</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { key: 'weekly', label: '주 1회' },
+                    { key: 'monthly', label: '월 1회' },
+                    { key: 'yearly', label: '연 1회' },
+                  ] as const
+                ).map((item) => {
+                  const active = draftCareFreq === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setDraftCareFreq(item.key)}
+                      className={`py-2 rounded-xl text-[12.5px] font-bold border transition cursor-pointer ${
+                        active
+                          ? 'bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 border-teal-300 shadow-[0_0_12px_rgba(45,212,191,0.35)]'
+                          : 'bg-white/[0.06] hover:bg-white/10 text-slate-200 border-white/15'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 주 1회: 요일 선택 */}
+            {draftCareFreq === 'weekly' && (
+              <div className="space-y-1.5">
+                <label className="text-[11.5px] font-semibold text-teal-200">요일</label>
+                <div className="grid grid-cols-7 gap-1">
+                  {['일', '월', '화', '수', '목', '금', '토'].map((dLabel, dIdx) => {
+                    const active = draftCareDayOfWeek === dIdx;
+                    return (
+                      <button
+                        key={dLabel}
+                        type="button"
+                        onClick={() => setDraftCareDayOfWeek(dIdx)}
+                        className={`py-1.5 rounded-lg text-[12px] font-bold border transition cursor-pointer ${
+                          active
+                            ? 'bg-teal-400 text-slate-950 border-teal-300'
+                            : 'bg-white/[0.06] hover:bg-white/10 text-slate-200 border-white/15'
+                        }`}
+                      >
+                        {dLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 월 1회 / 연 1회: 월·일 선택 */}
+            {(draftCareFreq === 'monthly' || draftCareFreq === 'yearly') && (
+              <div className={`grid ${draftCareFreq === 'yearly' ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+                {draftCareFreq === 'yearly' && (
+                  <div className="space-y-1">
+                    <label className="text-[11.5px] font-semibold text-teal-200">월</label>
+                    <select
+                      value={draftCareMonth}
+                      onChange={(e) => setDraftCareMonth(Number(e.target.value))}
+                      className="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-teal-400/30 text-[12.5px] text-white focus:outline-none focus:border-teal-300"
+                    >
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                        <option key={m} value={m} className="bg-slate-900 text-white">
+                          매년 {m}월
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <label className="text-[11.5px] font-semibold text-teal-200">날짜</label>
+                  <select
+                    value={draftCareDayOfMonth}
+                    onChange={(e) => setDraftCareDayOfMonth(Number(e.target.value))}
+                    className="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-teal-400/30 text-[12.5px] text-white focus:outline-none focus:border-teal-300"
+                  >
+                    {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d} className="bg-slate-900 text-white">
+                        {d}일
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* 시간 선택 */}
+            <div className="space-y-1">
+              <label className="text-[11.5px] font-semibold text-teal-200">시간</label>
+              <select
+                value={draftCareHour}
+                onChange={(e) => setDraftCareHour(Number(e.target.value))}
+                className="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-teal-400/30 text-[12.5px] text-white focus:outline-none focus:border-teal-300"
+              >
+                {[8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((h) => (
+                  <option key={h} value={h} className="bg-slate-900 text-white">
+                    {h < 12 ? `오전 ${h}시` : h === 12 ? '오후 12시 (정오)' : `오후 ${h - 12}시`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* 하단 버튼 */}
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-[12.5px] font-semibold transition cursor-pointer"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 hover:from-teal-300 hover:to-cyan-300 text-slate-950 text-[12.5px] font-extrabold shadow-[0_0_14px_rgba(45,212,191,0.35)] transition cursor-pointer"
+            >
+              저장
+            </button>
+          </div>
+        </div>
+      </div>,
+      document.body
+    );
+  }
+);
