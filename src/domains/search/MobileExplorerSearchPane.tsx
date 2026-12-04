@@ -16,6 +16,9 @@ import {
 import {
   shareMobileFileToKakaoOneTap,
 } from '../../services/ghostiMobileCareBridge';
+import {
+  loadMobileImportedDocBinaryBase64,
+} from '../../services/mobileDocumentImportService';
 
 type ExplorerCategory = 'all' | 'photo' | 'video' | 'doc' | 'folder';
 type SourceFilter = 'all' | 'phone' | 'pc';
@@ -112,7 +115,42 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
   const [inputText, setInputText] = useState<string>('');
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [selectedFolderKey, setSelectedFolderKey] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<string>('');
+  const toastTimerRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const showToast = (msg: string) => {
+    setActionToast(msg);
+    useSaySeeStore.setState({ lastQuarantineToast: msg });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setActionToast(''), 3200);
+  };
+
+  const openOriginalDoc = async (doc: LocalDocumentFile) => {
+    if (doc.id && doc.id.startsWith('mobile_doc_')) {
+      try {
+        const bin = await loadMobileImportedDocBinaryBase64(doc.id);
+        if (bin?.blob) {
+          const objUrl = URL.createObjectURL(bin.blob);
+          const opened = window.open(objUrl, '_blank', 'noopener,noreferrer');
+          if (!opened) {
+            const a = document.createElement('a');
+            a.href = objUrl;
+            a.download = bin.fileName || doc.fileName || doc.title || 'document';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          }
+          showToast(`[${doc.title || doc.fileName}] 원본 파일을 열었습니다.`);
+          window.setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
+          return;
+        }
+      } catch {
+        /* fallback to modal */
+      }
+    }
+    setSelectedDocModal(doc);
+  };
 
   const activeCleanQuery = inputText.trim();
   const isUserSearching = Boolean(activeCleanQuery) && hasExecutedUserSearch;
@@ -329,19 +367,16 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
                   deviceSourceLabel: doc.deviceSource || doc.categoryBadge,
                 });
                 if (res.ok) {
-                  useSaySeeStore.setState({
-                    lastQuarantineToast: `[${res.fileName}] 공유(카카오톡) 화면을 열었습니다.`,
-                  });
+                  showToast(`[${res.fileName}] 공유(카카오톡) 화면을 열었습니다.`);
                 } else if (res.mode !== 'canceled') {
                   try {
                     await navigator.clipboard?.writeText(doc.extractedText || doc.title || doc.fileName);
                   } catch {
                     /* ignore */
                   }
-                  useSaySeeStore.setState({
-                    lastQuarantineToast:
-                      '현재 브라우저에서는 바로 카톡 열기가 지원되지 않아 문서 본문을 복사했습니다. 카톡 방에 붙여넣기해 주세요.',
-                  });
+                  showToast(
+                    '현재 환경에서는 바로 카톡 열기가 제한돼 문서 내용을 복사했습니다. 카톡 방에 붙여넣기해 주세요.'
+                  );
                 }
               }}
               className="px-2 py-1 rounded-md bg-[#FEE500] text-[#191919] text-[10.5px] font-bold cursor-pointer"
@@ -350,16 +385,39 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
             </button>
             <button
               type="button"
-              onClick={(e) => {
+              onClick={async (e) => {
                 e.stopPropagation();
-                void navigator.clipboard?.writeText(doc.extractedText || doc.title);
-                useSaySeeStore.setState({
-                  lastQuarantineToast: `[${doc.title || doc.fileName}] 본문 글자를 복사했습니다.`,
-                });
+                const bodyTxt = String(doc.extractedText || '').trim();
+                const textToCopy = bodyTxt || doc.title || doc.fileName;
+                try {
+                  await navigator.clipboard?.writeText(textToCopy);
+                } catch {
+                  /* ignore */
+                }
+                const isOnlyFallbackTitle =
+                  !bodyTxt ||
+                  bodyTxt.startsWith('내 폰에서 불러온 문서:') ||
+                  bodyTxt === doc.title ||
+                  bodyTxt === doc.fileName;
+                showToast(
+                  isOnlyFallbackTitle
+                    ? `[${doc.title || doc.fileName}] 이미지·특수폰트 PDF라 파일명만 복사되었습니다. [원본 열기]로 확인해 주세요.`
+                    : `[${doc.title || doc.fileName}] 본문 글자를 복사했습니다.`
+                );
               }}
               className="px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-[10.5px] font-medium cursor-pointer"
             >
               본문 복사
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void openOriginalDoc(doc);
+              }}
+              className="px-2 py-1 rounded-md bg-teal-600 text-white text-[10.5px] font-bold cursor-pointer"
+            >
+              📄 원본 열기
             </button>
           </div>
         </div>
@@ -851,6 +909,15 @@ export const MobileExplorerSearchPane: React.FC<MobileExplorerSearchPaneProps> =
                 : '표시할 파일이 없습니다. 사진 접근 권한을 허용하거나 문서를 불러와 주세요.'}
             </div>
           )}
+        </div>
+      )}
+
+      {actionToast && (
+        <div
+          role="status"
+          className="fixed bottom-5 inset-x-4 z-50 px-4 py-3 rounded-xl bg-slate-900/95 text-white text-[12.5px] font-semibold shadow-lg text-center leading-snug"
+        >
+          {actionToast}
         </div>
       )}
     </section>
