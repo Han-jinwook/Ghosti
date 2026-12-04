@@ -553,10 +553,11 @@ export const createAssistantOnboardingSlice: StateCreator<
 
   ensureLocalDocsAndVideosLoaded: async () => {
     if (!zCoreBridge.isConnected || !canAccessLocalZCore()) return;
+    const isRealLocalPcDoc = (d: LocalDocumentFile) =>
+      !String(d.id || '').startsWith('shadow-remote-doc-') &&
+      (String(d.id || '').startsWith('local_doc_') || Boolean(d.path));
     const stInit = get();
-    const hasRealLocalDocs = stInit.localDocuments.some(
-      (d) => !String(d.id || '').startsWith('shadow-remote-doc-')
-    );
+    const hasRealLocalDocs = stInit.localDocuments.some(isRealLocalPcDoc);
     if (hasRealLocalDocs && stInit.videoSceneItems.length > 0) return;
     const existingProm = (window as any).__GHOSTI_PENDING_DOCS_VIDEOS_HYDRATE__ as Promise<void> | undefined;
     if (existingProm) {
@@ -566,11 +567,9 @@ export const createAssistantOnboardingSlice: StateCreator<
     const p = (async () => {
       try {
         const curDocsNow = get().localDocuments;
-        const hasRealDocsNow = curDocsNow.some(
-          (d) => !String(d.id || '').startsWith('shadow-remote-doc-')
-        );
+        const hasRealDocsNow = curDocsNow.some(isRealLocalPcDoc);
         const [docs, videos] = await Promise.all([
-          hasRealDocsNow ? Promise.resolve(curDocsNow) : fetchIndexedDocuments(),
+          hasRealDocsNow ? Promise.resolve(curDocsNow.filter(isRealLocalPcDoc)) : fetchIndexedDocuments(),
           get().videoSceneItems.length > 0 ? Promise.resolve(get().videoSceneItems) : fetchIndexedVideos(),
         ]);
         const cur = get();
@@ -578,7 +577,7 @@ export const createAssistantOnboardingSlice: StateCreator<
         const keptRemoteDocs = cur.localDocuments.filter((d) =>
           String(d.id || '').startsWith('shadow-remote-doc-')
         );
-        const baseLocalDocs = docs.length > cur.localDocuments.length ? docs : cur.localDocuments;
+        const baseLocalDocs = docs.length > 0 ? docs : cur.localDocuments.filter(isRealLocalPcDoc);
         const mergedEnsuredDocs =
           keptRemoteDocs.length > 0
             ? [

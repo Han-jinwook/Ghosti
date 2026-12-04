@@ -2966,9 +2966,15 @@ export async function executeRealDeviceSyncNow(opts: {
   const activeLocalPhotos = opts.photos.filter(
     (p) => !p.quarantined && !p.id.startsWith('shadow-remote-')
   );
-  const activeLocalDocs = opts.localDocuments.filter(
-    (d) => !d.id.startsWith('shadow-remote-doc-')
-  );
+  const activeLocalDocs = opts.localDocuments
+    .filter((d) => {
+      if (d.id.startsWith('shadow-remote-doc-')) return false;
+      if (ident.deviceKind === 'pc_master') {
+        return String(d.id || '').startsWith('local_doc_') || Boolean(d.path);
+      }
+      return true;
+    })
+    .slice(0, 1200);
 
   // 0) 로컬 사진 정리 원장(PhotoCleanupLedgerV1)에 현재 기기 원본 사진 지문 최신화 및 실시간 브로드캐스트 송신
   const localCleanupLedger = loadLocalPhotoCleanupLedger(ledgerOrigin);

@@ -1162,7 +1162,9 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
     // 내 PC 문서를 먼저 로드해 상대 PC로 빠짐없이 공유합니다.
     const preSyncState = get();
     const hasRealLocalDocsBeforeSync = preSyncState.localDocuments.some(
-      (d) => !String(d.id || '').startsWith('shadow-remote-doc-')
+      (d) =>
+        !String(d.id || '').startsWith('shadow-remote-doc-') &&
+        (String(d.id || '').startsWith('local_doc_') || Boolean(d.path))
     );
     if (!hasRealLocalDocsBeforeSync && zCoreBridge.isConnected) {
       await get().ensureLocalDocsAndVideosLoaded();

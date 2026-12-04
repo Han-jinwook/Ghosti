@@ -1000,10 +1000,15 @@ export const createSearchSlice: StateCreator<
     const sharedModeEarly = isSharedPhotoLounge(activeLoungeType);
 
     // [F5 부팅 시 26.8MB /__docs/list 지연 로딩 보완]: 1. 귀신비서에서 바로 검색창으로 검색 시 문서·동영상 인덱스를 즉시 1회 적재
+    const hasRealLocalDocsEarly = localDocuments.some(
+      (d) =>
+        !String(d.id || '').startsWith('shadow-remote-doc-') &&
+        (String(d.id || '').startsWith('local_doc_') || Boolean(d.path))
+    );
     if (
       !sharedModeEarly &&
       zCoreBridge.isConnected &&
-      (localDocuments.length === 0 || videoSceneItems.length === 0)
+      (!hasRealLocalDocsEarly || videoSceneItems.length === 0)
     ) {
       await get().ensureLocalDocsAndVideosLoaded();
       if (reqSeq !== storeSharedRefs.latestRunTextQuerySeq) return;
