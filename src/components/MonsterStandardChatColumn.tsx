@@ -2090,11 +2090,18 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
             sessionStorage.removeItem('ghosti_awaiting_engine_rite');
             sessionStorage.setItem('ghosti_one_stop_agreed', '1');
             localStorage.setItem('ghosti_secretary_engine_agreed', '1');
+            // [1귀신-116 근본 수정]: 파일·날짜 검색 문장('어제 파일 찾아줘' 등)을 재연결 대기 큐에 저장하지 않고,
+            // 순수 PC 손보기 명령만 2분 TTL 타임스탬프와 함께 저장하여 새로고침 후 유령 재실행을 원천 차단합니다.
+            const isSearchLikeOfflineQuery = /어제|오늘|최근|찾아|파일|문서|계약서|명세서|영수증|사진|영상/.test(raw);
+            const nextPendingQuery =
+              isDirectCareOrStatusCommand &&
+              !isSearchLikeOfflineQuery &&
+              !/마음\s*바꿨|엔진\s*연결|내\s*컴퓨터\s*연결|누가\s*속도\s*잡아먹는지|연결\s*다시\s*확인/.test(raw)
+                ? raw
+                : SECRETARY_FIRST_CARE_QUERY;
             sessionStorage.setItem(
               'ghosti_pending_secretary_care_query',
-              isDirectCareOrStatusCommand && !/마음\s*바꿨|엔진\s*연결|내\s*컴퓨터\s*연결|누가\s*속도\s*잡아먹는지|연결\s*다시\s*확인/.test(raw)
-                ? raw
-                : SECRETARY_FIRST_CARE_QUERY
+              JSON.stringify({ q: nextPendingQuery, ts: Date.now() })
             );
           } catch {
             /* ignore */
@@ -2681,6 +2688,35 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
   // 채팅창에서는 축하 인사와 함께 실제 PC 1초 건강검진 → 홀림 퀘스트 → 얼굴 인식키 대화를 즉시 이어간다!
   useEffect(() => {
     if (sourceTab !== 'trash') return;
+    // [1귀신-116 근본 수정]: 브라우저 새로고침(F5/재진입) 시 이전에 남아 있던 대기 질문이
+    // 테스터가 아무 말도 안 했는데 갑자기 자동 실행되는 현상을 원천 차단합니다.
+    const readFreshPendingCareQuery = (): string | null => {
+      try {
+        const navEntry = performance.getEntriesByType?.('navigation')?.[0] as
+          | PerformanceNavigationTiming
+          | undefined;
+        if (navEntry?.type === 'reload') {
+          sessionStorage.removeItem('ghosti_pending_secretary_care_query');
+          return null;
+        }
+        const rawSaved = sessionStorage.getItem('ghosti_pending_secretary_care_query');
+        if (!rawSaved) return null;
+        const parsed = JSON.parse(rawSaved) as { q?: string; ts?: number };
+        if (!parsed?.q || !parsed?.ts || Date.now() - Number(parsed.ts) > 120_000) {
+          sessionStorage.removeItem('ghosti_pending_secretary_care_query');
+          return null;
+        }
+        return String(parsed.q).trim() || null;
+      } catch {
+        try {
+          sessionStorage.removeItem('ghosti_pending_secretary_care_query');
+        } catch {
+          /* ignore */
+        }
+        return null;
+      }
+    };
+
     let handledInThisMount = false;
     const onConnectedInSecretary = () => {
       if (
@@ -2692,13 +2728,10 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
         return;
       }
       handledInThisMount = true;
-      let pendingCare = SECRETARY_FIRST_CARE_QUERY;
+      const freshPending = readFreshPendingCareQuery();
+      const pendingCare = freshPending || SECRETARY_FIRST_CARE_QUERY;
       try {
         sessionStorage.removeItem('ghosti_awaiting_engine_rite');
-        const saved = sessionStorage.getItem('ghosti_pending_secretary_care_query');
-        if (saved && saved.trim()) {
-          pendingCare = saved.trim();
-        }
         sessionStorage.removeItem('ghosti_pending_secretary_care_query');
       } catch {
         /* ignore */
@@ -2742,12 +2775,8 @@ export const MonsterStandardChatColumn: React.FC<MonsterStandardChatColumnProps>
     };
 
     const onZCoreConnectedBackup = () => {
-      try {
-        if (sessionStorage.getItem('ghosti_pending_secretary_care_query')) {
-          onConnectedInSecretary();
-        }
-      } catch {
-        /* ignore */
+      if (readFreshPendingCareQuery()) {
+        onConnectedInSecretary();
       }
     };
 
