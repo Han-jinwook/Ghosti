@@ -1443,7 +1443,14 @@ def build_ui2_search_window(
     search_go_btn.pack(side="right", padx=(6, 0))
     search_go_btn.bind("<Enter>", lambda _e: search_go_btn.config(bg="#0F766E"))
     search_go_btn.bind("<Leave>", lambda _e: search_go_btn.config(bg="#0D9488"))
-    search_go_btn.bind("<Button-1>", lambda _e: (_schedule_query_render(_get_live_entry_query()), _render_search_results(force=True)))
+    def _on_search_go_click(_e=None):
+        _q_go = _get_live_entry_query().strip()
+        if _q_go and len(_q_go) >= 2:
+            _push_ui2_recent_search(_q_go)
+        _schedule_query_render(_q_go)
+        _render_search_results(force=True)
+
+    search_go_btn.bind("<Button-1>", _on_search_go_click)
 
     search_hint_lbl = tk.Label(
         search_box,
@@ -4432,7 +4439,7 @@ def build_ui2_search_window(
             if current_win[0] is not win:
                 return
             live_q = _get_live_entry_query().strip()
-            if live_q and len(live_q) >= 2 and live_q == cur_q.strip() and st_state.get("items"):
+            if live_q and len(live_q) >= 2 and live_q == cur_q.strip():
                 _push_ui2_recent_search(live_q)
                 _render_recent_queries_bar(live_q)
 
@@ -4489,6 +4496,7 @@ def build_ui2_search_window(
         return "break"
 
     s_entry.bind("<KeyRelease>", _on_key_rel)
+    s_entry.bind("<Return>", _on_ret)
     win.bind("<Down>", _on_down)
     win.bind("<Up>", _on_up)
     win.bind("<Return>", _on_ret)
