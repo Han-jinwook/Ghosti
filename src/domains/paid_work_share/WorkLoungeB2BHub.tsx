@@ -343,6 +343,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
   const [uploadingFiles, setUploadingFiles] = useState<boolean>(false);
   const [uploadProgressPct, setUploadProgressPct] = useState<number>(0);
   const [allServerWorkRooms, setAllServerWorkRooms] = useState<JoinedWorkRoomSummary[]>([]);
+  const [hasLoadedServerWorkRooms, setHasLoadedServerWorkRooms] = useState<boolean>(false);
   const selectedWorkRoomIdRef = useRef<string>('');
   const [showCreateWorkRoomModal, setShowCreateWorkRoomModal] = useState<boolean>(false);
   const [newTeamTitleInput, setNewTeamTitleInput] = useState<string>('');
@@ -603,8 +604,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
       (serverHostedRoomUnlocked && !isWorkTrialExpired)
   );
 
-  // 상단 팀 문패(👑 방장 / 🤝 팀원) 실시간 동기화 발행
+  // 상단 팀 문패(👑 방장 / 🤝 팀원) 실시간 동기화 발행 (서버 응답 전 빈 배열로 캐시 덮어쓰기 차단)
   useEffect(() => {
+    if (!hasLoadedServerWorkRooms && allServerWorkRooms.length === 0) return;
     const visibleTabs = allServerWorkRooms
       .filter((r) => !r.isHost || r.ownerUnlocked || isOwnWorkUnlocked)
       .map((r) => ({
@@ -614,8 +616,8 @@ export const WorkLoungeB2BHub: React.FC = () => {
         role: r.role,
         ownerUnlocked: Boolean(r.ownerUnlocked),
       }));
-    publishWorkRoomHeaderTabs(visibleTabs, activeWorkRoomId);
-  }, [allServerWorkRooms, activeWorkRoomId, isOwnWorkUnlocked]);
+    publishWorkRoomHeaderTabs(visibleTabs, activeWorkRoomId, merlinAuth?.email || undefined);
+  }, [allServerWorkRooms, hasLoadedServerWorkRooms, activeWorkRoomId, isOwnWorkUnlocked, merlinAuth?.email]);
 
   // 상단 팀 문패 클릭(1클릭 S: 전환) 및 [팀 추가 +] 클릭 수신
   useEffect(() => {
@@ -1047,6 +1049,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
           return;
         }
         setAllServerWorkRooms(res.rooms);
+        setHasLoadedServerWorkRooms(true);
         const manualSelectedId = selectedWorkRoomIdRef.current;
         const manualSelectedRoom = manualSelectedId
           ? res.rooms.find((r) => r.roomId === manualSelectedId) || null

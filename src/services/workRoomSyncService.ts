@@ -1019,21 +1019,72 @@ export interface WorkRoomHeaderTabDto {
   ownerUnlocked: boolean;
 }
 
-let cachedWorkRoomHeaderTabs: { tabs: WorkRoomHeaderTabDto[]; activeRoomId: string } = {
+const WORK_HEADER_TABS_CACHE_PREFIX = 'ghosti_work_room_tabs_v1::';
+
+let cachedWorkRoomHeaderTabs: { email: string; tabs: WorkRoomHeaderTabDto[]; activeRoomId: string } = {
+  email: '',
   tabs: [],
   activeRoomId: '',
 };
 
-export function getCachedWorkRoomHeaderTabs(): { tabs: WorkRoomHeaderTabDto[]; activeRoomId: string } {
-  return cachedWorkRoomHeaderTabs;
+export function getCachedWorkRoomHeaderTabs(accountEmail?: string): {
+  tabs: WorkRoomHeaderTabDto[];
+  activeRoomId: string;
+} {
+  const scopeEmail = resolveCurrentWorkAccountEmail(accountEmail);
+  if (!scopeEmail) return { tabs: [], activeRoomId: '' };
+  if (cachedWorkRoomHeaderTabs.email === scopeEmail && cachedWorkRoomHeaderTabs.tabs.length > 0) {
+    return {
+      tabs: cachedWorkRoomHeaderTabs.tabs,
+      activeRoomId: cachedWorkRoomHeaderTabs.activeRoomId,
+    };
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(`${WORK_HEADER_TABS_CACHE_PREFIX}${scopeEmail}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { tabs?: WorkRoomHeaderTabDto[]; activeRoomId?: string };
+        if (Array.isArray(parsed?.tabs)) {
+          cachedWorkRoomHeaderTabs = {
+            email: scopeEmail,
+            tabs: parsed.tabs,
+            activeRoomId: String(parsed.activeRoomId || '').trim(),
+          };
+          return {
+            tabs: cachedWorkRoomHeaderTabs.tabs,
+            activeRoomId: cachedWorkRoomHeaderTabs.activeRoomId,
+          };
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return { tabs: [], activeRoomId: '' };
 }
 
-export function publishWorkRoomHeaderTabs(tabs: WorkRoomHeaderTabDto[], activeRoomId: string): void {
-  cachedWorkRoomHeaderTabs = { tabs: [...tabs], activeRoomId: (activeRoomId || '').trim() };
+export function publishWorkRoomHeaderTabs(
+  tabs: WorkRoomHeaderTabDto[],
+  activeRoomId: string,
+  accountEmail?: string
+): void {
+  const scopeEmail = resolveCurrentWorkAccountEmail(accountEmail);
+  const nextActive = (activeRoomId || '').trim();
+  cachedWorkRoomHeaderTabs = { email: scopeEmail, tabs: [...tabs], activeRoomId: nextActive };
   if (typeof window !== 'undefined') {
+    if (scopeEmail) {
+      try {
+        localStorage.setItem(
+          `${WORK_HEADER_TABS_CACHE_PREFIX}${scopeEmail}`,
+          JSON.stringify({ tabs: cachedWorkRoomHeaderTabs.tabs, activeRoomId: nextActive })
+        );
+      } catch {
+        /* ignore */
+      }
+    }
     window.dispatchEvent(
       new CustomEvent('ghosti:work-room-tabs-changed', {
-        detail: cachedWorkRoomHeaderTabs,
+        detail: { tabs: cachedWorkRoomHeaderTabs.tabs, activeRoomId: nextActive },
       })
     );
   }

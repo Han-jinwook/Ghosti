@@ -760,10 +760,14 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
   } = useCustomSharedRoomSlots(activeLoungeType);
   const setShowAddFamilyRoomModal = useSaySeeStore((s) => s.setShowAddFamilyRoomModal);
   const [roomMembersTick, setRoomMembersTick] = useState(0);
+  const merlinAuthEmail = useSaySeeStore((s) => s.merlinAuth?.email || '');
   const [workRoomTabsState, setWorkRoomTabsState] = useState<{
     tabs: WorkRoomHeaderTabDto[];
     activeRoomId: string;
-  }>(() => getCachedWorkRoomHeaderTabs());
+  }>(() => getCachedWorkRoomHeaderTabs(merlinAuthEmail || undefined));
+  useEffect(() => {
+    setWorkRoomTabsState(getCachedWorkRoomHeaderTabs(merlinAuthEmail || undefined));
+  }, [merlinAuthEmail]);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onMembersUpdated = () => setRoomMembersTick((t) => t + 1);
@@ -772,7 +776,7 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
       if (detail && Array.isArray(detail.tabs)) {
         setWorkRoomTabsState(detail);
       } else {
-        setWorkRoomTabsState(getCachedWorkRoomHeaderTabs());
+        setWorkRoomTabsState(getCachedWorkRoomHeaderTabs(merlinAuthEmail || undefined));
       }
     };
     window.addEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
@@ -781,7 +785,7 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
       window.removeEventListener('ghostiRoomMembersUpdated', onMembersUpdated);
       window.removeEventListener('ghosti:work-room-tabs-changed', onWorkTabsChanged);
     };
-  }, []);
+  }, [merlinAuthEmail]);
   const isSharedPhotoLoungeHeader =
     activeLoungeType === 'family' ||
     activeLoungeType === 'club' ||
