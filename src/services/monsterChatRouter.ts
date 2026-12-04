@@ -2796,7 +2796,7 @@ async function handleStudioSupportProxyIfMatched(
     /(?:환불|결제\s*취소|해지|청약\s*철회)/i.test(clean) && !hasExplicitSubmitRequest;
   const isClaim =
     !isRefundOrCancelInquiryOnly &&
-    (/클레임|불만|항의|컴플레인|짜증|엉망|불편\s*신고|고객\s*센터\s*접수/i.test(clean) ||
+    (/클레임|불만|항의|컴플레인|짜증|엉망|불편\s*신고|고객\s*센터.*?(?:접수|신청)|1:1\s*고객\s*센터/i.test(clean) ||
       (/(?:환불|결제\s*취소)/i.test(clean) && hasExplicitSubmitRequest));
   const isReopenLinkOnly =
     /스튜디오\s*문의방\s*링크|문의방\s*(링크|결과|내역)\s*(다시\s*)?(보여|열어|알려|확인)/i.test(clean);
