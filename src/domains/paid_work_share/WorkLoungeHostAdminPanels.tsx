@@ -74,6 +74,7 @@ export interface WorkLoungeHostAdminPanelsProps {
   togglingHostApproval?: boolean;
   onToggleRequireHostApproval?: (nextEnabled: boolean) => Promise<void>;
   onSaveWorkMemberProfile?: (realName: string, jobTitle: string) => Promise<boolean>;
+  onInviteTokenRotated?: (newToken?: string) => void;
 }
 
 export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps> = ({
@@ -125,6 +126,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
   togglingHostApproval = false,
   onToggleRequireHostApproval,
   onSaveWorkMemberProfile,
+  onInviteTokenRotated,
 }) => {
   const [pendingKickMember, setPendingKickMember] = React.useState<WorkTeamMemberViewItem | null>(
     null
@@ -225,6 +227,7 @@ export const WorkLoungeHostAdminPanels: React.FC<WorkLoungeHostAdminPanelsProps>
       });
       if (kickRes.ok) {
         onMarkMemberMutation?.(targetEmailLow);
+        onInviteTokenRotated?.(kickRes.inviteToken);
         setServerMembers((prev) => {
           const base =
             kickRes.members && kickRes.members.length > 0 ? kickRes.members : prev;

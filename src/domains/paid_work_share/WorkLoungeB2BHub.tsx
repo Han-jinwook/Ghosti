@@ -2359,6 +2359,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
             completedInviteKeyRef.current = inviteKey;
             clearActiveWorkRoomInviteMeta();
             showToast('이미 종료(삭제)된 업무 팀입니다.');
+            void fetchMyJoinedWorkRooms().then((roomsRes) => {
+              if (!unmountedRef.current && roomsRes.ok && roomsRes.rooms.length > 0) {
+                setAllServerWorkRooms(roomsRes.rooms);
+                setHasLoadedServerWorkRooms(true);
+              }
+            });
           } else if (
             accepted.reason === 'INVALID_OR_EXPIRED_INVITE' ||
             accepted.reason === 'NOT_A_WORK_ROOM_MEMBER'
@@ -2368,6 +2374,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
             showToast(
               '만료되었거나 방장이 새로 발급한 초대 링크입니다. 방장님께 최신 초대 링크를 요청해 주세요.'
             );
+            void fetchMyJoinedWorkRooms().then((roomsRes) => {
+              if (!unmountedRef.current && roomsRes.ok && roomsRes.rooms.length > 0) {
+                setAllServerWorkRooms(roomsRes.rooms);
+                setHasLoadedServerWorkRooms(true);
+              }
+            });
           } else if (
             accepted.reason === 'WORK_TRIAL_EXPIRED' ||
             accepted.reason === 'WORK_SUBSCRIPTION_REQUIRED'
@@ -2378,6 +2390,12 @@ export const WorkLoungeB2BHub: React.FC = () => {
             showToast(
               '초대받은 업무 공유방의 이용 기간이 종료되어 현재 합류할 수 없습니다. 방장님께 이용권 갱신을 요청해 주세요.'
             );
+            void fetchMyJoinedWorkRooms().then((roomsRes) => {
+              if (!unmountedRef.current && roomsRes.ok && roomsRes.rooms.length > 0) {
+                setAllServerWorkRooms(roomsRes.rooms);
+                setHasLoadedServerWorkRooms(true);
+              }
+            });
           }
           return;
         }
@@ -2387,8 +2405,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
         clearPendingWorkSeatLimitNotice(saveEmail);
         setSeatLimitExceededNotice(null);
         const targetRoomId = accepted.roomId || reqRoomId || activeWorkRoomIdRef.current;
-        if (targetRoomId && targetRoomId !== activeWorkRoomIdRef.current) {
-          setActiveWorkRoomId(targetRoomId);
+        if (targetRoomId) {
+          selectedWorkRoomIdRef.current = targetRoomId;
+          if (targetRoomId !== activeWorkRoomIdRef.current) {
+            setActiveWorkRoomId(targetRoomId);
+          }
         }
         const nextRole = accepted.role || 'editor';
         setMyRoomRole(nextRole);
@@ -2429,7 +2450,11 @@ export const WorkLoungeB2BHub: React.FC = () => {
           };
           setJoinedInvitedRoom(joinedSummary);
           saveCachedJoinedWorkRoomMeta(joinedSummary, saveEmail);
-          clearCachedMyWorkRoomMeta(saveEmail);
+          setAllServerWorkRooms((prev) => [
+            ...prev.filter((r) => r.roomId !== targetRoomId),
+            joinedSummary,
+          ]);
+          setHasLoadedServerWorkRooms(true);
         }
         if (nextApproval === 'pending') {
           showToast('🔒 입장 승인 요청이 방장님께 전달되었습니다. 방장 승인 후 문서함이 열립니다.');
@@ -2437,6 +2462,13 @@ export const WorkLoungeB2BHub: React.FC = () => {
         // 정식 DB 멤버(ghosti_lounge_members) 편입이 완료되는 즉시 일회성 초대 쿼리·sessionStorage 잔상을 소거
         // (이후 추방되더라도 옛 초대 배너·가짜 방장 카드가 남거나 F5로 재진입하는 현상 원천 차단)
         clearActiveWorkRoomInviteMeta();
+        // 초대 링크로 진입했을 때 기존 소속 팀 목록(allServerWorkRooms)이 빠지지 않도록 서버 전체 팀 목록 즉시 재동기화
+        void fetchMyJoinedWorkRooms().then((roomsRes) => {
+          if (!unmountedRef.current && roomsRes.ok && roomsRes.rooms.length > 0) {
+            setAllServerWorkRooms(roomsRes.rooms);
+            setHasLoadedServerWorkRooms(true);
+          }
+        });
 
         if (Array.isArray(accepted.members) && accepted.members.length > 0 && targetRoomId) {
           const sorted = filterOutRecentlyKicked(sortWorkRoomServerMembers(accepted.members));
@@ -3570,14 +3602,23 @@ export const WorkLoungeB2BHub: React.FC = () => {
     seatLimit?: number;
   } | null>(null);
 
-  // 방장 진입 시 초대 링크를 백그라운드에서 미리 준비해 클릭 즉시 0ms 복사 보장 (2초 텀 · 브라우저 User Gesture 만료 원천 차단)
+  // 방장 진입·팀 전환 시 현재 활성 팀(activeWorkRoomId)의 초대 링크를 백그라운드에서 미리 준비해 클릭 즉시 0ms 복사 보장
   useEffect(() => {
     if (!isWorkUnlocked || isJoinedInvitedMember || !hasAuthenticatedHubAccountSession()) {
       return;
     }
     const cleanEmail = (merlinAuth?.email || '').trim().toLowerCase();
+    // 활성 팀이 바뀌면 이전 팀의 프리페치 초대 링크를 즉시 무효화해 다른 팀 링크가 복사되는 사고 원천 차단
+    if (
+      prefetchedInviteRef.current &&
+      activeWorkRoomId &&
+      prefetchedInviteRef.current.roomId !== activeWorkRoomId
+    ) {
+      prefetchedInviteRef.current = null;
+    }
     let cancelled = false;
     void ensureMyWorkRoomAndInvite({
+      roomId: activeWorkRoomId || undefined,
       roomTitle: (roomTitleDraft.trim() || hostRoomTitle.trim() || '우리팀 업무 공유방 (S:)'),
       hostNickname: actorNickname,
       accountEmail: merlinAuth?.email || undefined,
@@ -3593,7 +3634,33 @@ export const WorkLoungeB2BHub: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [actorNickname, activeWorkRoomId, isJoinedInvitedMember, isWorkUnlocked, merlinAuth?.email, serverMembers.length]);
+  }, [actorNickname, activeWorkRoomId, hostRoomTitle, isJoinedInvitedMember, isWorkUnlocked, merlinAuth?.email, serverMembers.length]);
+
+  // 팀원 [내보내기]로 서버 초대 토큰이 회전된 즉시 프리페치 캐시를 폐기하고 새 토큰 링크로 재준비
+  const handleInviteTokenRotated = useCallback(
+    (_newToken?: string) => {
+      prefetchedInviteRef.current = null;
+      if (!isWorkUnlocked || isJoinedInvitedMember || !hasAuthenticatedHubAccountSession()) {
+        return;
+      }
+      const cleanEmail = (merlinAuth?.email || '').trim().toLowerCase();
+      void ensureMyWorkRoomAndInvite({
+        roomId: activeWorkRoomId || undefined,
+        roomTitle: (roomTitleDraft.trim() || hostRoomTitle.trim() || '우리팀 업무 공유방 (S:)'),
+        hostNickname: actorNickname,
+        accountEmail: merlinAuth?.email || undefined,
+      }).then((ensured) => {
+        if (!ensured.ok || !ensured.inviteUrl || !ensured.roomId) return;
+        prefetchedInviteRef.current = {
+          accountEmail: cleanEmail,
+          roomId: ensured.roomId,
+          inviteUrl: ensured.inviteUrl,
+          seatLimit: ensured.seatLimit,
+        };
+      });
+    },
+    [actorNickname, activeWorkRoomId, hostRoomTitle, isJoinedInvitedMember, isWorkUnlocked, merlinAuth?.email, roomTitleDraft]
+  );
 
   const copyTextReliably = async (text: string): Promise<boolean> => {
     try {
@@ -3634,11 +3701,15 @@ export const WorkLoungeB2BHub: React.FC = () => {
       return;
     }
 
+    // 방장이 새 초대 링크를 복사하는 시점에 직전 [내보내기] 임시 필터를 해제해 즉시 재초대·재합류한 팀원이 바로 보이도록 보장
+    recentlyKickedEmailsRef.current.clear();
+
     const cleanEmail = (merlinAuth?.email || '').trim().toLowerCase();
     const prefetched =
       prefetchedInviteRef.current &&
       prefetchedInviteRef.current.accountEmail === cleanEmail &&
-      prefetchedInviteRef.current.inviteUrl
+      prefetchedInviteRef.current.inviteUrl &&
+      (!activeWorkRoomId || prefetchedInviteRef.current.roomId === activeWorkRoomId)
         ? prefetchedInviteRef.current
         : null;
     const instantUrl = prefetched?.inviteUrl || '';
@@ -3659,6 +3730,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       }
       // 백그라운드에서 최신 초대 메타·스냅샷 정합화 (UI 차단 0ms)
       void ensureMyWorkRoomAndInvite({
+        roomId: activeWorkRoomId || undefined,
         roomTitle: (roomTitleDraft.trim() || hostRoomTitle.trim() || '우리팀 업무 공유방 (S:)'),
         hostNickname: actorNickname,
         accountEmail: merlinAuth?.email || undefined,
@@ -3692,6 +3764,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     // 2순위 (첫 진입 직후 프리페치 완료 전 클릭):
     // 클릭 동기 시점에 ClipboardItem(Promise<Blob>)로 클립보드 쓰기를 즉시 예약하여 1~2초 뒤 응답이 와도 User Gesture 만료 없이 100% 복사!
     const ensurePromise = ensureMyWorkRoomAndInvite({
+      roomId: activeWorkRoomId || undefined,
       roomTitle: (roomTitleDraft.trim() || hostRoomTitle.trim() || '우리팀 업무 공유방 (S:)'),
       hostNickname: actorNickname,
       accountEmail: merlinAuth?.email || undefined,
@@ -5113,6 +5186,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 activeWorkRoomId={activeWorkRoomId}
                 setServerMembers={setServerMembers}
                 onMarkMemberMutation={markMemberMutation}
+                onInviteTokenRotated={handleInviteTokenRotated}
                 onPersistMembersCache={(nextMembers) => {
                   if (activeWorkRoomId && merlinAuth?.email) {
                     saveCachedServerMembers(activeWorkRoomId, nextMembers, merlinAuth.email);
@@ -5554,6 +5628,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
             activeWorkRoomId={activeWorkRoomId}
             setServerMembers={setServerMembers}
             onMarkMemberMutation={markMemberMutation}
+            onInviteTokenRotated={handleInviteTokenRotated}
             onPersistMembersCache={(nextMembers) => {
               if (activeWorkRoomId && merlinAuth?.email) {
                 saveCachedServerMembers(activeWorkRoomId, nextMembers, merlinAuth.email);
