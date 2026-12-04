@@ -5950,42 +5950,68 @@ export async function processUnifiedMonsterChatQuery(params: {
     currentIntent: string,
     hasMatchedDoc = true
   ): string[] => {
+    const rawRef = (docTitleOrKeyword || '').trim();
+    const isPayroll = /급여\s*명세|월급\s*명세|임금\s*명세/i.test(rawRef);
+    const isEstimate = /견적/i.test(rawRef);
+    const isTaxInvoice = /세금\s*계산/i.test(rawRef);
+    const isStatementOrTax = isPayroll || isTaxInvoice || /명세|영수증|전표|청구/i.test(rawRef);
+    const isContract = /계약|약정|합의|임대차|근로\s*계약|위약금|특약|보증금|월세/i.test(rawRef);
+
     if (!hasMatchedDoc) {
+      if (isPayroll) {
+        return ['급여명세서 찾아줘', '최근 문서 목록 찾아줘'];
+      }
+      if (isStatementOrTax) {
+        return ['명세서 찾아줘', '영수증 찾아줘', '최근 문서 목록 찾아줘'];
+      }
+      if (isEstimate) {
+        return ['견적서 찾아줘', '최근 문서 목록 찾아줘'];
+      }
       return [
+        '내 PC 최근 문서 찾아줘',
         '견적서에서 총액이나 공급가액 얼마야?',
         '이 계약서 보증금이랑 월세 얼마야?',
-        '계약서 핵심 내용 3줄로 요약해서 읽어줘',
       ];
     }
-    const rawRef = (docTitleOrKeyword || '').trim();
-    const isEstimate = /견적/i.test(rawRef);
-    const isStatementOrTax = /명세|세금\s*계산|영수증|전표|청구/i.test(rawRef);
-    const docLabel = isEstimate
+
+    const docLabel = isPayroll
+      ? '급여명세서'
+      : isEstimate
       ? '견적서'
+      : isTaxInvoice
+      ? '세금계산서'
       : isStatementOrTax
-      ? /세금\s*계산/.test(rawRef)
-        ? '세금계산서'
-        : /명세/.test(rawRef)
+      ? /명세/.test(rawRef)
         ? '명세서'
         : '영수증'
-      : '계약서';
+      : isContract
+      ? '계약서'
+      : '이 문서';
 
     const chips: string[] = [];
     if (currentIntent !== 'DOC_FACT_QA_READ') {
       chips.push(
-        isEstimate
+        isPayroll
+          ? '급여명세서에서 실수령액이나 공제액 얼마야?'
+          : isEstimate
           ? '견적서에서 총액이나 공급가액 얼마야?'
           : isStatementOrTax
           ? `${docLabel}에서 합계 금액이나 세액 얼마야?`
-          : '이 계약서 보증금이랑 월세 얼마야?'
+          : isContract
+          ? '이 계약서 보증금이랑 월세 얼마야?'
+          : '이 문서에서 합계 금액이나 주요 일자 얼마야?'
       );
     } else {
       chips.push(
-        isEstimate
+        isPayroll
+          ? '급여명세서에서 소득세나 지급총액 나오는 문장 읽어줘'
+          : isEstimate
           ? '견적서에서 공급가액이나 품목 나오는 문장 읽어줘'
           : isStatementOrTax
-          ? `${docLabel}에서 공급가액 나오는 문장 읽어줘`
-          : '계약서에서 위약금이나 특약 나오는 문장 다 읽어줘'
+          ? `${docLabel}에서 합계나 세액 나오는 문장 읽어줘`
+          : isContract
+          ? '계약서에서 위약금이나 특약 나오는 문장 다 읽어줘'
+          : '이 문서에서 금액이나 날짜 나오는 문장 읽어줘'
       );
     }
     if (currentIntent !== 'DOC_SUMMARY_READ') {
@@ -6152,7 +6178,7 @@ export async function processUnifiedMonsterChatQuery(params: {
         ],
       });
     }
-    voiceDocCmd.targetDocKeyword = ctxDocKw || '계약서';
+    voiceDocCmd.targetDocKeyword = ctxDocKw || '최근 문서';
   }
   if (voiceDocCmd.intentType === 'KAKAO_REAL_CHATROOM_SEND') {
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
@@ -6260,17 +6286,18 @@ export async function processUnifiedMonsterChatQuery(params: {
 
   if (voiceDocCmd.intentType === 'DOC_FACT_QA_READ') {
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
+    const preferredDocHint = resolveContextLastDocKeyword();
     const { matchedDoc, factAnswerKo, voiceRole } = resolveTargetDocAndBuildFactAnswer(
       allSearchableDocs,
       voiceDocCmd.targetDocKeyword,
-      voiceDocCmd.extractKeywords
+      voiceDocCmd.extractKeywords,
+      'DOC_FACT_QA_READ',
+      preferredDocHint
     );
     if (ttsEnabled) void speakWithHyunsuOrSunhi(factAnswerKo, voiceRole);
     const refLabel = matchedDoc?.title || matchedDoc?.fileName || voiceDocCmd.targetDocKeyword;
     const routingQuery =
-      matchedDoc && matchedDoc.matchType === 'EXACT'
-        ? matchedDoc.title || voiceDocCmd.targetDocKeyword
-        : voiceDocCmd.targetDocKeyword;
+      matchedDoc?.title || matchedDoc?.fileName || voiceDocCmd.targetDocKeyword;
     return reply(
       sourceTab,
       ` **[양방향 자동 토스  스마트 서류함 핵심 수치 즉답]**\n` +
@@ -6289,11 +6316,13 @@ export async function processUnifiedMonsterChatQuery(params: {
 
   if (voiceDocCmd.intentType === 'DOC_KEYWORD_SENTENCE_READ' || voiceDocCmd.intentType === 'DOC_SUMMARY_READ') {
     const allSearchableDocs = await loadSearchableLocalDocsAndPhotos();
+    const preferredDocHint = resolveContextLastDocKeyword();
     const { matchedDoc, factAnswerKo } = resolveTargetDocAndBuildFactAnswer(
       allSearchableDocs,
       voiceDocCmd.targetDocKeyword,
       voiceDocCmd.extractKeywords,
-      voiceDocCmd.intentType
+      voiceDocCmd.intentType,
+      preferredDocHint
     );
     const fullText = matchedDoc?.extractedText || factAnswerKo;
     const refLabel = matchedDoc?.title || matchedDoc?.fileName || voiceDocCmd.targetDocKeyword;

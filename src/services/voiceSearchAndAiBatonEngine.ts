@@ -252,7 +252,11 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     /(?:(.+?)(?:에서|중에서)\s*)?['"]?([가-힣a-zA-Z0-9_,\s·]+?)['"]?\s*(?:나오는|들어간|포함된|관련)\s*(?:문장|부분|구절).*?(?:읽어|들려|찾아|낭독)/i
   );
   if (kwReadMatch) {
-    const docTarget = (kwReadMatch[1] || '계약서').trim();
+    const rawDocTarget = (kwReadMatch[1] || '').trim();
+    const docTarget =
+      !rawDocTarget || /^(?:이\s*문서|그\s*문서|방금\s*찾은\s*문서|이\s*서류|이\s*파일)$/.test(rawDocTarget)
+        ? '__CONTEXT_LAST_DOC__'
+        : rawDocTarget;
     const kwRaw = kwReadMatch[2] || '';
     const kws = kwRaw
       .split(/(?:이나|나|또는|이랑|하고|,|\s)+/)
@@ -268,12 +272,13 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     };
   }
 
-  // 4) 문서 단답 팩트 수치 Q&A ("운전면허증 번호 알려줘", "주민등록등본 발급일자", "보증금이랑 월세 얼마야?", "사업자등록번호 알려줘") ➔ 【현수 남성 성우】
+  // 4) 문서 단답 팩트 수치 Q&A ("운전면허증 번호 알려줘", "주민등록등본 발급일자", "보증금이랑 월세 얼마야?", "명세서에서 합계 금액이나 세액 얼마야?") ➔ 【현수 남성 성우】
   const factKeywords =
     '보증금|월세|임대료|관리비|위약금|계약금|잔금|만기일|발급\\s*일자|발급일|교부\\s*일자|적성\\s*검사|계약\\s*기간|특약|' +
     '계좌\\s*번호|계좌|비밀번호|비번|아이디|ID|' +
     '운전\\s*면허\\s*번호|면허\\s*번호|운전\\s*면허증\\s*번호|사업자\\s*등록\\s*번호|사업자\\s*번호|주민\\s*등록\\s*번호|주민\\s*번호|등록\\s*번호|여권\\s*번호|번호|전화\\s*번호|연락처|' +
-    '총액|견적\\s*총액|합계|금액|공급가액|부가세|세액|견적\\s*금액|수수료|가격|비용|단가';
+    '지급\\s*총액|실수령액|공제\\s*합계|공제액|소득세|지방소득세|기본급|급여|' +
+    '총액|견적\\s*총액|합계\\s*금액|합계|금액|공급가액|부가세|세액|견적\\s*금액|수수료|가격|비용|단가';
   const factAsk = '얼마|언제|뭐야|뭐|어떻게|알려|몇|누구|어디|확인|있어|있나|있니|있나요|맞아';
   const factQaRegex = new RegExp(
     `(?:(.+?)\\s*(?:에서|의)?\\s*)?(${factKeywords})(?:이|은|는|가|을|를|과|와|이랑)?\\s*(?:좀\\s*)?(${factAsk})`,
@@ -281,12 +286,42 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
   );
   const factQaMatch = raw.match(factQaRegex);
   if (factQaMatch) {
-    const docHint = (factQaMatch[1] || '').replace(/(이|그|저|우리|내)\s*/g, '').trim();
-    const factKey = factQaMatch[2].replace(/\s+/g, '').trim();
+    const rawPrefix = (factQaMatch[1] || '').trim();
+    const lastFactKey = factQaMatch[2].replace(/\s+/g, '').trim();
+
+    // "명세서에서 합계 금액이나 세액 얼마야?" 처럼 '에서/중에서' 앞의 문서명과 뒤의 질문 필드를 정확히 분리
+    let docHint = rawPrefix;
+    let extraFieldChunk = '';
+    const scopeSplit = rawPrefix.match(/^(.+?)(?:에서|중에서)\s*(.*)$/);
+    if (scopeSplit) {
+      docHint = (scopeSplit[1] || '').trim();
+      extraFieldChunk = (scopeSplit[2] || '').trim();
+    }
+    docHint = docHint.replace(/^(?:이|그|저|우리|내)\s+/, '').trim();
+    if (/^(?:문서|서류|파일)$/.test(docHint)) {
+      docHint = '__CONTEXT_LAST_DOC__';
+    }
+
+    const extraFactKeys = extraFieldChunk
+      .split(/(?:이나|나|또는|이랑|랑|하고|및|,|\s)+/)
+      .map((s) => s.replace(/(?:이|은|는|가|을|를|과|와)$/, '').trim())
+      .filter((s) => s.length >= 2);
+    const allExtractKeywords = Array.from(new Set([...extraFactKeys, lastFactKey].filter(Boolean)));
+
+    const resolvedDocTarget =
+      docHint ||
+      (lastFactKey.includes('사업자')
+        ? '사업자등록증'
+        : lastFactKey.includes('견적') || lastFactKey.includes('총액')
+        ? '견적서'
+        : lastFactKey.includes('계좌')
+        ? '계좌'
+        : '__CONTEXT_LAST_DOC__');
+
     return {
       intentType: 'DOC_FACT_QA_READ',
-      targetDocKeyword: docHint ? `${docHint} ${factKey}`.trim() : (factKey.includes('사업자') ? '사업자등록증' : factKey.includes('견적') || factKey.includes('총액') ? '견적서' : factKey.includes('계좌') ? '계좌' : '계약서'),
-      extractKeywords: [factKey],
+      targetDocKeyword: resolvedDocTarget,
+      extractKeywords: allExtractKeywords.length > 0 ? allExtractKeywords : [lastFactKey],
       kakaoRecipientName: '',
       rawQuestion: raw,
       serverTokenCostWon: 0,
@@ -302,11 +337,11 @@ export function parseZeroLlmVoiceDocCommand(utterance: string): ParsedVoiceDocCo
     const docHint =
       raw
         .replace(
-          /(이\s*문서|방금\s*찾은\s*문서|귀신비서가\s*찾은|찾은|핵심\s*내용(?:을)?|\d+\s*줄(?:로)?|세\s*줄(?:로)?|요약\s*해\s*(?:서|줘|달라|달라고|봐|주세요|주라)?|요약|핵심만|간단히|전체\s*내용|전문|다|좀|읽어\s*줘|낭독\s*해\s*줘|들려\s*줘|읽어\s*봐|낭독|읽어|알려\s*줘|내용\s*확인\s*해\s*줘)/gi,
+          /(이\s*문서|그\s*문서|방금\s*찾은\s*문서|귀신비서가\s*찾은|찾은|핵심\s*내용(?:을)?|\d+\s*줄(?:로)?|세\s*줄(?:로)?|요약\s*해\s*(?:서|줘|달라|달라고|봐|주세요|주라)?|요약|핵심만|간단히|전체\s*내용|전문|다|좀|읽어\s*줘|낭독\s*해\s*줘|들려\s*줘|읽어\s*봐|낭독|읽어|알려\s*줘|내용\s*확인\s*해\s*줘)/gi,
           ' '
         )
         .replace(/\s+/g, ' ')
-        .trim() || '계약서';
+        .trim() || '__CONTEXT_LAST_DOC__';
     return {
       intentType: 'DOC_SUMMARY_READ',
       targetDocKeyword: docHint,
@@ -584,14 +619,17 @@ export function resolveTargetDocAndBuildFactAnswer(
   docs: LocalDocumentFile[],
   targetDocKeyword: string,
   extractKeywords: string[] = [],
-  intentTypeHint: ZeroLlmVoiceDocIntentType = 'DOC_FACT_QA_READ'
+  intentTypeHint: ZeroLlmVoiceDocIntentType = 'DOC_FACT_QA_READ',
+  preferredDocHint?: string
 ): {
   matchedDoc: LocalDocumentFile | null;
   rankedDocs: LocalDocumentFile[];
   factAnswerKo: string;
   voiceRole: GhostiNeuralVoiceRole;
 } {
-  const combinedQuery = `${targetDocKeyword || ''} ${(extractKeywords || []).join(' ')}`.trim();
+  const cleanTargetKw = (targetDocKeyword || '').trim();
+  const cleanPreferredHint = (preferredDocHint || '').trim();
+  const combinedQuery = `${cleanTargetKw} ${(extractKeywords || []).join(' ')}`.trim();
   const analyzedVoiceQuery = analyzeKoreanSearchQuery(combinedQuery);
   const queryTokens = analyzedVoiceQuery.targetTokens;
   const voiceTemporal = analyzedVoiceQuery.temporalFilter;
@@ -626,6 +664,44 @@ export function resolveTargetDocAndBuildFactAnswer(
     };
   }
 
+  // [직전 대화 문서 맥락 고정]: 방금 찾은 문서('01_2026년10월분_급여명세서_조은호') 직후
+  // 후속 버튼("명세서에서 합계 금액이나 세액 얼마야?", "급여명세서 요약해줘" 등)을 눌렀을 때
+  // 엉뚱한 다른 문서('재고현황')로 튀지 않도록 직전 문서를 최우선 고정 매칭합니다.
+  const normalizeForAnchor = (s: string) =>
+    (s || '').toLowerCase().replace(/\.[^.]+$/, '').replace(/[^가-힣a-z0-9]/g, '');
+
+  const isGenericDocCategoryQuery =
+    !cleanTargetKw ||
+    cleanTargetKw === '__CONTEXT_LAST_DOC__' ||
+    /^(?:급여\s*명세서|월급\s*명세서|명세서|세금\s*계산서|견적서|계약서|영수증|청구서|전표|이\s*문서|그\s*문서|문서|서류|파일)$/.test(
+      cleanTargetKw
+    );
+
+  let anchoredDoc: LocalDocumentFile | null = null;
+  if (cleanPreferredHint && isGenericDocCategoryQuery) {
+    const normPref = normalizeForAnchor(cleanPreferredHint);
+    const normTarget = normalizeForAnchor(cleanTargetKw);
+    const targetCompatibleWithPref =
+      !normTarget ||
+      cleanTargetKw === '__CONTEXT_LAST_DOC__' ||
+      /^(?:이문서|그문서|문서|서류|파일)$/.test(normTarget) ||
+      normPref.includes(normTarget) ||
+      (normTarget.includes('명세') && normPref.includes('명세')) ||
+      (normTarget.includes('견적') && normPref.includes('견적')) ||
+      (normTarget.includes('계약') && normPref.includes('계약')) ||
+      (normTarget.includes('계산서') && normPref.includes('계산서')) ||
+      (normTarget.includes('영수증') && normPref.includes('영수증'));
+
+    if (normPref && targetCompatibleWithPref) {
+      anchoredDoc =
+        candidateDocs.find((d) => {
+          const nt = normalizeForAnchor(d.title || '');
+          const nf = normalizeForAnchor(d.fileName || '');
+          return nt === normPref || nf === normPref || nt.includes(normPref) || normPref.includes(nt);
+        }) || null;
+    }
+  }
+
   const scoredList =
     queryTokens.length === 0 && voiceTemporal
       ? candidateDocs.map((d) => ({
@@ -640,7 +716,7 @@ export function resolveTargetDocAndBuildFactAnswer(
 
   // 연관 점수가 있는 문서들을 점수순 정렬 (연관 문서가 1건도 없으면 엉뚱한 첫 문서를 강제 매칭하지 않고 null 반환)
   const positiveMatches = scoredList.filter((item) => item.score > 0);
-  if (positiveMatches.length === 0) {
+  if (!anchoredDoc && positiveMatches.length === 0) {
     return {
       matchedDoc: null,
       rankedDocs: [],
@@ -648,13 +724,22 @@ export function resolveTargetDocAndBuildFactAnswer(
       voiceRole: 'hyunsu_briefing',
     };
   }
-  const bestEntry = positiveMatches[0];
+
+  const bestEntry = anchoredDoc
+    ? {
+        annotatedDoc: { ...anchoredDoc, matchType: 'EXACT' as const, similarityNoticeKo: undefined },
+        score: 100,
+        isExactMatch: true,
+        matchedTokens: extractKeywords.length > 0 ? extractKeywords : [cleanTargetKw || anchoredDoc.title],
+      }
+    : positiveMatches[0];
 
   const doc = bestEntry.annotatedDoc;
-  const rankedDocs =
-    positiveMatches.length > 0
-      ? positiveMatches.map((item) => item.annotatedDoc)
-      : [doc];
+  const rankedDocs = anchoredDoc
+    ? [doc, ...positiveMatches.map((item) => item.annotatedDoc).filter((d) => d.id !== doc.id)]
+    : positiveMatches.length > 0
+    ? positiveMatches.map((item) => item.annotatedDoc)
+    : [doc];
 
   const similarPrefixKo = !bestEntry.isExactMatch
     ? bestEntry.matchedTokens.length > 0
@@ -670,7 +755,14 @@ export function resolveTargetDocAndBuildFactAnswer(
 
   // 1) 질문형/단답 팩트 확인 의도(DOC_FACT_QA_READ: "알려줘", "있어?", "얼마야?", "뭐야?")는 무조건 현수 남성 성우!
   if (intentTypeHint === 'DOC_FACT_QA_READ') {
-    const candidateKeys = [...extractKeywords, ...bestEntry.matchedTokens].filter(Boolean);
+    const expandedKeys = new Set<string>([...extractKeywords, ...bestEntry.matchedTokens].filter(Boolean));
+    const joinedAsk = `${cleanTargetKw} ${(extractKeywords || []).join(' ')}`;
+    if (/합계|총액|금액|급여|명세|세액|실수령|공제/.test(joinedAsk)) {
+      ['지급총액', '실수령액', '차인지급액', '공제총액', '공제합계', '합계', '총액', '소득세', '지방소득세', '세액', '부가세', '공급가액', '기본급', '금액', '원'].forEach(
+        (syn) => expandedKeys.add(syn)
+      );
+    }
+    const candidateKeys = Array.from(expandedKeys);
     const matchedSegs: string[] = [];
     for (const seg of segments) {
       if (
@@ -683,13 +775,35 @@ export function resolveTargetDocAndBuildFactAnswer(
       }
     }
 
+    // 실제 숫자/금액/일자 값이 포함된 문장을 최우선 선택 (단순 분류 라벨 '재고 명세서 · 금액' 같은 무의미 응답 방지)
+    const numericMatchedSegs = matchedSegs.filter((s) => /\d/.test(s));
+    const numericFallbackSegs = segments.filter((s) => /\d{2,}/.test(s));
+    const asksNumericFact = /금액|합계|총액|세액|부가세|공급가액|보증금|월세|실수령|공제|소득세|단가|가격|비용|번호|일자|만기/.test(
+      joinedAsk
+    );
+
+    if (asksNumericFact && numericMatchedSegs.length === 0 && numericFallbackSegs.length === 0) {
+      return {
+        matchedDoc: doc,
+        rankedDocs,
+        factAnswerKo:
+          `${similarPrefixKo}찾으신 '${doc.title}' 문서는 확인했지만, 본문에서 요청하신 금액·수치 텍스트를 바로 읽지 못했습니다. ` +
+          `스캔·이미지 PDF이거나 표 서식일 수 있으니 아래 [귀신검색에서 열기]로 원본 파일을 직접 확인해 주세요.`,
+        voiceRole: 'hyunsu_briefing',
+      };
+    }
+
     const coreSummary =
-      matchedSegs.length > 0 ? matchedSegs.join(' · ') : segments.slice(0, 3).join(' · ');
+      numericMatchedSegs.length > 0
+        ? numericMatchedSegs.slice(0, 4).join(' · ')
+        : matchedSegs.length > 0
+        ? matchedSegs.slice(0, 3).join(' · ')
+        : (numericFallbackSegs.length > 0 ? numericFallbackSegs : segments).slice(0, 3).join(' · ');
 
     return {
       matchedDoc: doc,
       rankedDocs,
-      factAnswerKo: `${similarPrefixKo}찾으신 '${doc.title}'확인 결과, ${coreSummary}입니다.`,
+      factAnswerKo: `${similarPrefixKo}찾으신 '${doc.title}' 확인 결과, ${coreSummary}입니다.`,
       voiceRole: 'hyunsu_briefing', // 단답/질문/알려줘/있어?  차분한 남성 성우 (현수) 고정!
     };
   }
