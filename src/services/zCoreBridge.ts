@@ -29,9 +29,11 @@ function isMobileBrowserRuntime(): boolean {
 
 /**
  * [로컬 PC Z-코어(127.0.0.1:5199) 접근 허용 SSOT]
- * - 비로그인 공유방 초대 링크 열람 게스트(?invite= / ?preview=guest)만 로컬 PC 엔진 자동 연결을 차단합니다.
- * - 일반 PC 웹(비로그인 첫 방문자 수동 ZIP 설치 · 2번 개인 무료 모드 포함)에서는 로그인 여부와 무관하게
- *   실제 PC에 설치된 Z-코어 연결 및 내 PC 사진·문서·동영상 로컬 인덱싱을 100% 허용합니다.
+ * - Chrome 142+ 로컬 네트워크 액세스(LNA: "이 기기의 다른 앱 및 서비스에 액세스") 보안 팝업 원천 차단:
+ *   1) 비로그인 공유방 초대 링크 열람 게스트(?invite= / ?preview=guest)는 자동 연결 차단
+ *   2) 비로그인 상태의 온보딩(소개·체험관) 첫 화면 진입 시(명시적 PC 연결 동의 전)에도 127.0.0.1 자동 탐지 100% 차단
+ * - 로그인 완료 회원, 독립 귀신검색창(?ghostSearchWindow), 또는 사용자가 직접 PC 연결·엔진 실행 단계에 진입/동의한 경우에만 로컬 Z-코어 자동 탐지를 허용합니다.
+ *   (수동 [연결 다시 확인] 버튼은 forceProbe=true로 즉시 동작하며, 연결 성공 시 세션 동의 플래그가 자동 기록됩니다.)
  */
 export function canAccessLocalZCore(): boolean {
   if (typeof window === 'undefined') return false;
@@ -39,9 +41,16 @@ export function canAccessLocalZCore(): boolean {
   const params = new URLSearchParams(window.location.search);
   if (params.get('ghostSearchWindow')) return true;
   try {
+    const isLoggedOut =
+      localStorage.getItem('merlin_logged_out') === '1' ||
+      sessionStorage.getItem('merlin_logged_out') === '1';
     const hubToken = (localStorage.getItem('merlin_session_token') || '').trim();
     const hubEmail = (localStorage.getItem('ghosti_hub_user_email') || '').trim();
-    const hasHubLogin = Boolean((hubToken && hubToken.includes('.')) || hubEmail);
+    const hasHubLogin = !isLoggedOut && Boolean((hubToken && hubToken.includes('.')) || hubEmail);
+    const hasExplicitPcConsent =
+      sessionStorage.getItem('ghosti_one_stop_agreed') === '1' ||
+      localStorage.getItem('ghosti_secretary_engine_agreed') === '1';
+
     const isUnauthedInvitePreview =
       !hasHubLogin &&
       (params.has('invite') ||
@@ -51,9 +60,23 @@ export function canAccessLocalZCore(): boolean {
     if (isUnauthedInvitePreview) {
       return sessionStorage.getItem('ghosti_one_stop_agreed') === '1';
     }
+
+    // 비로그인 온보딩(소개·체험관) 진입 시 Chrome 로컬 네트워크 권한 팝업 원천 차단
+    if (!hasHubLogin && !hasExplicitPcConsent) {
+      const hasWorkspaceRoute = Boolean(params.get('tab') || params.get('lounge'));
+      const isShowroomEntry =
+        params.get('view') === 'showroom' ||
+        params.get('from') === 'b2b' ||
+        !hasWorkspaceRoute ||
+        sessionStorage.getItem('ghosti_entered_from_showroom') !== '1';
+      if (isShowroomEntry) {
+        return false;
+      }
+    }
+
     return true;
   } catch {
-    return true;
+    return false;
   }
 }
 
