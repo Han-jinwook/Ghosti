@@ -1004,6 +1004,9 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
           return {
             photos: mergedPhotos,
             localDocuments: mergedDocs,
+            ...(!s.hasExecutedUserSearch && !isSharedPhotoLounge(s.activeLoungeType)
+              ? { matchedLocalDocs: mergedDocs }
+              : {}),
             syncState: {
               ...s.syncState,
               packSizeMB: Math.max(s.syncState.packSizeMB || 0, packMB),
@@ -1155,6 +1158,15 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
 
     try {
     // 2) 실제 13KB 섀도우 카탈로그(사진 + PC 문서 양방향) + 원본 배치 미러링 실행
+    // [PC 문서 지연 로딩 보강]: 2. 귀신검색을 아직 열지 않은 상태에서 [지금 일치시키기]를 눌러도
+    // 내 PC 문서를 먼저 로드해 상대 PC로 빠짐없이 공유합니다.
+    const preSyncState = get();
+    const hasRealLocalDocsBeforeSync = preSyncState.localDocuments.some(
+      (d) => !String(d.id || '').startsWith('shadow-remote-doc-')
+    );
+    if (!hasRealLocalDocsBeforeSync && zCoreBridge.isConnected) {
+      await get().ensureLocalDocsAndVideosLoaded();
+    }
     const curState = get();
     const syncRes = await executeRealDeviceSyncNow({
       strategy: curState.syncState.privateSyncStrategy,

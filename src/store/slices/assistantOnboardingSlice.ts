@@ -554,7 +554,10 @@ export const createAssistantOnboardingSlice: StateCreator<
   ensureLocalDocsAndVideosLoaded: async () => {
     if (!zCoreBridge.isConnected || !canAccessLocalZCore()) return;
     const stInit = get();
-    if (stInit.localDocuments.length > 0 && stInit.videoSceneItems.length > 0) return;
+    const hasRealLocalDocs = stInit.localDocuments.some(
+      (d) => !String(d.id || '').startsWith('shadow-remote-doc-')
+    );
+    if (hasRealLocalDocs && stInit.videoSceneItems.length > 0) return;
     const existingProm = (window as any).__GHOSTI_PENDING_DOCS_VIDEOS_HYDRATE__ as Promise<void> | undefined;
     if (existingProm) {
       await existingProm;
@@ -562,19 +565,34 @@ export const createAssistantOnboardingSlice: StateCreator<
     }
     const p = (async () => {
       try {
+        const curDocsNow = get().localDocuments;
+        const hasRealDocsNow = curDocsNow.some(
+          (d) => !String(d.id || '').startsWith('shadow-remote-doc-')
+        );
         const [docs, videos] = await Promise.all([
-          get().localDocuments.length > 0 ? Promise.resolve(get().localDocuments) : fetchIndexedDocuments(),
+          hasRealDocsNow ? Promise.resolve(curDocsNow) : fetchIndexedDocuments(),
           get().videoSceneItems.length > 0 ? Promise.resolve(get().videoSceneItems) : fetchIndexedVideos(),
         ]);
         const cur = get();
         const sharedNow = isSharedPhotoLounge(cur.activeLoungeType);
+        const keptRemoteDocs = cur.localDocuments.filter((d) =>
+          String(d.id || '').startsWith('shadow-remote-doc-')
+        );
+        const baseLocalDocs = docs.length > cur.localDocuments.length ? docs : cur.localDocuments;
+        const mergedEnsuredDocs =
+          keptRemoteDocs.length > 0
+            ? [
+                ...baseLocalDocs,
+                ...keptRemoteDocs.filter((rd) => !baseLocalDocs.some((ld) => ld.id === rd.id)),
+              ]
+            : baseLocalDocs;
         set({
-          localDocuments: docs.length > cur.localDocuments.length ? docs : cur.localDocuments,
+          localDocuments: mergedEnsuredDocs,
           matchedLocalDocs:
             sharedNow || cur.hasExecutedUserSearch
               ? cur.matchedLocalDocs
-              : docs.length > cur.matchedLocalDocs.length
-              ? docs
+              : mergedEnsuredDocs.length >= cur.matchedLocalDocs.length
+              ? mergedEnsuredDocs
               : cur.matchedLocalDocs,
           videoSceneItems: videos.length > cur.videoSceneItems.length ? videos : cur.videoSceneItems,
           matchedVideoScenes:
@@ -673,21 +691,35 @@ export const createAssistantOnboardingSlice: StateCreator<
               matchPercentage: 98,
               matchedBy: 'text-direct' as const,
             }));
-          set((st) => ({
-            photos: instantSnap.photos,
-            duplicateGroups: instantSnap.duplicateGroups,
-            selectedTrashIds: snapTrashIds,
-            searchResults: st.searchResults.length > 0 ? st.searchResults : snapGalleryResults,
-            matchedVaultPhotos:
-              st.matchedVaultPhotos.length > 0 ? st.matchedVaultPhotos : snapVaultResults,
-            activeTrashCategoryFilter: userManuallySelectedTrashTab
-              ? st.activeTrashCategoryFilter
-              : instantSnap.duplicateGroups.length > 0
-              ? 'duplicate'
-              : st.activeTrashCategoryFilter,
-            initialized: true,
-            initializing: false,
-          }));
+          set((st) => {
+            const keptRemoteSnapPhotos = st.photos.filter((p) =>
+              String(p.id || '').startsWith('shadow-remote-')
+            );
+            const mergedSnapPhotos =
+              keptRemoteSnapPhotos.length > 0
+                ? [
+                    ...instantSnap.photos,
+                    ...keptRemoteSnapPhotos.filter(
+                      (rp) => !instantSnap.photos.some((sp) => sp.id === rp.id)
+                    ),
+                  ]
+                : instantSnap.photos;
+            return {
+              photos: mergedSnapPhotos,
+              duplicateGroups: instantSnap.duplicateGroups,
+              selectedTrashIds: snapTrashIds,
+              searchResults: st.searchResults.length > 0 ? st.searchResults : snapGalleryResults,
+              matchedVaultPhotos:
+                st.matchedVaultPhotos.length > 0 ? st.matchedVaultPhotos : snapVaultResults,
+              activeTrashCategoryFilter: userManuallySelectedTrashTab
+                ? st.activeTrashCategoryFilter
+                : instantSnap.duplicateGroups.length > 0
+                ? 'duplicate'
+                : st.activeTrashCategoryFilter,
+              initialized: true,
+              initializing: false,
+            };
+          });
         } else {
           set({ initializing: true });
         }
@@ -812,13 +844,27 @@ export const createAssistantOnboardingSlice: StateCreator<
         const lateDocs = lateDocsRes.docs;
         const stNow = get();
         const sharedNow = isSharedPhotoLounge(stNow.activeLoungeType);
+        const keptLateRemoteDocs = stNow.localDocuments.filter((d) =>
+          String(d.id || '').startsWith('shadow-remote-doc-')
+        );
+        const mergedLateDocs =
+          keptLateRemoteDocs.length > 0
+            ? [
+                ...lateDocs,
+                ...keptLateRemoteDocs.filter((rd) => !lateDocs.some((ld) => ld.id === rd.id)),
+              ]
+            : lateDocs;
         const openDocPath = (stNow.selectedDocModal?.path || '').trim().toLowerCase();
         const closeDoc =
           Boolean(openDocPath) &&
-          !lateDocs.some((d) => (d.path || '').trim().toLowerCase() === openDocPath);
+          !mergedLateDocs.some((d) => (d.path || '').trim().toLowerCase() === openDocPath);
         set({
-          localDocuments: lateDocs,
-          matchedLocalDocs: sharedNow ? stNow.matchedLocalDocs : stNow.hasExecutedUserSearch ? stNow.matchedLocalDocs : lateDocs,
+          localDocuments: mergedLateDocs,
+          matchedLocalDocs: sharedNow
+            ? stNow.matchedLocalDocs
+            : stNow.hasExecutedUserSearch
+            ? stNow.matchedLocalDocs
+            : mergedLateDocs,
           ...(closeDoc ? { selectedDocModal: null } : {}),
         });
       })

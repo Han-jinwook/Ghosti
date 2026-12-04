@@ -1410,8 +1410,8 @@ export async function saveRemoteShadowCache(
       const payload: RemoteShadowCachePayload = {
         email: norm,
         updatedAt: new Date().toISOString(),
-        photos: photos.filter((p) => p.id.startsWith('shadow-remote-')).slice(0, 600),
-        docs: docs.filter((d) => d.id.startsWith('shadow-remote-doc-')).slice(0, 400),
+        photos: photos.filter((p) => p.id.startsWith('shadow-remote-')).slice(0, 1500),
+        docs: docs.filter((d) => d.id.startsWith('shadow-remote-doc-')).slice(0, 1500),
       };
       tx.objectStore(REMOTE_SHADOW_STORE).put(payload);
       tx.oncomplete = () => resolve();
@@ -3917,9 +3917,10 @@ export async function executeRealDeviceSyncNow(opts: {
       continue;
     }
 
-    if (item.kind === 'photo' && item.thumbWebp) {
+    if (item.kind === 'photo') {
       const remoteId = `shadow-remote-${item.id}`;
       if (!existingPhotoIds.has(remoteId) && !existingPhotoIds.has(item.id)) {
+        const remoteThumb = item.thumbWebp || '';
         remotePhotosToMerge.push({
           id: remoteId,
           name: item.title || '연결 기기 사진',
@@ -3931,8 +3932,8 @@ export async function executeRealDeviceSyncNow(opts: {
           captionKo:
             item.ocrSnippet || `${item.sourceDeviceName}에서 동기화된 미리보기 항목`,
           keywordsKo: item.keywords || [],
-          thumbUrl: item.thumbWebp,
-          fullUrl: item.thumbWebp,
+          thumbUrl: remoteThumb,
+          fullUrl: remoteThumb,
           bookmarked: false,
           quarantined: false,
         });
