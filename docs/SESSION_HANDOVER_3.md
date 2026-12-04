@@ -1,21 +1,22 @@
 # 🟠 [3귀신] 세션 인계장 (SESSION_HANDOVER_3.md — 사진 공유 · 내 기기 통합 · 모바일 앱)
 
-- **최종 갱신 일시**: 2026-12-04 13:20 (KST · 작업 진행 중 갱신)
+- **최종 갱신 일시**: 2026-12-04 15:13 (KST · 체크아웃 완료)
 - **담당 역할**: `[3귀신]` (`3. 사진 공유` · `4. 내 기기 통합 Pro` · 모바일 웹 브릿지 · 양대 스토어 앱)
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · 3·4귀신 테스터는 해나라님이 아닌 달나라님으로 호칭)
-- **최신 배포 버전**: **Merlin Z-Core `v2.17.52`** · 양대 스토어 **`v1.0.189 (189)`**
-- **노션 QA 상태**: `[3귀신]` **`[3귀신-1.멀린-5]`**, **`[3귀신-5]`**, **`[3귀신-6.멀린]`**, **`[3귀신-101.멀린]`**, **`[3귀신-105.멀린]`** 전건 수정·반영 완료
+- **최신 배포 버전**: **Merlin Z-Core `v2.17.57`** · 양대 스토어 **`v1.0.189 (189)`**
+- **노션 QA 상태**: `[3귀신]` **`[3귀신-1.멀린-5]`**, **`[3귀신-5.멀린]`**, **`[3귀신-6.멀린]`**, **`[3귀신-101.멀린]`**, **`[3귀신-105.멀린]`** 전건 수정·반영 완료 (`발견된 버그` 0건)
 
 ## 최근 완료 내역 (2026-12-04 핵심 요약)
-0. **`[멀린님 확정]` `4. 내 기기 통합 Pro` `[백업 폴더 변경]` 네이티브 Win32 폴더 선택 · `사진\·문서\·영상\` 하위 폴더 자동 분류 & 모바일 PDF/문서 원본 백업 (`[3귀신-105.멀린]`, `Z-Core v2.17.52`, 모바일 `v1.0.189`)**:
-   - Z-Core(`plugin_paid_sync_ghostwin.py`, `plugin_ghosti_os.py`, `merlin_z_core_daemon.py` `v2.17.52`): `POST /__sync/pick-backup-folder` 네이티브 Win32 폴더 선택창 + `%LOCALAPPDATA%\Merlin_Z_Core\phone_backup_custom_dirs.json` 계정별 영속 보관(기존 폴더 파일 0% 삭제), `receive_device_sync_original_p2p`/`save_mirrored_device_file`에서 `사진\`·`문서\`·`영상\` 3종 하위 폴더 자동 분류 저장, `openLocalFolder('phone_backup')` 커스텀 경로 직결.
-   - 프론트엔드(`LoungeCustomSettingsHeader.tsx`, `deviceIntegrationService.ts`): `스마트폰 백업 폴더` 옆 **`[백업 폴더 변경]`** 버튼 추가, 모바일 가져온 PDF/문서(`loadMobileImportedDocBinaryBase64`)도 `<백업폴더>\문서\`로 원본 직통 백업.
-   - 문서(`docs/기능명세.md`, `docs/귀신같이_기획서.md`) In-Place 반영 완료 (영상 조용한 자동업로드 규칙 · 썸네일 실시간 탐색 · 단건 `[고화질 원본 보기]` 우선 백업 원칙 명기).
-0-0. **`[멀린님 확정]` `3. 사진 공유` 방장 전용 `[방 삭제]` · 방원 1회 작별 안내 배너 · 원본 100% 보존 & 기본 폴더 `_(방 삭제됨)` 구현 (`[3귀신-101.멀린]`, `Z-Core v2.17.48`, 모바일 `v1.0.187`)**:
-   - 서버 브릿지(`workAndDeviceBridgeOps.mjs`): `photo_delete_shared_room` (방장 소유권 검증 · 방원별 14일 TTL 작별 안내 큐 기록 · `photo_room_meta.deleted=true` 마킹 · 방/썸네일/멤버 정리), `photo_get_deleted_notices`, `photo_dismiss_deleted_notice` 구현.
-   - 프론트엔드(`sharedPhotoRoomSupabase.ts`, `customFamilyRoomSlots.tsx`, `LoungeFeedContextBanner.tsx`): 방장 전용 `[방 삭제]` 버튼(가족·모임·동창 3탭) + 방원에게 보낼 한마디 입력 확인 모달 + 슬롯 복구 + IndexedDB 대기열 정리 + 방원 1회 작별 안내 배너(`[확인]` 시 소멸).
-   - Z-Core(`plugin_ghosti_os.py`, `merlin_z_core_daemon.py` `v2.17.48`): `/__club/mark-room-deleted`로 `room_sync_registry` 해제(원본 0% 삭제) 및 `Ghosti_Shared_Rooms\<방이름>` 기본 폴더만 `_(방 삭제됨)`으로 안전 변경.
-   - `docs/기능명세.md` Step 7 In-Place 편입 완료.
+0. **`[멀린님 확정]` `4. 내 기기 통합 Pro` `[백업 폴더 변경]` Win32 공용 탐색기 SSOT · `사진\·문서\·영상\` 자동 분류 · 모바일 PDF 백업 & 원격 미리보기 엑박 차단 (`[3귀신-105.멀린]`, `Z-Core v2.17.57`, 모바일 `v1.0.189`)**:
+   - Z-Core(`v2.17.52` ➔ `v2.17.57`): `POST /__sync/pick-backup-folder`를 `3. 사진 공유`·`5. 업무 공유`와 동일한 Win32 네이티브 공용 탐색기(`_pick_folder_dialog_win32`)로 통일해 `'폴더 선택 중...'` 멈춤을 근본 해결하고, `%LOCALAPPDATA%\Merlin_Z_Core\phone_backup_custom_dirs.json` 계정별 영속 저장(기존 파일 0% 삭제) 및 `사진\`·`문서\`·`영상\` 3종 하위 폴더 자동 분류를 적용.
+   - 프론트엔드: PC 로그인+Z-코어 연결 시 `[스마트폰 백업 폴더]`와 `[백업 폴더 변경]`을 항시 노출, 모바일 PDF/문서 원본 백업 추가, 하단 원격 사진 미리보기 유효 썸네일 우선 정렬·대체 아이콘 카드 및 만료 `blob:` 캐시 정리로 엑박 0% 차단.
+   - 문서(`docs/기능명세.md`, `docs/귀신같이_기획서.md`) In-Place 반영 완료.
+0-0. **`[멀린님 확정]` `4. 내 기기 통합` 다중 PC(2호컴↔3호컴) 통합 검색·문서 누락 근본 해결 & `Ctrl+0` 귀신검색창(UI2) 직결 (`[3귀신-5.멀린]`, `4af157fe`·`d67bcc6f`·`d5295220`)**:
+   - 2·3호컴 SSH 실측으로 ① 120장 초과 썸네일 없는 원격 사진 누락, ② 초기 샘플 문서를 실제 PC 문서로 착각해 2호컴 문서 0건 전송되던 버그, ③ 새로고침·지연 로딩 시 상대 PC 문서(`shadow-remote-doc-*`) 증발 3건을 일괄 수정(문서 카탈로그 최근 1,200건 상한).
+   - `[2귀신]`에 `Ctrl+0` 귀신검색창(UI2) 원격 카탈로그 연동 요청 공문 발송 ➔ `[2귀신]` `Z-Core v2.17.54` 구현 완료 회신 수신 ➔ PC↔PC 교환 시 상대 PC 목록을 내 PC 로컬 Z-코어 카탈로그 JSON에도 저장하도록 직결 완료.
+0-1. **`[멀린님 확정]` `3. 사진 공유` 방장 전용 `[방 삭제]` · 방원 1회 작별 안내 배너 · DB 정식 컬럼(`sub_type`) & 초대장 FK 정리 (`[3귀신-101.멀린]`, `Z-Core v2.17.48`, `7b39f8b9`)**:
+   - `photo_delete_shared_room`의 `ghosti_lounge_rooms` 정식 컬럼 `sub_type` 교정, 삭제 전 `ghosti_room_invites` FK 선행 정리, 방장 전용 팝업(`createPortal` + `z-[9999]`), 방원 1회 작별 안내 배너, Z-코어 `_(방 삭제됨)` 안전 변경(원본 0% 삭제) 완료.
+   - `[4귀신]` 공문 2건 숙지 완료: 멀린님 채팅 보고 표준 포맷(증상·원인·수정·해결 완성도·배포 버전) 및 `.멀린` 태그 카드 선(先) 상의 원칙 준수.
 0-1. **2026-12-04 오전 `[3귀신]` QA 전건 해결 (`76f86cd7` ~ `6cdd159d`, 모바일 `v1.0.183`~`186`)**:
    - **`[3귀신-1.멀린]`**: RAM 파이프 35초 타임아웃·순차 직송, Capacitor `https://localhost/` 원본 추출, 모바일 2열 배지(`크게 보기 · 다 같이 보기`) 레이아웃 통과, `sharedRoomAddedPhotos` 참조 수정으로 구형 사진 원본 보충 해결.
    - **`[3귀신-5]`**: 서버 다중 PC `peers` 터널 확장 + PC↔PC 직통 `catalog-exchange`, 실시간 수신 타 PC 카탈로그 오차단 해제, 새로고침 시 `shadow-remote-*` 보존(`searchSlice.ts` · `assistantOnboardingSlice.ts`), PC 단독 연동 시 `'스마트폰 백업 연결 중'` 오표시 제거, 타 PC 원격 사진 `[폴더 열기]` 오작동 차단(`PhotoDetailModal.tsx`).
