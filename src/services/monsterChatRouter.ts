@@ -6388,7 +6388,7 @@ export async function processUnifiedMonsterChatQuery(params: {
   if (voiceDocCmd.intentType === 'HIGH_DIFFICULTY_AI_BATON_TOUCH') {
     return reply(
       sourceTab,
-      `${RED_LINES_TEXT}\n\n 이 질문은 귀신같이 무료 팩트 검색 범위를 넘는 심층 분석 질문입니다. 말씀하신 질문 내용을 클립보드에 담아 평소 쓰시는 **단골 AI(기본: Google Gemini)** 상담으로 바로 연결해 드립니다.`,
+      `${RED_LINES_TEXT}\n\n 이 질문은 귀신같이 무료 팩트 검색 범위를 넘는 심층 분석 질문입니다. 아래 **[ChatGPT / Perplexity]** 버튼을 누르시면 새 대화창에 방금 질문만 자동으로 입력되어 바로 답변받으실 수 있어요.`,
       {
         cardKind: 'BATON_TOUCH_CUTOFF',
         batonTouchPayload: {
@@ -8485,7 +8485,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       sourceTab,
       `${llmIntro} 이 질문은 귀신비서의 답변 범위를 넘어서는 내용이라 ${
         isHardwareOrPcSpecQuery ? '내 PC 실측 사양과 질문 내용을' : '말씀하신 질문 내용을'
-      } 클립보드에 미리 복사해 두었어요! 아래 버튼을 누르시면 평소 쓰시는 **단골 AI(기본: Google Gemini)**로 바로 점프해서 답변받으실 수 있어요.`,
+      } 준비해 두었어요! 아래 **[ChatGPT / Perplexity]** 버튼을 누르시면 새 대화창에 방금 질문만 자동으로 입력되어 바로 답변받으실 수 있어요.`,
       {
         cardKind: 'BATON_TOUCH_CUTOFF',
         batonTouchPayload: {
