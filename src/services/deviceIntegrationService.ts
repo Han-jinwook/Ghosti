@@ -3051,8 +3051,18 @@ export async function executeRealDeviceSyncNow(opts: {
     }
     emitMonotonic(18, '계정 전용 백업 폴더 및 직통 터널 준비 중');
     const triggerRemoteBackupAtMs = Date.now();
+    // 연결된 기기 중 실제 스마트폰(device_kind === 'mobile')이 있을 때만 모바일 백업 ACK 대기 (PC↔PC 단독 연동 시 '스마트폰 사진 백업 연결 중' 오표시·45초 대기 원천 차단)
+    let hasConnectedMobileNow = false;
+    try {
+      const preHb = await syncDeviceHeartbeatAndList();
+      if (preHb.ok && Array.isArray(preHb.devices)) {
+        hasConnectedMobileNow = preHb.devices.some((d) => d.device_kind === 'mobile');
+      }
+    } catch {
+      hasConnectedMobileNow = false;
+    }
     // [PC ↔ 모바일 완료 시점 일치]: 신호 발사 직전에 미리 완료 ACK 리스너를 걸어 race condition을 0%로 차단합니다.
-    if (typeof window !== 'undefined') {
+    if (hasConnectedMobileNow && typeof window !== 'undefined') {
       pcMobileAckPromise = new Promise<{ acked: boolean; uploadedCount: number }>((resolve) => {
         let settled = false;
         const finish = (res: { acked: boolean; uploadedCount: number }) => {
@@ -3077,13 +3087,13 @@ export async function executeRealDeviceSyncNow(opts: {
     }
     const tun = await ensureAndRegisterLocalPcSyncTunnel(normOwnerEmail, {
       requestedStrategy: opts.strategy,
-      triggerRemoteBackupNow: true,
+      triggerRemoteBackupNow: hasConnectedMobileNow,
     });
     backupDirPath = tun.backupDirPath;
     for (const s of tun.backedUpShas) pcBackedUpShaSet.add(s);
     p2pBaseUrl = getZCoreUrl('');
     // 연결된 스마트폰이 켜져 있으면 즉시 내 PC 직통 터널로 새 원본을 쏘도록 실시간 신호 발사
-    if (tun.tunnelUrl) {
+    if (tun.tunnelUrl && hasConnectedMobileNow) {
       broadcastDeviceIntegrationStateUpdate({
         p2pSyncTunnelReady: true,
         requestedStrategy: opts.strategy,
@@ -3741,7 +3751,6 @@ export async function executeRealDeviceSyncNow(opts: {
         const cleanKey = String(key || '').trim();
         if (!cleanUrl || !cleanKey || !/^https?:\/\//i.test(cleanUrl)) return;
         if (cleanId && cleanId === ident.deviceId) return;
-        if (activeDeviceIdSet.size > 0 && cleanId && !activeDeviceIdSet.has(cleanId)) return;
         if (seenPeerUrls.has(cleanUrl)) return;
         seenPeerUrls.add(cleanUrl);
         peerPcTargets.push({ deviceId: cleanId, tunnelUrl: cleanUrl, deviceTunnelKey: cleanKey });
@@ -3775,10 +3784,10 @@ export async function executeRealDeviceSyncNow(opts: {
                   items: [],
                   returnItems: true,
                   callerDeviceId: ident.deviceId,
-                  knownRemoteIds,
+                  knownRemoteIds: [],
                 }),
               },
-              18_000
+              22_000
             );
             if (peerResp.ok) {
               const peerJson = (await peerResp.json().catch(() => null)) as {

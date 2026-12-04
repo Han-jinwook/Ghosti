@@ -1042,11 +1042,19 @@ export const createAssistantOnboardingSlice: StateCreator<
       // [검색 결과 깜빡임(350 ➔ 36) 원천 차단]: URL(?q=...) 또는 기존 검색어가 활성 상태일 때
       // 전체 갤러리(350장)나 전체 문서(224건) 카운트를 중간에 노출하지 않고,
       // 원본 코퍼스만 먼저 적재한 뒤 곧바로 runTextQuery를 완료하고 initialized: true로 전환!
+      const prevRemotePhotosQ = get().photos.filter((p) => String(p.id || '').startsWith('shadow-remote-'));
+      const prevRemoteDocsQ = get().localDocuments.filter((d) => String(d.id || '').startsWith('shadow-remote-doc-'));
+      const mergedPhotosQ = prevRemotePhotosQ.length > 0
+        ? [...enrichedPhotos, ...prevRemotePhotosQ.filter((rp) => !enrichedPhotos.some((ep) => ep.id === rp.id))]
+        : enrichedPhotos;
+      const mergedDocsQ = prevRemoteDocsQ.length > 0
+        ? [...indexedDocs, ...prevRemoteDocsQ.filter((rd) => !indexedDocs.some((ld) => ld.id === rd.id))]
+        : indexedDocs;
       set({
-        photos: enrichedPhotos,
+        photos: mergedPhotosQ,
         sharedRoomHostPhotos: hostSharedPhotos,
         duplicateGroups: initialDuplicateGroups,
-        localDocuments: indexedDocs,
+        localDocuments: mergedDocsQ,
         videoSceneItems: baseDatasetVideos,
         faceClusters: autoMultiClusters,
         latestCorpusYear: effectiveLatestYear,
@@ -1093,8 +1101,29 @@ export const createAssistantOnboardingSlice: StateCreator<
           latestState.searchResults.length > 0 &&
           latestState.searchResults.every((sr) => String(sr.photo.id || '').startsWith('shared_'));
 
+        const preservedRemotePhotos = latestState.photos.filter((p) =>
+          String(p.id || '').startsWith('shadow-remote-')
+        );
+        const preservedRemoteDocs = latestState.localDocuments.filter((d) =>
+          String(d.id || '').startsWith('shadow-remote-doc-')
+        );
+        const finalPhotosWithRemote =
+          preservedRemotePhotos.length > 0
+            ? [
+                ...enrichedPhotos,
+                ...preservedRemotePhotos.filter((rp) => !enrichedPhotos.some((ep) => ep.id === rp.id)),
+              ]
+            : enrichedPhotos;
+        const finalDocsWithRemote =
+          preservedRemoteDocs.length > 0
+            ? [
+                ...indexedDocs,
+                ...preservedRemoteDocs.filter((rd) => !indexedDocs.some((ld) => ld.id === rd.id)),
+              ]
+            : indexedDocs;
+
         return {
-          photos: enrichedPhotos,
+          photos: finalPhotosWithRemote,
           sharedRoomHostPhotos: hostSharedPhotos,
           duplicateGroups: initialDuplicateGroups,
           activeTrashCategoryFilter: userManuallySelectedTrashTab
@@ -1104,8 +1133,8 @@ export const createAssistantOnboardingSlice: StateCreator<
             : enrichedPhotos.some((p) => p.trashCategory === 'blurry' && !p.quarantined)
             ? 'blurry'
             : latestState.activeTrashCategoryFilter,
-          localDocuments: indexedDocs,
-          matchedLocalDocs: latestSharedMode ? [] : effectiveInitialDocs,
+          localDocuments: finalDocsWithRemote,
+          matchedLocalDocs: latestSharedMode ? [] : finalDocsWithRemote,
           matchedVaultPhotos: latestSharedMode ? [] : initialVaultPhotos,
           videoSceneItems: baseDatasetVideos,
           matchedVideoScenes: latestSharedMode ? [] : effectiveInitialVideos,
