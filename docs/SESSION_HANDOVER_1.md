@@ -10,9 +10,10 @@
 
 ## 🚀 완료 내역 (2026-12-04)
 
-### 0-0S. `[Secretary 공문 · 멀린님 승인]` 귀신비서 고객센터 자동 정리 접수 · 스튜디오 직통 링크 · 0토큰 확인 피드백 루프 완결 & 노션 QA 미션카드 등록
-- **Gemini 핵심 요약·자동 접수 (`monsterChatRouter.ts`, `MonsterInteractiveCards.tsx`)**: 유저가 띄엄띄엄 일상어로 버그·불편·기능 제안을 말하면 최근 대화 맥락·현재 화면·기기 환경을 `gemini-3.5-flash-lite`가 한 줄 제목 + 핵심 3줄 요약으로 구조화해 스튜디오(`studio.sundreamer.app/support`)에 대신 등록하고, 정리 요약 + 접수번호 + `[등록된 문의 게시물 바로 보기]` 직통 링크를 즉시 반환(LLM `SUPPORT_TICKET_SUBMIT` 의도 포함 단일 SSOT).
-- **0토큰 확인 피드백 루프 (`blackbox.ts` `fetchStudioSupportTicketStatuses`, `checkStudioSupportFeedbackLoop`, `MonsterStandardChatColumn.tsx`)**: 접수한 티켓 ID를 로컬 추적 보관하고, 앱 재방문·채팅 진입 시(10분 쿨다운) 또는 `"접수 처리 현황 확인해줘"` 발화 시 스튜디오 `support_tickets`의 `status`/`reply`/`replied_at`을 0토큰 조회 ➔ 답변·수정 완료 감지 즉시 채팅 타임라인에 피드백 카드 + `[잘 해결됐어요 👍]` / `[아직 불편이 남아 있어요]` 확인 버튼을 자동 주입.
+### 0-0S. `[멀린님 확정]` 귀신비서 고객센터 제안·분류 선택 · 고객 계정 대행 접수/수정(`PATCH`) · 답변 알림/답글 표시 완결
+- **무조건 등록 금지 ➔ 먼저 제안·분류 선택 (`monsterChatRouter.ts`, `MonsterInteractiveCards.tsx`)**: 유저가 불편·버그·아이디어를 말하면 바로 등록하지 않고 Gemini(`gemini-3.5-flash-lite`) 정리 초안과 함께 **`🐛 버그·오류 접수` vs `💡 아이디어 제안 접수`** 선택을 먼저 제안(비로그인 시 고객 이메일 계정 로그인 안내).
+- **고객 계정 대행 접수 + 링크 확인 + 접수 후 수정 (`blackbox.ts` `updateStudioSupportTicket`)**: 유저 승인 시 고객 실제 이메일 계정으로 스튜디오에 접수 대행 후 등록 게시물 직통 링크(`studioJumpUrl`)를 바로 표시하며, 수정 요청 시 동일 접수번호(`#ticketId`)를 `PATCH`로 수정 업데이트.
+- **스튜디오 답글 푸시·채팅 대신 보여주기 + 링크 (`checkStudioSupportFeedbackLoop`)**: 스튜디오 처리 후 답글(`reply`)이 달리면 이메일 안내에 더해 귀신비서가 푸시 알림 및 채팅창에 답글 전문 + 게시물 링크 + 확인 피드백 버튼을 자동 표시. 노션 미션카드도 해당 흐름에 맞춰 갱신 완료.
 
 ### 0-0R. `[MerlinHub 즉시실행 완결]` Gemini 3.5 대응 및 고스티 비서 프롬프트 자동 캐싱(`4,200+` 토큰 정적/동적 분리) 정비
 - **백엔드·엔진 Gemini 3.5 규격 일원화 (`monster-llm-chat.js`, `monsterChatRouter.ts`, `ghostCareAgentEngine.ts`)**: 레거시 `gemini-2.5-flash*` 및 `thinkingBudget: 0`을 전면 제거하고 `gemini-3.5-flash-lite` + `thinkingConfig: { thinkingLevel: 'minimal' }` + `thought` 추론 파트 필터링 + `cachedTokens` 메타 반환으로 통일.

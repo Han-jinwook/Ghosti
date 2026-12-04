@@ -543,6 +543,67 @@ export interface StudioSupportTicketStatusItem {
 }
 
 /**
+ * 이미 등록된 스튜디오 고객센터 티켓(#ticketId)의 본문·유형을 본인 계정 확인 후 수정(PATCH)
+ */
+export async function updateStudioSupportTicket(params: {
+  ticketId: string | number;
+  appId: string;
+  appVersion?: string;
+  userEmail: string;
+  category?: 'BUG' | 'CRASH' | 'INQUIRY';
+  userComment: string;
+}): Promise<{ ok: boolean; ticketId?: string | number; error?: string }> {
+  try {
+    const tid = String(params.ticketId ?? '').trim();
+    const cleanEmail = String(params.userEmail || '').trim().toLowerCase();
+    if (!tid || !cleanEmail) return { ok: false, error: 'Missing ticketId or email' };
+
+    const normalizedAppId = normalizeStudioProductId(params.appId);
+    const payload: HubBugReportPayload = {
+      app_id: normalizedAppId,
+      app_version: params.appVersion || 'v2026.12',
+      user_email: cleanEmail,
+      category: params.category || 'BUG',
+      user_comment: params.userComment,
+      device_context: getDeviceContext(),
+      breadcrumbs: getBreadcrumbs(),
+    };
+    const finalDescription =
+      `[문의 제품: ${normalizedAppId}]\n` +
+      `${params.userComment.trim()}\n\n` +
+      `[수정 일시: ${new Date().toLocaleString('ko-KR')}]\n` +
+      `[블랙박스 자동 진단 로그]\n` +
+      `${JSON.stringify(payload, null, 2)}`;
+
+    const url = `${STUDIO_SUPABASE_URL}/rest/v1/support_tickets?id=eq.${encodeURIComponent(tid)}&email=eq.${encodeURIComponent(cleanEmail)}`;
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        apikey: STUDIO_SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${STUDIO_SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify({
+        issue_type: params.category === 'INQUIRY' ? 'other' : 'bug',
+        description: finalDescription,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return { ok: false, error: errText || `HTTP ${res.status}` };
+    }
+    const rows = await res.json().catch(() => []);
+    if (Array.isArray(rows) && rows.length > 0) {
+      return { ok: true, ticketId: rows[0]?.id ?? tid };
+    }
+    return { ok: false, error: 'Ticket not matched for update' };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}
+
+/**
  * 스튜디오 중앙 CS 테이블(support_tickets)에서 접수 티켓의 처리 상태·답변을 0토큰으로 조회
  */
 export async function fetchStudioSupportTicketStatuses(

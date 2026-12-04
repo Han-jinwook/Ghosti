@@ -30,6 +30,8 @@ import {
   openStartupProgramLocation,
   submitExternalMonsterChatQuery,
   confirmTrackedStudioTicketFeedback,
+  executeApprovedStudioSupportSubmit,
+  executeStudioSupportTicketRevision,
 } from '../services/monsterChatRouter';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import {
@@ -1078,27 +1080,41 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
         </div>
       )}
 
-      {/* 11) 고객 문의 · 오류 접수 카드 */}
+      {/* 11) 고객 문의 · 오류 접수 제안 / 완료 / 수정 / 스튜디오 답변 피드백 카드 */}
       {message.cardKind === 'STUDIO_SUPPORT_PROXY' && message.studioSupportPayload && (() => {
-        const isSubmitted = Boolean(
-          message.studioSupportPayload.submittedOk && message.studioSupportPayload.ticketId
-        );
+        const p = message.studioSupportPayload;
+        const isProposal = p.phase === 'PROPOSAL';
+        const isFeedbackReply = p.phase === 'FEEDBACK_REPLY' || Boolean(p.isFeedbackLoopNotice);
+        const isSubmitted = Boolean(p.submittedOk && p.ticketId);
         const targetSupportUrl = isSubmitted
-          ? message.studioSupportPayload.studioJumpUrl
+          ? p.studioJumpUrl
           : 'https://studio.sundreamer.app/support?app=Ghosti';
+        const authEmail = useSaySeeStore.getState().merlinAuth?.email || '';
+        const isLoggedInNow = Boolean(authEmail && authEmail.includes('@'));
+
         return (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span
               className={`px-2 py-0.5 rounded text-white text-[11px] font-semibold ${
-                isSubmitted ? 'bg-teal-600' : 'bg-amber-600'
+                isProposal
+                  ? 'bg-indigo-600'
+                  : isFeedbackReply
+                  ? 'bg-emerald-600'
+                  : isSubmitted
+                  ? 'bg-teal-600'
+                  : 'bg-amber-600'
               }`}
             >
-              {message.studioSupportPayload.badgeLabel}
+              {p.badgeLabel}
             </span>
-            {isSubmitted ? (
+            {isProposal ? (
               <span className="text-[11px] text-slate-500">
-                접수번호 #{message.studioSupportPayload.ticketId}
+                {isLoggedInNow ? `접수 계정: ${authEmail}` : '로그인 후 내 계정으로 접수'}
+              </span>
+            ) : isSubmitted ? (
+              <span className="text-[11px] text-slate-500">
+                접수번호 #{p.ticketId} · {p.userEmail}
               </span>
             ) : (
               <span className="text-[11px] font-semibold text-amber-700">
@@ -1108,194 +1124,234 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
           </div>
 
           <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs text-slate-700 space-y-1.5">
-            {message.studioSupportPayload.summaryTitle ? (
+            {p.summaryTitle ? (
               <>
                 <div className="text-[11px] text-slate-400 font-medium">
-                  {message.studioSupportPayload.isFeedbackLoopNotice
+                  {isProposal
+                    ? '고스티가 정리한 접수 초안 (접수 전 확인)'
+                    : isFeedbackReply
                     ? '접수 건명'
                     : isSubmitted
-                    ? '고스티가 정리해 등록한 내용'
+                    ? '스튜디오에 등록된 내용'
                     : '전달 시도 내용'}
                 </div>
-                <div className="font-semibold text-slate-900">
-                  {message.studioSupportPayload.summaryTitle}
-                </div>
-                {Array.isArray(message.studioSupportPayload.summaryLines) &&
-                  message.studioSupportPayload.summaryLines.length > 0 && (
-                    <ul className="space-y-0.5 text-[11.5px] text-slate-600 list-disc pl-4">
-                      {message.studioSupportPayload.summaryLines.map((line, idx) => (
-                        <li key={idx}>{line}</li>
-                      ))}
-                    </ul>
-                  )}
+                <div className="font-semibold text-slate-900">{p.summaryTitle}</div>
+                {Array.isArray(p.summaryLines) && p.summaryLines.length > 0 && (
+                  <ul className="space-y-0.5 text-[11.5px] text-slate-600 list-disc pl-4">
+                    {p.summaryLines.map((line, idx) => (
+                      <li key={idx}>{line}</li>
+                    ))}
+                  </ul>
+                )}
               </>
             ) : (
               <>
                 <div className="text-[11px] text-slate-400 font-medium">
-                  {isSubmitted ? '접수 내용' : '전달 시도 내용'}
+                  {isProposal ? '접수 초안' : isSubmitted ? '접수 내용' : '전달 시도 내용'}
                 </div>
-                <div className="font-medium text-slate-900">{message.studioSupportPayload.userComment}</div>
+                <div className="font-medium text-slate-900">{p.userComment}</div>
               </>
             )}
-            {message.studioSupportPayload.studioReply && (
-              <div className="mt-2 pt-2 border-t border-emerald-100 rounded-md bg-emerald-50/70 p-2 space-y-1">
-                <div className="text-[11px] font-semibold text-emerald-700">스튜디오 답변 · 처리 결과</div>
-                <div className="text-[12px] text-slate-800 whitespace-pre-line">
-                  {message.studioSupportPayload.studioReply}
+            {p.studioReply && (
+              <div className="mt-2 pt-2 border-t border-emerald-100 rounded-md bg-emerald-50/70 p-2.5 space-y-1">
+                <div className="text-[11px] font-semibold text-emerald-700">
+                  스튜디오 답글 (이메일로도 안내됩니다)
                 </div>
+                <div className="text-[12px] text-slate-800 whitespace-pre-line">{p.studioReply}</div>
               </div>
             )}
           </div>
 
-          <a
-            href={targetSupportUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`w-full py-2 px-3 rounded-lg text-white text-xs font-semibold flex items-center justify-center gap-1.5 ${
-              isSubmitted ? 'bg-teal-600 hover:bg-teal-700' : 'bg-amber-600 hover:bg-amber-700'
-            }`}
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>
-              {message.studioSupportPayload.isFeedbackLoopNotice
-                ? '나의 문의방에서 답변 자세히 보기'
-                : isSubmitted
-                ? '등록된 문의 게시물 바로 보기'
-                : '스튜디오 고객센터에서 직접 접수하기'}
-            </span>
-          </a>
+          {/* 1단계: 접수 제안 — 무조건 등록하지 않고 유저가 버그/오류 vs 아이디어 제안 선택 후 승인 */}
+          {isProposal ? (
+            isLoggedInNow ? (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={extraSupportSending}
+                    onClick={async () => {
+                      setExtraSupportSending(true);
+                      const nextPayload = await executeApprovedStudioSupportSubmit({
+                        ticketKind: 'AS_BUG',
+                        summaryTitle: p.summaryTitle || p.userComment.slice(0, 42),
+                        summaryLines: p.summaryLines || [p.userComment],
+                        cleanedDescription: p.cleanedDescription,
+                        rawInput: p.userComment,
+                      });
+                      setExtraSupportSending(false);
+                      onUpdateMessage({ ...message, studioSupportPayload: nextPayload });
+                      if (nextPayload.submittedOk) {
+                        onToast?.(`버그·오류 접수 완료 (#${nextPayload.ticketId})! 링크에서 확인하실 수 있어요.`);
+                      } else {
+                        onToast?.('접수 전송에 실패했습니다. 아래 버튼으로 직접 접수해 주세요.');
+                      }
+                    }}
+                    className="py-2 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[11.5px] font-semibold cursor-pointer"
+                  >
+                    {extraSupportSending ? '접수 중...' : '🐛 버그·오류로 접수'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={extraSupportSending}
+                    onClick={async () => {
+                      setExtraSupportSending(true);
+                      const nextPayload = await executeApprovedStudioSupportSubmit({
+                        ticketKind: 'IDEA',
+                        summaryTitle: p.summaryTitle || p.userComment.slice(0, 42),
+                        summaryLines: p.summaryLines || [p.userComment],
+                        cleanedDescription: p.cleanedDescription,
+                        rawInput: p.userComment,
+                      });
+                      setExtraSupportSending(false);
+                      onUpdateMessage({ ...message, studioSupportPayload: nextPayload });
+                      if (nextPayload.submittedOk) {
+                        onToast?.(`아이디어 제안 접수 완료 (#${nextPayload.ticketId})! 링크에서 확인하실 수 있어요.`);
+                      } else {
+                        onToast?.('접수 전송에 실패했습니다. 아래 버튼으로 직접 접수해 주세요.');
+                      }
+                    }}
+                    className="py-2 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11.5px] font-semibold cursor-pointer"
+                  >
+                    {extraSupportSending ? '접수 중...' : '💡 아이디어 제안 접수'}
+                  </button>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  내용을 고치고 싶으시면 채팅창에 수정할 내용을 말씀해 주세요. 접수 후에도 언제든 수정할 수 있어요.
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    window.dispatchEvent(new CustomEvent('openLoginModal'));
+                  } catch {}
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                🔐 로그인하고 내 이메일 계정으로 접수하기
+              </button>
+            )
+          ) : (
+            <>
+              <a
+                href={targetSupportUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`w-full py-2 px-3 rounded-lg text-white text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                  isSubmitted ? 'bg-teal-600 hover:bg-teal-700' : 'bg-amber-600 hover:bg-amber-700'
+                }`}
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>
+                  {isFeedbackReply
+                    ? '스튜디오 게시물·답글 링크 바로 보기'
+                    : isSubmitted
+                    ? '접수된 게시물 링크 확인하기'
+                    : '스튜디오 고객센터에서 직접 접수하기'}
+                </span>
+              </a>
 
-          {message.studioSupportPayload.isFeedbackLoopNotice && message.studioSupportPayload.ticketId && (
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  const tid = message.studioSupportPayload?.ticketId;
-                  if (tid) confirmTrackedStudioTicketFeedback(tid);
-                  onUpdateMessage({
-                    ...message,
-                    studioSupportPayload: {
-                      ...message.studioSupportPayload!,
-                      badgeLabel: '해결 확인 완료',
-                      isFeedbackLoopNotice: false,
-                    },
-                  });
-                  onToast?.('확인 피드백 감사합니다! 잘 해결되셔서 다행이에요.');
-                }}
-                className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-semibold cursor-pointer"
-              >
-                잘 해결됐어요 👍
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setExtraSupportKind('AS_BUG');
-                  setExtraSupportText(`#${message.studioSupportPayload?.ticketId} 관련 추가 불편: `);
-                  onToast?.('아래 입력칸에 남은 불편을 적어 전송해 주시면 바로 추가 접수해 드릴게요.');
-                }}
-                className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11.5px] font-semibold cursor-pointer"
-              >
-                아직 불편이 남아 있어요
-              </button>
-            </div>
+              {isFeedbackReply && p.ticketId && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      confirmTrackedStudioTicketFeedback(p.ticketId!);
+                      onUpdateMessage({
+                        ...message,
+                        studioSupportPayload: {
+                          ...p,
+                          badgeLabel: '해결 확인 완료',
+                          phase: 'SUBMITTED',
+                          isFeedbackLoopNotice: false,
+                        },
+                      });
+                      onToast?.('확인 피드백 감사합니다! 잘 해결되셔서 다행이에요.');
+                    }}
+                    className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-semibold cursor-pointer"
+                  >
+                    잘 해결됐어요 👍
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExtraSupportKind('AS_BUG');
+                      setExtraSupportText(`#${p.ticketId} 추가 확인 필요: `);
+                      onToast?.('아래 입력칸에 남은 불편을 적어 수정 반영해 주세요.');
+                    }}
+                    className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11.5px] font-semibold cursor-pointer"
+                  >
+                    아직 불편이 남아 있어요
+                  </button>
+                </div>
+              )}
+
+              {/* 접수 완료 후 기존 게시물(#ticketId) 내용 수정(PATCH) */}
+              {isSubmitted && p.ticketId && p.ticketId !== 'MY-INQUIRY' && (
+                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="text-slate-500 font-medium">✏️ 접수 내용 수정 (#{p.ticketId}):</span>
+                    {(
+                      [
+                        { id: 'AS_BUG' as const, label: '버그·오류' },
+                        { id: 'IDEA' as const, label: '아이디어 제안' },
+                      ]
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setExtraSupportKind(tab.id)}
+                        className={`px-2 py-0.5 rounded font-medium whitespace-nowrap cursor-pointer ${
+                          extraSupportKind === tab.id
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-white text-slate-600 border border-slate-200'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap sm:flex-nowrap gap-1.5">
+                    <input
+                      type="text"
+                      value={extraSupportText}
+                      onChange={(e) => setExtraSupportText(e.target.value)}
+                      placeholder="고치거나 추가할 내용을 입력해 주세요..."
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-[12px] text-slate-900 outline-none focus:border-slate-600"
+                    />
+                    <button
+                      type="button"
+                      disabled={extraSupportSending || !extraSupportText.trim()}
+                      onClick={async () => {
+                        const val = extraSupportText.trim();
+                        if (!val) return;
+                        setExtraSupportSending(true);
+                        const revised = await executeStudioSupportTicketRevision({
+                          ticketId: p.ticketId!,
+                          ticketKind: extraSupportKind,
+                          revisedText: val,
+                          prevTitle: p.summaryTitle || p.userComment,
+                        });
+                        setExtraSupportSending(false);
+                        if (!revised.submittedOk) {
+                          onToast?.('게시물 수정 반영에 실패했습니다. 위 링크에서 직접 확인해 주세요.');
+                          return;
+                        }
+                        setExtraSupportText('');
+                        onUpdateMessage({ ...message, studioSupportPayload: revised });
+                        onToast?.(`접수번호 #${p.ticketId} 내용이 수정 반영되었습니다!`);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-[11.5px] font-semibold cursor-pointer shrink-0"
+                    >
+                      {extraSupportSending ? '수정 중...' : '수정 반영'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
-
-          <div className="pt-2 border-t border-slate-200 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-slate-500 font-medium">추가 접수:</span>
-              {(
-                [
-                  { id: 'CLAIM' as const, label: '불편 신고' },
-                  { id: 'AS_BUG' as const, label: '오류 신고' },
-                  { id: 'IDEA' as const, label: '기능 제안' },
-                ]
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setExtraSupportKind(tab.id)}
-                  className={`px-2 py-0.5 rounded font-medium whitespace-nowrap cursor-pointer ${
-                    extraSupportKind === tab.id
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white text-slate-600 border border-slate-200'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap sm:flex-nowrap gap-1.5">
-              <input
-                type="text"
-                value={extraSupportText}
-                onChange={(e) => setExtraSupportText(e.target.value)}
-                placeholder="추가 전달 내용을 입력해 주세요..."
-                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-[12px] text-slate-900 outline-none focus:border-slate-600"
-              />
-              <button
-                type="button"
-                disabled={extraSupportSending || !extraSupportText.trim()}
-                onClick={async () => {
-                  const val = extraSupportText.trim();
-                  if (!val) return;
-                  setExtraSupportSending(true);
-                  const badge =
-                    extraSupportKind === 'CLAIM'
-                      ? '불편 신고 접수'
-                      : extraSupportKind === 'IDEA'
-                      ? '기능 제안 접수'
-                      : '오류 신고 접수';
-                  const res = await submitStudioSupportTicket({
-                    appId: 'Ghosti',
-                    appVersion: 'v2026.11',
-                    userEmail: message.studioSupportPayload!.userEmail,
-                    category: extraSupportKind === 'IDEA' ? 'INQUIRY' : 'BUG',
-                    userComment: `[${badge}] ${val}`,
-                  });
-                  setExtraSupportSending(false);
-                  if (!res.ok || !res.ticketId) {
-                    onUpdateMessage({
-                      ...message,
-                      studioSupportPayload: {
-                        ...message.studioSupportPayload!,
-                        ticketKind: extraSupportKind,
-                        badgeLabel: badge,
-                        userComment: val,
-                        ticketId: '',
-                        studioJumpUrl: 'https://studio.sundreamer.app/support?app=Ghosti',
-                        submittedOk: false,
-                      },
-                    });
-                    onToast?.('고객센터 전송에 실패했습니다. 아래 버튼으로 스튜디오에서 직접 접수해 주세요.');
-                    return;
-                  }
-                  const newTid = String(res.ticketId);
-                  const newJump = buildStudioSupportJumpUrl({
-                    appId: 'Ghosti',
-                    ticketId: newTid,
-                    email: message.studioSupportPayload!.userEmail,
-                  });
-                  setExtraSupportText('');
-                  onUpdateMessage({
-                    ...message,
-                    studioSupportPayload: {
-                      ...message.studioSupportPayload!,
-                      ticketKind: extraSupportKind,
-                      badgeLabel: badge,
-                      userComment: val,
-                      ticketId: newTid,
-                      studioJumpUrl: newJump,
-                      submittedOk: true,
-                    },
-                  });
-                  onToast?.(`${badge} 완료 (#${newTid})`);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-[11.5px] font-semibold cursor-pointer shrink-0"
-              >
-                {extraSupportSending ? '접수 중...' : '접수'}
-              </button>
-            </div>
-          </div>
         </div>
         );
       })()}
