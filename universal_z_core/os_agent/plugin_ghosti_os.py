@@ -6804,7 +6804,7 @@ def _list_local_videos_unlocked() -> Dict[str, Any]:
             norm_vid = str(resolved).lower()
             video_key = _make_collision_safe_media_key(resolved, d.name, seen_keys)
             _PHOTO_PATH_INDEX[video_key] = resolved
-            size_mb = round(max(0.1, st.st_size / (1024 * 1024)), 1)
+            size_mb = round(st.st_size / (1024 * 1024), 2)
             date_str = datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y.%m.%d")
             stem = entry.stem.replace("_", " ").replace("-", " ").strip()
             enc_name = urllib.parse.quote(video_key)
@@ -6812,7 +6812,7 @@ def _list_local_videos_unlocked() -> Dict[str, Any]:
             sig = f"{entry.name}|{st.st_size}|{int(st.st_mtime)}"
             cached_ocr = ocr_cache.get(sig)
             cached_ver = int((cached_ocr or {}).get("ocrVer") or 0)
-            v_mem_key = f"{norm_vid}|{int(st.st_size)}|{int(getattr(st, 'st_mtime_ns', int(st.st_mtime * 1e9)))}|{video_key}|{cached_ver}"
+            v_mem_key = f"{norm_vid}|{int(st.st_size)}|{int(getattr(st, 'st_mtime_ns', int(st.st_mtime * 1e9)))}|{video_key}|{cached_ver}|v2"
             cached_v_item = _VIDEOS_ENTRY_MEM_CACHE.get(v_mem_key)
             if cached_v_item is not None:
                 videos.append(cached_v_item)
@@ -6830,13 +6830,14 @@ def _list_local_videos_unlocked() -> Dict[str, Any]:
                 st_hint=st,
                 allow_file_io=allow_sync_io,
             )
-            if real_dur_sec <= 0:
-                continue
-            int_dur = max(1, int(real_dur_sec))
+            # [1귀신-114 근본 수정]: 재생 불가·손상 영상(real_dur_sec <= 0 또는 10KB 미만)을
+            # 목록에서 버리지 않고 isBroken=True / durationSec=0으로 포함시켜 [05 영상 정리]에서 100% 색출!
+            is_broken_video = bool(real_dur_sec <= 0 or st.st_size < 10240)
+            int_dur = 0 if is_broken_video else max(1, int(real_dur_sec))
             dur_text = f"{int(int_dur // 60):02d}:{int(int_dur % 60):02d}"
 
             has_video_transcoder = bool(ff or os.name == "nt")
-            codec_tag = _detect_video_codec_fast(resolved, allow_file_io=allow_sync_io, st_hint=st)
+            codec_tag = "broken" if is_broken_video else _detect_video_codec_fast(resolved, allow_file_io=allow_sync_io, st_hint=st)
             if codec_tag == "needs_transcode" and has_video_transcoder:
                 vid_url = f"http://127.0.0.1:5199/__videos/stream?p={enc_name}"
                 if len(prewarm_targets) < 6 and not is_cloud_v:
@@ -6857,8 +6858,12 @@ def _list_local_videos_unlocked() -> Dict[str, Any]:
                 vid_url = f"http://127.0.0.1:5199/__photos/file?p={enc_name}"
 
             thumb_seek = max(1, min(int(round(real_dur_sec * 0.2)), 3)) if int_dur >= 4 else 0
-            thumb_url = f"http://127.0.0.1:5199/__videos/thumb?p={enc_name}&t={thumb_seek}" if has_video_transcoder else ""
-            if has_video_transcoder and len(vthumb_prewarm_targets) < 16 and not is_cloud_v:
+            thumb_url = (
+                f"http://127.0.0.1:5199/__videos/thumb?p={enc_name}&t={thumb_seek}"
+                if (has_video_transcoder and not is_broken_video)
+                else ""
+            )
+            if has_video_transcoder and not is_broken_video and len(vthumb_prewarm_targets) < 16 and not is_cloud_v:
                 vthumb_prewarm_targets.append((resolved, float(thumb_seek)))
 
             stem_expanded = _split_camel_and_alnum_words(stem)
@@ -6973,8 +6978,9 @@ def _list_local_videos_unlocked() -> Dict[str, Any]:
                 "locationKo": f"내 PC · {d.name}",
                 "sceneDescription": f"{stem} 로컬 동영상 파일 ({size_mb}MB · 전체 길이 {dur_text})",
                 "keywords": list(dict.fromkeys(kw_list)),
-                "resolution": "1920x1080",
+                "resolution": "0x0" if is_broken_video else "1920x1080",
                 "sizeMB": size_mb,
+                "isBroken": is_broken_video,
                 "isAllBlack": is_all_black,
                 "codecTag": codec_tag,
                 "hasScreenOcrText": has_meaningful_screen_ocr,

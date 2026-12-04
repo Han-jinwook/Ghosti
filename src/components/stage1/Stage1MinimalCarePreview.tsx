@@ -1125,6 +1125,28 @@ export const Stage1MinimalCarePreview: React.FC = () => {
     [videoCleanupCandidates]
   );
   const [selectedVideoCleanupKeys, setSelectedVideoCleanupKeys] = useState<Set<string>>(() => new Set());
+  const videoAutoFetchAttemptedRef = React.useRef(false);
+
+  // [1귀신-114 근본 보강]: 2. 귀신검색을 거치지 않고 바로 [사진·영상 정리 > 05 영상 정리]에 들어와도
+  // Z-코어 연결 상태이면 즉시 /__videos/list를 동기화해 깨진·초단기·저화질 영상 후보를 바로 표시합니다.
+  useEffect(() => {
+    if (!zCoreBridge.isConnected) return;
+    if ((videoSceneItems || []).length > 0) return;
+    if (videoAutoFetchAttemptedRef.current) return;
+    videoAutoFetchAttemptedRef.current = true;
+    let cancelled = false;
+    void import('../../services/ai/aiVideoEngine')
+      .then(({ _fetchIndexedVideosMerged }) => _fetchIndexedVideosMerged())
+      .then((fetched) => {
+        if (!cancelled && Array.isArray(fetched) && fetched.length > 0) {
+          useSaySeeStore.setState({ videoSceneItems: fetched });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [videoSceneItems]);
 
   useEffect(() => {
     setSelectedVideoCleanupKeys((prev) => {

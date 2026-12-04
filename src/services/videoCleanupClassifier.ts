@@ -109,7 +109,7 @@ export function classifyVideoCleanupCandidates(
     const sizeBytes = Math.max(0, Math.round(sizeMB * 1024 * 1024));
 
     let reason: VideoCleanupReason | null = null;
-    if (sizeMB <= 0.01 || durationSec === 0) {
+    if (v.isBroken || sizeMB <= 0.01 || durationSec === 0) {
       reason = 'broken';
     } else if (v.isAllBlack || (durationSec > 0 && durationSec <= 2)) {
       reason = 'black_or_short';

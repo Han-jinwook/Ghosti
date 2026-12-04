@@ -53,6 +53,8 @@ export interface VideoSceneItem {
   resolution: string;
   sizeMB: number;
   isAllBlack?: boolean;
+  /** Z-Core 헤더·재생길이 판독 결과 재생 불가·손상 파일 여부 */
+  isBroken?: boolean;
   codecTag?: string;
   /** 영상 내 화면 OCR 글자 존재 여부 (WinRT / 프레임 OCR 판독) */
   hasScreenOcrText?: boolean;
