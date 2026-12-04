@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.45"
+CORE_VERSION = "2.17.46"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1306,6 +1306,33 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "FILE_NOT_FOUND"}, status=status)
             return
 
+        if path in ("/__merlin/sync-recent-searches", "/api/ghosti/sync-recent-searches"):
+            try:
+                raw_qs = body.get("queries") if isinstance(body, dict) else []
+                rc_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Merlin" / "ui2_recent_searches_v1.json"
+                existing: list[str] = []
+                if rc_file.exists():
+                    try:
+                        prev_d = json.loads(rc_file.read_text(encoding="utf-8"))
+                        if isinstance(prev_d, list):
+                            existing = [str(x or "").strip() for x in prev_d if str(x or "").strip()]
+                    except Exception:
+                        existing = []
+                merged: list[str] = []
+                seen_l: set[str] = set()
+                for item in (list(raw_qs) if isinstance(raw_qs, list) else []) + existing:
+                    s = str(item or "").strip()
+                    if s and len(s) >= 2 and s.lower() not in seen_l:
+                        seen_l.add(s.lower())
+                        merged.append(s)
+                merged = merged[:5]
+                rc_file.parent.mkdir(parents=True, exist_ok=True)
+                rc_file.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
+                self._send_json({"ok": True, "queries": merged})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
+
         if path in ("/__photos/ocr", "/api/ghosti/photos/ocr"):
             gate_err = self._check_photo_ocr_quota_allowed(qp)
             if gate_err is not None:
@@ -1849,6 +1876,33 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
                 tmp_pt.write_text(json.dumps({"updatedAt": time.time(), "tags": norm_tags}, ensure_ascii=False), encoding="utf-8")
                 os.replace(tmp_pt, pt_file)
                 self._send_json({"ok": True, "count": len(norm_tags)})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
+
+        if path in ("/__merlin/sync-recent-searches", "/api/ghosti/sync-recent-searches"):
+            try:
+                raw_qs = body.get("queries") if isinstance(body, dict) else []
+                rc_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Merlin" / "ui2_recent_searches_v1.json"
+                existing: list[str] = []
+                if rc_file.exists():
+                    try:
+                        prev_d = json.loads(rc_file.read_text(encoding="utf-8"))
+                        if isinstance(prev_d, list):
+                            existing = [str(x or "").strip() for x in prev_d if str(x or "").strip()]
+                    except Exception:
+                        existing = []
+                merged: list[str] = []
+                seen_l: set[str] = set()
+                for item in (list(raw_qs) if isinstance(raw_qs, list) else []) + existing:
+                    s = str(item or "").strip()
+                    if s and len(s) >= 2 and s.lower() not in seen_l:
+                        seen_l.add(s.lower())
+                        merged.append(s)
+                merged = merged[:5]
+                rc_file.parent.mkdir(parents=True, exist_ok=True)
+                rc_file.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
+                self._send_json({"ok": True, "queries": merged})
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=500)
             return

@@ -30,5 +30,15 @@ export function pushRecentSearch(query: string): string[] {
   } catch {
     /* ignore storage quota */
   }
+  try {
+    void fetch('http://127.0.0.1:5199/__merlin/sync-recent-searches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ queries: next }),
+      signal: AbortSignal.timeout(1200),
+    }).catch(() => {});
+  } catch {
+    /* ignore offline Z-Core */
+  }
   return next;
 }

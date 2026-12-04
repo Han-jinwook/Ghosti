@@ -1527,7 +1527,16 @@ def build_ui2_search_window(
         except Exception:
             pass
 
+    def _flush_pending_recent_query() -> None:
+        try:
+            q_now = _get_live_entry_query().strip()
+            if q_now and len(q_now) >= 2:
+                _push_ui2_recent_search(q_now)
+        except Exception:
+            pass
+
     def _close_win_with_menu() -> None:
+        _flush_pending_recent_query()
         _close_context_menu()
         close_win()
 
@@ -2812,7 +2821,7 @@ def build_ui2_search_window(
             _set_resize_handles_visible(False)
             st_state["stage"] = "small"
             st_state["custom_w"] = None
-            st_state["custom_h"] = 92 if _has_recent_bar else 62
+            st_state["custom_h"] = 96 if _has_recent_bar else 62
             st_state["items"] = []
             if st_state.get("initial_mapped"):
                 _resize_for_stage(activate=True)
