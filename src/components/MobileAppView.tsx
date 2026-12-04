@@ -290,6 +290,8 @@ export const MobileAppView: React.FC = () => {
           return {
             localDocuments: mergedLocal,
             matchedLocalDocs: mergedMatched,
+            activeQuery: '',
+            hasExecutedUserSearch: false,
             lastQuarantineToast: `내 폰 문서 ${imported.length}건을 불러와 검색 준비를 마쳤습니다.`,
           };
         });
@@ -1305,8 +1307,8 @@ export const MobileAppView: React.FC = () => {
                           ref={mobileDocInputRef}
                           type="file"
                           multiple
-                          accept=".pdf,.txt,.md,.csv,.json,.xml,.html,.htm,.docx,.xlsx,.pptx,.hwp,.hwpx"
-                          className="hidden"
+                          accept=".pdf,.txt,.md,.csv,.json,.xml,.html,.htm,.docx,.xlsx,.pptx,.hwp,.hwpx,application/pdf,text/plain"
+                          className="sr-only"
                           onChange={(e) => void handleMobileDocumentPick(e.target.files)}
                         />
                         <MobileExplorerSearchPane
