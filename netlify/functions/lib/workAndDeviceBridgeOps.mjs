@@ -5331,17 +5331,28 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!targetRoomId) {
       return { status: 400, body: { ok: false, reason: 'MISSING_ROOM_ID' } };
     }
-    // 1) 방장 소유권 100% 검증 (ghosti_lounge_rooms 정식 컬럼: room_id, master_email, room_title)
+    // 1) 방장 소유권 100% 검증 (ghosti_lounge_rooms 정식 컬럼: room_id, master_email, room_title, lounge_type, sub_type)
     const roomRes = await fetch(
       `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(
         targetRoomId
-      )}&select=room_id,master_email,room_title,lounge_type,family_room&limit=1`,
+      )}&select=room_id,master_email,room_title,lounge_type,sub_type&limit=1`,
       { headers: srvHeaders(serviceKey) }
     );
-    const roomRows = roomRes.ok ? await roomRes.json().catch(() => []) : [];
+    if (!roomRes.ok) {
+      const errTxt = await roomRes.text().catch(() => '');
+      return {
+        status: 500,
+        body: { ok: false, reason: `ROOM_LOOKUP_FAILED (${roomRes.status}): ${errTxt.slice(0, 140)}` },
+      };
+    }
+    const roomRows = await roomRes.json().catch(() => []);
     const roomRow = Array.isArray(roomRows) ? roomRows[0] : null;
     if (!roomRow?.room_id) {
-      return { status: 404, body: { ok: false, reason: 'ROOM_NOT_FOUND' } };
+      // 이미 서버에서 삭제되었거나 아직 초대/업로드 전 로컬 슬롯만 존재하는 방은 로컬 정리 허용
+      return {
+        status: 200,
+        body: { ok: true, roomId: targetRoomId, roomTitle: fallbackTitle, notifiedMemberCount: 0, alreadyDeleted: true },
+      };
     }
     const ownerEmail = String(roomRow.master_email || '').trim().toLowerCase();
     if (!ownerEmail || ownerEmail !== email) {
@@ -5400,9 +5411,13 @@ export async function handleAuthedWorkAndDeviceAction({
       memberTunnels: {},
     });
 
-    // 4) 공유방 썸네일 · 멤버 · 방 레코드 순차 삭제 (각자 기기/PC 원본 파일은 0% 건드리지 않음)
+    // 4) 공유방 썸네일 · 초대 토큰 · 멤버 · 방 레코드 순차 삭제 (각자 기기/PC 원본 파일은 0% 건드리지 않음)
     await fetch(
       `${supabaseUrl}/rest/v1/ghosti_room_shared_photos?room_id=eq.${encodeURIComponent(targetRoomId)}`,
+      { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
+    ).catch(() => {});
+    await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_room_invites?room_id=eq.${encodeURIComponent(targetRoomId)}`,
       { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
     ).catch(() => {});
     await fetch(
@@ -5415,6 +5430,7 @@ export async function handleAuthedWorkAndDeviceAction({
       )}&master_email=ilike.${encodeURIComponent(email)}`,
       { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
     );
+    const delErrTxt = delRoomRes.ok ? '' : await delRoomRes.text().catch(() => '');
 
     return {
       status: delRoomRes.ok ? 200 : 500,
@@ -5424,6 +5440,7 @@ export async function handleAuthedWorkAndDeviceAction({
         roomTitle: effectiveTitle,
         notifiedMemberCount: notifiedEmails.size,
         deletedAt,
+        ...(delErrTxt ? { reason: `ROOM_DELETE_DB_ERROR (${delRoomRes.status}): ${delErrTxt.slice(0, 140)}` } : {}),
       },
     };
   }

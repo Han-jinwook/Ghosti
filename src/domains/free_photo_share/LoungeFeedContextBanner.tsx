@@ -184,10 +184,12 @@ export const LoungeFeedContextBanner: React.FC = () => {
           farewellMessage: deleteFarewellDraft.trim(),
         });
         if (!res.ok) {
-          setDeleteRoomError('공유방을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
-          useSaySeeStore
-            .getState()
-            .showToast('공유방을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+          const errMsg =
+            res.reason === 'ONLY_HOST_CAN_DELETE_ROOM'
+              ? '방장 계정에서만 이 공유방을 삭제할 수 있습니다.'
+              : '공유방을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+          setDeleteRoomError(errMsg);
+          useSaySeeStore.getState().showToast(errMsg);
           return;
         }
         notifiedCount = res.notifiedMemberCount || 0;
