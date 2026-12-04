@@ -4143,7 +4143,7 @@ export async function processUnifiedMonsterChatQuery(params: {
       sourceTab,
       `전문적인 분석이 필요한 긴 질문이라 ${
         isHardwareOrPcSpecQuery ? '내 PC 실측 사양과 질문 내용을' : '말씀하신 질문 원문을'
-      } 클립보드에 미리 복사해 두었어요! 아래 버튼을 누르시면 평소 쓰시는 **단골 AI(기본: Google Gemini)**로 바로 점프해서 답변받으실 수 있어요.`,
+      } 준비해 두었어요! 아래 **[ChatGPT / Perplexity]** 버튼을 누르시면 새 대화창에 방금 질문만 자동으로 입력되어 바로 답변받으실 수 있어요.`,
       {
         cardKind: 'BATON_TOUCH_CUTOFF',
         batonTouchPayload: {
