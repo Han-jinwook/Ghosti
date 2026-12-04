@@ -5694,34 +5694,80 @@ def ensure_outbound_work_tunnel(data: Dict[str, Any] | None = None) -> Dict[str,
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# [🌙 야간·퇴근 초절전 모드] (모니터 즉시 절전 OFF + 본체 수면 방지로 밤새 팀원 24시간 직결 유지)
+# [🌙 야간·퇴근 초절전 모드] (모니터 지연 절전 OFF + 전용 상주 스레드 본체 수면 방지)
 # ─────────────────────────────────────────────────────────────────────────────
+_NIGHT_POWER_LOCK = threading.Lock()
+_NIGHT_POWER_STOP_EVT = threading.Event()
+_NIGHT_POWER_THREAD: Optional[threading.Thread] = None
+
+
+def _ensure_night_power_keepalive_thread(enable: bool) -> bool:
+    """SetThreadExecutionState는 호출 스레드 종료 시 OS가 자동 해제하므로
+    전용 상주 스레드에서 유지해야 밤새 본체가 절대 절전되지 않습니다."""
+    global _NIGHT_POWER_THREAD
+    if os.name != "nt":
+        return False
+    ES_CONTINUOUS = 0x80000000
+    ES_SYSTEM_REQUIRED = 0x00000001
+    ES_AWAYMODE_REQUIRED = 0x00000040
+    with _NIGHT_POWER_LOCK:
+        if not enable:
+            _NIGHT_POWER_STOP_EVT.set()
+            return True
+        if _NIGHT_POWER_THREAD and _NIGHT_POWER_THREAD.is_alive():
+            return True
+        _NIGHT_POWER_STOP_EVT.clear()
+
+        def _keepalive_loop() -> None:
+            k32 = ctypes.windll.kernel32
+            flags = ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED
+            try:
+                while not _NIGHT_POWER_STOP_EVT.is_set():
+                    try:
+                        k32.SetThreadExecutionState(ctypes.c_uint(flags))
+                    except Exception:
+                        pass
+                    _NIGHT_POWER_STOP_EVT.wait(30.0)
+            finally:
+                try:
+                    k32.SetThreadExecutionState(ctypes.c_uint(ES_CONTINUOUS))
+                except Exception:
+                    pass
+
+        t = threading.Thread(target=_keepalive_loop, name="GhostiNightPowerKeepalive", daemon=True)
+        t.start()
+        _NIGHT_POWER_THREAD = t
+        return True
+
+
+def _schedule_delayed_monitor_off(delay_sec: float = 2.0) -> None:
+    """버튼 클릭 직후 마우스 릴리즈/미세 흔들림/브라우저 리페인트로 모니터가 다시 켜지는 현상을
+    원천 차단하기 위해 2.0초 지연 후 백그라운드에서 SC_MONITORPOWER(2)를 발사합니다."""
+    def _worker() -> None:
+        try:
+            time.sleep(max(0.5, delay_sec))
+            if _NIGHT_POWER_STOP_EVT.is_set():
+                return
+            # HWND_BROADCAST(0xFFFF), WM_SYSCOMMAND(0x0112), SC_MONITORPOWER(0xF170), 2(모니터 전원 OFF)
+            ctypes.windll.user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2)
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, name="GhostiDelayedMonitorOff", daemon=True).start()
+
+
 def set_night_power_save_mode(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
     payload = data or {}
     enable = bool(payload.get("enabled", True))
     turn_off_monitor = bool(payload.get("turnOffMonitor", enable))
-    ES_CONTINUOUS = 0x80000000
-    ES_SYSTEM_REQUIRED = 0x00000001
-    ES_AWAYMODE_REQUIRED = 0x00000040
 
     applied_exec_state = False
     monitor_turned_off = False
     if os.name == "nt":
-        try:
-            k32 = ctypes.windll.kernel32
-            flags = (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED) if enable else ES_CONTINUOUS
-            res = k32.SetThreadExecutionState(ctypes.c_uint(flags))
-            applied_exec_state = bool(res)
-        except Exception:
-            applied_exec_state = False
-
+        applied_exec_state = _ensure_night_power_keepalive_thread(enable)
         if enable and turn_off_monitor and os.environ.get("GHOSTI_HEADLESS_TEST") != "1":
-            try:
-                # HWND_BROADCAST(0xFFFF), WM_SYSCOMMAND(0x0112), SC_MONITORPOWER(0xF170), 2(모니터 전원 OFF)
-                ctypes.windll.user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2)
-                monitor_turned_off = True
-            except Exception:
-                monitor_turned_off = False
+            _schedule_delayed_monitor_off(2.0)
+            monitor_turned_off = True
 
     _save_sdrive_config({
         "nightPowerSaveEnabled": enable,
@@ -5733,7 +5779,7 @@ def set_night_power_save_mode(data: Dict[str, Any] | None = None) -> Dict[str, A
         "appliedExecutionState": applied_exec_state,
         "monitorTurnedOff": monitor_turned_off,
         "message": (
-            "🌙 야간·퇴근 초절전 모드가 켜졌습니다. 모니터는 절전으로 꺼지고 PC 엔진과 S: 드라이브 직통 연결은 24시간 깨어 있습니다."
+            "🌙 2초 뒤 모니터가 꺼집니다. 마우스에서 손을 떼고 퇴근하세요. (본체와 S: 드라이브 직통 연결 24시간 유지)"
             if enable
             else "☀️ 야간·퇴근 초절전 모드를 해제하고 일반 전원 모드로 돌아왔습니다."
         ),

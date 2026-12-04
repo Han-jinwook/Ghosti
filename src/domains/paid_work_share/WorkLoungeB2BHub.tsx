@@ -1523,6 +1523,10 @@ export const WorkLoungeB2BHub: React.FC = () => {
   };
 
   const handleToggleNightPowerSave = async () => {
+    if (isJoinedInvitedMember || myRoomRole !== 'host') {
+      showToast('야간·퇴근 초절전 모드는 방장 PC에서만 사용할 수 있습니다.');
+      return;
+    }
     if (!isZCoreConnected) {
       showToast('PC 엔진을 연결하면 퇴근 시 모니터만 끄고 S: 드라이브 직통 연결을 24시간 유지합니다.');
       openZCoreConnectModal();
@@ -1531,8 +1535,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
     const nextEnable = !nightPowerSaveEnabled;
     if (nextEnable) {
       setNightSleepBannerPhase('visible');
-      window.setTimeout(() => setNightSleepBannerPhase('fading'), 1800);
-      window.setTimeout(() => setNightSleepBannerPhase('hidden'), 3600);
+      window.setTimeout(() => setNightSleepBannerPhase('hidden'), 1500);
     } else {
       setNightSleepBannerPhase('hidden');
     }
@@ -1542,7 +1545,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
       showToast(
         res.message ||
           (res.enabled
-            ? '야간·퇴근 초절전 모드가 켜졌습니다. (모니터 절전 · 24시간 직결 유지)'
+            ? '🌙 2초 뒤 모니터가 꺼집니다. 마우스에서 손을 떼고 퇴근하세요. (본체 24시간 유지)'
             : '야간·퇴근 초절전 모드를 해제했습니다.')
       );
     }
@@ -5303,7 +5306,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                 </button>
               )}
 
-              {!isMobileOrStore && (
+              {!isMobileOrStore && myRoomRole === 'host' && !isJoinedInvitedMember && (
                 <button
                   type="button"
                   onClick={() => void handleToggleNightPowerSave()}
