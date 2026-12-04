@@ -615,46 +615,48 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
 
               <div className="lg:col-span-5 flex flex-col items-center gap-3.5">
                 {!isLaunched && (
-                  <div className="ghosti-launch-3d-stage relative w-full max-w-md pt-1 pb-2.5">
-                    {/* 공중 부유 3D 팝업 카드 본체 */}
+                  <div className="ghosti-launch-3d-stage relative w-full max-w-md pt-2 pb-3">
+                    {/* 프리미엄 딥 슬레이트 3D 공중 부유 팝업 카드 */}
                     <div
-                      className="ghosti-launch-3d-card ghosti-launch-shimmer relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFFBF5] via-[#FFF1E0] to-[#FFE2C2] border border-[#FDBA74]/90 border-b-[3px] border-b-[#F97316]/70 px-4.5 py-3.5 shadow-[0_14px_30px_-8px_rgba(234,88,12,0.24),0_4px_12px_-2px_rgba(251,146,60,0.18),inset_0_1.5px_0_rgba(255,255,255,0.95)] hover:shadow-[0_20px_36px_-8px_rgba(234,88,12,0.32),0_6px_16px_-2px_rgba(251,146,60,0.24),inset_0_1.5px_0_rgba(255,255,255,1)]"
+                      data-keep-dark="true"
+                      onMouseMove={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const x = (e.clientX - rect.left) / rect.width - 0.5;
+                        const y = (e.clientY - rect.top) / rect.height - 0.5;
+                        e.currentTarget.style.transform = `translate3d(0, -6px, 0) rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 12).toFixed(2)}deg)`;
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.transform = '';
+                      }}
+                      className="ghosti-launch-3d-card ghosti-launch-shimmer relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F172A] via-[#132238] to-[#0D2B38] border border-teal-400/45 border-b-[4px] border-b-teal-500/70 px-5 py-4 shadow-[0_18px_38px_-10px_rgba(15,23,42,0.55),0_6px_16px_-4px_rgba(20,184,166,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] hover:shadow-[0_24px_44px_-10px_rgba(15,23,42,0.65),0_8px_22px_-4px_rgba(45,212,191,0.38),inset_0_1px_0_rgba(255,255,255,0.32)]"
                     >
-                      {/* 우측 상단 은은한 3D 글로우 오브 */}
+                      {/* 우측 상단 네온 민트 글로우 오브 */}
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute -top-6 -right-6 h-20 w-20 rounded-full bg-gradient-to-br from-[#FB923C]/35 to-[#FDE68A]/25 blur-xl"
+                        className="pointer-events-none absolute -top-8 -right-8 h-24 w-24 rounded-full bg-teal-400/25 blur-2xl"
                       />
-                      {/* 좌측 하단 미세한 민트-피치 반사광 */}
+                      {/* 좌측 하단 따뜻한 앰버 포인트 글로우 */}
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute -bottom-5 -left-5 h-16 w-16 rounded-full bg-[#FDBA74]/25 blur-lg"
+                        className="pointer-events-none absolute -bottom-8 -left-6 h-20 w-20 rounded-full bg-amber-400/20 blur-2xl"
                       />
 
-                      <div className="relative z-10 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] text-white text-[11px] font-extrabold tracking-tight shadow-[0_3px_8px_rgba(234,88,12,0.35),inset_0_1px_0_rgba(255,255,255,0.35)]">
-                              <span className="relative flex h-1.5 w-1.5">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-200 opacity-85" />
-                                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
-                              </span>
-                              정식 출시 준비 중
+                      <div className="relative z-10 space-y-2">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] text-white text-[11px] font-extrabold tracking-tight shadow-[0_3px_10px_rgba(249,115,22,0.45),inset_0_1px_0_rgba(255,255,255,0.35)]">
+                            <span className="relative flex h-2 w-2">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-200 opacity-90" />
+                              <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
                             </span>
-                            <span className="text-[12px] font-extrabold text-[#9A3412] tracking-tight">
-                              공식 체험관 안내
-                            </span>
-                          </div>
-                          <span
-                            aria-hidden="true"
-                            className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-white/80 border border-[#FDBA74]/70 text-[12px] shadow-[0_2px_6px_rgba(234,88,12,0.16)]"
-                          >
-                            ✨
+                            정식 출시 준비 중
+                          </span>
+                          <span className="text-[12.5px] font-extrabold text-teal-300 tracking-tight">
+                            공식 체험관 안내
                           </span>
                         </div>
-                        <p className="text-[12.5px] font-semibold text-slate-800 leading-relaxed break-keep">
+                        <p className="text-[13px] font-medium text-slate-200 leading-relaxed break-keep">
                           출시 전까지는 여기서 주요 기능을 먼저 구경·체험해 보실 수 있으며,{' '}
-                          <span className="font-extrabold text-[#9A3412]">
+                          <span className="font-extrabold text-amber-300">
                             정식 오픈 날 이 주소에서 본 앱이 바로 열립니다!
                           </span>
                         </p>
@@ -664,7 +666,7 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                     {/* 카드 부유와 연동되는 3D 바닥 그림자 */}
                     <div
                       aria-hidden="true"
-                      className="ghosti-launch-3d-shadow pointer-events-none mx-auto mt-1.5 h-2.5 w-[82%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(234,88,12,0.34)_0%,rgba(251,146,60,0.12)_55%,transparent_80%)] blur-[3px]"
+                      className="ghosti-launch-3d-shadow pointer-events-none mx-auto mt-2 h-3 w-[80%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(15,23,42,0.42)_0%,rgba(20,184,166,0.16)_55%,transparent_80%)] blur-[4px]"
                     />
                   </div>
                 )}
