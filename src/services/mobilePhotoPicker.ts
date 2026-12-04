@@ -714,7 +714,13 @@ function prepareDuplicateClusterContext(photos: PhotoItem[]) {
       hasSigArr[k] = 1;
       aspectArr[k] = sig.aspect;
     }
-    if (p.isVaultDocument || (sig && sig.whitePct >= 55)) {
+    const isScreenshotOrDocTagged =
+      Array.isArray(p.tags) &&
+      p.tags.some((t) => /스크린샷|화면캡처|캡처|문서|영수증|메모/.test(String(t || '')));
+    const isScreenshotName =
+      /스크린샷|screenshot|screen[\s_-]?shot|화면\s*캡처|캡처/i.test(p.name || '') ||
+      (/\.png$/i.test(p.name || '') && Boolean(sig && sig.whitePct >= 35));
+    if (p.isVaultDocument || isScreenshotOrDocTagged || isScreenshotName || (sig && sig.whitePct >= 45)) {
       isDocArr[k] = 1;
     }
   }
@@ -1396,7 +1402,7 @@ function openOpticalAuditDb(): Promise<IDBDatabase | null> {
   return opticalAuditDbPromise;
 }
 
-const OPTICAL_CLUSTER_SESSION_CACHE_KEY = 'ghosti_pc_optical_cluster_snapshot_v4';
+const OPTICAL_CLUSTER_SESSION_CACHE_KEY = 'ghosti_pc_optical_cluster_snapshot_v5';
 
 export interface CachedPcCleanupSnapshot {
   photos: PhotoItem[];
