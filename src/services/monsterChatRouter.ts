@@ -4918,6 +4918,34 @@ export async function processUnifiedMonsterChatQuery(params: {
       });
     }
   }
+  if (
+    !isMobileVoiceEnvironment() &&
+    /(?:크롬|chrome|엣지|edge|웨일|whale|브라우저)\s*(?:캐시|속도|느려|느린|버벅|정리|청소|비워|지워|메모리\s*절약)/i.test(
+      clean
+    )
+  ) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('ghosti_select_pc_care_cat', { detail: { cat: 'speed' } })
+      );
+    } catch {
+      /* ignore */
+    }
+    speak(
+      '왼쪽 속도 높이기 화면에서 크롬, 엣지, 웨일 인터넷 찌꺼기를 바로 비울 수 있어요. 로그인과 쿠키, 즐겨찾기는 안전하게 유지됩니다.'
+    );
+    return reply(
+      sourceTab,
+      '⚡ **느려진 컴퓨터 한 번에 가볍게 만들기**(크롬 · 엣지 · 웨일)를 왼쪽 **[① 속도 높이기]** 화면에 열어 두었어요!\n• 🛡️ **로그인 · 쿠키 · 즐겨찾기(북마크)는 100% 안전하게 유지**되며, 쌓인 찌꺼기만 비웁니다.\n• 왼쪽에서 **인터넷 찌꺼기 비우기**에 체크하고 눌러 주시면, 2~3초간 창이 닫혔다가 보던 화면 그대로 다시 열립니다.',
+      {
+        followUpSuggestions: [
+          '내 PC 속도 원인 진단해줘',
+          '부팅할 때 켜지는 시작프로그램 목록 보여줘',
+        ],
+      }
+    );
+  }
+
   const lastSpecMsgEarly = [...recentAssistantMsgsEarly]
     .reverse()
     .find((m) => m.cardKind === 'PC_SPEC_CONSULTATION' && m.pcSpecPayload);

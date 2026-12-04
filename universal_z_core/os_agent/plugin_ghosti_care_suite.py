@@ -4978,6 +4978,10 @@ READONLY_CARE_ACTIONS = {
     "desktop_system_icons",
     "hidden-rats-scan",
     "hidden_rats_scan",
+    "browser-boost-scan",
+    "browser_boost_scan",
+    "browser-boost-last-result",
+    "browser_boost_last_result",
 }
 
 
@@ -5134,6 +5138,31 @@ def handle_care_suite_request(action: str, payload: Optional[Dict[str, Any]] = N
             return list_installed_programs(
                 filter_query=str(data.get("query") or data.get("filter") or ""),
                 limit=int(data.get("limit") or 80),
+            )
+        if act in ("browser-boost-scan", "browser_boost_scan"):
+            from plugins import plugin_browser_speed_boost as _bsb
+            return _bsb.scan_browser_speed_boost(
+                active_browser_id=str(data.get("activeBrowserId") or ""),
+            )
+        if act in ("browser-boost-last-result", "browser_boost_last_result"):
+            from plugins import plugin_browser_speed_boost as _bsb
+            return _bsb.get_last_browser_boost_result(
+                max_age_sec=int(data.get("maxAgeSec") or 300),
+            )
+        if act in ("browser-boost-execute", "browser_boost_execute"):
+            from plugins import plugin_browser_speed_boost as _bsb
+            raw_pids = data.get("stopProcessPids")
+            parsed_pids = [int(x) for x in raw_pids if str(x).isdigit()] if isinstance(raw_pids, list) else []
+            raw_bids = data.get("browserIds")
+            parsed_bids = [str(x) for x in raw_bids if x] if isinstance(raw_bids, list) else None
+            return _bsb.execute_browser_speed_boost(
+                clean_temp=bool(data.get("cleanTemp", True)),
+                stop_process_pids=parsed_pids,
+                clean_browsers=bool(data.get("cleanBrowsers", False)),
+                browser_ids=parsed_bids,
+                enable_memory_saver=bool(data.get("enableMemorySaver", True)),
+                active_browser_id=str(data.get("activeBrowserId") or ""),
+                return_url=str(data.get("returnUrl") or ""),
             )
         try:
             from plugins import plugin_ghosti_agent_care as _ag_care

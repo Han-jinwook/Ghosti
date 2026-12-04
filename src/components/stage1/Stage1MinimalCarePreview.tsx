@@ -42,6 +42,7 @@ import {
 } from '../../services/mobilePhotoPicker';
 import { requestQuarantineOp } from '../../store/slices/storeSharedRefs';
 import { wasLastPhotoDatasetFetchOk } from '../../services/aiEngine';
+import { BrowserSpeedBoostCard } from './BrowserSpeedBoostCard';
 import {
   isCapacitorIosRuntime,
   isCapacitorNativeMobileRuntime,
@@ -164,6 +165,15 @@ const PcCareFourSubTabsSection: React.FC<{
         setActivePcCareCat(externalSelectedCat);
       }
     }, [externalSelectedCat, externalCatTick]);
+
+    useEffect(() => {
+      const onSelectCat = (e: Event) => {
+        const cat = (e as CustomEvent<{ cat?: PcCareSubCategory }>).detail?.cat;
+        if (cat) setActivePcCareCat(cat);
+      };
+      window.addEventListener('ghosti_select_pc_care_cat', onSelectCat);
+      return () => window.removeEventListener('ghosti_select_pc_care_cat', onSelectCat);
+    }, []);
 
     const catProjectedMsg = React.useMemo(() => {
       // [전체 한 번에 점검](AGENT_CARE_BATCH_CARD)이 방금 실행된 경우 어느 폴더 탭에 있든 즉시 'PC 4대 종합 점검' 결과 투사
@@ -304,6 +314,8 @@ const PcCareFourSubTabsSection: React.FC<{
           {/* 카테고리별 빠른 실행 액션 (작업·결과 화면이 열려 있을 때는 숨겨 화면 집중도 유지) */}
           {!catProjectedMsg && activePcCareCat === 'speed' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+              <BrowserSpeedBoostCard zConnected={zConnected} />
+
               <div className="text-left p-4 rounded-xl bg-indigo-50/45 border border-indigo-200/75 flex flex-col justify-between gap-3">
                 <div className="flex flex-col gap-1">
                   <span className="font-bold text-indigo-950 text-[13.5px]">
