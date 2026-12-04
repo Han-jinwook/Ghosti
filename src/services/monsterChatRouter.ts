@@ -6904,9 +6904,8 @@ export async function processUnifiedMonsterChatQuery(params: {
   const earlyTemporalFilter = analyzedEarlySearch.temporalFilter;
 
   // [날짜별 파일·문서·사진·동영상 정밀 검색]:
-  // "파일 접수 상세 내역 어제꺼", "11월 27일 다운로드한 파일", "261127 저장한 파일 찾아줘",
-  // "오늘/어제/그저께/글피 파일", "11일/26일/31일 파일", "261101", "19920513" 등 날짜 조건이 포함된 파일 찾기는
-  // 직전 말풍선의 추천 칩 유무(isReplyingToRecentAssistantPrompt)에 가로막히지 않고 귀신비서가 직접 내 PC 실측 결과를 안내합니다.
+  // PC 귀신비서에서는 파일 검색을 하지 않고 귀신검색창 이용을 안내하며(토큰 0),
+  // 모바일 귀신비서에서만 날짜 조건이 포함된 파일 찾기를 0토큰 로컬 정규식/문자열 검색으로 직접 안내합니다.
   const hasDateFileSearchIntent =
     Boolean(earlyTemporalFilter) &&
     (earlySearchIntent.isSimpleSearchIntent ||
@@ -6917,6 +6916,12 @@ export async function processUnifiedMonsterChatQuery(params: {
       /^(?:\d{6}|\d{8})$/.test(clean));
 
   if (!isCareOrSystemCommandNotSimpleSearch && earlyTemporalFilter && hasDateFileSearchIntent) {
+    if (!isMobileVoiceEnvironment()) {
+      speak('귀신비서의 파일 검색 기능은 모바일 전용입니다. PC에서는 귀신검색창을 이용해 주세요.');
+      return reply(sourceTab, PC_SEARCH_MOBILE_ONLY_NOTICE, {
+        followUpSuggestions: OFF_TOPIC_FIXED_CHIPS,
+      });
+    }
     if (!isMobileRuntimeForChat() && !zCoreBridge.isConnected) {
       speak('PC 엔진을 연결해 주시면 요청하신 날짜의 내 PC 사진과 파일을 바로 찾아드릴 수 있습니다.');
       return reply(
