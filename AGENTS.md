@@ -547,3 +547,9 @@
    6) 기본 오프라인 번들 + 자체 무료 웹 OTA 갱신기 (`GhostiWebOtaManager`, SHA-256 검증 · 2회 부팅 실패 자동 롤백)
 2. **🌐 웹 OTA 영역 — *`v1.0.191+` 탑재 후 아래 수정은 앱 버전 올리지 않고 `git push`(웹 배포)만으로 1분 내 자동 갱신***:
    - 귀신비서 인삿말 · 대화 규칙 · 버튼/안내 문구 · 모든 UI/화면 · 모바일 음성 검색 · 클라우드 성우 TTS · 사진 정리 분류 로직 등 `src/` 순수 웹 코드 일체 (`npm run build` 시 `dist/ota/web_bundle.zip` ~1.8MB 자동 생성, 대형 AI 모델·WASM은 기기 내장 0바이트 재사용).
+
+---
+
+### 🎯 [VIP 베타 마일스톤 수집·저장 단일화 & 귀신같이 어드민 배치 확정 (2026-12-04 멀린님 확정)]
+- **수집·저장소 단일화 (`MerlinHub` 1곳 전담)**: `Ghosti` 클라이언트(`betaMilestoneTracker.ts`)는 5대 마일스톤(`login`, `zcore_connected`, `free1_secretary`, `free2_search`, `free3_photo_share`)을 중복 로컬/별도 DB 없이 오직 **`MerlinHub` 단일 API(`POST https://os.sundreamer.app/api/beta/ghosti-milestone` ➔ `public.ghosti_beta_milestones`)**로만 전송합니다.
+- **어드민 현황 확인 (`귀신같이` 어드민 전용)**: 허브·썬드리머 어드민에 중복 생성하지 않고, **`귀신같이` 전용 어드민 페이지(`https://ghosti.sundreamer.app/?admin=beta`)**에서 서버 프록시(`/.netlify/functions/beta-participants-proxy`)를 통해 `MerlinHub` 조회 API(`GET /api/beta/ghosti-participants`)를 실시간으로 렌더링합니다.

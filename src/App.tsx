@@ -122,6 +122,9 @@ function lazyWithChunkRecovery<T extends React.ComponentType<any>>(
 const GhostiShowroomLanding = lazyWithChunkRecovery(() =>
   import('./components/GhostiShowroomLanding').then((m) => ({ default: m?.GhostiShowroomLanding }))
 );
+const GhostiAdminBetaDashboard = lazyWithChunkRecovery(() =>
+  import('./components/GhostiAdminBetaDashboard').then((m) => ({ default: m?.GhostiAdminBetaDashboard }))
+);
 const MobileAppView = lazyWithChunkRecovery(() =>
   import('./components/MobileAppView').then((m) => ({ default: m?.MobileAppView }))
 );
@@ -1648,6 +1651,21 @@ export const App: React.FC = () => {
     const t = window.setTimeout(() => dismissQuarantineToast(), 4500);
     return () => clearTimeout(t);
   }, [lastQuarantineToast, dismissQuarantineToast]);
+
+  // [귀신같이 전용 어드민 — VIP 베타 완주 현황 (?admin=beta 또는 ?view=admin)]
+  const isAdminBetaRoute =
+    typeof window !== 'undefined' &&
+    (() => {
+      const p = new URLSearchParams(window.location.search);
+      return p.get('admin') === 'beta' || p.get('view') === 'admin';
+    })();
+  if (isAdminBetaRoute) {
+    return (
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm text-slate-500">어드민 현황 불러오는 중...</div>}>
+        <GhostiAdminBetaDashboard />
+      </Suspense>
+    );
+  }
 
   return (
     <GhostiHubRootProvider>

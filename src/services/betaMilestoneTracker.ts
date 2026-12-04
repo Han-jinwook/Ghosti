@@ -103,9 +103,10 @@ export async function recordGhostiBetaMilestone(
       meta: options?.meta || {},
     };
 
-    // 선마킹(동시 다발 호출 중복 방지) — 둘 다 실패 시 롤백
+    // 선마킹(동시 다발 호출 중복 방지) — 실패 시 롤백
     window.localStorage.setItem(getSentKey(email, step), '1');
 
+    // [2026-12-04 멀린님 확정] VIP 베타 마일스톤 수집·저장은 MerlinHub 단일 API/DB(public.ghosti_beta_milestones) 1곳으로 100% 통일
     let delivered = false;
     try {
       const controller = new AbortController();
@@ -125,27 +126,7 @@ export async function recordGhostiBetaMilestone(
         delivered = true;
       }
     } catch {
-      /* fallback below */
-    }
-
-    if (!delivered) {
-      // 2순위: MerlinHub 엔드포인트 배포 대기 중이거나 일시 오류 시 Ghosti 브릿지 경유 안전 기록 시도
-      try {
-        const res2 = await fetch('/.netlify/functions/hub-supabase-bridge', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            action: 'beta_record_milestone',
-            ...payload,
-          }),
-        });
-        if (res2.ok) delivered = true;
-      } catch {
-        /* ignore */
-      }
+      /* retry next time */
     }
 
     if (!delivered) {
