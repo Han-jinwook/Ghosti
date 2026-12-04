@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSaySeeStore } from '../../store/useSaySeeStore';
 import { isMobileOrStoreRuntime } from '../../store/slices/storeSharedRefs';
 import { hasAuthenticatedHubAccountSession } from '../../services/supabaseClient';
+import { useHubSubscription } from '../../services/merlin-hub-sdk/Session/useHubSubscription';
 import { zCoreBridge } from '../../services/zCoreBridge';
 import {
   activateDevicePlanPersistent,
@@ -538,6 +539,9 @@ export const WorkLoungeB2BHub: React.FC = () => {
 
   // ── 과금·30일 무료체험·만료 잠금·정원(5/20/50인) 판정 (Fail-Closed 3중 게이트 · 미검증 초대 URL 선해금 금지) ──
   const isAuthenticated = Boolean(merlinAuth?.email && hasAuthenticatedHubAccountSession());
+  // 업무 공유(Team · ghosti_work)는 내 기기 통합(Pro · ghosti_pro)과 완전 별개 상품이므로
+  // 기기 통합 하트비트(deviceEntitlement)에 의존하지 않고 MerlinHub 중앙 원장에서 독립 직결 조회합니다.
+  const { subscription: hubWorkSub } = useHubSubscription('ghosti', isAuthenticated);
   const isGuestInvitePending = inviteMeta.hasWorkInvite && !isAuthenticated;
   const isPendingWorkInviteVerification = Boolean(
     isAuthenticated &&
@@ -545,13 +549,28 @@ export const WorkLoungeB2BHub: React.FC = () => {
       (inviteMeta.inviteToken || inviteMeta.roomId) &&
       (!joinedInvitedRoom || joinedInvitedRoom.roomId !== inviteMeta.roomId)
   );
-  const isWorkPaidActive = Boolean(deviceEntitlement?.workPaidActive);
-  const isWorkTrialActive = Boolean(deviceEntitlement?.workTrialActive);
-  const isWorkTrialExpired = Boolean(deviceEntitlement?.workTrialExpired);
-  const hasUsedWorkTrial = Boolean(deviceEntitlement?.workTrialOptInStartedAt);
+  const isWorkPaidActive = Boolean(
+    hubWorkSub
+      ? hubWorkSub.workUnlocked && !hubWorkSub.workTrialActive && hubWorkSub.workSeatRole !== 'member'
+      : deviceEntitlement?.workPaidActive
+  );
+  const isWorkTrialActive = Boolean(
+    hubWorkSub ? hubWorkSub.workTrialActive : deviceEntitlement?.workTrialActive
+  );
+  const resolvedWorkTrialDaysLeft =
+    hubWorkSub?.workTrialActive && hubWorkSub.workTrialDaysLeft > 0
+      ? hubWorkSub.workTrialDaysLeft
+      : (deviceEntitlement?.workTrialDaysLeft ?? 30);
+  const isWorkTrialExpired = Boolean(
+    !isWorkTrialActive && !isWorkPaidActive && deviceEntitlement?.workTrialExpired
+  );
+  const hasUsedWorkTrial = Boolean(
+    isWorkTrialActive || deviceEntitlement?.workTrialOptInStartedAt
+  );
   const isOwnWorkUnlocked = Boolean(
     isWorkPaidActive ||
       isWorkTrialActive ||
+      Boolean(hubWorkSub?.workUnlocked && hubWorkSub.workSeatRole !== 'member') ||
       deviceEntitlement?.workSubscriptionUnlocked ||
       (serverHostedRoomUnlocked && !isWorkTrialExpired)
   );
@@ -4900,7 +4919,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
                     <span className="text-teal-800 font-semibold">✓ {PLAN_BADGE_LABELS[workPlan]}</span>
                   ) : isWorkTrialActive && !isWorkPaidActive ? (
                     <span className="text-teal-800 font-semibold">
-                      Team 무료체험 중 ({deviceEntitlement?.workTrialDaysLeft ?? 30}일 남음)
+                      Team 무료체험 중 ({resolvedWorkTrialDaysLeft}일 남음)
                     </span>
                   ) : null}
                   <span>
@@ -5104,7 +5123,7 @@ export const WorkLoungeB2BHub: React.FC = () => {
             )}
             {isWorkTrialActive && !isWorkPaidActive && (
               <span className="text-teal-800 font-semibold">
-                · Team 무료체험 ({deviceEntitlement?.workTrialDaysLeft ?? 30}일 남음 · 정원 {roomSeatLimit}인)
+                · Team 무료체험 ({resolvedWorkTrialDaysLeft}일 남음 · 정원 {roomSeatLimit}인)
               </span>
             )}
             <span>
