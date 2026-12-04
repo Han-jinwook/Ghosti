@@ -26,6 +26,7 @@ import {
 } from '../free_photo_share/photoShareTheme';
 import {
   getEffectiveLatestZCoreVersion,
+  isVersionNewer,
   isZCoreOutdated,
   zCoreBridge,
 } from '../../services/zCoreBridge';
@@ -73,17 +74,17 @@ const ZCoreManualUpdateHeaderButton: React.FC = () => {
     return false;
   }, [snap.isTesterMachine]);
 
+  // [근본 수정]: 원격 최신 버전이 더 올라갔더라도 이미 로컬에 현재 실행 버전보다 높은
+  // 사전 스테이징 버전(stagedVersion > version)이 준비되어 있으면 버튼을 절대 숨기지 않고 유지합니다!
+  // (새로고침 1초 뒤 /z_core_version.json 도착 시 버튼이 깜빡 사라졌다가 5분 뒤 다시 뜨던 현상 원천 차단)
   const isPreStaged = Boolean(
-    snap.stagedVersion && !isZCoreOutdated(snap.stagedVersion)
+    snap.stagedVersion && isVersionNewer(snap.stagedVersion, snap.version)
   );
+  const hasReadyUpdate = isPreStaged || (!snap.supportsPrestaging && isZCoreOutdated(snap.version));
 
-  // [멀린님 확정 UX]: 백그라운드 사전 다운로드·검증이 완료(stagedUpdateVersion 준비)된 상태에서만
-  // 버튼을 띄워 클릭 즉시 1~2초 교체되도록 합니다. (미준비 상태에서 눌러 10초 다운로드 기다리는 현상 원천 차단!)
   if (
-    !isEligibleAudience ||
-    !snap.connected ||
-    !isZCoreOutdated(snap.version) ||
-    (snap.supportsPrestaging && !isPreStaged)
+    !isUpdating &&
+    (!isEligibleAudience || !snap.connected || !hasReadyUpdate)
   ) {
     return null;
   }
