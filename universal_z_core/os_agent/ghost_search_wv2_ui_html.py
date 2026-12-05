@@ -1819,6 +1819,10 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     if (it.kind === 'video' && it.file_path) {
       actions.push(`<button type="button" class="pv-btn" data-act="video_ocr" data-idx="${idxAtCall}">✨ 영상 글자 통째 뽑기</button>`);
+      const proTag = state.ocrAllowed ? '' : ' (Pro)';
+      actions.push(`<button type="button" class="pv-btn" data-act="video_trim" data-idx="${idxAtCall}">✂️ ±15초 무인코딩 자르기${proTag}</button>`);
+      actions.push(`<button type="button" class="pv-btn" data-act="video_evidence_report" data-idx="${idxAtCall}">📄 증거 리포트(PDF)${proTag}</button>`);
+      actions.push(`<button type="button" class="pv-btn" data-act="video_auto_mosaic" data-idx="${idxAtCall}">🕵️ 얼굴·번호판 모자이크${proTag}</button>`);
     }
     if (it.is_archive && it.file_path) {
       actions.push(`<button type="button" class="pv-btn" data-act="smart_unzip" data-idx="${idxAtCall}">📦 1초 안전 압축 풀기</button>`);
@@ -1901,15 +1905,23 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const cpBtn = document.getElementById('vidCopyAllBtn');
     if (cpBtn) {
       cpBtn.onclick = async () => {
-        await postApi('/api/action', { action: 'copy_text_stay', text: fullText });
-        showToast('✓ 영상 속 글자 전체를 클립보드에 복사했습니다!');
+        const r = await postApi('/api/action', { action: 'copy_text_stay', text: fullText });
+        if (r && r.ok) {
+          showToast('✓ 영상 속 글자 전체를 클립보드에 복사했습니다!');
+        } else {
+          showToast((r && r.toast) || '👑 OCR·글자 원클릭 복사는 귀신 Pro 전용 기능입니다.');
+        }
       };
     }
     const pstBtn = document.getElementById('vidPasteBtn');
     if (pstBtn) {
-      pstBtn.onclick = () => {
-        closeModal();
-        postApi('/api/action', { action: 'paste_to_cursor', text: fullText });
+      pstBtn.onclick = async () => {
+        const r = await postApi('/api/action', { action: 'paste_to_cursor', text: fullText });
+        if (r && r.ok) {
+          closeModal();
+        } else {
+          showToast((r && r.toast) || '👑 커서 바로 꽂기는 귀신 Pro 전용 기능입니다.');
+        }
       };
     }
     const frmBtn = document.getElementById('vidFrameCopyBtn');
@@ -1936,10 +1948,20 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
       await openVideoOcrModal(item);
       return;
     }
+    let centerSec = 0;
+    if (act === 'video_trim' || act === 'video_evidence_report') {
+      const vidEl = el.previewPane ? el.previewPane.querySelector('video') : null;
+      if (vidEl && typeof vidEl.currentTime === 'number' && vidEl.currentTime > 0.5) {
+        centerSec = vidEl.currentTime;
+      }
+    }
     const res = await postApi('/api/action', {
       action: act,
       path: item.file_path || '',
       text: item.raw_text || item.snippet || item.name || '',
+      query: state.query || '',
+      center_sec: centerSec,
+      video_ocr_preview: item.video_ocr_preview || '',
       kind: item.kind || 'doc',
       remote_only: Boolean(item.remote_only),
       remote_device_name: item.remote_device_name || '',

@@ -370,6 +370,7 @@ def build_with_pyinstaller(console: bool = False) -> Dict[str, Any]:
         "--hidden-import", "OpenSSL",
         "--hidden-import", "dns",
         "--hidden-import", "ifaddr",
+        "--hidden-import", "plugin_video_pro_tools",
         "--exclude-module", "av",
         "--exclude-module", "pylibsrtp",
         "--console",

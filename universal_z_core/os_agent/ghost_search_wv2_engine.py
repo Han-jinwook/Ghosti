@@ -1806,7 +1806,105 @@ class _GhostSearchWv2Manager:
         if act == "smart_unzip":
             return self._handle_smart_unzip(fpath)
 
+        if act in ("video_trim", "video_evidence_report", "video_auto_mosaic"):
+            if not self._check_quota("ui3_photo_ocr"):
+                return {"ok": False, "toast": "👑 동영상 Pro 도구(자르기·증거리포트·자동모자이크)는 귀신 Pro 전용입니다."}
+            if not fpath or not os.path.exists(fpath):
+                return {"ok": False, "toast": "⚠️ 동영상 파일을 찾을 수 없습니다."}
+            return self._handle_video_pro_tool(act, fpath, payload)
+
         return {"ok": False, "error": "UNKNOWN_ACTION"}
+
+    @staticmethod
+    def _extract_matched_video_timestamps(ocr_text: str, query: str) -> list[float]:
+        """영상 OCR 텍스트([MM:SS] / [HH:MM:SS] ...)에서 검색어와 매칭된 장면 타임스탬프 목록 추출."""
+        if not ocr_text:
+            return []
+        q_tokens = [tok.strip().lower() for tok in re.split(r"\s+", str(query or "").strip()) if len(tok.strip()) >= 1]
+        matched: list[float] = []
+        fallback: list[float] = []
+        for line in ocr_text.splitlines():
+            m = re.search(r"\[(\d{1,2}):(\d{2})(?::(\d{2}))?\]", line)
+            if not m:
+                continue
+            if m.group(3) is not None:
+                sec = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+            else:
+                sec = int(m.group(1)) * 60 + int(m.group(2))
+            sec_f = float(sec)
+            if sec_f not in fallback:
+                fallback.append(sec_f)
+            low_line = line.lower()
+            if q_tokens and any(tk in low_line for tk in q_tokens):
+                if sec_f not in matched:
+                    matched.append(sec_f)
+        return matched if matched else fallback[:4]
+
+    def _handle_video_pro_tool(self, act: str, fpath: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """[SSOT v5.3 / 3단계] 동영상 3종 Pro 도구 백그라운드 실행 및 완료 토스트·탐색기 안내."""
+        toast_q = self.ctx.get("toast_queue")
+        ocr_preview = str(payload.get("video_ocr_preview") or "")
+        q_str = str(payload.get("query") or "")
+        if not ocr_preview:
+            try:
+                vid_map = self.ui2._load_local_video_ocr_by_name() or {}
+                info = vid_map.get(Path(fpath).name.lower()) or vid_map.get(Path(fpath).name) or {}
+                ocr_preview = str(info.get("fullText") or "")
+            except Exception:
+                ocr_preview = ""
+        matched_ts = self._extract_matched_video_timestamps(ocr_preview, q_str)
+        req_center = float(payload.get("center_sec") or 0.0)
+        if req_center <= 0.5 and matched_ts:
+            req_center = matched_ts[0]
+
+        def _worker() -> None:
+            try:
+                import plugin_video_pro_tools as _vpt
+
+                if act == "video_trim":
+                    res = _vpt.trim_video_lossless(
+                        fpath,
+                        center_sec=req_center,
+                        delta_sec=float(payload.get("delta_sec") or 15.0),
+                        bypass_pro_check=True,
+                    )
+                elif act == "video_evidence_report":
+                    ts_for_report = ([req_center] + [t for t in matched_ts if abs(t - req_center) >= 2.0])[:6] if req_center > 0.5 else matched_ts[:6]
+                    res = _vpt.generate_video_evidence_report(
+                        fpath,
+                        timestamps=ts_for_report if ts_for_report else None,
+                        ocr_text=ocr_preview or str(payload.get("text") or ""),
+                        output_format=str(payload.get("format") or "pdf"),
+                        bypass_pro_check=True,
+                    )
+                else:
+                    res = _vpt.apply_video_auto_mosaic(
+                        fpath,
+                        mosaic_faces=bool(payload.get("mosaic_faces", True)),
+                        mosaic_plates=bool(payload.get("mosaic_plates", True)),
+                        bypass_pro_check=True,
+                    )
+                msg = str(res.get("message") or ("완료되었습니다." if res.get("ok") else "처리에 실패했습니다."))
+                if toast_q is not None:
+                    toast_q.put((msg, 3800))
+                out_p = str(res.get("output_path") or "").strip()
+                if res.get("ok") and out_p and os.path.exists(out_p):
+                    subprocess.Popen(
+                        ["explorer.exe", f"/select,{os.path.normpath(os.path.abspath(out_p))}"],
+                        creationflags=0x08000000,
+                        close_fds=True,
+                    )
+            except Exception as e:
+                if toast_q is not None:
+                    toast_q.put((f"⚠️ 동영상 처리 오류: {e}", 3200))
+
+        threading.Thread(target=_worker, daemon=True).start()
+        labels = {
+            "video_trim": "✂️ 무인코딩 구간 자르기를 시작했습니다...",
+            "video_evidence_report": "📄 동영상 증거 리포트(PDF)를 생성 중입니다...",
+            "video_auto_mosaic": "🕵️ 얼굴·번호판 자동 모자이크를 처리 중입니다...",
+        }
+        return {"ok": True, "toast": labels.get(act, "동영상 처리를 시작했습니다...")}
 
     def _launch_os_file_worker(self, target_p: str, text_hint: str = "") -> None:
         ext_l = Path(target_p).suffix.lower()
