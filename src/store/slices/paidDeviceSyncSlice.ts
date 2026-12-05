@@ -128,13 +128,9 @@ import {
   voiceSession,
 } from './storeSharedRefs';
 import {
-  activateDevicePlanPersistent,
-  broadcastDeviceIntegrationStateUpdate,
-  buildOptimisticTrialEntitlement,
   consumeDevicePairingCode6,
   executeRealDeviceSyncNow,
   getThisDeviceIdentity,
-  isCurrentAccountSyncUnlocked,
   loadCachedDeviceIntegrationSnapshot,
   loadCachedSyncedClips,
   loadRemoteShadowCache,
@@ -142,7 +138,6 @@ import {
   pushCrossDeviceClipboardText,
   reconnectConnectedDevice,
   revokeConnectedDevice,
-  saveCachedDeviceIntegrationSnapshot,
   saveRemoteShadowCache,
   sendClipToPhonePush,
   syncDeviceHeartbeatAndList,
@@ -152,6 +147,7 @@ import {
   type GhostiSyncedClipItem,
 } from '../../services/deviceIntegrationService';
 import { isCapacitorNativeMobileRuntime } from '../../services/ghostiMobileCareBridge';
+import { getEffectiveProAccessStatus } from '../../services/proFeatureGate';
 import { isPaidSubscriptionPlanId } from '../../services/subscriptionPlanCatalog';
 import type { SaySeeStore } from '../useSaySeeStore';
 
@@ -241,32 +237,29 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
     set({ subscriptionCheckoutPlanId: null });
   },
   activate30DayDeviceTrialNow: async () => {
-    const { merlinAuth } = get();
+    // [SSOT v5.3] 개인 30일 Opt-in 무료체험 전면 폐지 — 폰+PC 2대 기본 연결·썸네일 검색·단발 텍스트 직송 평생 무료 개방
+    const { merlinAuth, isStoreAppMode } = get();
     if (!merlinAuth?.email || !merlinAuth.userId || merlinAuth.userId === 'guest') {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('openLoginModal'));
       }
       set({
-        lastQuarantineToast: '먼저 이메일로 로그인하면 30일 무료체험을 시작할 수 있습니다.',
+        lastQuarantineToast: '먼저 이메일로 로그인하면 폰+PC 2대 기본 연결이 평생 무료로 자동 활성화됩니다.',
       });
       return false;
     }
-    const res = await activateDevicePlanPersistent('trial_opt_in_30d');
-    if (res.ok && res.entitlement) {
-      get().setDeviceIntegrationSnapshot({ entitlement: res.entitlement });
+    const hidePricing = Boolean(isStoreAppMode) || isMobileOrStoreRuntime();
+    if (hidePricing) {
       set({
-        lastQuarantineToast: `30일 무료체험이 시작되었습니다(남은 기간 ${res.entitlement.trialDaysLeft}일). 내 기기 통합과 사진·표 텍스트 추출 기능을 사용할 수 있습니다.`,
+        lastQuarantineToast: '기본 2대 연결과 썸네일 1초 통합 검색은 별도 신청 없이 바로 이용하실 수 있습니다.',
       });
-      return true;
-    }
-    if (res.entitlement) {
-      get().setDeviceIntegrationSnapshot({ entitlement: res.entitlement });
+      return false;
     }
     set({
       lastQuarantineToast:
-        res.message ||
-        '이 계정은 30일 무료체험 기간이 종료되었습니다. 월 3,900원 이용권으로 이어서 사용하실 수 있습니다.',
+        '폰+PC 2대 기본 연결·썸네일 1초 검색·단발 텍스트 직송은 평생 무료입니다. 원본 백업·3대+ 연결·7일 보관함은 👑 귀신 Pro에서 이용하실 수 있습니다.',
     });
+    get().openSubscriptionCheckout('personal_sub_3900');
     return false;
   },
   showProModal:
@@ -573,52 +566,14 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       | boolean
       | { explicitTrialOptIn?: boolean; forceRefreshPairingCode?: boolean }
   ) => {
-    const explicitTrialOptIn =
-      typeof explicitTrialOptInOrOpts === 'boolean'
-        ? explicitTrialOptInOrOpts
-        : Boolean(explicitTrialOptInOrOpts?.explicitTrialOptIn);
     const forceRefreshPairingCode =
       typeof explicitTrialOptInOrOpts === 'object' && explicitTrialOptInOrOpts !== null
         ? Boolean(explicitTrialOptInOrOpts.forceRefreshPairingCode)
         : false;
-    const prevEntitlement = get().deviceEntitlement;
-    if (explicitTrialOptIn) {
-      if (prevEntitlement?.trialExpired && !prevEntitlement?.isPaidUnlimited) {
-        set({
-          lastQuarantineToast:
-            '이 계정은 30일 무료체험 기간이 종료되었습니다. 구독 결제창에서 월 3,900원으로 재개하실 수 있습니다.',
-        });
-        get().openSubscriptionCheckout('personal_sub_3900');
-        return;
-      }
-      // 체험 동의 클릭 즉시 0.00ms 낙관적 상태 전환 + 같은 계정 다른 탭·기기로 즉시 전파
-      const optimisticEnt = buildOptimisticTrialEntitlement(
-        prevEntitlement,
-        Math.max(2, get().connectedDevices.length)
-      );
-      saveCachedDeviceIntegrationSnapshot({ entitlement: optimisticEnt });
-      broadcastDeviceIntegrationStateUpdate({
-        devices: get().connectedDevices,
-        entitlement: optimisticEnt,
-      });
-      set({
-        deviceEntitlement: optimisticEnt,
-        lastQuarantineToast: `30일 무료체험이 시작되었습니다(남은 기간 ${optimisticEnt.trialDaysLeft}일). 연결된 PC와 스마트폰 동기화가 활성화되었습니다.`,
-      });
-    }
     const hb = await syncDeviceHeartbeatAndList({
-      explicitTrialOptIn,
       forceRefreshPairingCode,
     });
     if (!hb.ok) {
-      if (explicitTrialOptIn) {
-        saveCachedDeviceIntegrationSnapshot({ entitlement: prevEntitlement });
-        set({
-          deviceEntitlement: prevEntitlement,
-          lastQuarantineToast:
-            '네트워크 지연으로 체험 시작을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.',
-        });
-      }
       return;
     }
     get().setDeviceIntegrationSnapshot({
@@ -627,7 +582,14 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       entitlement: hb.entitlement ?? get().deviceEntitlement,
       revokedSelf: hb.revokedSelf,
     });
-    if (forceRefreshPairingCode && hb.pairingCode) {
+    if (hb.deviceLimitExceeded) {
+      const hidePricing = Boolean(get().isStoreAppMode) || isMobileOrStoreRuntime();
+      set({
+        lastQuarantineToast: hidePricing
+          ? `기본 연동은 최대 ${hb.freeDeviceLimit || 2}대까지 연결됩니다. 기존 기기 1대를 연결 해제한 뒤 다시 시도해 주세요.`
+          : `평생 무료는 폰+PC ${hb.freeDeviceLimit || 2}대까지 기본 연결됩니다. 기존 기기 1대를 해제하거나 👑 귀신 Pro로 3대 이상 무제한 연결할 수 있습니다.`,
+      });
+    } else if (forceRefreshPairingCode && hb.pairingCode) {
       set({
         lastQuarantineToast: `새 6자리 연결 번호(${hb.pairingCode.slice(0, 3)}-${hb.pairingCode.slice(3, 6)})가 발급되었습니다(30분 유효).`,
       });
@@ -636,18 +598,14 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
 
   pairWithSixDigitCode: async (code: string) => {
     const prevEntitlement = get().deviceEntitlement;
-    const optimisticEnt = buildOptimisticTrialEntitlement(
-      prevEntitlement,
-      Math.max(2, get().connectedDevices.length)
-    );
     set((state) => ({
-      deviceEntitlement: optimisticEnt,
       syncState: { ...state.syncState, syncing: true },
       lastQuarantineToast: '⏳ PC와 연결하는 중입니다... (2~3초 정도 걸릴 수 있습니다)',
     }));
     const res = await consumeDevicePairingCode6(code);
     if (!res.ok) {
       const reasonCode = String(res.reason || '').trim();
+      const hidePricing = Boolean(get().isStoreAppMode) || isMobileOrStoreRuntime();
       let errMsg = `6자리 연결 번호를 확인하지 못했습니다(${reasonCode || 'UNKNOWN'}). PC에서 [새 번호 발급]을 눌러 다시 시도해 주세요.`;
       if (
         reasonCode === 'AUTH_REQUIRED' ||
@@ -677,9 +635,17 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       } else if (reasonCode === 'CODE_NOT_FOUND') {
         errMsg =
           '일치하는 연결 번호가 없습니다. PC 화면에 표시된 6자리 숫자를 정확히 입력해 주세요.';
-      } else if (reasonCode === 'TRIAL_EXPIRED') {
-        errMsg =
-          '30일 무료체험이 만료되었습니다. PC 웹 화면에서 이용권을 활성화한 뒤 연결할 수 있습니다.';
+      } else if (reasonCode === 'PRO_DEVICE_LIMIT_REACHED') {
+        errMsg = hidePricing
+          ? '기본 연동은 최대 2대까지 연결됩니다. 기존 기기 1대를 연결 해제한 뒤 다시 연결해 주세요.'
+          : '평생 무료는 폰+PC 2대까지 기본 연결됩니다. 기존 기기 1대를 해제하거나 👑 귀신 Pro 구독으로 3대 이상 무제한 연결할 수 있습니다.';
+        if (!hidePricing) {
+          get().openSubscriptionCheckout('personal_sub_3900');
+        }
+      } else if (reasonCode === 'TRIAL_EXPIRED' || reasonCode === 'PRO_SUBSCRIPTION_REQUIRED') {
+        errMsg = hidePricing
+          ? '현재 연결 상태를 확인해 주세요.'
+          : '3대 이상 다기기 연결은 👑 귀신 Pro에서 이용하실 수 있습니다.';
       }
       set((state) => ({
         deviceEntitlement: prevEntitlement,
@@ -808,23 +774,12 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
   },
 
   sendTextToPairedClipboard: async (text: string) => {
-    const { merlinAuth, deviceEntitlement } = get();
+    // [SSOT v5.3] 단발 텍스트 1:1 직송은 평생 무료 마중물 개방
+    const { merlinAuth } = get();
     if (!merlinAuth?.email || !merlinAuth.userId || merlinAuth.userId === 'guest') {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('openLoginModal'));
       }
-      return false;
-    }
-    if (
-      (deviceEntitlement && !deviceEntitlement.unlimitedBindingUnlocked) ||
-      !isCurrentAccountSyncUnlocked(merlinAuth.email)
-    ) {
-      set({
-        lastQuarantineToast: deviceEntitlement?.trialExpired
-          ? '30일 무료체험이 종료되어 기기 간 클립보드 전송이 비활성화되었습니다. 구독 결제창에서 재개하실 수 있습니다.'
-          : '내 기기 통합 30일 무료체험 또는 구독 후 기기 간 클립보드 동기화를 이용할 수 있습니다.',
-      });
-      get().openSubscriptionCheckout('personal_sub_3900');
       return false;
     }
     const pushed = await pushCrossDeviceClipboardText({
@@ -836,7 +791,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
     if (!pushed.ok) {
       set({
         lastQuarantineToast:
-          '클립보드 전송에 실패했습니다. 무료체험 기간 또는 구독 상태를 확인해 주세요.',
+          '클립보드 전송에 실패했습니다. 네트워크 연결 상태를 확인한 뒤 다시 시도해 주세요.',
       });
       return false;
     }
@@ -854,23 +809,12 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
   },
 
   sendClipToPhoneNotification: async (text: string) => {
-    const { merlinAuth, deviceEntitlement } = get();
+    // [SSOT v5.3] PC ➔ 폰 단발 텍스트 알림 1탭 복사는 평생 무료 마중물 개방
+    const { merlinAuth } = get();
     if (!merlinAuth?.email || !merlinAuth.userId || merlinAuth.userId === 'guest') {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('openLoginModal'));
       }
-      return false;
-    }
-    if (
-      (deviceEntitlement && !deviceEntitlement.unlimitedBindingUnlocked) ||
-      !isCurrentAccountSyncUnlocked(merlinAuth.email)
-    ) {
-      set({
-        lastQuarantineToast: deviceEntitlement?.trialExpired
-          ? '30일 무료체험이 종료되었습니다. 구독 결제창에서 내 기기 통합을 재개하실 수 있습니다.'
-          : '내 기기 통합 30일 무료체험 또는 구독 후 스마트폰 전송을 이용할 수 있습니다.',
-      });
-      get().openSubscriptionCheckout('personal_sub_3900');
       return false;
     }
     const res = await sendClipToPhonePush({
@@ -920,13 +864,14 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
         ? pruneSyncedClipsToSevenDays(payload.syncedClips)
         : state.syncedClipboardItems;
 
-      // [기획서 확정 30일 만료 깔끔 분리 원칙]:
-      // 만료 상태(!unlimitedBindingUnlocked)가 확정되면 귀신검색창 내 타 기기 원격 노출(shadow-remote-*)만 즉시 OFF!
-      // 이미 방장 PC 로컬 폴더(Pictures\Ghosti_Phone_Backup)에 복사된 원본 파일들은 100% 그대로 보존됩니다.
+      // [SSOT v5.3] 타 기기 35~50KB WebP 썸네일 1초 통합 검색은 평생 무료 마중물 개방!
+      // 오직 이 기기가 명시적으로 연결 해제(nextRevokedSelf === true)된 경우에만 원격 노출(shadow-remote-*)을 OFF합니다.
+      const nextRevokedSelf =
+        payload.revokedSelf !== undefined ? payload.revokedSelf : state.thisDeviceRevoked;
       let nextPhotos = state.photos;
       let nextDocs = state.localDocuments;
       let nextSearchResults = state.searchResults;
-      if (nextEnt && !nextEnt.unlimitedBindingUnlocked) {
+      if (nextRevokedSelf) {
         const hadRemotePhotos = state.photos.some((p) => p.id.startsWith('shadow-remote-'));
         const hadRemoteDocs = state.localDocuments.some((d) => d.id.startsWith('shadow-remote-doc-'));
         if (hadRemotePhotos) {
@@ -950,8 +895,6 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
         nextSubscribed.work = nextEnt.workPlanId as PricingPlanId;
       }
 
-      const nextRevokedSelf =
-        payload.revokedSelf !== undefined ? payload.revokedSelf : state.thisDeviceRevoked;
       const effectiveDevices = nextRevokedSelf ? [] : nextDevices;
       const nextLastRevokedPeer =
         state.lastRevokedPeerDevice &&
@@ -979,13 +922,15 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       };
     });
 
-    // 유효 구독/체험 상태이고 아직 이 세션에서 IndexedDB 타 기기 섀도우를 복원하지 않았으면 자동 복원 (F5 증발 방지)
-    if (emailNow && nextEnt?.unlimitedBindingUnlocked && remoteShadowHydratedEmail !== emailNow) {
+    // [SSOT v5.3] 연결 활성(미해제) 상태이면 무료·Pro 불문 IndexedDB 타 기기 섀도우 썸네일 자동 복원 (F5 증발 방지)
+    const isRevokedNow =
+      payload.revokedSelf !== undefined ? payload.revokedSelf : get().thisDeviceRevoked;
+    if (emailNow && !isRevokedNow && remoteShadowHydratedEmail !== emailNow) {
       remoteShadowHydratedEmail = emailNow;
       void loadRemoteShadowCache(emailNow).then(({ photos: cachedRemotePhotos, docs: cachedRemoteDocs }) => {
         if (cachedRemotePhotos.length === 0 && cachedRemoteDocs.length === 0) return;
         const cur = get();
-        if (cur.deviceEntitlement && !cur.deviceEntitlement.unlimitedBindingUnlocked) return;
+        if (cur.thisDeviceRevoked) return;
         const existPhotoIds = new Set(cur.photos.map((p) => p.id));
         const existDocIds = new Set(cur.localDocuments.map((d) => d.id));
         const addPhotos = cachedRemotePhotos.filter((p) => !existPhotoIds.has(p.id));
@@ -1094,15 +1039,24 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       });
     }
 
-    if (liveEnt && !liveEnt.unlimitedBindingUnlocked) {
+    // [SSOT v5.3] 타 기기 35~50KB WebP 썸네일 동기화('shadow')는 평생 무료 개방,
+    // 폰 원본 사진 PC 자동 백업 & 폰 용량 비우기('mirror')만 👑 귀신 Pro 게이팅
+    const requestedStrategy = get().syncState.privateSyncStrategy;
+    const isProUnlocked = Boolean(
+      liveEnt?.unlimitedBindingUnlocked || getEffectiveProAccessStatus().isPro
+    );
+    if (requestedStrategy === 'mirror' && !isProUnlocked) {
+      const hidePricing = Boolean(get().isStoreAppMode) || isMobileOrStoreRuntime();
       set((state) => ({
         syncState: { ...state.syncState, syncing: false },
         deviceSyncProgress: null,
-        lastQuarantineToast: liveEnt.trialExpired
-          ? '30일 무료체험이 종료되어 기기 간 동기화가 비활성화되었습니다. 구독 결제창에서 월 3,900원으로 재개하실 수 있습니다.'
-          : '내 기기 통합은 30일 무료체험 또는 이용권 구독 후 사용할 수 있습니다.',
+        lastQuarantineToast: hidePricing
+          ? '현재 기본 연동 상태에서는 썸네일 1초 통합 검색 모드로 동기화할 수 있습니다.'
+          : '폰 원본 사진 PC 자동 백업 & 폰 비우기는 👑 귀신 Pro 전용입니다. (썸네일 1초 통합 검색은 평생 무료!)',
       }));
-      get().openSubscriptionCheckout('personal_sub_3900');
+      if (!hidePricing) {
+        get().openSubscriptionCheckout('personal_sub_3900');
+      }
       return;
     }
 
@@ -1157,7 +1111,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
     };
 
     try {
-    // 2) 실제 13KB 섀도우 카탈로그(사진 + PC 문서 양방향) + 원본 배치 미러링 실행
+    // 2) 실제 35~50KB WebP 섀도우 카탈로그(사진 + PC 문서 양방향) + (Pro 전용) 원본 배치 미러링 실행
     // [PC 문서 지연 로딩 보강]: 2. 귀신검색을 아직 열지 않은 상태에서 [지금 일치시키기]를 눌러도
     // 내 PC 문서를 먼저 로드해 상대 PC로 빠짐없이 공유합니다.
     const preSyncState = get();
@@ -1181,14 +1135,22 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
     });
 
     if (!syncRes.ok) {
+      const hidePricing = Boolean(get().isStoreAppMode) || isMobileOrStoreRuntime();
       set((state) => ({
         syncState: { ...state.syncState, syncing: false },
         deviceSyncProgress: null,
-        lastQuarantineToast:
-          syncRes.message ||
-          '이용권 상태를 확인해 주세요. 구독 결제창에서 30일 무료체험 또는 월 3,900원 이용권을 선택할 수 있습니다.',
+        lastQuarantineToast: hidePricing
+          ? '동기화를 완료하지 못했습니다. 기기 연결 상태를 확인해 주세요.'
+          : syncRes.message ||
+            '동기화를 완료하지 못했습니다. 원본 백업·3대+ 연결은 👑 귀신 Pro에서 이용하실 수 있습니다.',
       }));
-      if (syncRes.reason === 'TRIAL_EXPIRED' || syncRes.reason === 'TRIAL_OPT_IN_REQUIRED') {
+      if (
+        !hidePricing &&
+        (syncRes.reason === 'PRO_SUBSCRIPTION_REQUIRED' ||
+          syncRes.reason === 'PRO_DEVICE_LIMIT_REACHED' ||
+          syncRes.reason === 'TRIAL_EXPIRED' ||
+          syncRes.reason === 'TRIAL_OPT_IN_REQUIRED')
+      ) {
         get().openSubscriptionCheckout('personal_sub_3900');
       }
       return;

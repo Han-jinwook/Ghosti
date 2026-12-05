@@ -864,6 +864,8 @@ export async function syncDeviceHeartbeatAndList(opts?: {
   ok: boolean;
   thisDeviceId: string;
   revokedSelf: boolean;
+  deviceLimitExceeded?: boolean;
+  freeDeviceLimit?: number;
   devices: GhostiConnectedDeviceDto[];
   pairingCode: string | null;
   entitlement: GhostiDeviceEntitlementView | null;
@@ -899,6 +901,8 @@ export async function syncDeviceHeartbeatAndList(opts?: {
   const res = await callGhostiServerBridge<{
     deviceId?: string;
     revokedSelf?: boolean;
+    deviceLimitExceeded?: boolean;
+    freeDeviceLimit?: number;
     devices?: GhostiConnectedDeviceDto[];
     pairingCode?: string | null;
     entitlement?: GhostiDeviceEntitlementView;
@@ -965,6 +969,8 @@ export async function syncDeviceHeartbeatAndList(opts?: {
     ok: true,
     thisDeviceId: res.deviceId || ident.deviceId,
     revokedSelf,
+    deviceLimitExceeded: Boolean(res.deviceLimitExceeded),
+    freeDeviceLimit: Number(res.freeDeviceLimit || 2),
     devices: safeDevices,
     pairingCode: safePairingCode,
     entitlement: safeEntitlement,
