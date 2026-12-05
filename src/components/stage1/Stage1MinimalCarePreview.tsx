@@ -37,6 +37,15 @@ import {
   type VideoCleanupCandidate,
 } from '../../services/videoCleanupClassifier';
 import {
+  classifyDocumentCleanupCandidates,
+  clearAllKeptDocIds,
+  countKeptDocCandidates,
+  markDocsAsKept,
+  unmarkDocsFromKept,
+  type DocumentCleanupCandidate,
+} from '../../services/documentCleanupClassifier';
+import { getEffectiveProAccessStatus } from '../../services/proFeatureGate';
+import {
   clearAllPhotoCleanupKeptKeys,
   countCleanupKeptPhotos,
 } from '../../services/mobilePhotoPicker';
@@ -508,13 +517,14 @@ const PcCareFourSubTabsSection: React.FC<{
   }
 );
 
-const TRASH_TABS_5: {
-  key: 'screenshot' | 'memo' | 'blurry' | 'duplicate' | 'video';
+const TRASH_TABS_6: {
+  key: 'screenshot' | 'memo' | 'blurry' | 'duplicate' | 'video' | 'doc_clean';
   stepNum: string;
   title: string;
   shortTitle: string;
   shortBadge: string;
   subtitle: string;
+  isProExecution?: boolean;
 }[] = [
   {
     key: 'screenshot',
@@ -551,10 +561,20 @@ const TRASH_TABS_5: {
   {
     key: 'video',
     stepNum: '5',
-    title: '영상 정리',
-    shortTitle: '영상 정리',
-    shortBadge: '영상 정리',
-    subtitle: '깨진·검은 화면·저화질(480p↓)',
+    title: '대용량·불량 동영상',
+    shortTitle: '대용량·불량 동영상',
+    shortBadge: '동영상 정리',
+    subtitle: '2초↓·480p↓·500MB↑·손상',
+    isProExecution: true,
+  },
+  {
+    key: 'doc_clean',
+    stepNum: '6',
+    title: '중복·구버전·깨진 문서',
+    shortTitle: '중복·구버전·깨진 문서',
+    shortBadge: '문서 정리',
+    subtitle: '중복·0바이트·최종 구버전',
+    isProExecution: true,
   },
 ];
 
@@ -579,6 +599,8 @@ export const Stage1MinimalCarePreview: React.FC = () => {
     layout,
     photos,
     videoSceneItems,
+    localDocuments,
+    deviceEntitlement,
     duplicateGroups,
     selectedTrashIds,
     activeTrashCategoryFilter,
@@ -1227,12 +1249,40 @@ export const Stage1MinimalCarePreview: React.FC = () => {
     });
   };
 
+  const [entitlementRev, setEntitlementRev] = useState(0);
+  useEffect(() => {
+    const onEntUpdated = () => setEntitlementRev((n) => n + 1);
+    window.addEventListener('ghosti_pro_entitlement_updated', onEntUpdated);
+    return () => window.removeEventListener('ghosti_pro_entitlement_updated', onEntUpdated);
+  }, []);
+
+  const effectiveProStatus = React.useMemo(
+    () => getEffectiveProAccessStatus(),
+    [deviceEntitlement, entitlementRev]
+  );
+
   const handleMoveSelectedVideosToTrash = async () => {
     if (videoCleanupMoving) return;
     const selectedItems = videoCleanupCandidates.filter((c) =>
       selectedVideoCleanupKeys.has(c.quarantineKey)
     );
     if (selectedItems.length === 0) return;
+
+    // [SSOT v5.3] 5탭 대용량·불량 동영상: 발견 건수·용량 진단은 무료 노출, 휴지통 실행만 귀신 Pro 게이팅
+    if (!effectiveProStatus.isPro) {
+      if (isStoreAppMode) {
+        setVideoCleanupToast(
+          '이 기능은 계정 권한 활성화 후 이용할 수 있습니다. 진단과 미리보기는 언제든 무료로 확인하실 수 있어요.'
+        );
+      } else {
+        setVideoCleanupToast(
+          '👑 대용량·불량 동영상 휴지통 정리는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다. 요금제 안내 창을 열었어요.'
+        );
+        window.dispatchEvent(new CustomEvent('openPricingModal'));
+      }
+      return;
+    }
+
     const keptItems = videoCleanupCandidates.filter(
       (c) => !selectedVideoCleanupKeys.has(c.quarantineKey)
     );
@@ -1308,6 +1358,186 @@ export const Stage1MinimalCarePreview: React.FC = () => {
       }
     }
     setVideoCleanupToast('PC 엔진이 연결되어 있으면 기본 동영상 플레이어로 즉시 재생됩니다.');
+  };
+
+  // [06 중복·구버전·깨진 문서 정리] 상태 및 핸들러
+  const [quarantinedDocKeys, setQuarantinedDocKeys] = useState<Set<string>>(() => new Set());
+  const [keptDocRev, setKeptDocRev] = useState(0);
+  const [docCleanupMoving, setDocCleanupMoving] = useState(false);
+  const [docCleanupToast, setDocCleanupToast] = useState<string | null>(null);
+  const [lastDocUndoBatch, setLastDocUndoBatch] = useState<{
+    keys: string[];
+    count: number;
+    savedBytes: number;
+  } | null>(null);
+
+  const keptDocCount = React.useMemo(
+    () => countKeptDocCandidates(localDocuments || []),
+    [localDocuments, keptDocRev]
+  );
+
+  const docCleanupCandidates: DocumentCleanupCandidate[] = React.useMemo(
+    () => classifyDocumentCleanupCandidates(localDocuments || [], quarantinedDocKeys),
+    [localDocuments, quarantinedDocKeys, keptDocRev]
+  );
+
+  const docCleanupTotalBytes = React.useMemo(
+    () => docCleanupCandidates.reduce((acc, item) => acc + item.sizeBytes, 0),
+    [docCleanupCandidates]
+  );
+
+  const [selectedDocCleanupKeys, setSelectedDocCleanupKeys] = useState<Set<string>>(() => new Set());
+  const docAutoFetchAttemptedRef = React.useRef(false);
+
+  useEffect(() => {
+    if (!zCoreBridge.isConnected) return;
+    const hasRealLocalDocs = (localDocuments || []).some((d) =>
+      String(d.id || '').startsWith('local_doc_')
+    );
+    if (hasRealLocalDocs) return;
+    if (docAutoFetchAttemptedRef.current) return;
+    docAutoFetchAttemptedRef.current = true;
+    let cancelled = false;
+    void import('../../services/ai/aiDocumentEngine')
+      .then(({ fetchIndexedDocumentsSafe }) => fetchIndexedDocumentsSafe())
+      .then((res) => {
+        if (!cancelled && res.ok && res.docs.length > 0) {
+          useSaySeeStore.setState({ localDocuments: res.docs });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [localDocuments]);
+
+  useEffect(() => {
+    setSelectedDocCleanupKeys((prev) => {
+      const validKeys = new Set(docCleanupCandidates.map((c) => c.quarantineKey));
+      const next = new Set<string>();
+      for (const k of prev) {
+        if (validKeys.has(k)) next.add(k);
+      }
+      if (next.size === 0 && prev.size === 0) {
+        for (const c of docCleanupCandidates) {
+          if (c.defaultSelected) next.add(c.quarantineKey);
+        }
+      }
+      return next;
+    });
+  }, [docCleanupCandidates]);
+
+  const toggleDocCleanupKey = (qKey: string) => {
+    setSelectedDocCleanupKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(qKey)) next.delete(qKey);
+      else next.add(qKey);
+      return next;
+    });
+  };
+
+  const handleResetKeptDocs = () => {
+    clearAllKeptDocIds();
+    setKeptDocRev((n) => n + 1);
+    setDocCleanupToast('남겨둔 문서를 모두 정리 후보 목록으로 다시 불러왔습니다.');
+  };
+
+  const handleMoveSelectedDocsToTrash = async () => {
+    if (docCleanupMoving) return;
+    const selectedItems = docCleanupCandidates.filter((c) =>
+      selectedDocCleanupKeys.has(c.quarantineKey)
+    );
+    if (selectedItems.length === 0) return;
+
+    // [SSOT v5.3] 6탭 중복·구버전·깨진 문서: 발견 건수·용량 진단은 무료 노출, 휴지통 실행만 귀신 Pro 게이팅
+    if (!effectiveProStatus.isPro) {
+      if (isStoreAppMode) {
+        setDocCleanupToast(
+          '이 기능은 계정 권한 활성화 후 이용할 수 있습니다. 진단과 미리보기는 언제든 무료로 확인하실 수 있어요.'
+        );
+      } else {
+        setDocCleanupToast(
+          '👑 중복·구버전·깨진 문서 휴지통 정리는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다. 요금제 안내 창을 열었어요.'
+        );
+        window.dispatchEvent(new CustomEvent('openPricingModal'));
+      }
+      return;
+    }
+
+    const keptItems = docCleanupCandidates.filter(
+      (c) => !selectedDocCleanupKeys.has(c.quarantineKey)
+    );
+    setDocCleanupMoving(true);
+    setDocCleanupToast(null);
+    try {
+      const targetKeys = selectedItems.map((c) => c.quarantineKey);
+      const res = await requestQuarantineOp('move', targetKeys);
+      const movedKeys = res.done.length > 0 ? res.done : [];
+      if (movedKeys.length === 0 && res.errors.length > 0) {
+        setDocCleanupToast(`문서를 휴지통으로 옮기지 못했습니다: ${res.errors[0]?.error || '오류'}`);
+        return;
+      }
+      const effectiveMoved = movedKeys.length > 0 ? movedKeys : targetKeys;
+      const movedSet = new Set(effectiveMoved);
+      const savedBytes = selectedItems
+        .filter((c) => movedSet.has(c.quarantineKey))
+        .reduce((a, b) => a + b.sizeBytes, 0);
+      setQuarantinedDocKeys((prev) => {
+        const next = new Set(prev);
+        for (const k of effectiveMoved) next.add(k);
+        return next;
+      });
+      if (keptItems.length > 0) {
+        markDocsAsKept(keptItems.map((c) => c.quarantineKey));
+        setKeptDocRev((n) => n + 1);
+      }
+      setLastDocUndoBatch({ keys: effectiveMoved, count: effectiveMoved.length, savedBytes });
+      setDocCleanupToast(
+        `문서 ${effectiveMoved.length}개(${fmtMB(savedBytes)})를 휴지통으로 이동했습니다.${
+          keptItems.length > 0 ? ` (체크 해제한 ${keptItems.length}개는 영구 보존)` : ''
+        }`
+      );
+    } finally {
+      setDocCleanupMoving(false);
+    }
+  };
+
+  const handleUndoLastDocTrash = async () => {
+    if (!lastDocUndoBatch || docCleanupMoving) return;
+    setDocCleanupMoving(true);
+    try {
+      const res = await requestQuarantineOp('restore', lastDocUndoBatch.keys);
+      const restored = res.done.length > 0 ? res.done : lastDocUndoBatch.keys;
+      unmarkDocsFromKept(restored);
+      setQuarantinedDocKeys((prev) => {
+        const next = new Set(prev);
+        for (const k of restored) next.delete(k);
+        return next;
+      });
+      setKeptDocRev((n) => n + 1);
+      setDocCleanupToast(`방금 정리한 문서 ${restored.length}개를 원래 위치로 되돌렸습니다.`);
+      setLastDocUndoBatch(null);
+    } finally {
+      setDocCleanupMoving(false);
+    }
+  };
+
+  const handleOpenDocCandidateFolder = async (cand: DocumentCleanupCandidate) => {
+    if (zCoreBridge.isConnected && cand.quarantineKey) {
+      try {
+        await fetch(getZCoreUrl('/__quarantine/open-folder'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            targetPath: cand.quarantineKey,
+          }),
+        });
+        return;
+      } catch {
+        /* fallback */
+      }
+    }
+    setDocCleanupToast('PC 엔진이 연결되어 있으면 해당 문서가 있는 폴더를 바로 열어줍니다.');
   };
 
   const currentTab =
@@ -1565,8 +1795,8 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                 }`}
               >
-                <span>🧹 사진·영상 정리</span>
-                {(activeTrash.length + videoCleanupCandidates.length) > 0 && (
+                <span>🧹 사진·영상·문서 정리</span>
+                {(activeTrash.length + videoCleanupCandidates.length + docCleanupCandidates.length) > 0 && (
                   <span
                     className={`px-1.5 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
                       activeSubTab === 'photo_clean'
@@ -1574,7 +1804,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                         : 'bg-teal-100 text-teal-800'
                     }`}
                   >
-                    {activeTrash.length + videoCleanupCandidates.length}건
+                    {activeTrash.length + videoCleanupCandidates.length + docCleanupCandidates.length}건
                   </span>
                 )}
               </button>
@@ -1885,18 +2115,26 @@ export const Stage1MinimalCarePreview: React.FC = () => {
             </div>
           )}
 
-          {/* 5열 사진·영상 정리 카테고리 */}
-          <div id="ghosti-photo-care-tabs-section" className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 scroll-mt-4">
-            {TRASH_TABS_5.map((tab) => {
+          {/* 6대 정리 탭 (무료 사진 4대 탭 + Pro 대용량·불량 동영상 + Pro 중복·구버전·깨진 문서) */}
+          <div id="ghosti-photo-care-tabs-section" className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 scroll-mt-4">
+            {TRASH_TABS_6.map((tab) => {
               const isVideoTab = tab.key === 'video';
-              const items = isVideoTab ? [] : activeTrash.filter((p) => matchesTrashTab(p, tab.key));
-              const countVal = isVideoTab ? videoCleanupCandidates.length : items.length;
+              const isDocTab = tab.key === 'doc_clean';
+              const isNonPhotoTab = isVideoTab || isDocTab;
+              const items = isNonPhotoTab ? [] : activeTrash.filter((p) => matchesTrashTab(p, tab.key));
+              const countVal = isVideoTab
+                ? videoCleanupCandidates.length
+                : isDocTab
+                ? docCleanupCandidates.length
+                : items.length;
               const bytes = isVideoTab
                 ? videoCleanupTotalBytes
+                : isDocTab
+                ? docCleanupTotalBytes
                 : items.reduce((a, p) => a + p.size, 0);
               const isSelected = currentTab === tab.key;
               const sampleThumbs =
-                !isVideoTab
+                !isNonPhotoTab
                   ? items.length > 0
                     ? items.slice(0, 2)
                     : !isRealDeviceMode
@@ -1905,7 +2143,15 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   : [];
 
               const palette =
-                tab.key === 'video'
+                tab.key === 'doc_clean'
+                  ? {
+                      active: 'bg-indigo-600 border-indigo-600 text-white shadow-xs',
+                      idle: 'bg-white hover:bg-indigo-50/40 border-slate-200 hover:border-indigo-300 text-slate-900',
+                      step: isSelected ? 'text-indigo-100' : 'text-indigo-600',
+                      sub: isSelected ? 'text-indigo-100' : 'text-slate-500',
+                      borderTop: isSelected ? 'border-indigo-500/70' : 'border-slate-100',
+                    }
+                  : tab.key === 'video'
                   ? {
                       active: 'bg-violet-600 border-violet-600 text-white shadow-xs',
                       idle: 'bg-white hover:bg-violet-50/40 border-slate-200 hover:border-violet-300 text-slate-900',
@@ -1969,8 +2215,19 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                 >
                   <div className="flex flex-col gap-1 w-full min-w-0">
                     <div className="flex items-center justify-between gap-1 w-full min-w-0">
-                      <span className={`text-[11.5px] font-bold ${palette.step}`}>
-                        0{tab.stepNum}
+                      <span className={`text-[11.5px] font-bold flex items-center gap-1 ${palette.step}`}>
+                        <span>0{tab.stepNum}</span>
+                        {tab.isProExecution && !isStoreAppMode && (
+                          <span
+                            className={`px-1 py-0.2 rounded text-[9.5px] font-bold leading-tight ${
+                              isSelected
+                                ? 'bg-white/20 text-white'
+                                : 'bg-amber-100 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            Pro
+                          </span>
+                        )}
                       </span>
                       <span
                         className={`text-[10.5px] font-medium ${
@@ -2015,7 +2272,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                         {countVal}
                       </span>
                       <span className={`text-[11px] ${isSelected ? 'text-white/80' : 'text-slate-500'}`}>
-                        {isVideoTab ? '개' : '장'}
+                        {isNonPhotoTab ? '개' : '장'}
                       </span>
                       {tab.key === 'duplicate' && activeDuplicateGroups.length > 0 && (
                         <span className={`text-[10.5px] font-medium ${isSelected ? 'text-white/80' : 'text-slate-500'}`}>
@@ -2570,21 +2827,26 @@ export const Stage1MinimalCarePreview: React.FC = () => {
             </div>
           )}
 
-          {/* 05 영상 정리 전용 패널 (깨진·검은 화면·2초 오촬영·480p 이하 저화질) */}
+          {/* 05 대용량·불량 동영상 정리 전용 패널 (깨진·검은 화면·2초↓ 오촬영·500MB↑ 대용량·480p↓ 저화질) */}
           {activeSubTab === 'photo_clean' && currentTab === 'video' && (
             <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
               <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-[16px] md:text-[17px] text-slate-900 font-bold break-keep">
-                      🎬 영상 정리 후보
+                      🎬 대용량·불량 동영상 정리
                     </h2>
                     <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 text-[12px] font-semibold border border-violet-200">
                       {videoCleanupCandidates.length}개 · {fmtMB(videoCleanupTotalBytes)}
                     </span>
+                    {!isStoreAppMode && (
+                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-bold border border-amber-200">
+                        진단 무료 · 정리 실행 {effectiveProStatus.isPro ? effectiveProStatus.badge : '👑 Pro'}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[12px] text-slate-500 leading-relaxed break-keep">
-                    깨진 파일·검은 화면·2초 이하 오촬영은 기본 체크되며, <strong>저화질(480p 이하) 영상은 옛 추억 영상 오삭제 방지를 위해 기본 체크 해제</strong>되어 있습니다. 체크를 푼 영상은 <strong>'남겨둘 항목'으로 저장되어 다음부터 목록에 안 뜹니다.</strong>
+                    깨진 파일·검은 화면·2초 이하 오촬영은 기본 체크되며, <strong>500MB 이상 대용량 및 저화질(480p 이하) 영상은 중요 추억 오삭제 방지를 위해 기본 체크 해제</strong>되어 있습니다. 발견 건수·용량 진단은 평생 무료로 확인하실 수 있습니다.
                   </p>
                 </div>
 
@@ -2623,7 +2885,9 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                       >
                         {videoCleanupMoving
                           ? '휴지통 이동 중...'
-                          : `선택한 ${selectedVideoCleanupKeys.size}개 휴지통 이동`}
+                          : effectiveProStatus.isPro || isStoreAppMode
+                          ? `선택한 ${selectedVideoCleanupKeys.size}개 휴지통으로 정리하기`
+                          : `👑 선택한 ${selectedVideoCleanupKeys.size}개 휴지통으로 정리하기 (Pro)`}
                       </button>
                     </>
                   )}
@@ -2664,6 +2928,8 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                         ? 'bg-rose-100 text-rose-700 border-rose-200'
                         : cand.reasonTone === 'amber'
                         ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : cand.reasonTone === 'indigo'
+                        ? 'bg-indigo-100 text-indigo-700 border-indigo-200'
                         : 'bg-violet-100 text-violet-700 border-violet-200';
                     const durSec = Math.max(0, Math.round(cand.video.durationSec || 0));
                     const durLabel =
@@ -2740,10 +3006,10 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                 <div className="p-8 rounded-xl bg-slate-50 border border-slate-200 text-center flex flex-col items-center gap-2">
                   <span className="text-2xl">✨</span>
                   <span className="text-[14px] text-slate-800 font-semibold">
-                    정리가 필요한 깨진·저화질 영상이 없습니다!
+                    정리가 필요한 대용량·불량 동영상이 없습니다!
                   </span>
                   <span className="text-[12px] text-slate-500">
-                    현재 내 기기 동영상({(videoSceneItems || []).length}개) 중 손상 파일·검은 화면·480p 이하 저화질 후보가 발견되지 않았어요.
+                    현재 내 기기 동영상({(videoSceneItems || []).length}개) 중 손상 파일·검은 화면·2초↓ 오촬영·500MB↑ 대용량·480p↓ 저화질 후보가 발견되지 않았어요.
                   </span>
                   {keptVideoCount > 0 && (
                     <button
@@ -2759,14 +3025,202 @@ export const Stage1MinimalCarePreview: React.FC = () => {
             </section>
           )}
 
+          {/* 06 중복·구버전·깨진 문서 정리 전용 패널 (0바이트 / 해시 동일 중복 / 같은 폴더 최종·진짜최종 구버전 최신 1개 자동 보호) */}
+          {activeSubTab === 'photo_clean' && currentTab === 'doc_clean' && (
+            <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
+              <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
+                <div className="flex flex-col gap-1 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[16px] md:text-[17px] text-slate-900 font-bold break-keep">
+                      📄 중복·구버전·깨진 문서 정리
+                    </h2>
+                    <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[12px] font-semibold border border-indigo-200">
+                      {docCleanupCandidates.length}개 · {fmtMB(docCleanupTotalBytes)}
+                    </span>
+                    {!isStoreAppMode && (
+                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-bold border border-amber-200">
+                        진단 무료 · 정리 실행 {effectiveProStatus.isPro ? effectiveProStatus.badge : '👑 Pro'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[12px] text-slate-500 leading-relaxed break-keep">
+                    0바이트 깨진 문서와 내용 100% 중복 복제본은 기본 체크되며, <strong>같은 폴더의 ‘최종·진짜최종·v1/v2’ 구버전 문서는 최신 1개를 자동 보호하고 이전 버전은 안전을 위해 기본 체크 해제</strong>되어 있습니다.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {keptDocCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetKeptDocs}
+                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                    >
+                      🔄 남겨둔 {keptDocCount}개 다시 검토하기
+                    </button>
+                  )}
+                  {docCleanupCandidates.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedDocCleanupKeys.size === docCleanupCandidates.length) {
+                            setSelectedDocCleanupKeys(new Set());
+                          } else {
+                            setSelectedDocCleanupKeys(
+                              new Set(docCleanupCandidates.map((c) => c.quarantineKey))
+                            );
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                      >
+                        {selectedDocCleanupKeys.size === docCleanupCandidates.length ? '전체 해제' : '전체 선택'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={docCleanupMoving || selectedDocCleanupKeys.size === 0}
+                        onClick={() => void handleMoveSelectedDocsToTrash()}
+                        className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-[12.5px] font-bold cursor-pointer"
+                      >
+                        {docCleanupMoving
+                          ? '휴지통 이동 중...'
+                          : effectiveProStatus.isPro || isStoreAppMode
+                          ? `선택한 ${selectedDocCleanupKeys.size}개 휴지통으로 정리하기`
+                          : `👑 선택한 ${selectedDocCleanupKeys.size}개 휴지통으로 정리하기 (Pro)`}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {docCleanupToast && (
+                <div className="px-3.5 py-2.5 rounded-lg bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-indigo-900 font-medium">
+                  <span>{docCleanupToast}</span>
+                  <div className="flex items-center gap-2">
+                    {lastDocUndoBatch && (
+                      <button
+                        type="button"
+                        disabled={docCleanupMoving}
+                        onClick={() => void handleUndoLastDocTrash()}
+                        className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11.5px] font-bold cursor-pointer"
+                      >
+                        ↩️ 방금 정리한 {lastDocUndoBatch.count}개 되돌리기
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDocCleanupToast(null)}
+                      className="text-indigo-600 hover:text-indigo-900 text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      닫기
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {docCleanupCandidates.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {docCleanupCandidates.map((cand) => {
+                    const checked = selectedDocCleanupKeys.has(cand.quarantineKey);
+                    const badgeClass =
+                      cand.reasonTone === 'rose'
+                        ? 'bg-rose-100 text-rose-700 border-rose-200'
+                        : cand.reasonTone === 'amber'
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-indigo-100 text-indigo-700 border-indigo-200';
+                    const sizeText =
+                      cand.sizeBytes === 0
+                        ? '0 B'
+                        : cand.sizeBytes < 1024 * 1024
+                        ? `${Math.max(1, Math.round(cand.sizeBytes / 1024))} KB`
+                        : fmtMB(cand.sizeBytes);
+                    return (
+                      <div
+                        key={cand.quarantineKey}
+                        onClick={() => toggleDocCleanupKey(cand.quarantineKey)}
+                        className={`rounded-xl border p-3 flex flex-col gap-2 cursor-pointer transition-colors ${
+                          checked
+                            ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-400/40'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleDocCleanupKey(cand.quarantineKey)}
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-4 h-4 accent-indigo-600 cursor-pointer shrink-0"
+                            />
+                            <span className={`px-2 py-0.5 rounded-md border text-[11px] font-bold shrink-0 ${badgeClass}`}>
+                              {cand.reasonLabel}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10.5px] font-bold uppercase shrink-0">
+                              {cand.doc.ext || 'DOC'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleOpenDocCandidateFolder(cand);
+                            }}
+                            className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer shrink-0"
+                          >
+                            📂 폴더 열기
+                          </button>
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-semibold text-slate-900 truncate" title={cand.doc.path || cand.doc.fileName}>
+                            {cand.doc.fileName}
+                          </div>
+                          <div className="text-[11px] text-indigo-700/90 mt-0.5 truncate" title={cand.reasonDetail}>
+                            {cand.reasonDetail}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span>{cand.doc.modified || cand.doc.date}</span>
+                            <span>·</span>
+                            <span>{sizeText}</span>
+                            <span>·</span>
+                            <span className="truncate max-w-[140px]">{cand.doc.deviceSource}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-8 rounded-xl bg-slate-50 border border-slate-200 text-center flex flex-col items-center gap-2">
+                  <span className="text-2xl">✨</span>
+                  <span className="text-[14px] text-slate-800 font-semibold">
+                    정리가 필요한 중복·구버전·깨진 문서가 없습니다!
+                  </span>
+                  <span className="text-[12px] text-slate-500">
+                    현재 색인된 내 PC 문서({(localDocuments || []).length}개) 중 0바이트 손상 파일·내용 중복·같은 폴더 구버전 후보가 발견되지 않았어요.
+                  </span>
+                  {keptDocCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetKeptDocs}
+                      className="mt-2 px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[12px] font-semibold cursor-pointer"
+                    >
+                      🔄 남겨둔 문서 {keptDocCount}개 다시 검토하기
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* 메모·영수증 / 스크린샷 / 흔들림 탭 */}
-          {activeSubTab === 'photo_clean' && currentTab !== 'duplicate' && currentTab !== 'video' && currentTab !== 'none' && (
+          {activeSubTab === 'photo_clean' && currentTab !== 'duplicate' && currentTab !== 'video' && currentTab !== 'doc_clean' && currentTab !== 'none' && (
             <section className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div className="flex flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-[16px] text-slate-900 font-bold">
-                      {TRASH_TABS_5.find((t) => t.key === currentTab)?.title || '전체 정리 후보'}
+                      {TRASH_TABS_6.find((t) => t.key === currentTab)?.title || '전체 정리 후보'}
                     </h2>
                     <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[12px] font-medium">
                       {isShowingSamplePreview
@@ -2872,7 +3326,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                   {filteredCandidates.map((photo) => {
                     const isChecked = selectedTrashIds.has(photo.id);
                     const tabMeta =
-                      TRASH_TABS_5.find((t) => matchesTrashTab(photo, t.key)) || TRASH_TABS_5[1];
+                      TRASH_TABS_6.find((t) => matchesTrashTab(photo, t.key)) || TRASH_TABS_6[1];
 
                     return (
                       <div

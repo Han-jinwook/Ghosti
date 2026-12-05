@@ -1,12 +1,12 @@
 import type { VideoSceneItem } from '../types/saysee';
 
-export type VideoCleanupReason = 'broken' | 'black_or_short' | 'low_res';
+export type VideoCleanupReason = 'broken' | 'black_or_short' | 'large_file' | 'low_res';
 
 export interface VideoCleanupCandidate {
   video: VideoSceneItem;
   reason: VideoCleanupReason;
   reasonLabel: string;
-  reasonTone: 'rose' | 'amber' | 'violet';
+  reasonTone: 'rose' | 'amber' | 'indigo' | 'violet';
   defaultSelected: boolean;
   sizeBytes: number;
   quarantineKey: string;
@@ -107,11 +107,14 @@ export function getVideoQuarantineKey(v: VideoSceneItem): string {
 }
 
 /**
- * [05 영상 정리] 추가 CPU/디코딩 부하 0% — 이미 수집된 VideoSceneItem 메타데이터로 0.01초 즉시 분류
+ * [05 대용량·불량 동영상 정리] 추가 CPU/디코딩 부하 0% — 이미 수집된 VideoSceneItem 메타데이터로 0.01초 즉시 분류
  * 1) 깨진·손상 파일 (0KB 또는 재생길이 0초) ➔ 기본 체크
  * 2) 검은 화면 · 초단기 오촬영 (isAllBlack 또는 2초 이하) ➔ 기본 체크
- * 3) 저화질 영상 (480p 이하) ➔ 옛 추억 영상 오삭제 방지를 위해 기본 체크 해제
+ * 3) 대용량 영상 (500MB 이상) ➔ 중요 영상 오삭제 방지를 위해 기본 체크 해제
+ * 4) 저화질 영상 (480p 이하) ➔ 옛 추억 영상 오삭제 방지를 위해 기본 체크 해제
  */
+export const LARGE_VIDEO_THRESHOLD_MB = 500;
+
 export function classifyVideoCleanupCandidates(
   videos: VideoSceneItem[],
   quarantinedKeys?: Set<string>
@@ -140,6 +143,8 @@ export function classifyVideoCleanupCandidates(
       reason = 'broken';
     } else if (v.isAllBlack || (durationSec > 0 && durationSec <= 2)) {
       reason = 'black_or_short';
+    } else if (sizeMB >= LARGE_VIDEO_THRESHOLD_MB) {
+      reason = 'large_file';
     } else if (minResPx !== null && minResPx <= 480) {
       reason = 'low_res';
     }
@@ -167,6 +172,17 @@ export function classifyVideoCleanupCandidates(
         sizeBytes,
         quarantineKey: qKey,
       });
+    } else if (reason === 'large_file') {
+      const gbText = sizeMB >= 1024 ? `${(sizeMB / 1024).toFixed(1)}GB` : `${Math.round(sizeMB)}MB`;
+      out.push({
+        video: v,
+        reason,
+        reasonLabel: `대용량 (${gbText})`,
+        reasonTone: 'indigo',
+        defaultSelected: false,
+        sizeBytes,
+        quarantineKey: qKey,
+      });
     } else {
       out.push({
         video: v,
@@ -180,8 +196,13 @@ export function classifyVideoCleanupCandidates(
     }
   }
 
-  // 깨진 파일 ➔ 검은 화면·오촬영 ➔ 저화질 순 정렬
-  const rank: Record<VideoCleanupReason, number> = { broken: 0, black_or_short: 1, low_res: 2 };
+  // 깨진 파일 ➔ 검은 화면·오촬영 ➔ 대용량(500MB↑) ➔ 저화질 순 정렬
+  const rank: Record<VideoCleanupReason, number> = {
+    broken: 0,
+    black_or_short: 1,
+    large_file: 2,
+    low_res: 3,
+  };
   out.sort((a, b) => rank[a.reason] - rank[b.reason] || b.sizeBytes - a.sizeBytes);
   return out;
 }

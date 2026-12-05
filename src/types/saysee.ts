@@ -4,6 +4,7 @@ export type TrashCategory =
   | 'screenshot'
   | 'blurry'
   | 'video'
+  | 'doc_clean'
   | 'document'
   | 'object'
   | 'receipt';
@@ -265,7 +266,12 @@ export interface LocalDocumentFile {
   extractedText: string;
   keywords: string[];
   date: string;
+  modified?: string;
   sizeKB: number;
+  /** 실제 파일 크기(바이트) — 0바이트 깨진 문서 판별 및 정확 용량 표시용 */
+  size?: number;
+  /** 동일 크기 문서 그룹의 바이트 내용 해시 (중복 문서 100% 정확 판별용) */
+  contentHash?: string;
   deviceSource: 'PC 바탕화면' | '스마트폰 다운로드' | 'PC 로컬 폴더' | 'G: 내 드라이브 (Google Sheets)' | string;
   /** 검색어와 100% 일치('EXACT') vs 일부 키워드만 일치하거나 유의어로 찾은 유사 문서('SIMILAR') */
   matchType?: 'EXACT' | 'SIMILAR';

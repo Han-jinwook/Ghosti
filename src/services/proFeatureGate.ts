@@ -1,7 +1,133 @@
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
 
-export type ProFeatureActionType = 'feat_6_screen_ocr' | 'feat_ghost_labeler';
+export type ProFeatureActionType =
+  | 'feat_6_screen_ocr'
+  | 'feat_ghost_labeler'
+  | 'feat_video_cleanup_exec'
+  | 'feat_doc_cleanup_exec';
+
+export type EffectiveProSource = 'paid_pro' | 'offline_license' | 'vip_beta' | 'free';
+
+export interface EffectiveProAccessStatus {
+  isPro: boolean;
+  source: EffectiveProSource;
+  badge: string;
+  detail: string;
+}
+
+export interface OfflineEd25519LicenseState {
+  active: boolean;
+  inGrace?: boolean;
+  licenseId?: string;
+  holder?: string;
+  expiresAt?: string;
+  graceUntil?: string;
+  verifiedAt?: number;
+}
+
+/**
+ * [2026-12-05 멀린님 확정 SSOT v5.3]
+ * - 개발 중(2026-12-13 이전): 기본 Pro 잠금 유지
+ * - VIP 베타 기간(2026-12-14 00:00 ~ 2026-12-31 23:59 KST): 링크 진입 유저 전원 자동 Pro 개방 (별도 계정 플래그 불필요)
+ */
+export const VIP_BETA_OPEN_START_MS = Date.parse('2026-12-14T00:00:00+09:00');
+export const VIP_BETA_OPEN_END_MS = Date.parse('2026-12-31T23:59:59+09:00');
+
+const OFFLINE_LICENSE_CACHE_KEY = 'ghosti_offline_ed25519_license_v1';
+
+export function isWithinVipBetaOpenWindow(nowMs: number = Date.now()): boolean {
+  return nowMs >= VIP_BETA_OPEN_START_MS && nowMs <= VIP_BETA_OPEN_END_MS;
+}
+
+export function getCachedOfflineEd25519License(): OfflineEd25519LicenseState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_LICENSE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as OfflineEd25519LicenseState;
+    if (!parsed || !parsed.active) return null;
+    // 만료일 + 7일 유예 기간이 지나지 않았는지 로컬 재검증
+    const limitIso = parsed.graceUntil || parsed.expiresAt;
+    if (limitIso) {
+      const limitMs = Date.parse(limitIso);
+      if (Number.isFinite(limitMs) && Date.now() > limitMs) {
+        return null;
+      }
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedOfflineEd25519License(state: OfflineEd25519LicenseState | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!state || !state.active) {
+      window.localStorage.removeItem(OFFLINE_LICENSE_CACHE_KEY);
+    } else {
+      window.localStorage.setItem(
+        OFFLINE_LICENSE_CACHE_KEY,
+        JSON.stringify({ ...state, verifiedAt: Date.now() })
+      );
+    }
+    window.dispatchEvent(new CustomEvent('ghosti_pro_entitlement_updated'));
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * [1귀신 구독·권한 단일 SSOT]
+ * 1) 유료 Pro 구독 (`deviceEntitlement.isPaidUnlimited`)
+ * 2) 오프라인·폐쇄망 업무 PC용 `Ed25519` 로컬 인증키 (`getCachedOfflineEd25519License`)
+ * 3) `2026-12-14 ~ 12-31` VIP 베타 기간 진입 유저 전원 자동 Pro 개방
+ * 4) 그 외 평생 무료 (기본 Pro 잠금 유지)
+ */
+export function getEffectiveProAccessStatus(nowMs: number = Date.now()): EffectiveProAccessStatus {
+  try {
+    const ent = useSaySeeStore.getState().deviceEntitlement;
+    if (ent?.isPaidUnlimited) {
+      return {
+        isPro: true,
+        source: 'paid_pro',
+        badge: '👑 귀신 Pro',
+        detail: '귀신 Pro 구독이 활성화되어 있습니다.',
+      };
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const offlineLic = getCachedOfflineEd25519License();
+  if (offlineLic?.active) {
+    return {
+      isPro: true,
+      source: 'offline_license',
+      badge: offlineLic.inGrace ? '🔑 오프라인 Pro (유예)' : '🔑 오프라인 Pro',
+      detail: offlineLic.holder
+        ? `오프라인 Ed25519 Pro 인증키 활성 (${offlineLic.holder})`
+        : '오프라인 Ed25519 Pro 인증키가 활성화되어 있습니다.',
+    };
+  }
+
+  if (isWithinVipBetaOpenWindow(nowMs)) {
+    return {
+      isPro: true,
+      source: 'vip_beta',
+      badge: '🎁 VIP 베타 Pro',
+      detail: 'VIP 베타 기간(12/14~12/31) 동안 귀신 Pro 전 기능이 자동 개방됩니다.',
+    };
+  }
+
+  return {
+    isPro: false,
+    source: 'free',
+    badge: '평생 무료',
+    detail: '기본 귀신비서·귀신검색·사진 공유는 평생 무료, Pro 고급 기능은 귀신 Pro 구독 시 이용할 수 있습니다.',
+  };
+}
 
 export interface ProFeatureUsageStats {
   ocrCount: number;
@@ -350,9 +476,25 @@ export async function evaluateProFeatureGate(options: {
   }
 
   const featureNameKo =
-    actionType === 'feat_6_screen_ocr' ? '사진·표 OCR' : '귀신 라벨러';
+    actionType === 'feat_6_screen_ocr'
+      ? '사진·표 OCR'
+      : actionType === 'feat_video_cleanup_exec'
+      ? '대용량·불량 동영상 일괄 정리'
+      : actionType === 'feat_doc_cleanup_exec'
+      ? '중복·구버전·깨진 문서 일괄 정리'
+      : '귀신 라벨러';
   const sDriveNote =
     actionType === 'feat_ghost_labeler' ? ' (업무 공유 S: 드라이브 파일은 무료)' : '';
+
+  const effectivePro = getEffectiveProAccessStatus();
+  if (effectivePro.isPro) {
+    return {
+      allowed: true,
+      state: 'allowed',
+      message: '',
+      trialBadge: effectivePro.badge,
+    };
+  }
 
   const storeState = useSaySeeStore.getState();
   const ent = storeState.deviceEntitlement;
@@ -540,13 +682,25 @@ export async function evaluateProFeatureGate(options: {
   }
 
   if (!ent?.isPaidUnlimited && !ent?.trialActive) {
+    if (storeState.isStoreAppMode) {
+      return {
+        allowed: false,
+        state: 'expired',
+        message: '이 기능은 계정 권한 활성화 후 이용할 수 있습니다.',
+        trialBadge: '',
+      };
+    }
     return {
       allowed: false,
-      state: actionType === 'feat_6_screen_ocr' ? 'need_opt_in' : 'expired',
+      state: 'expired',
       message:
         actionType === 'feat_6_screen_ocr'
-          ? '사진·표 OCR 창은 내 기기 통합 Pro(월 3,900원) 30일 무료체험 시작 후 사용할 수 있습니다.'
-          : '귀신 라벨러는 내 기기 통합 Pro(월 3,900원) 전용 기능입니다 (업무 공유 S: 드라이브 파일은 무료).',
+          ? '사진·표 OCR 복사·주입은 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다.'
+          : actionType === 'feat_video_cleanup_exec'
+          ? '대용량·불량 동영상 휴지통 정리는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다. (진단·미리보기는 평생 무료)'
+          : actionType === 'feat_doc_cleanup_exec'
+          ? '중복·구버전·깨진 문서 휴지통 정리는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다. (진단·미리보기는 평생 무료)'
+          : '귀신 라벨러는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다.',
       trialBadge: '',
     };
   }
