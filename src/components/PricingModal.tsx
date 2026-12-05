@@ -299,7 +299,7 @@ export const PricingModal: React.FC = () => {
                 <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
                   <div>• <strong>타 기기 고화질 원본 끌어오기 · 사진/4K 영상 무화면 직송(Ctrl+V)</strong></div>
                   <div>• <strong>폰 원본 사진 PC 자동 백업 &amp; 폰 비우기 · 3대+ 다기기 무제한 연결</strong></div>
-                  <div>• <strong>오프라인 업무 PC 무통신 인증키 + 🎁 출시 예정: 🔑 귀신Key(1,900원) · Wave 2 특전 자동 포함</strong></div>
+                  <div>• <strong>오프라인 업무 PC 무통신 인증키 + 🎁 향후 Wave 2 신규 Pro 특전 자동 포함</strong></div>
                 </td>
               </tr>
               <tr>
@@ -329,7 +329,7 @@ export const PricingModal: React.FC = () => {
               <div className="flex items-center gap-2">
                 <h3 className="text-[16.5px] text-slate-900 font-bold">👑 귀신 Pro (단일 구독)</h3>
                 <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-semibold">
-                  단일 PC 1대 + 다기기 통합 + 귀신Key 자동 포함
+                  단일 PC 1대 + 다기기 통합 + 전 메뉴 Pro 해금
                 </span>
               </div>
               <p className="text-[12.5px] text-slate-500 mt-0.5">
