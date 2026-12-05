@@ -1,9 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import type { PricingPlanId } from '../types/saysee';
 import { GhostiBrandLogo } from './GhostiBrandLogo';
 import { PcMasterQuickSendPanel } from './pricing/PricingAuxiliaryPanels';
 import { getEffectiveProAccessStatus } from '../services/proFeatureGate';
+import {
+  activateOfflineLicenseKeyOnZCore,
+  deactivateOfflineLicenseOnZCore,
+  fetchOfflineLicenseStatusFromZCore,
+  type OfflineLicenseApiResponse,
+} from '../services/offlineLicenseService';
 
 export {
   MASTER_PASS_AUTO_SWITCH_TIERS,
@@ -67,9 +73,56 @@ export const PricingModal: React.FC = () => {
     deviceEntitlement,
   } = useSaySeeStore();
 
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [offlineStatus, setOfflineStatus] = useState<OfflineLicenseApiResponse | null>(null);
+  const [offlineKeyInput, setOfflineKeyInput] = useState('');
+  const [offlineBusy, setOfflineBusy] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState('');
+
+  useEffect(() => {
+    if (!showProModal || isStoreAppMode) return;
+    let cancelled = false;
+    void fetchOfflineLicenseStatusFromZCore().then((res) => {
+      if (!cancelled) setOfflineStatus(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showProModal, isStoreAppMode]);
+
   if (!showProModal) return null;
 
   const effectivePro = getEffectiveProAccessStatus();
+
+  const handleActivateOfflineKey = async () => {
+    const clean = offlineKeyInput.trim();
+    if (!clean) {
+      setOfflineNotice('발급받은 Ed25519 오프라인 인증키(GHOSTI-PRO-v1....)를 붙여넣어 주세요.');
+      return;
+    }
+    setOfflineBusy(true);
+    setOfflineNotice('');
+    try {
+      const res = await activateOfflineLicenseKeyOnZCore(clean);
+      setOfflineStatus(res);
+      setOfflineNotice(res.message || (res.active ? '오프라인 Pro 인증키가 활성화되었습니다.' : '인증키 검증에 실패했습니다.'));
+      if (res.active) setOfflineKeyInput('');
+    } finally {
+      setOfflineBusy(false);
+    }
+  };
+
+  const handleDeactivateOfflineKey = async () => {
+    setOfflineBusy(true);
+    setOfflineNotice('');
+    try {
+      const res = await deactivateOfflineLicenseOnZCore();
+      setOfflineStatus(res);
+      setOfflineNotice(res.message || '오프라인 Pro 인증키를 해제했습니다.');
+    } finally {
+      setOfflineBusy(false);
+    }
+  };
 
   if (isStoreAppMode) {
     return (
@@ -406,6 +459,107 @@ export const PricingModal: React.FC = () => {
           </div>
         </div>
         )}
+
+        {/* 3.5. 오프라인·폐쇄망 업무 PC용 Ed25519 Pro 인증키 (PC 웹 전용 · 무통신 로컬 검증) */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[13.5px] font-bold text-slate-900">
+                🔑 오프라인·폐쇄망 업무 PC용 Ed25519 Pro 인증키
+              </span>
+              {offlineStatus?.active ? (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                  {offlineStatus.inGrace ? '유예 기간 활성' : '로컬 Pro 활성'}
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600 text-[11px] font-semibold">
+                  인터넷 무통신 · 최대 2대 · 만료+7일 유예
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setOfflineOpen((v) => !v)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11.5px] font-semibold cursor-pointer"
+            >
+              {offlineOpen ? '접기' : offlineStatus?.active ? '인증키 관리' : '인증키 등록'}
+            </button>
+          </div>
+
+          {offlineOpen && (
+            <div className="pt-2 border-t border-slate-200 flex flex-col gap-2.5 text-[12px]">
+              <p className="text-slate-600 leading-relaxed break-keep">
+                외부 인터넷이 차단된 공공기관·기업 폐쇄망 PC에서도 <strong>서버 통신 0 bytes</strong>로 Ed25519 전자서명 인증키를 검증해 귀신 Pro 전 기능을 사용할 수 있습니다.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200">
+                <span className="text-slate-600">
+                  이 PC 기기 코드:{' '}
+                  <code className="font-mono font-bold text-slate-900">
+                    {offlineStatus?.machineId || 'PC 엔진 연결 후 자동 표시'}
+                  </code>
+                </span>
+                {offlineStatus?.machineId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(offlineStatus.machineId || '');
+                      setOfflineNotice('현재 PC 기기 코드를 복사했습니다. 발급 신청 시 이 코드를 전달해 주세요.');
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                  >
+                    기기 코드 복사
+                  </button>
+                )}
+              </div>
+
+              {offlineStatus?.active ? (
+                <div className="px-3 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-emerald-900 space-y-0.5">
+                    <div className="font-bold">
+                      ✅ 오프라인 Pro 활성 ({offlineStatus.holder || offlineStatus.licenseId || '정식 라이선스'})
+                    </div>
+                    <div className="text-[11px] text-emerald-700">
+                      만료일: {offlineStatus.expiresAt ? offlineStatus.expiresAt.slice(0, 10) : '-'} · 최대 {offlineStatus.maxDevices || 2}대 · 만료 후 7일 유예
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={offlineBusy}
+                    onClick={() => void handleDeactivateOfflineKey()}
+                    className="px-2.5 py-1 rounded-md bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-[11.5px] font-semibold cursor-pointer"
+                  >
+                    인증키 해제
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={offlineKeyInput}
+                    onChange={(e) => setOfflineKeyInput(e.target.value)}
+                    placeholder="GHOSTI-PRO-v1.eyJ... 형태의 오프라인 인증키 붙여넣기"
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-[12px] font-mono text-slate-900 outline-none focus:border-teal-600"
+                  />
+                  <button
+                    type="button"
+                    disabled={offlineBusy}
+                    onClick={() => void handleActivateOfflineKey()}
+                    className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[12px] font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    {offlineBusy ? '검증 중...' : '로컬 검증 · 등록'}
+                  </button>
+                </div>
+              )}
+
+              {offlineNotice && (
+                <div className="text-[11.5px] font-semibold text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-3 py-1.5">
+                  {offlineNotice}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* 4. 하단 코인 지갑 요약 */}
         <div className="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">

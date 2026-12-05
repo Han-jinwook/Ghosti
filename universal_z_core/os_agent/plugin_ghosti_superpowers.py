@@ -550,6 +550,14 @@ def get_superpower_status(params: Dict[str, Any] | None = None) -> Dict[str, Any
             m_entry["updatedAt"] = datetime.datetime.now().isoformat()
             _save_trial_ledger(ledger)
 
+    try:
+        import offline_ed25519_license as _offline_lic
+
+        if _offline_lic.is_offline_pro_license_active():
+            is_subscribed = True
+    except Exception:
+        pass
+
     effective_subscribed = is_subscribed
 
     # 1. 개별 기능별 30일 무제한 타이머 원장
@@ -918,6 +926,14 @@ def consume_superpower_action(body: Dict[str, Any] | None = None) -> Dict[str, A
     })
     prev_verified = bool(m_entry.get("isSubscribedVerified"))
     is_subscribed = _resolve_verified_subscription(data, m_entry)
+    if not is_subscribed:
+        try:
+            import offline_ed25519_license as _offline_lic
+
+            if _offline_lic.is_offline_pro_license_active():
+                is_subscribed = True
+        except Exception:
+            pass
     if is_subscribed and not prev_verified:
         _save_trial_ledger(ledger)
 

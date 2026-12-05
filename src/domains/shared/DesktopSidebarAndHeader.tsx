@@ -807,6 +807,14 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
         sharedRoomHostPhotos.some((p) => p.id === pid)
     );
 
+  const [showZeroBytesInfo, setShowZeroBytesInfo] = useState(false);
+  const [zCoreConnected, setZCoreConnected] = useState<boolean>(() => zCoreBridge.isConnected);
+  useEffect(() => {
+    const sync = () => setZCoreConnected(zCoreBridge.isConnected);
+    sync();
+    return zCoreBridge.subscribe(sync);
+  }, []);
+
   return (
     <>
       <header className={`sticky top-0 z-30 backdrop-blur-md ${ghostSearchWindowStage ? 'hidden' : ''}`}>
@@ -863,6 +871,42 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
             {/* 우측 */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto" aria-label="상단 도구 영역">
               <ZCoreManualUpdateHeaderButton />
+
+              {zCoreConnected && (
+                <div className="relative hidden md:inline-flex">
+                  <button
+                    type="button"
+                    onClick={() => setShowZeroBytesInfo((v) => !v)}
+                    title="모든 문서·사진·영상 분석은 내 PC 안에서만 처리되며 외부 서버로 파일이 단 1바이트도 전송되지 않습니다."
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                    <span>로컬 실행 중 · 파일 외부 전송: 0 bytes</span>
+                  </button>
+                  {showZeroBytesInfo && (
+                    <div className="absolute right-0 top-full mt-2 w-72 p-3.5 rounded-xl bg-white border border-slate-200 shadow-xl z-50 text-left space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[12px] font-extrabold text-emerald-800">
+                          🔒 Zero-Cloud 로컬 실행 보증
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowZeroBytesInfo(false)}
+                          className="text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <p className="text-[11.5px] text-slate-600 leading-relaxed break-keep">
+                        귀신같이 PC 엔진(<code>Merlin Z-Core</code>)은 모든 사진·문서·동영상 분석과 검색을 <strong>100% 내 PC 내부</strong>에서만 처리하며, 원본 파일을 외부 클라우드 서버로 단 1바이트도 전송하지 않습니다.
+                      </p>
+                      <p className="text-[11px] font-semibold text-emerald-700 leading-relaxed break-keep pt-1 border-t border-slate-100">
+                        직접 인터넷 랜선을 뽑거나 비행기 모드를 켜고 1초 검색·보안 절전을 테스트해 보세요.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"

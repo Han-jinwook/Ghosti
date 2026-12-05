@@ -1,14 +1,26 @@
 # 🟢 `[1귀신]` 세션 인계장 (`SESSION_HANDOVER_1.md` — 온보딩 · 귀신비서 · 구독/인증키 총괄 · Z-코어)
 
-- **최종 갱신 일시**: 2026-12-05 20:28 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
+- **최종 갱신 일시**: 2026-12-05 21:13 (KST · `1귀신` Wave 1 본 개발 1~3단계 비서 코드 검수 최종 합격 종결)
 - **담당 역할**: `[1귀신]` (온보딩 · `1. 귀신비서` · `6대 정리 탭(무료 사진 4 + Pro 영상·문서 2)` · 인앱 홍보/알림 단일 컨트롤 타워 · 얼굴 인식키 · 전 영역 FAQ · **`Ghosti 구독·권한 총괄(MerlinHub 연동 · PricingModal · VIP 베타 12/14~12/31 자동 Pro 개방)`** · **`오프라인 업무 PC용 Ed25519 Pro 인증키 & 공공/기관 무료 보증서 PDF`** · `4대 모드 전환기` · `SilentIndexingStatusBar` · Z-코어 총괄) *(※ 2026-12-05 멀린님 확정 1~5귀신 재편성: `1귀신=1.귀신비서+구독/인증키 총괄`, `2귀신=2.귀신검색`, `3귀신=3.내기통합`, `4귀신=4.사진공유`, `5귀신=5.업무공유[동면]`)*
 - **세션 창 제목**: `1귀신`
-- **최신 커밋 & 버전**: 웹(Netlify) 최신 푸시 `825ca079`, **`Z-Core v2.17.60`**, **모바일 앱 `v1.0.191` (자체 무료 웹 OTA ~1.81MB 탑재)**
+- **최신 커밋 & 버전**: 웹(Netlify) 1단계 `830f68a2` · 2단계 `fd5ace8d` · 3단계 최신 푸시, **`Z-Core v2.17.62`**, **모바일 앱 `v1.0.191` (자체 무료 웹 OTA ~1.82MB 탑재)**
 - **노션 QA 상태**: `[1귀신]` **발견된 버그 `0건`** · 노션 미완료 `[3귀신]`/`[4귀신]` 카드 12장 `3·4·5귀신` 무사고 이관 완료 (`12/12`)
 
 ---
 
 ## 🚀 완료 내역 (2026-12-05)
+
+### 0-0U. `[멀린님 확정 · 비서 3단계 코드 검수 최종 PASS 종결]` `1귀신` Wave 1 본 개발 3대 과제 전량 완결 (`830f68a2` · `fd5ace8d` · `Z-Core v2.17.62`)
+- **1단계 (`830f68a2`) — `1. 귀신비서` 6대 정리 탭 (`Stage1MinimalCarePreview.tsx`, `videoCleanupClassifier.ts`, `documentCleanupClassifier.ts`, `plugin_ghosti_os.py`)**:
+  - 기존 무료 사진 4대 탭 + **`🎬 5탭: 대용량·불량 동영상`**(깨진·2초↓·480p↓·**500MB↑ 대용량** 추가) + **`📄 6탭: 중복·구버전·깨진 문서`**(0바이트 `sizeKB: 0` · 동일 크기 경량 SHA-256 `contentHash` 100% 중복 · 같은 폴더 `최종·진짜최종·v1/v2` 구버전 최신 1개 자동 보호).
+  - 발견 건수·총 용량·미리보기는 평생 무료 노출, `[휴지통으로 정리하기]` 실행 클릭 시에만 `👑 귀신 Pro` 게이팅(모바일 `isStoreAppMode` Anti-Steering 100% 준수).
+- **2단계 (`fd5ace8d`) — 구독·VIP 베타 권한 플래그 전수 정합화 (`proFeatureGate.ts`, `deviceIntegrationService.ts`, `GhostiHubInfraBridge.tsx`, `PricingModal.tsx`, `ShowroomLowerSections.tsx`, `betaMilestoneTracker.ts`, `GhostiAdminBetaDashboard.tsx`)**:
+  - 단일 SSOT `getEffectiveProAccessStatus()` 구축: 개발 중(`~12/13`) 기본 Pro 잠금 유지 + **`2026-12-14 ~ 12-31` KST 베타 기간 진입 유저 전원 자동 Pro 개방**(웹 + PC Z-Core 동시 동기화).
+  - 과거 DB 좀비 `trialActive` 우회 전면 차단 + 구버전 `30일 무료체험` UI/문구 정화 + VIP 베타 완주 조건 **`6대 마일스톤`**(`device_integration` 추가 · 어드민 `?admin=beta` `6/6` 동기화 + `MerlinHub` 공문 `fa637fd` 발송).
+- **3단계 (`Z-Core v2.17.62`) — 오프라인 `Ed25519` Pro 인증키 · `0 bytes` 표시기 · 6대 대상 무료 보증서 PDF (`offline_ed25519_license.py`, `merlin_z_core_daemon.py`, `plugin_ghosti_superpowers.py`, `build_signed_merlin_z_core.py`, `offlineLicenseService.ts`, `PricingModal.tsx`, `DesktopSidebarAndHeader.tsx`, `InstitutionalCertModal.tsx`)**:
+  - 정식 운영 `Ed25519` 키쌍 생성(공개키 `UoVqf97DLlxpLpbiDJ_zK7viBwS7-AYQWZkaxz2pW98` 내장, 개인키는 `.gitignore` 대상 `.env.local` 안전 보관) + `%LOCALAPPDATA%\Ghosti\data\offline_pro_license.json` 단일 경로 + 최대 2대 기기 바인딩 + 만료일+7일 유예 + PyInstaller `hidden-import` 반영 + `/api/license/{status,activate,deactivate}` 3종 및 PC 웹 등록 UI.
+  - PC 상단 헤더 **`🟢 로컬 실행 중 · 파일 외부 전송: 0 bytes`** 신뢰 배지 + 랜선 뽑기/비행기 모드 자가 검증 팝오버.
+  - **`개인·기업·교육기관·국가기관·지방자치단체·공공기관`** 6대 대상 영구 무료 보증서 PDF 확장 (제4조 구체 금액 제거·대표이사 백은숙 직인 유지).
 
 ### 0-0T. `[멀린님 확정 · 비서 크로스체크 0건 종결]` Wave 1 `SSOT v5.2 ➔ v5.3` 전 문서 In-Place 동기화 · `PricingModal.tsx` 4대 메뉴 비교표 & 10년 특판 배너 반영 · `1~5귀신` 역할 재편성 및 메뉴 순서(`3. 내 기기 통합` ➔ `4. 사진 공유`) 완결 (`825ca079`)
 - **SSOT v5.3 / v2.19 전 문서 0건 정화**: `docs/` 원본 문서 전체(`README.md`, `귀신같이_기획서.md`, `기능명세.md`, `귀신같이_통합_가격표_마스터.md`, `귀신같이_가치명세서.md`, `정책_및_핵심원칙.md`, `상황별_슬로건_20261124_0110_Ghosti.md`, `귀신비서_FAQ_원본.md`, `손보기_최종기획안.md`, `카톡_인앱_무가입_1초_프리뷰_기획서.md` 등)에서 개인 30일 체험·손실회피 성적표·구 `13KB` 썸네일·구 `원본 무료 소장`·과장어(`초능력`) 등 구버전 잔재 `0건` 완전 정화 및 비서 3차 크로스체크 종결.
@@ -18,10 +30,9 @@
   - 기존 `4귀신(업무 공유)` ➔ **`5귀신`(`SESSION_HANDOVER_5.md`, 기상 시 자각 지침 각인, 동면 보관)**, 기존 `3귀신` ➔ **`3귀신`(`3. 내 기기 통합` 전담, `SESSION_HANDOVER_3.md`)** + **`4귀신`(`4. 사진 공유` 전담, `SESSION_HANDOVER_4.md` 신설 + 백엔드 `photoRoomBridgeOps.mjs` 물리 분리)**, `구독·권한 총괄 + 오프라인 Ed25519 Pro 인증키` ➔ **`1귀신` 이관 완료**.
   - `z_core_watcher.py` · `notion_qa.py` · `zcore_board.py` 1~5귀신 확장 및 노션 미완료 카드 12장(`업무 공유 5장 ➔ [5귀신-*]`, `사진 공유 4장 ➔ [4귀신-*]`, `내 기기 통합 3장 ➔ [3귀신-*]`) 무사고 이관 완료 + 비서(`Secretary`) 공유 공문 발송(`6d921ff`).
 
-## 🎯 다음 체크인 시 1순위 과제 (`1귀신` Wave 1 본 개발 — 멀린님 확정 기준)
-- [ ] **`1. 귀신비서` 6대 정리 탭 구현**: 기존 무료 사진 4대 탭 + **`🎬 5탭: 대용량·불량 동영상 정리`**(2초↓ 오촬영 / 480p↓ 저화질 / 500MB↑ 대용량) + **`📄 6탭: 중복·구버전·깨진 문서 정리`**(해시 동일 중복 / `0바이트` / 같은 폴더 `최종_진짜최종` 구버전 최신 1개 자동 보호) — 발견 용량·건수 진단은 무료 노출, `[휴지통으로 정리하기]` 실행만 `👑 귀신 Pro` 게이팅.
-- [ ] **구독·VIP 베타 권한 플래그 정합화**: 현재 개발 중에는 기본 Pro 잠금 유지, **`2026-12-14 ~ 12-31` 베타 기간 링크 진입 유저 전원 자동 Pro 오픈**(별도 계정 플래그 불필요).
-- [ ] **오프라인·폐쇄망 업무 PC용 `Ed25519` Pro 인증키(`Z-Core` 로컬 검증 + 웹 발급 UI) & `🟢 로컬 실행 중 · 파일 외부 전송: 0 bytes` 표시기 + `개인·기업·교육기관·국가·지자체·공공기관` 무료 보증서 PDF 확장 반영**.
+## 🎯 다음 과제 (`1귀신` Wave 1 배포/QA 스탠바이)
+- [ ] **Z-Core `v2.17.62` 정식 코드서명 빌드(`Merlin_Z_Core_Setup.exe` / `Merlin_Z_Core.zip`) 및 배포** (2·3·4귀신 Z-Core 변경 합류 시 일괄 1회 빌드)
+- [ ] **`MerlinHub` 오프라인 `Ed25519` 인증키 발급 API 연동** (`.env.local` 운영 개인키 전달 및 발급 테스트) & VIP 베타 6대 마일스톤(`device_integration`) 회신 확인
 
 ---
 

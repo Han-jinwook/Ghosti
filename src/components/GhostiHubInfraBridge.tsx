@@ -89,6 +89,7 @@ import { GhostiSubscriptionCheckoutModal } from './GhostiSubscriptionCheckoutMod
 import { PENDING_SUB_CHECKOUT_STORAGE_KEY } from '../services/subscriptionPlanCatalog';
 import { getEffectiveProAccessStatus } from '../services/proFeatureGate';
 import { recordGhostiBetaMilestone } from '../services/betaMilestoneTracker';
+import { fetchOfflineLicenseStatusFromZCore } from '../services/offlineLicenseService';
 import type { PricingPlanId } from '../types/saysee';
 
 const GHOSTI_GIFT_PRODUCTS: GiftProductItem[] = [
@@ -823,6 +824,12 @@ const GhostiHubGlobalModals: React.FC = () => {
   const [zCoreConnectedForPeople, setZCoreConnectedForPeople] = useState<boolean>(
     () => zCoreBridge.isConnected
   );
+
+  // [SSOT v5.3] 오프라인·폐쇄망 업무 PC용 Ed25519 Pro 인증키 부팅 시 1회 무통신 자동 동기화
+  useEffect(() => {
+    if (!zCoreConnectedForPeople) return;
+    void fetchOfflineLicenseStatusFromZCore();
+  }, [zCoreConnectedForPeople]);
 
   // [2귀신-100 근본 수정]: 2. 개인 모드(비로그인 무료) ⇄ 3. 프로 모드(로그인 Pro) 전환 시
   // 업무방(S:) 소속 여부와 무관하게 로컬 Z-Core(superpower_trial_ledger.json)에 무료 잠금/Pro 해금을 즉시 동기화합니다.

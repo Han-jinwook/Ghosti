@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.61"
+CORE_VERSION = "2.17.62"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1473,6 +1473,17 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(ghosti_setup_parity.faces_index())
             return
 
+        if path == "/api/license/status":
+            if self._reject_untrusted():
+                return
+            try:
+                import offline_ed25519_license
+
+                self._send_json(offline_ed25519_license.get_offline_license_status(force_refresh=True))
+            except Exception as e:
+                self._send_json({"ok": False, "active": False, "error": str(e)}, status=500)
+            return
+
         if path in ("/__merlin/open-ghost-search", "/api/superpower/open_search_window") or path.startswith("/api/superpower/"):
             if self._reject_untrusted():
                 return
@@ -1727,6 +1738,23 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             ):
                 return
             self._send_json(dispatch_plugin_call(plugin_name, action, payload))
+            return
+
+        if path in ("/api/license/activate", "/api/license/deactivate"):
+            if self._reject_untrusted():
+                return
+            try:
+                import offline_ed25519_license
+
+                body = self._read_json_body()
+                if path == "/api/license/activate":
+                    self._send_json(
+                        offline_ed25519_license.activate_offline_license_key(str(body.get("licenseKey") or ""))
+                    )
+                else:
+                    self._send_json(offline_ed25519_license.deactivate_offline_license())
+            except Exception as e:
+                self._send_json({"ok": False, "active": False, "error": str(e)}, status=500)
             return
 
         if path.startswith("/api/superpower/"):
