@@ -300,12 +300,16 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.66"
+CORE_VERSION = "2.17.67"
 _CLUB_VIDEO_STREAM_LOCK = threading.Lock()
 _ACTIVE_CLUB_VIDEO_STREAMS = 0
 
-# [SSOT v5.3 / 4단계] 방장 PC 동영상 스트리밍 보호 안전핀 (원본 동시 3명 · HEVC->H.264 실시간 변환 동시 1명)
-_VIDEO_STREAM_ORIGIN_SEMAPHORE = threading.BoundedSemaphore(3)
+# [SSOT v5.3 / 4단계] 방장 PC 동영상 스트리밍 보호 안전핀
+# - 원본 동시 스트림: (client_ip, file_path) 활성 시청 세션 기준 최대 3명 (브라우저 다중 Range 소켓 오탐 차단)
+# - HEVC -> H.264 실시간 변환: 동시 1명 상한
+_VIDEO_STREAM_SESSIONS_LOCK = threading.Lock()
+_VIDEO_STREAM_SESSIONS: Dict[tuple[str, str], int] = {}
+_VIDEO_STREAM_MAX_ORIGIN_SESSIONS = 3
 _VIDEO_TRANSCODE_SEMAPHORE = threading.BoundedSemaphore(1)
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
@@ -1371,34 +1375,56 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             return
 
         if path in ("/__videos/stream", "/api/ghosti/videos/stream"):
-            # [SSOT v5.3] 방장 PC 스트리밍 보호 안전핀: 원본 동시 스트림 최대 3명 제한
-            if not _VIDEO_STREAM_ORIGIN_SEMAPHORE.acquire(blocking=False):
-                self._send_json(
-                    {
-                        "ok": False,
-                        "error": "STREAM_LIMIT_REACHED",
-                        "maxConcurrent": 3,
-                        "fallback": "360p_proxy",
-                        "message": "원본 동시 스트림(최대 3명)이 사용 중입니다. 잠시 후 다시 시도하거나 360p 프록시로 재생해 주세요.",
-                    },
-                    status=429,
-                )
+            f_path, _, status = plugin_ghosti_os.resolve_local_media_file(qp)
+            if f_path is None or status != 200:
+                self._send_json({"ok": False, "error": "VIDEO_NOT_FOUND"}, status=status)
                 return
-            try:
-                f_path, _, status = plugin_ghosti_os.resolve_local_media_file(qp)
-                if f_path is not None and status == 200:
+
+            # [SSOT v5.3] ?quality=360p 폴백 요청은 원본 동시 세션 제한 없이 경량 360p 프록시 즉시 스트리밍
+            if str(qp.get("quality") or "").strip().lower() == "360p":
+                proxy_fn = getattr(plugin_ghosti_os, "get_or_create_shared_360p_video_proxy", None)
+                if callable(proxy_fn):
                     try:
-                        seek_t = max(0.0, float(qp.get("t") or 0.0))
+                        p360 = proxy_fn(f_path)
+                        if p360 is not None and Path(p360).exists():
+                            self._send_file_stream(Path(p360), content_type="video/mp4", cache_max_age=3600)
+                            return
                     except Exception:
-                        seek_t = 0.0
-                    self._send_transcoded_video_stream(f_path, seek_sec=seek_t)
+                        pass
+
+            # [SSOT v5.3] (client_ip, file_path) 활성 시청 세션 기준 최대 3명 (동일 시청자의 다중 Range 소켓 허용)
+            client_ip = str(self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "127.0.0.1")).split(",")[0].strip()
+            sess_key = (client_ip, str(f_path).lower())
+            with _VIDEO_STREAM_SESSIONS_LOCK:
+                if sess_key in _VIDEO_STREAM_SESSIONS:
+                    _VIDEO_STREAM_SESSIONS[sess_key] += 1
+                elif len(_VIDEO_STREAM_SESSIONS) < _VIDEO_STREAM_MAX_ORIGIN_SESSIONS:
+                    _VIDEO_STREAM_SESSIONS[sess_key] = 1
                 else:
-                    self._send_json({"ok": False, "error": "VIDEO_NOT_FOUND"}, status=status)
-            finally:
+                    self._send_json(
+                        {
+                            "ok": False,
+                            "error": "STREAM_LIMIT_REACHED",
+                            "maxConcurrent": _VIDEO_STREAM_MAX_ORIGIN_SESSIONS,
+                            "fallback": "360p_proxy",
+                            "message": "원본 동시 스트림(최대 3명)이 사용 중입니다. 잠시 후 다시 시도하거나 360p 프록시로 재생해 주세요.",
+                        },
+                        status=429,
+                    )
+                    return
+            try:
                 try:
-                    _VIDEO_STREAM_ORIGIN_SEMAPHORE.release()
+                    seek_t = max(0.0, float(qp.get("t") or 0.0))
                 except Exception:
-                    pass
+                    seek_t = 0.0
+                self._send_transcoded_video_stream(f_path, seek_sec=seek_t)
+            finally:
+                with _VIDEO_STREAM_SESSIONS_LOCK:
+                    rem = _VIDEO_STREAM_SESSIONS.get(sess_key, 0) - 1
+                    if rem <= 0:
+                        _VIDEO_STREAM_SESSIONS.pop(sess_key, None)
+                    else:
+                        _VIDEO_STREAM_SESSIONS[sess_key] = rem
             return
 
         if path in ("/__videos/frame", "/api/ghosti/videos/frame"):

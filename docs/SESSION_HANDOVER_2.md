@@ -1,14 +1,27 @@
 # 🔵 `[2귀신]` 세션 인계장 (`SESSION_HANDOVER_2.md` — 귀신검색 · OCR · 라벨러 · 동영상 · 스마트압축)
 
-- **최종 갱신 일시**: 2026-12-04 23:35 (KST · 체크아웃 완료)
-- **담당 역할**: `[2귀신]` (PC 리얼 `Ctrl+0`/`Ctrl+우클릭` WebView2 네이티브 귀신검색창 · PC 웹 `2. 귀신검색` 런처 · **모바일 `2. 귀신검색` 풀화면 탐색기(`MobileExplorerSearchPane.tsx`)** · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세 · 탐색기 스마트 압축 OS 도구 / **모바일 `1. 귀신비서` 채팅·음성 검색 라우터는 `[1귀신]` 전담 — 터치 금지**)
+- **최종 갱신 일시**: 2026-12-05 21:55 (KST · Wave 1 SSOT v5.3 1~4단계 전 과정 비서 최종 검수 PASS 완주)
+- **담당 역할**: `[2귀신]` (PC 리얼 `Ctrl+0`/`Ctrl+우클릭` WebView2 네이티브 귀신검색창 · PC 웹 `2. 귀신검색` 런처 · **모바일 `2. 귀신검색` 풀화면 탐색기(`MobileExplorerSearchPane.tsx`)** · 사진/표/영상 OCR · 귀신라벨링 · 동영상 재생/배속/상세/Pro 3종 · 탐색기 스마트 압축 OS 도구 / **모바일 `1. 귀신비서` 채팅·음성 검색 라우터는 `[1귀신]` 전담 — 터치 금지**)
 - **세션 창 제목**: `2귀신` *(고정 — 다른 문구 없이 `2귀신`만 표기)*
 - **배포 버전 현황**:
-  - **PC 엔진 (Z-코어)**: **`v2.17.60`** (WebView2 프리미엄 귀신검색창 전환 · MS 코드 서명 · GitHub Release `z-core-latest` 업로드)
-  - **웹 화면 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 반영 (`cd638865` / `f1a5bacd`)
+  - **PC 엔진 (Z-코어)**: **`v2.17.67`** (`core_power_agent v2.16.98` · Wave 1 SSOT v5.3 1~4단계 완결)
+  - **웹 화면 (Netlify)**: `https://ghosti.sundreamer.app` 최신 프로덕션 반영
   - **모바일 앱 (양대 스토어 & 웹 OTA)**: **`v1.0.191`** (자체 무료 웹 OTA 탑재 · `src/` 웹 수정분 무심사 자동 반영)
 
-## 오늘 완료 내역 (2026-12-04 · 핵심 요약)
+## 오늘 완료 내역 (2026-12-05 · Wave 1 SSOT v5.3 전 단계 비서 최종 검수 PASS)
+1. **1단계: 평생 무료 vs 👑 귀신 Pro 페이월 & 저장소 권한 분리 (`ce8a02b8`)**
+   - 개인 `30일 Opt-in 무료체험` 폐지, VIP 베타(`12/14~12/31`) 자동 Pro 개방, 정식 `offline_ed25519_license.is_offline_pro_license_active()` 단일 SSOT 연동.
+   - 물리 외장하드·USB·SD카드 및 Windows 10/11 기본 `OneDrive\바탕 화면·문서·사진·동영상` 로컬 폴더 평생 무료 보호 / 외부 클라우드(`G:`·`MYBOX`·`.gsheet/.gdoc`) 및 사내 NAS(`\\...`) `👑 귀신 Pro` 분리.
+   - WebView2 미리보기/모달 마우스 드래그 `Ctrl+C` 복사 차단(검색창 입력칸 예외) 및 OCR·커서 꽂기·과거/문서·영상 라벨링 Pro 게이팅(설치 이후 신규 이미지 단일 라벨링 무료 유지).
+2. **2단계: 다페이지 스캔 PDF 전체 오프라인 OCR (`ce8a02b8`)**
+   - Pro 유저 최대 `120페이지 · 6페이지 배치 + 0.35초 유휴 CPU 양보` 전수 오프라인 OCR, 무료 유저는 0페이지 스킵 + `scan_pdf_nudge.json` ⟷ `#scanPdfNudgeBar` 1줄 슬림 넛지 배너 UI 실배선.
+3. **3단계: 동영상 3종 Pro 기능 (`031c98f6`, `plugin_video_pro_tools.py` · `v2.17.64`)**
+   - ① 무인코딩 구간 자르기(`FFmpeg LGPL -c copy` ➔ 순정 Windows `WinRT MediaTranscoder` 하드웨어 폴백 ➔ OpenCV 3중 폴백 · 6호컴 실측 `winrt_hw` 1.2MB 클립 생성 PASS), ② 증거 리포트(A4 PDF/PNG), ③ 자동 모자이크(OpenCV `YuNet` 얼굴 + Apache·MIT 번호판 + `h264_mf`).
+   - `<video>.currentTime` + 영상 OCR `[MM:SS]` 검색어 매칭 `center_sec` 자동 연동, PyInstaller `--hidden-import plugin_video_pro_tools` 등록, 영상 OCR 모달 무료 거짓 성공 토스트 제거.
+4. **4단계: 방장 PC 스트리밍 보호 안전핀 & GPL `libx264` 완전 정화 (`v2.17.67` / `core_power_agent v2.16.98`)**
+   - `/__videos/stream` `(client_ip, file_path)` 활성 시청 세션 기준 원본 동시 3명 상한(다중 Range 소켓 오탐 0%) + `?quality=360p` 경량 프록시 예외 통과 + `HEVC ➔ H.264` 실시간 변환 동시 1명 상한 + 전 레포 실행 코드 `libx264` ➔ `h264_mf` 100% 정화.
+
+## 이전 완료 내역 (2026-12-04 · 핵심 요약)
 1. **PC `Ctrl+0` 귀신검색창 핵심 QA 완료 (`[2귀신-104]`, `[2귀신-105]`, `[2귀신-4]` / Z-Core `v2.17.9`~`v2.17.51`)**
    - `[폴더]` 탭 탐색기 직행 및 공백 포함 경로 분리 처리.
    - 스크롤바 `scrollregion` 정밀 계산, 창 전체 마우스 휠 바인딩, 드래그/휠 조작 중 리렌더 유예 적용.

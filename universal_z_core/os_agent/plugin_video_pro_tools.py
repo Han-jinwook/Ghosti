@@ -46,7 +46,7 @@ def _is_video_pro_entitled() -> bool:
 
 
 def _find_lgpl_ffmpeg() -> Optional[str]:
-    """FFmpeg LGPL v2.1 실행파일 탐색 (환경변수 ➔ 앱 번들 ➔ 시스템 PATH)."""
+    """FFmpeg LGPL v2.1 실행파일 탐색 (환경변수 ➔ 앱 번들 ➔ 시스템 PATH ➔ plugin_ghosti_os 폴백)."""
     env_p = str(os.environ.get("GHOSTI_FFMPEG_PATH") or "").strip()
     if env_p and os.path.isfile(env_p):
         return env_p
@@ -61,7 +61,105 @@ def _find_lgpl_ffmpeg() -> Optional[str]:
     sys_ff = shutil.which("ffmpeg")
     if sys_ff:
         return sys_ff
+    try:
+        import plugin_ghosti_os as _pgo
+
+        ff_pgo = _pgo.find_ffmpeg_exe()
+        if ff_pgo and os.path.isfile(str(ff_pgo)):
+            return str(ff_pgo)
+    except Exception:
+        pass
     return None
+
+
+def _trim_video_winrt_fallback(src: Path, out_file: Path, s_sec: float, e_sec: float) -> Tuple[bool, str]:
+    """[순정 Windows 10/11 무설치 폴백] Windows.Media.Transcoding.MediaTranscoder 하드웨어 구간 자르기."""
+    if os.name != "nt":
+        return False, "NON_WINDOWS"
+    ps_script = (
+        "$ErrorActionPreference='Stop';"
+        "Add-Type -AssemblyName System.Runtime.WindowsRuntime;"
+        "$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0];"
+        "Function AwaitOp($op, $rt) { $t = $asTaskGeneric.MakeGenericMethod($rt).Invoke($null, @($op)); $t.Wait(); return $t.Result };"
+        "$asTaskAction = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncActionWithProgress`1' })[0];"
+        "[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime] | Out-Null;"
+        "[Windows.Storage.StorageFolder,Windows.Storage,ContentType=WindowsRuntime] | Out-Null;"
+        "[Windows.Media.Transcoding.MediaTranscoder,Windows.Media.Transcoding,ContentType=WindowsRuntime] | Out-Null;"
+        "[Windows.Media.MediaProperties.MediaEncodingProfile,Windows.Media.MediaProperties,ContentType=WindowsRuntime] | Out-Null;"
+        "$srcFile = AwaitOp ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:GHOSTI_TRIM_SRC)) ([Windows.Storage.StorageFile]);"
+        "$dstDir = AwaitOp ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($env:GHOSTI_TRIM_DIR)) ([Windows.Storage.StorageFolder]);"
+        "$dstFile = AwaitOp ($dstDir.CreateFileAsync($env:GHOSTI_TRIM_NAME, [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile]);"
+        "$tc = New-Object Windows.Media.Transcoding.MediaTranscoder;"
+        "$tc.HardwareAccelerationEnabled = $true;"
+        "$tc.TrimStartTime = [TimeSpan]::FromSeconds([double]$env:GHOSTI_TRIM_START);"
+        "$tc.TrimStopTime = [TimeSpan]::FromSeconds([double]$env:GHOSTI_TRIM_END);"
+        "$prof = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateMp4([Windows.Media.MediaProperties.VideoEncodingQuality]::HD720p);"
+        "$prep = AwaitOp ($tc.PrepareFileTranscodeAsync($srcFile, $dstFile, $prof)) ([Windows.Media.Transcoding.PrepareTranscodeResult]);"
+        "if (-not $prep.CanTranscode) { throw ('CannotTranscode:' + $prep.FailureReason) };"
+        "$act = $prep.TranscodeAsync();"
+        "$t2 = $asTaskAction.MakeGenericMethod([double]).Invoke($null, @($act)); $t2.Wait();"
+        "Write-Output 'WINRT_TRIM_OK'"
+    )
+    env = os.environ.copy()
+    env["GHOSTI_TRIM_SRC"] = str(src.resolve())
+    env["GHOSTI_TRIM_DIR"] = str(out_file.parent.resolve())
+    env["GHOSTI_TRIM_NAME"] = out_file.name
+    env["GHOSTI_TRIM_START"] = f"{s_sec:.3f}"
+    env["GHOSTI_TRIM_END"] = f"{e_sec:.3f}"
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=90,
+            creationflags=0x08000000,
+        )
+        if proc.returncode == 0 and out_file.is_file() and out_file.stat().st_size > 0:
+            return True, "winrt_hw"
+        err = (proc.stderr or b"").decode("utf-8", errors="ignore")[-200:]
+        return False, err
+    except Exception as e:
+        return False, str(e)
+
+
+def _trim_video_opencv_fallback(src: Path, out_file: Path, s_sec: float, e_sec: float) -> Tuple[bool, str]:
+    """[최후 안전 폴백] OpenCV 프레임 단위 구간 저장 (mp4v)."""
+    try:
+        import cv2
+    except Exception as e:
+        return False, str(e)
+    cap = cv2.VideoCapture(str(src))
+    if not cap.isOpened():
+        return False, "OPEN_FAILED"
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+        if fps <= 0.1:
+            fps = 30.0
+        fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1280)
+        fh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 720)
+        start_f = max(0, int(round(s_sec * fps)))
+        end_f = max(start_f + 1, int(round(e_sec * fps)))
+        cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        writer = cv2.VideoWriter(str(out_file), fourcc, fps, (fw, fh))
+        written = 0
+        try:
+            cur = start_f
+            while cur <= end_f:
+                ok_r, frame = cap.read()
+                if not ok_r or frame is None:
+                    break
+                writer.write(frame)
+                written += 1
+                cur += 1
+        finally:
+            writer.release()
+        if written > 0 and out_file.is_file() and out_file.stat().st_size > 0:
+            return True, "opencv_mp4v"
+        return False, "NO_FRAMES"
+    finally:
+        cap.release()
 
 
 def _unique_output_path(folder: Path, stem: str, ext: str) -> Path:
@@ -132,12 +230,6 @@ def trim_video_lossless(
         return {"ok": False, "code": "NOT_FOUND", "message": "동영상 파일을 찾을 수 없습니다."}
 
     ffmpeg_bin = _find_lgpl_ffmpeg()
-    if not ffmpeg_bin:
-        return {
-            "ok": False,
-            "code": "FFMPEG_MISSING",
-            "message": "FFmpeg LGPL 실행 모듈이 아직 설치되지 않았습니다.",
-        }
 
     if start_sec is None or end_sec is None:
         c_sec = max(0.0, float(center_sec or 0.0))
@@ -150,45 +242,72 @@ def trim_video_lossless(
 
     out_folder = Path(output_dir) if output_dir else src.parent
     out_folder.mkdir(parents=True, exist_ok=True)
-    ext = src.suffix.lower() if src.suffix.lower() in (".mp4", ".mov", ".mkv", ".avi") else ".mp4"
+    ext = src.suffix.lower() if (ffmpeg_bin and src.suffix.lower() in (".mp4", ".mov", ".mkv", ".avi")) else ".mp4"
     out_file = _unique_output_path(out_folder, f"{src.stem}_clip_{_fmt_mmss(s_sec)}_{_fmt_mmss(e_sec)}", ext)
 
-    cmd = [
-        ffmpeg_bin,
-        "-y",
-        "-ss",
-        f"{s_sec:.3f}",
-        "-to",
-        f"{e_sec:.3f}",
-        "-i",
-        str(src),
-        "-c",
-        "copy",
-        "-avoid_negative_ts",
-        "make_zero",
-        str(out_file),
-    ]
-    try:
-        proc = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=90,
-            creationflags=0x08000000 if os.name == "nt" else 0,
-        )
-        if proc.returncode != 0 or not out_file.is_file() or out_file.stat().st_size == 0:
-            err = (proc.stderr or b"").decode("utf-8", errors="ignore")[-240:]
-            return {"ok": False, "code": "TRIM_FAILED", "message": f"구간 자르기 실패: {err}"}
+    if ffmpeg_bin:
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-ss",
+            f"{s_sec:.3f}",
+            "-to",
+            f"{e_sec:.3f}",
+            "-i",
+            str(src),
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+            str(out_file),
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=90,
+                creationflags=0x08000000 if os.name == "nt" else 0,
+            )
+            if proc.returncode == 0 and out_file.is_file() and out_file.stat().st_size > 0:
+                return {
+                    "ok": True,
+                    "engine": "ffmpeg_lgpl_copy",
+                    "output_path": str(out_file),
+                    "start_sec": s_sec,
+                    "end_sec": e_sec,
+                    "size_bytes": out_file.stat().st_size,
+                    "message": f"✂️ 무인코딩 구간 자르기 완료! ({out_file.name})",
+                }
+        except Exception:
+            pass
+
+    # 2순위: 순정 Windows 10/11 내장 WinRT MediaTranscoder 하드웨어 구간 자르기
+    ok_winrt, winrt_info = _trim_video_winrt_fallback(src, out_file, s_sec, e_sec)
+    if ok_winrt:
         return {
             "ok": True,
+            "engine": "winrt_hw",
             "output_path": str(out_file),
             "start_sec": s_sec,
             "end_sec": e_sec,
             "size_bytes": out_file.stat().st_size,
-            "message": f"✂️ 무인코딩 구간 자르기 완료! ({out_file.name})",
+            "message": f"✂️ 구간 자르기 완료! ({out_file.name})",
         }
-    except Exception as e:
-        return {"ok": False, "code": "TRIM_ERROR", "message": f"구간 자르기 오류: {e}"}
+
+    # 3순위: 최후 안전 폴백 (OpenCV 프레임 구간 저장)
+    ok_cv, cv_info = _trim_video_opencv_fallback(src, out_file, s_sec, e_sec)
+    if ok_cv:
+        return {
+            "ok": True,
+            "engine": "opencv_mp4v",
+            "output_path": str(out_file),
+            "start_sec": s_sec,
+            "end_sec": e_sec,
+            "size_bytes": out_file.stat().st_size,
+            "message": f"✂️ 구간 자르기 완료! ({out_file.name})",
+        }
+    return {"ok": False, "code": "TRIM_FAILED", "message": f"구간 자르기 실패: winrt={winrt_info} / cv={cv_info}"}
 
 
 # ─────────────────────────────────────────────────────────────────────────────

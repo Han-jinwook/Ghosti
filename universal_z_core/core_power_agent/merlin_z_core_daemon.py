@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.16.97"
+CORE_VERSION = "2.16.98"
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -971,11 +971,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             cmd.extend(["-ss", f"{seek_sec:.2f}"])
         cmd.extend([
             "-i", str(file_path),
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-tune", "zerolatency",
-            "-threads", "0",
-            "-crf", "27",
+            "-c:v", "h264_mf",
+            "-b:v", "2800k",
             "-maxrate", "2800k",
             "-bufsize", "5600k",
             "-r", "30",
