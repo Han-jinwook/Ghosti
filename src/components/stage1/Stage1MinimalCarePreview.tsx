@@ -1945,10 +1945,10 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                 <div className="text-left p-4 rounded-xl bg-amber-50/45 border border-amber-200/75 flex flex-col justify-between gap-3">
                   <div className="flex flex-col gap-1">
                     <span className="font-bold text-amber-950 text-[13.5px]">
-                      📄 미저장 문서 · 휴지통 복원
+                      ♻️ 방금 지운 파일 · 휴지통 복원
                     </span>
                     <span className="text-slate-600 leading-relaxed text-[12px]">
-                      저장하지 않고 닫은 한글·엑셀·워드 임시본이나 최근 삭제한 파일을 찾아 복원합니다.
+                      실수로 방금 지운 파일이나 휴지통·복원 기록에 남은 파일을 즉시 찾아 복원합니다.
                     </span>
                   </div>
                   <button
@@ -1957,7 +1957,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     onClick={() =>
                       window.dispatchEvent(
                         new CustomEvent('ghosti_toss_to_monster_chat', {
-                          detail: { query: '저장 안 하고 닫은 문서나 휴지통 파일 찾아줘' },
+                          detail: { query: '방금 지운 파일이나 휴지통 파일 찾아줘' },
                         })
                       )
                     }

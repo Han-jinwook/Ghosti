@@ -1247,7 +1247,7 @@ const STATIC_SYSTEM_INSTRUCTION = [
   '[2. 1~4귀신 전 기능 공식 팩트 SSOT (추측·거짓·구버전 용어 금지)]',
   '============================================================',
   '• [1귀신 — 1. 귀신비서 (PC·모바일 손보기 · 사진 정리 · 얼굴 인식키 · 복원)]:',
-  '  - PC 손보기 4+1 정규 카테고리: ① 속도 높이기(실시간 CPU/RAM 과점유 진단 · 크롬·엣지·웨일 통합 속도 높이기[로그인·쿠키·즐겨찾기 100% 보존 + 탭 자동 복구 + 메모리 절약 ON] · 부팅 시작프로그램 켜기/끄기 · 신규 등록 · 숨은 서비스 수동 전환 · 데스크톱 고성능 전원), ② 광고·보안앱(은행·관공서 실사용 보안모듈 무삭제 자동 절전·기상 vs 애드웨어·그리드·미사용 모듈 다중 심층 제거 · Windows Defender 순정 백신 통합 경호), ③ 용량·묵은 앱(4대 브라우저 순수 캐시 · 카톡 임시파일 · CapCut·npm/pip 개발 캐시 · 데스크톱 최대절전 hiberfil.sys · 잊고 있던 미사용 앱 3대 안심 힌트[용도·마지막 사용일·안전도] · 여유 D드라이브 안전 이사), ④ 바탕화면·사진 정돈(바탕화면 어질러진 파일 정돈·특수 아이콘 숨김 · 사진 4대 분류[스크린샷 / 오래된 메모·임시사진 / 흔들림·오촬영 / 중복·연사] · 중요 서류·신분증·계약서 자동 보호), +1 복원·구출([복원 기록] 타임머신 1초 원복 · 미저장 한글/엑셀/워드 및 사라진 파일 3초 구출).',
+  '  - PC 손보기 4+1 정규 카테고리: ① 속도 높이기(실시간 CPU/RAM 과점유 진단 · 크롬·엣지·웨일 통합 속도 높이기[로그인·쿠키·즐겨찾기 100% 보존 + 탭 자동 복구 + 메모리 절약 ON] · 부팅 시작프로그램 켜기/끄기 · 신규 등록 · 숨은 서비스 수동 전환 · 데스크톱 고성능 전원), ② 광고·보안앱(은행·관공서 실사용 보안모듈 무삭제 자동 절전·기상 vs 애드웨어·그리드·미사용 모듈 다중 심층 제거 · Windows Defender 순정 백신 통합 경호), ③ 용량·묵은 앱(4대 브라우저 순수 캐시 · 카톡 임시파일 · CapCut·npm/pip 개발 캐시 · 데스크톱 최대절전 hiberfil.sys · 잊고 있던 미사용 앱 3대 안심 힌트[용도·마지막 사용일·안전도] · 여유 D드라이브 안전 이사), ④ 바탕화면·사진 정돈(바탕화면 어질러진 파일 정돈·특수 아이콘 숨김 · 6대 정리 탭[무료 사진 4대 탭 + Pro 대용량·불량 동영상 & 중복·구버전·깨진 문서] · 중요 서류·신분증·계약서 자동 보호), +1 복원([복원 기록] 타임머신 1초 원복 · 방금 지운 파일 및 휴지통 3초 복원 — 저장하지 않고 꺼진 문서는 한글·엑셀 자체 자동복구 메뉴에서 확인 안내).',
   '  - 다운로드 폴더는 개인별 문서·작업파일 보관 기준이 달라 임의로 이동·정리하지 않으며 2. 귀신검색으로 1초 검색만 지원합니다.',
   '  - 탐색기·Ctrl+0 1초 스마트 ZIP/7Z 압축·해제(AES-256 암호 압축 포함) 무료 기본 내장.',
   '  - PC 사양 진단은 실측 스펙(CPU/RAM/SSD) 기반 솔직 진단만 제공하며 부품 쇼핑몰·제휴 구매 링크는 절대 제공하지 않고 정확한 규격명만 안내합니다.',
@@ -8599,73 +8599,17 @@ export async function processUnifiedMonsterChatQuery(params: {
     };
 
     if (isOfficeCrash) {
-      const r = await zcoreJson<{
-        ok: boolean;
-        elapsedMs?: number;
-        files?: Array<{
-          fileName: string;
-          fullPath: string;
-          vaultLabel: string;
-          modifiedAt: string;
-          sizeFormatted: string;
-          preview5Lines: string[];
-        }>;
-      }>('/__zcore/forensic-scan', postJson({ query: '' }), 3000);
-      const allForensicFiles = r.ok ? r.data.files || [] : [];
-      const autoRecover = allForensicFiles.filter((f) => f.vaultLabel.startsWith('1순위'));
-      const docTypeMatch = /엑셀|excel/i.test(clean)
-        ? /\.(?:xlsx|xls|xlsm|xlsb|xar|csv)$/i
-        : /한글|hwp/i.test(clean)
-        ? /\.(?:hwp|hwpx)$/i
-        : /워드|word/i.test(clean)
-        ? /\.(?:docx|doc|asd|wbk)$/i
-        : /파워포인트|ppt/i.test(clean)
-        ? /\.(?:pptx|ppt)$/i
-        : null;
-      const candidatesPool =
-        autoRecover.length > 0
-          ? (docTypeMatch ? autoRecover.filter((f) => docTypeMatch.test(f.fileName)) : autoRecover)
-          : docTypeMatch
-          ? allForensicFiles.filter((f) => docTypeMatch.test(f.fileName))
-          : allForensicFiles;
-      const effectiveCandidates = candidatesPool.length > 0 ? candidatesPool : allForensicFiles;
-
-      if (!r.ok || effectiveCandidates.length === 0) {
-        speak('내 PC 5대 은닉 금고와 휴지통을 모두 스캔했으나 흔적이 없습니다.');
-        return reply(
-          sourceTab,
-          `${llmIntro} ${verdictHeader}\n**[자동복구 금고 실측 결과]** 엑셀·워드·한글 자동복구 폴더를 확인했지만 남아 있는 임시 저장 파일이 없습니다.\n해당 프로그램을 다시 열었을 때 왼쪽에 '복구된 파일'창이 뜨는지 먼저 확인해 보세요. 추측으로 다른 곳을 뒤지지 않고 여기서 정직하게 마칩니다.\n\n${RED_LINES_TEXT}`,
-          { llmActionJson: actionJson, followUpSuggestions: defaultFollowUps }
-        );
-      }
-      const top = effectiveCandidates[0];
-      const payload: MonsterMissingFilePayload = {
-        query: clean,
-        caseType: 'CASE_C_OFFICE_AUTORECOVER',
-        fileName: top.fileName,
-        currentLocation: top.fullPath,
-        originalLocation: '바탕화면에 "(복구본)"으로 복사 (원본은 그대로 보존)',
-        deletedAtOrSavedAt: `마지막 저장 ${top.modifiedAt} · ${top.sizeFormatted}`,
-        recoverFullPath: top.fullPath,
-        fiveLinePreview: (Array.isArray(top.preview5Lines) ? top.preview5Lines : [String(top.preview5Lines || '')]).slice(0, 5),
-        briefingKo: `${llmIntro} **[3초 문서 구출 실측 — ${top.vaultLabel}]**\n내 PC 자동복구·문서 금고에서 가장 최근에 작업된 **${top.fileName}** (${top.modifiedAt})을 찾았습니다${
-          effectiveCandidates.length > 1 ? ` (후보 ${effectiveCandidates.length}건 중 가장 최근 문서)` : ''
-        }. 아래 **5줄 미리보기 카드**에서 내용을 확인하시고 **[폴더 열기]** 또는 **[원위치로 복원]** 버튼을 누르시거나 채팅창에 **"응 복구해줘"**라고 입력해 주세요!`,
-      };
-      speak('자동복구 및 문서 금고에서 최근 작업 파일을 찾았습니다. 미리보기 카드에서 복원 버튼을 눌러 주세요.');
-      const filteredOfficeFollowUps = (defaultFollowUps || ['최근 복원 기록 보여줘']).filter(
-        (s) =>
-          !/^(?:응\s*|네\s*)?(?:원위치(?:로)?\s*|원래\s*(?:자리|위치)(?:로)?\s*|바탕화면(?:으로)?\s*)?(?:복구|복원|되살려|살려)(?:해\s*)?(?:줘|주세요|할래)?[.!~]*$/i.test(
-            String(s || '').trim()
-          )
+      const honestMsg =
+        '저장하지 않고 꺼진 문서는 한글·엑셀 자체 자동복구 메뉴에서 확인해 주시고, 실수로 지운 파일·휴지통 복원은 귀신비서가 즉시 찾아드립니다.';
+      speak(honestMsg);
+      return reply(
+        sourceTab,
+        `${honestMsg}\n\n방금 지운 파일이나 휴지통에서 복원할 파일이 있다면 파일 이름을 말씀해 주세요!`,
+        {
+          llmActionJson: actionJson,
+          followUpSuggestions: ['방금 지운 파일 휴지통에서 찾아줘', '최근 복원 기록 보여줘'],
+        }
       );
-      return reply(sourceTab, payload.briefingKo, {
-        cardKind: 'MISSING_FILE_EXONERATION',
-        missingFilePayload: payload,
-        llmActionJson: actionJson,
-        followUpSuggestions:
-          filteredOfficeFollowUps.length > 0 ? filteredOfficeFollowUps : ['최근 복원 기록 보여줘'],
-      });
     }
 
     const traceTemporal = parseKoreanTemporalDateQuery(clean);

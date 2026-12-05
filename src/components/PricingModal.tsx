@@ -258,7 +258,7 @@ export const PricingModal: React.FC = () => {
                 </td>
                 <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
                   <div>• 보안프로그램 자동 절전·기상 · PC 4+1 케어</div>
-                  <div>• 미저장 문서·휴지통 3초 구출 · 1초 스마트 압축</div>
+                  <div>• 방금 지운 파일·휴지통 3초 복원 · 1초 스마트 압축</div>
                   <div>• <strong>사진 4대 정리 탭</strong> · Android 악성앱 구출</div>
                   <div>• <strong>얼굴 인식키</strong> 인원 무제한 무료</div>
                 </td>
@@ -307,11 +307,12 @@ export const PricingModal: React.FC = () => {
                   4. 📸 사진 공유
                 </td>
                 <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
-                  <div>• <strong>총 15개 방 · 인원/장수 무제한 무료 공유 · 1초 검색</strong></div>
+                  <div>• <strong>가족 1 · 모임 1 · 동창회 1 무료 개설 + 남의 방 참여·인원·장수 무제한 무료</strong></div>
                   <div>• <strong>35~50KB 선명 열람 &amp; 썸네일 낱장 카톡 전달 무료</strong> · 방장 온라인 영상 재생</div>
                   <div>• <strong>고스트 캐스트(모니터 크게 보기)</strong> &amp; <strong>다 같이 보기(앨범 싱크)</strong> 무료</div>
                 </td>
                 <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
+                  <div>• <strong>다중 방 추가 개설 (친가+처가 · 여러 모임 총무권, 최대 15개)</strong></div>
                   <div>• <strong>고화질 원본 저장(낱장·일괄) 및 [🔄 내 PC/폰 폴더 전체 원본 자동 동기화·백업]</strong></div>
                   <div className="text-[11.5px] text-slate-500">
                     (미리 받아두면 방장 PC가 꺼져 있어도 사진·영상 상시 열람·재생 · 해지 후 기저장 원본 100% 보존)
@@ -465,7 +466,7 @@ export const PricingModal: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-[13.5px] font-bold text-slate-900">
-                🔑 오프라인·폐쇄망 업무 PC용 Ed25519 Pro 인증키
+                🔑 오프라인 업무 PC용 Ed25519 Pro 인증키
               </span>
               {offlineStatus?.active ? (
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
@@ -489,7 +490,7 @@ export const PricingModal: React.FC = () => {
           {offlineOpen && (
             <div className="pt-2 border-t border-slate-200 flex flex-col gap-2.5 text-[12px]">
               <p className="text-slate-600 leading-relaxed break-keep">
-                외부 인터넷이 차단된 공공기관·기업 폐쇄망 PC에서도 <strong>서버 통신 0 bytes</strong>로 Ed25519 전자서명 인증키를 검증해 귀신 Pro 전 기능을 사용할 수 있습니다.
+                오프라인 업무 PC에서도 <strong>서버 통신 0 bytes</strong>로 Ed25519 전자서명 인증키를 검증해 귀신 Pro 전 기능을 사용할 수 있습니다.
               </p>
 
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200">

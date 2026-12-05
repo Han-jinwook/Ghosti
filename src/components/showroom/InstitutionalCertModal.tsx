@@ -18,12 +18,9 @@ const INTEREST_OPTIONS = [
 ] as const;
 
 const ORG_SECTOR_OPTIONS = [
-  '개인',
-  '기업',
+  '일반 기업',
+  '중소·소기업',
   '교육기관',
-  '국가기관',
-  '지방자치단체',
-  '공공기관',
 ] as const;
 
 type OrgSectorType = (typeof ORG_SECTOR_OPTIONS)[number];
@@ -58,7 +55,7 @@ function buildPrintableCertificateHtml(data: IssuedCertificateData): string {
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <title>개인·기업·교육기관·국가·지자체·공공기관 영구 무료 사용 보증서 (${escapeHtml(data.orgName)}) | 썬드림주식회사</title>
+  <title>기업·교육기관 영구 무료 사용 보증서 (${escapeHtml(data.orgName)}) | 썬드림주식회사</title>
   <style>
     @page { size: A4 portrait; margin: 14mm; }
     * { box-sizing: border-box; }
@@ -213,7 +210,7 @@ function buildPrintableCertificateHtml(data: IssuedCertificateData): string {
 </head>
 <body>
   <div class="toolbar">
-    <div style="font-size:13px;font-weight:700;">귀신같이(Ghosti) 개인·기업·교육·국가·지자체·공공기관 영구 무료 사용 보증서 (${escapeHtml(data.certNo)})</div>
+    <div style="font-size:13px;font-weight:700;">귀신같이(Ghosti) 기업·교육기관 영구 무료 사용 보증서 (${escapeHtml(data.certNo)})</div>
     <button class="btn" onclick="window.print()">📄 PDF 저장 / 인쇄</button>
   </div>
   <div class="sheet">
@@ -222,13 +219,13 @@ function buildPrintableCertificateHtml(data: IssuedCertificateData): string {
         <span>문서번호: ${escapeHtml(data.certNo)}</span>
         <span>발급일자: ${escapeHtml(data.issuedDateKo)}</span>
       </div>
-      <h1>영구 무료 사용 공식 보증서</h1>
-      <div class="subtitle">개인 · 기업 · 교육기관 · 국가기관 · 지방자치단체 · 공공기관 저작권 점검(KCOPA · SPC) 대응 확인서</div>
+      <h1>기업 · 교육기관 영구 무료 사용 보증서</h1>
+      <div class="subtitle">소프트웨어 저작권 점검(KCOPA · SPC) 대응 공식 확인서</div>
 
       <table>
-        <tr><th>사용 구분</th><td><strong>${escapeHtml(data.orgSector)}</strong> (개인·기업·교육기관·국가기관·지자체·공공기관 전 대상 동일 보증)</td></tr>
-        <tr><th>수신 기관 / 기업 / 성명</th><td><strong>${escapeHtml(data.orgName)}</strong></td></tr>
-        <tr><th>소속 부서 (또는 개인)</th><td>${escapeHtml(data.department)}</td></tr>
+        <tr><th>사용 구분</th><td><strong>${escapeHtml(data.orgSector)}</strong> (기업·교육기관 영구 무료 보증)</td></tr>
+        <tr><th>수신 기업 / 기관명</th><td><strong>${escapeHtml(data.orgName)}</strong></td></tr>
+        <tr><th>소속 부서</th><td>${escapeHtml(data.department)}</td></tr>
         <tr><th>사용 예정 PC 대수</th><td>${escapeHtml(String(data.pcCount))}대 (추가 설치 시에도 무료 범위 동일 적용)</td></tr>
         <tr><th>담당자 이메일</th><td>${escapeHtml(data.workEmail)}</td></tr>
         <tr><th>대상 소프트웨어</th><td><strong>귀신같이 (Ghosti)</strong> 웹 앱 및 Windows PC 엔진 (<code>Merlin_Z_Core</code> · 공인 코드서명 적용)</td></tr>
@@ -238,10 +235,10 @@ function buildPrintableCertificateHtml(data: IssuedCertificateData): string {
       <div class="clauses">
         <h2>무료 라이선스 및 저작권 안전 보증 내용</h2>
         <ol>
-          <li><strong>전 대상 영구 무료 라이선스 보증</strong>: 저작권자 썬드림주식회사는 <strong>개인·기업·교육기관·국가기관·지방자치단체·공공기관</strong> 구분 없이 수신 기관 및 소속 임직원이 『귀신같이(Ghosti)』의 핵심 기본 기능(① 1. 귀신비서 PC 손보기·무료 사진 4대 정리·복원, ② 2. 귀신검색 Ctrl+0 로컬 파일 내용검색·스마트 압축, ③ 3. 내 기기 통합 폰+PC 2대 기본 연결·고스트 캐스트, ④ 4. 사진 공유 평생 무료 앨범·1초 검색)을 <strong>기간 및 대수 제한 없이 영구 무료(0원)</strong>로 설치·사용할 수 있음을 공식 보증합니다.</li>
+          <li><strong>영구 무료 라이선스 보증</strong>: 저작권자 썬드림주식회사는 수신 기업·교육기관 및 소속 임직원이 『귀신같이(Ghosti)』의 핵심 기본 기능(① 1. 귀신비서 PC 손보기·무료 사진 4대 정리·복원, ② 2. 귀신검색 Ctrl+0 로컬 파일 내용검색·스마트 압축, ③ 3. 내 기기 통합 폰+PC 2대 기본 연결·7일 텍스트 클립보드·고스트 캐스트, ④ 4. 사진 공유 평생 무료 앨범·1초 검색)을 <strong>기간 및 대수 제한 없이 영구 무료(0원)</strong>로 설치·사용할 수 있음을 공식 보증합니다.</li>
           <li><strong>저작권 단속 및 법적 분쟁 면책</strong>: 본 소프트웨어의 기본 무료 기능 사용과 관련하여 한국저작권보호원(KCOPA Inspector), 한국소프트웨어저작권협회(SPC SMART Check) 등의 소프트웨어 자산관리(SAM) 점검 시 불법 복제 또는 라이선스 위반에 해당하지 않으며, 당사는 이에 대한 어떠한 저작권 침해 주장이나 사용료 청구도 하지 않습니다.</li>
           <li><strong>온디바이스 보안(Zero-Cloud · 외부 전송 0 bytes) 보증</strong>: PC 내 문서 본문·사진·동영상 원본은 외부 클라우드 서버로 무단 전송·보관되지 않으며, 로컬 PC 내부에서만 처리됩니다.</li>
-          <li><strong>선택형 유료 기능 분리 및 폐쇄망 지원</strong>: 👑 귀신 Pro(선택형 유료 구독 — 대용량 영상·문서 정리, 사진·표 OCR, 다기기 원본 통합, 공유방 원본 동기화 등) 및 오프라인·폐쇄망 업무 PC용 Ed25519 인증키는 별도 신청·구독 시에만 활성화되며, 미신청 시 자동 과금이나 라이선스 위반이 발생하지 않습니다.</li>
+          <li><strong>선택형 유료 기능 분리</strong>: 👑 귀신 Pro(선택형 유료 구독 — 대용량 영상·문서 정리, 사진·표 OCR, 동영상 3종, 다기기 원본 통합, 공유방 원본 동기화 등)는 별도 신청·구독 시에만 활성화되며, 미신청 시 자동 과금이나 라이선스 위반이 발생하지 않습니다.</li>
         </ol>
       </div>
 
@@ -271,7 +268,7 @@ function buildPrintableCertificateHtml(data: IssuedCertificateData): string {
 }
 
 export const InstitutionalCertModal: React.FC<InstitutionalCertModalProps> = ({ isOpen, onClose }) => {
-  const [orgSector, setOrgSector] = useState<OrgSectorType>('공공기관');
+  const [orgSector, setOrgSector] = useState<OrgSectorType>('일반 기업');
   const [orgName, setOrgName] = useState('');
   const [department, setDepartment] = useState('');
   const [pcCount, setPcCount] = useState('5');
@@ -431,7 +428,7 @@ export const InstitutionalCertModal: React.FC<InstitutionalCertModalProps> = ({ 
               KCOPA · SPC 저작권 점검 대응 공식 보증서
             </span>
             <h3 className="text-base sm:text-lg font-extrabold text-slate-900 break-keep">
-              🏛️ 개인·기업·교육·국가·지자체·공공기관 무료 보증서 즉시 발급 (PDF)
+              🏢 기업 · 교육기관 영구 무료 보증서 즉시 발급 (PDF)
             </h3>
           </div>
           <button
@@ -447,7 +444,7 @@ export const InstitutionalCertModal: React.FC<InstitutionalCertModalProps> = ({ 
         {!issued ? (
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <p className="text-[12.5px] text-slate-600 leading-relaxed break-keep">
-              <strong>개인 · 기업 · 교육기관 · 국가기관 · 지방자치단체 · 공공기관</strong> 누구나 <strong>썬드림주식회사 대표이사(백은숙) 직인</strong>이 날인된 영구 무료 사용 공식 보증서(PDF)를 즉시 발급받으실 수 있습니다.
+              <strong>일반 기업 · 중소·소기업 · 교육기관</strong>에서 소프트웨어 저작권 점검에 바로 제출하실 수 있도록 <strong>썬드림주식회사 대표이사(백은숙) 직인</strong>이 날인된 영구 무료 사용 공식 보증서(PDF)를 즉시 발급해 드립니다.
             </p>
 
             <div className="space-y-1.5">
@@ -477,7 +474,7 @@ export const InstitutionalCertModal: React.FC<InstitutionalCertModalProps> = ({ 
                   type="text"
                   value={orgName}
                   onChange={(e) => setOrgName(e.target.value)}
-                  placeholder="예: ○○시청, ○○경찰서, ○○법무법인"
+                  placeholder="예: ○○주식회사, ○○법무법인, ○○대학교"
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-[13px] text-slate-900 outline-none focus:border-teal-600"
                 />
               </label>
@@ -511,7 +508,7 @@ export const InstitutionalCertModal: React.FC<InstitutionalCertModalProps> = ({ 
                   type="email"
                   value={workEmail}
                   onChange={(e) => setWorkEmail(e.target.value)}
-                  placeholder="예: name@korea.kr 또는 name@company.co.kr"
+                  placeholder="예: name@company.co.kr"
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-[13px] text-slate-900 outline-none focus:border-teal-600"
                 />
               </label>

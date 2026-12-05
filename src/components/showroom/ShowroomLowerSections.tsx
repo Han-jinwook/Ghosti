@@ -184,7 +184,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
               {launchAlertSlot}
             </div>
 
-            {/* 우측: 개인 · 기업 · 공공기관 무료 사용 확인서 (C: 맑은 시트러스 오렌지·피치 틴트 카드) */}
+            {/* 우측: 기업 · 교육기관 영구 무료 사용 확인서 (C: 맑은 시트러스 오렌지·피치 틴트 카드) */}
             <div className="lg:col-span-6 rounded-2xl bg-gradient-to-br from-[#FFF7ED] to-[#FFEDD5] border border-[#FDBA74] shadow-sm p-5 sm:p-6 flex flex-col space-y-3">
               <button
                 type="button"
@@ -200,7 +200,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                     무료 사용 확인서
                   </span>
                   <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-snug break-keep group-hover:text-[#9A3412] transition-colors">
-                    개인 · 기업 · 공공기관 누구나 평생 무료
+                    기업 · 교육기관 영구 무료 사용 확인서
                   </h3>
                 </div>
               </button>
@@ -209,7 +209,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                 <div className="pl-7 space-y-4 pt-1">
                   <div className="flex items-start justify-between gap-4">
                     <p className="text-[12.5px] text-slate-700 break-keep leading-relaxed flex-1">
-                      귀신비서·귀신검색·사진 공유는 내 기기 안에서만 직접 처리되어 일부 AI 처리 외 별도 서버 유지비가 많이 들지 않으므로, 개인·기업·공공기관 모두에게 평생 무료로 제공합니다.
+                      가정은 물론 일반 기업·중소기업·학교/교육기관 어디서나 저작권 걱정 없이 평생 무료로 사용할 수 있는 공식 보증서를 발급해 드립니다.
                     </p>
                     <div
                       onClick={() => setCertModalOpen(true)}
@@ -217,7 +217,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                     >
                       <img
                         src="/showroom/certificates/ghosti_b2b_free_certificate.png?v=20261128"
-                        alt="귀신같이 개인·기업·공공기관 무료 사용 확인서"
+                        alt="귀신같이 기업·교육기관 영구 무료 사용 확인서"
                         className="w-full h-auto object-contain"
                       />
                     </div>
@@ -229,7 +229,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                       onClick={() => setInstOpen(true)}
                       className="px-4 py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[13px] cursor-pointer transition-colors whitespace-nowrap shadow-xs"
                     >
-                      🏢 기관·기업 무료 보증서 즉시 발급 (PDF)
+                      🏢 기업·교육기관 무료 보증서 즉시 발급 (PDF)
                     </button>
                     <button
                       type="button"
@@ -422,7 +422,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-900 font-semibold text-sm sm:text-base min-w-0 break-keep">
-                개인 · 기업 · 공공기관 무료 사용 확인서
+                기업 · 교육기관 영구 무료 사용 확인서
               </span>
               <button
                 type="button"
@@ -435,7 +435,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
             <div className="rounded-xl overflow-hidden border border-slate-200 bg-white">
               <img
                 src="/showroom/certificates/ghosti_b2b_free_certificate.png?v=20261128"
-                alt="귀신같이 개인·기업·공공기관 무료 사용 확인서"
+                alt="귀신같이 기업·교육기관 영구 무료 사용 확인서"
                 className="w-full h-auto object-contain"
               />
             </div>

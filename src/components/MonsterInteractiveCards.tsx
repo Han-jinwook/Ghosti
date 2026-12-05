@@ -213,7 +213,7 @@ export const MonsterInteractiveCardView: React.FC<MonsterCardProps> = ({
         </div>
       )}
 
-      {/* 2) 삭제·미저장 파일 미리보기 및 복원 카드 */}
+      {/* 2) 삭제·휴지통 파일 미리보기 및 복원 카드 */}
       {message.cardKind === 'MISSING_FILE_EXONERATION' && message.missingFilePayload && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-[13px] overflow-hidden break-words [overflow-wrap:anywhere]">
           <div className="space-y-1">
