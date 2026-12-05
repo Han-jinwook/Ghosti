@@ -293,12 +293,12 @@ export const PricingModal: React.FC = () => {
                   3. 📱 내 기기 통합
                 </td>
                 <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
-                  <div>• <strong>폰 + PC 2대 기본 연결 · 단발 텍스트 1:1 직송 무료</strong></div>
+                  <div>• <strong>폰 + PC 2대 기본 연결 · 텍스트 클립보드 동기화(7일) 무료</strong></div>
                   <div>• <strong>타 기기 35~50KB 썸네일 1초 통합 검색·열람 &amp; 낱장 전달 무료</strong></div>
                 </td>
                 <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
                   <div>• <strong>타 기기 고화질 원본 끌어오기 · 사진/4K 영상 무화면 직송(Ctrl+V)</strong></div>
-                  <div>• <strong>폰 원본 사진 PC 자동 백업 &amp; 폰 비우기 · 3대+ 다기기 무제한 연결 · 7일 클립보드 보관함</strong></div>
+                  <div>• <strong>폰 원본 사진 PC 자동 백업 &amp; 폰 비우기 · 3대+ 다기기 무제한 연결</strong></div>
                   <div>• <strong>오프라인 업무 PC 무통신 인증키 + 🎁 출시 예정: 🔑 귀신Key(1,900원) · Wave 2 특전 자동 포함</strong></div>
                 </td>
               </tr>
