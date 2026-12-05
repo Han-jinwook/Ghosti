@@ -232,14 +232,14 @@ export const PricingModal: React.FC = () => {
                   3. 📸 사진 공유
                 </td>
                 <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
-                  <div>• 가족·동호회·동창회 <strong>총 15개 방 · 인원/장수 무제한 무료</strong></div>
-                  <div>• 카톡 1초 무가입 구경 · 인물/장소 1초 검색</div>
+                  <div>• <strong>총 15개 방 · 인원/장수 무제한 무료 공유 · 1초 검색</strong></div>
+                  <div>• <strong>35~50KB 선명 열람 &amp; 썸네일 낱장 카톡 전달 무료</strong> · 방장 온라인 영상 재생</div>
                   <div>• <strong>고스트 캐스트(모니터 크게 보기)</strong> &amp; <strong>다 같이 보기(앨범 싱크)</strong> 무료</div>
                 </td>
                 <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
-                  <div>• <strong>공유방 고화질 원본 내 PC/폰 폴더 자동 동기화·백업 &amp; 일괄 저장</strong></div>
+                  <div>• <strong>고화질 원본 저장(낱장·일괄) 및 [🔄 내 PC/폰 폴더 전체 원본 자동 동기화·백업]</strong></div>
                   <div className="text-[11.5px] text-slate-500">
-                    (함께 보고 검색하는 건 전원 무료, 원본 소장 원하는 분만 개별 Pro · 해지 후 기저장 원본 100% 보존)
+                    (미리 받아두면 방장 PC가 꺼져 있어도 사진·영상 상시 열람·재생 · 해지 후 기저장 원본 100% 보존)
                   </div>
                 </td>
               </tr>
@@ -248,12 +248,13 @@ export const PricingModal: React.FC = () => {
                   4. 📱 내 기기 통합
                 </td>
                 <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
-                  <div>• 내 PC 1대 단독 사용 / 내 스마트폰 1대 단독 사용</div>
+                  <div>• <strong>폰 + PC 2대 기본 연결 · 단발 텍스트 1:1 직송 무료</strong></div>
+                  <div>• <strong>타 기기 35~50KB 썸네일 1초 통합 검색·열람 &amp; 낱장 전달 무료</strong></div>
                 </td>
                 <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
-                  <div>• <strong>폰 + 집PC + 회사PC 무제한 1초 통합 검색 &amp; 원본 사진 자동 백업</strong></div>
-                  <div>• <strong>7일 통합 클립보드</strong> (PC↔PC 무버튼 · 폰↔PC 1~2탭 직송)</div>
-                  <div>• <strong>🎁 출시 예정 자동 포함</strong>: 자매 앱 🔑 귀신Key(월 1,900원) · Win+E 탐색기 말풍선 · 가족 15초 성장 숏폼 · 동적 GPS 추억 소환</div>
+                  <div>• <strong>타 기기 고화질 원본 끌어오기 · 사진/4K 영상 무화면 직송(Ctrl+V)</strong></div>
+                  <div>• <strong>폰 원본 사진 PC 자동 백업 &amp; 폰 비우기 · 3대+ 다기기 무제한 연결 · 7일 클립보드 보관함</strong></div>
+                  <div>• <strong>오프라인 업무 PC 무통신 인증키 + 🎁 출시 예정: 🔑 귀신Key(1,900원) · Wave 2 특전 자동 포함</strong></div>
                 </td>
               </tr>
             </tbody>
