@@ -300,7 +300,9 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.65"
+CORE_VERSION = "2.17.66"
+_CLUB_VIDEO_STREAM_LOCK = threading.Lock()
+_ACTIVE_CLUB_VIDEO_STREAMS = 0
 
 # [SSOT v5.3 / 4단계] 방장 PC 동영상 스트리밍 보호 안전핀 (원본 동시 3명 · HEVC->H.264 실시간 변환 동시 1명)
 _VIDEO_STREAM_ORIGIN_SEMAPHORE = threading.BoundedSemaphore(3)
@@ -909,7 +911,13 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _send_file_stream(self, file_path: Path, content_type: str = "application/octet-stream", cache_max_age: int = 3600) -> None:
+    def _send_file_stream(
+        self,
+        file_path: Path,
+        content_type: str = "application/octet-stream",
+        cache_max_age: int = 3600,
+        extra_headers: Dict[str, str] | None = None,
+    ) -> None:
         """대용량 동영상·이미지를 전체 RAM 로드 없이 디스크 seek + 256KB 청크(HTTP 206 Range)로 즉시 스트리밍합니다."""
         try:
             total_len = os.path.getsize(file_path)
@@ -964,6 +972,9 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(send_len))
             if cache_max_age > 0:
                 self.send_header("Cache-Control", f"public, max-age={cache_max_age}")
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(str(hk), str(hv))
             self._write_cors_headers(expose_range=True)
             self.end_headers()
 
@@ -1449,6 +1460,38 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         if path in ("/__club/original-file", "/api/ghosti/club/original-file"):
             f_path, mime, status = plugin_ghosti_os.resolve_shared_room_original_file(qp)
             if f_path is not None and status == 200:
+                # [SSOT v5.3 4차] 공유 영상은 방장 로컬 HTTP 206 Range 스트리밍 + 저속망/다중접속 시 5분 이하 360p H.264 프록시 자동 폴백
+                if mime.startswith("video/"):
+                    global _ACTIVE_CLUB_VIDEO_STREAMS
+                    quality_req = str(qp.get("quality") or "auto").strip().lower()
+                    with _CLUB_VIDEO_STREAM_LOCK:
+                        _ACTIVE_CLUB_VIDEO_STREAMS += 1
+                        active_cnt = _ACTIVE_CLUB_VIDEO_STREAMS
+                    try:
+                        serve_path = f_path
+                        serve_mime = mime
+                        served_quality = "original"
+                        want_360p = (quality_req == "360p") or (quality_req == "auto" and active_cnt >= 2)
+                        if want_360p and quality_req != "original":
+                            proxy_mp4 = plugin_ghosti_os.get_or_create_shared_360p_video_proxy(
+                                f_path,
+                                max_duration_sec=300.0,
+                                max_sync_sec=4.0,
+                            )
+                            if proxy_mp4 is not None and proxy_mp4.exists():
+                                serve_path = proxy_mp4
+                                serve_mime = "video/mp4"
+                                served_quality = "360p"
+                        self._send_file_stream(
+                            serve_path,
+                            content_type=serve_mime,
+                            cache_max_age=3600,
+                            extra_headers={"X-Ghosti-Video-Quality": served_quality},
+                        )
+                    finally:
+                        with _CLUB_VIDEO_STREAM_LOCK:
+                            _ACTIVE_CLUB_VIDEO_STREAMS = max(0, _ACTIVE_CLUB_VIDEO_STREAMS - 1)
+                    return
                 try:
                     data_bytes = f_path.read_bytes()
                     encoded_name = urllib.parse.quote(f_path.name)

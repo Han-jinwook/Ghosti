@@ -508,11 +508,54 @@ export const PhotoDetailModal: React.FC = () => {
         }
         for (const cand of peerCandidates) {
           try {
+            const isVid = isVideoFileName(selectedPhoto.name);
+            const conn = (navigator as unknown as {
+              connection?: { effectiveType?: string; downlink?: number; saveData?: boolean };
+            }).connection;
+            const isLowBandwidth = Boolean(
+              conn &&
+                (conn.saveData ||
+                  conn.effectiveType === 'slow-2g' ||
+                  conn.effectiveType === '2g' ||
+                  conn.effectiveType === '3g' ||
+                  (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 2.5))
+            );
+            // [SSOT v5.3 4차] 영상 열람 시 저속망이면 360p 로컬 프록시 우선, 일반망은 auto(방장 PC 다중접속 시 자동 360p 폴백)
+            // 중앙 서버 영상 업로드 0 바이트 — 오직 방장 로컬 Z-Core 직통 터널 스트리밍만 사용
+            const qualityParam = isVid
+              ? mode === 'save'
+                ? '&quality=original'
+                : isLowBandwidth
+                  ? '&quality=360p'
+                  : '&quality=auto'
+              : '';
             const ep = `${cand.url}/__club/original-file?name=${encodeURIComponent(
               selectedPhoto.name
             )}&origSize=${Number(selectedPhoto.size || 0)}&photoKey=${encodeURIComponent(
               cand.key
-            )}&inline=1`;
+            )}&inline=1${qualityParam}`;
+
+            if (isVid && mode === 'view') {
+              const probe = await fetch(ep, {
+                method: 'GET',
+                headers: { Range: 'bytes=0-1' },
+              });
+              if (probe.ok || probe.status === 206) {
+                const servedQuality = probe.headers.get('X-Ghosti-Video-Quality') || '';
+                setResolvedOriginalUrlByPhotoId((prev) => ({
+                  ...prev,
+                  [selectedPhoto.id]: ep,
+                }));
+                setActionNotice(
+                  servedQuality === '360p'
+                    ? '저속망/다중접속 최적화를 위해 방장 PC 360p 경량 스트리밍으로 바로 재생합니다.'
+                    : '방장 PC 직통 스트리밍으로 원본 영상을 바로 재생합니다.'
+                );
+                return;
+              }
+              continue;
+            }
+
             const r = await fetch(ep);
             if (r.ok) {
               const blob = await r.blob();
@@ -523,7 +566,7 @@ export const PhotoDetailModal: React.FC = () => {
                   [selectedPhoto.id]: objUrl,
                 }));
                 if (mode === 'save') {
-                  const ext = blob.type.includes('png') ? '.png' : '.jpg';
+                  const ext = isVid ? '.mp4' : blob.type.includes('png') ? '.png' : '.jpg';
                   const dlName = selectedPhoto.name.replace(/\.webp$/i, ext);
                   const a = document.createElement('a');
                   a.href = objUrl;

@@ -5430,6 +5430,129 @@ def get_or_create_faststart_video_cache(
     return None
 
 
+def _transcode_shared_360p_worker(
+    src_path: Path,
+    out_mp4: Path,
+    done_evt: threading.Event,
+    cache_key: str,
+) -> None:
+    """[SSOT v5.3 4차] 5분 이하 공유 영상용 방장 로컬 전용 360p H.264 MP4 프록시 생성 워커 (중앙 서버 업로드 0 바이트)."""
+    tmp_out = out_mp4.with_suffix(".tmp.mp4")
+    try:
+        ff = find_ffmpeg_exe()
+        if not ff:
+            return
+        _VIDEO_STREAM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        creationflags = 0x08000000 if os.name == "nt" else 0
+        cmd = [
+            ff,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(src_path),
+            "-vf",
+            "scale=-2:360:force_original_aspect_ratio=decrease",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "28",
+            "-maxrate",
+            "650k",
+            "-bufsize",
+            "1300k",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "64k",
+            "-ac",
+            "2",
+            "-movflags",
+            "+faststart",
+            str(tmp_out),
+        ]
+        res = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=180,
+            creationflags=creationflags,
+        )
+        if res.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 4096:
+            os.replace(tmp_out, out_mp4)
+    except Exception:
+        pass
+    finally:
+        try:
+            if tmp_out.exists():
+                tmp_out.unlink(missing_ok=True)
+        except Exception:
+            pass
+        with _VIDEO_STREAM_LOCK:
+            _VIDEO_STREAM_INFLIGHT.pop(cache_key, None)
+        done_evt.set()
+
+
+def get_or_create_shared_360p_video_proxy(
+    file_path: Path,
+    max_duration_sec: float = 300.0,
+    max_sync_sec: float = 4.0,
+) -> Path | None:
+    """[SSOT v5.3 4차] 5분(300초) 이하 공유 영상에 대해 방장 로컬 전용 360p H.264 MP4 프록시를 생성·반환합니다.
+    - 5분 초과 영상은 프록시를 생성하지 않고 None을 반환(원본 Range 스트리밍 폴백).
+    - ffmpeg 미설치 PC는 기존 faststart 캐시로 안전 폴백.
+    """
+    if file_path.suffix.lower() not in _VIDEO_EXTS:
+        return None
+    if _is_cloud_virtual_or_unpinned_file(file_path):
+        return None
+    try:
+        dur_sec = _get_fast_video_duration_sec(file_path)
+        if dur_sec > 0 and dur_sec > max_duration_sec:
+            return None
+
+        ff = find_ffmpeg_exe()
+        if not ff:
+            return get_or_create_faststart_video_cache(
+                file_path,
+                max_sync_sec=min(max_sync_sec, 4.0),
+                interactive=True,
+            )
+
+        st = file_path.stat()
+        raw_sig = hashlib.sha1(
+            f"{file_path}|{st.st_size}|{int(st.st_mtime)}|shared_360p_v1".encode("utf-8", errors="ignore")
+        ).hexdigest()[:22]
+        cache_key = f"360p_{raw_sig}"
+        out_mp4 = _VIDEO_STREAM_CACHE_DIR / f"shared_360p_{raw_sig}.mp4"
+        if out_mp4.exists() and out_mp4.stat().st_size > 4096:
+            return out_mp4
+
+        with _VIDEO_STREAM_LOCK:
+            evt = _VIDEO_STREAM_INFLIGHT.get(cache_key)
+            if evt is None:
+                evt = threading.Event()
+                _VIDEO_STREAM_INFLIGHT[cache_key] = evt
+                threading.Thread(
+                    target=_transcode_shared_360p_worker,
+                    args=(file_path, out_mp4, evt, cache_key),
+                    daemon=True,
+                ).start()
+
+        if max_sync_sec > 0:
+            evt.wait(timeout=max_sync_sec)
+            if out_mp4.exists() and out_mp4.stat().st_size > 4096:
+                return out_mp4
+    except Exception:
+        pass
+    return None
+
+
 def _prewarm_hevc_stream_caches(targets: List[Path]) -> None:
     # 구버전 고비트레이트(v1 vc_*.mp4) 캐시 정리 후 초기 부팅 CPU 경합을 피하기 위해 유휴 대기 후 소량 클립만 저우선순위 캐싱합니다.
     time.sleep(10.0)
