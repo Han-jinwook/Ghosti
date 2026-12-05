@@ -300,7 +300,11 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.64"
+CORE_VERSION = "2.17.65"
+
+# [SSOT v5.3 / 4단계] 방장 PC 동영상 스트리밍 보호 안전핀 (원본 동시 3명 · HEVC->H.264 실시간 변환 동시 1명)
+_VIDEO_STREAM_ORIGIN_SEMAPHORE = threading.BoundedSemaphore(3)
+_VIDEO_TRANSCODE_SEMAPHORE = threading.BoundedSemaphore(1)
 STANDARD_PORT = 5199
 _BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", str(THIS_DIR)))
 TRAY_ICON_ICO = (_BUNDLE_DIR / "favicon.ico") if (_BUNDLE_DIR / "favicon.ico").exists() else (THIS_DIR / "favicon.ico")
@@ -1022,6 +1026,20 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             self._send_file_stream(file_path, content_type="video/mp4")
             return
 
+        # [SSOT v5.3] 방장 PC 스트리밍 보호 안전핀: HEVC -> H.264 실시간 변환 동시 1명 상한
+        if not _VIDEO_TRANSCODE_SEMAPHORE.acquire(blocking=False):
+            self._send_json(
+                {
+                    "ok": False,
+                    "error": "TRANSCODE_BUSY",
+                    "maxConcurrent": 1,
+                    "fallback": "360p_proxy",
+                    "message": "실시간 영상 변환(최대 1명)이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
+                },
+                status=429,
+            )
+            return
+
         # 2) 대용량 장편 HEVC 영상(캐시 생성 중)은 0.2초 초고속 720p Fragmented 파이프로 즉시 첫 프레임을 송출하고 백그라운드 캐싱 병행
         creationflags = 0x08000000 if os.name == "nt" else 0
         cmd = [
@@ -1038,11 +1056,8 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             cmd.extend(["-ss", f"{seek_sec:.2f}"])
         cmd.extend([
             "-i", str(file_path),
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-tune", "zerolatency",
-            "-threads", "0",
-            "-crf", "27",
+            "-c:v", "h264_mf",
+            "-b:v", "2800k",
             "-maxrate", "2800k",
             "-bufsize", "5600k",
             "-r", "30",
@@ -1080,6 +1095,10 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass
         finally:
+            try:
+                _VIDEO_TRANSCODE_SEMAPHORE.release()
+            except Exception:
+                pass
             if proc is not None and proc.poll() is None:
                 try:
                     proc.kill()
@@ -1341,15 +1360,34 @@ class MerlinUnifiedHTTPHandler(BaseHTTPRequestHandler):
             return
 
         if path in ("/__videos/stream", "/api/ghosti/videos/stream"):
-            f_path, _, status = plugin_ghosti_os.resolve_local_media_file(qp)
-            if f_path is not None and status == 200:
+            # [SSOT v5.3] 방장 PC 스트리밍 보호 안전핀: 원본 동시 스트림 최대 3명 제한
+            if not _VIDEO_STREAM_ORIGIN_SEMAPHORE.acquire(blocking=False):
+                self._send_json(
+                    {
+                        "ok": False,
+                        "error": "STREAM_LIMIT_REACHED",
+                        "maxConcurrent": 3,
+                        "fallback": "360p_proxy",
+                        "message": "원본 동시 스트림(최대 3명)이 사용 중입니다. 잠시 후 다시 시도하거나 360p 프록시로 재생해 주세요.",
+                    },
+                    status=429,
+                )
+                return
+            try:
+                f_path, _, status = plugin_ghosti_os.resolve_local_media_file(qp)
+                if f_path is not None and status == 200:
+                    try:
+                        seek_t = max(0.0, float(qp.get("t") or 0.0))
+                    except Exception:
+                        seek_t = 0.0
+                    self._send_transcoded_video_stream(f_path, seek_sec=seek_t)
+                else:
+                    self._send_json({"ok": False, "error": "VIDEO_NOT_FOUND"}, status=status)
+            finally:
                 try:
-                    seek_t = max(0.0, float(qp.get("t") or 0.0))
+                    _VIDEO_STREAM_ORIGIN_SEMAPHORE.release()
                 except Exception:
-                    seek_t = 0.0
-                self._send_transcoded_video_stream(f_path, seek_sec=seek_t)
-            else:
-                self._send_json({"ok": False, "error": "VIDEO_NOT_FOUND"}, status=status)
+                    pass
             return
 
         if path in ("/__videos/frame", "/api/ghosti/videos/frame"):
