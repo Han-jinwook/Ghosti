@@ -2,7 +2,6 @@ import React from 'react';
 import { useSaySeeStore } from '../store/useSaySeeStore';
 import type { PricingPlanId } from '../types/saysee';
 import { GhostiBrandLogo } from './GhostiBrandLogo';
-import { ExpiredTrialScorecardBox } from './ExpiredTrialScorecardBox';
 import { PcMasterQuickSendPanel } from './pricing/PricingAuxiliaryPanels';
 
 export {
@@ -28,9 +27,9 @@ export { VideoScenePreviewModal } from './searchModals/VideoScenePreviewModal';
 const PLAN_LABELS: Record<PricingPlanId, string> = {
   free_trial: '무료 기본 (귀신비서 · 귀신검색 · 사진 공유)',
   personal_single_2900: '무료 기본 (내 기기)',
-  personal_sub_3900: '내 기기 통합 Pro (월 3,900원)',
-  personal_year_35000: '내 기기 통합 Pro (연 39,000원)',
-  personal_year_39000: '내 기기 통합 Pro (연 39,000원)',
+  personal_sub_3900: '👑 귀신 Pro (월 3,900원)',
+  personal_year_35000: '👑 귀신 Pro (연 39,000원)',
+  personal_year_39000: '👑 귀신 Pro (연 39,000원)',
   family_home_5900: '사진 공유 · 가족 (무료)',
   family_home_year_59000: '사진 공유 · 가족 (무료)',
   family_three_8900: '사진 공유 · 가족 (무료)',
@@ -134,10 +133,10 @@ export const PricingModal: React.FC = () => {
               )}
             </div>
             <h2 className="text-[20px] md:text-[22px] text-slate-900 font-bold tracking-tight mt-1">
-              요금제 안내
+              귀신같이 요금제 안내 · 4대 메뉴 한눈 비교
             </h2>
             <p className="text-[13px] text-slate-500">
-              내 기기 검색·정리와 사진 공유는 무료이며, 다중 기기 연동과 업무용 공용 드라이브(S:)는 30일 무료체험 후 선택할 수 있습니다.
+              핵심 3대장(귀신비서 · 귀신검색 · 사진 공유)은 체험판 없이 평생 무료입니다. 원본 추출·대용량 정리·클라우드·기기 통합이 필요할 때만 👑 귀신 Pro를 선택하세요.
             </p>
           </div>
 
@@ -151,74 +150,128 @@ export const PricingModal: React.FC = () => {
           </button>
         </div>
 
-        {/* 무료체험 종료 계정 기능별 절약 성적표 (1회 이상 실제 사용한 기능만 노출) */}
-        {!deviceEntitlement?.isPaidUnlimited && deviceEntitlement?.trialExpired && (
-          <ExpiredTrialScorecardBox targetAction="feat_6_screen_ocr" compact />
-        )}
-
-        {/* 1. 기본 무료 플랜 요약 */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-5 rounded-xl bg-slate-50/80 border border-slate-200 flex flex-col justify-between gap-3">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[14.5px] font-bold text-slate-900">내 기기 (귀신비서 · 귀신검색)</span>
-                <span className="text-[14px] font-bold text-slate-900">무료</span>
-              </div>
-              <ul className="text-[12.5px] text-slate-600 space-y-1.5 leading-relaxed pt-1">
-                <li>• 문서 본문 · 사진 · 동영상 장면 내용 검색 (Ctrl+0)</li>
-                <li>• PC 속도·용량 점검, 중복 사진 정리 및 복원 기록</li>
-              </ul>
+        {/* 🔥 1차 선착순 100명 한정 — 10년(120개월) Pro 보장 특판 배너 */}
+        <div className="rounded-xl bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border border-amber-300/90 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-xs">
+          <div className="flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold tracking-tight">
+                🔥 1차 선착순 100명 한정 특판
+              </span>
+              <span className="text-[14px] font-extrabold text-amber-950">
+                1년 가격(39,000원)으로 10년(120개월) 귀신 Pro 보장
+              </span>
             </div>
+            <p className="text-[12px] text-amber-900/80">
+              100명 마감 이후 창립 멤버는 <strong>월 3,900원 평생 요금 동결</strong> 혜택이 자동 적용됩니다. (VIP 베타 테스터 12/14~12/31 전 기능 오픈)
+            </p>
           </div>
-
-          <div className="p-5 rounded-xl bg-slate-50/80 border border-slate-200 flex flex-col justify-between gap-3">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[14.5px] font-bold text-slate-900">사진 공유 (가족 · 동호회 · 동창회)</span>
-                <span className="text-[14px] font-bold text-slate-900">무료</span>
-              </div>
-              <p className="text-[12.5px] text-slate-600 leading-relaxed pt-1">
-                인원·장수 제한 없이 원본 화질 그대로 앨범을 공유합니다. (개인 사진·영상 전용 / 업무 문서 공유는 업무 공유 플랜 전용)
-              </p>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5 pt-1">
-              <button
-                type="button"
-                onClick={() => activatePricingPlan('family_home_5900')}
-                className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[12px] font-medium cursor-pointer"
-              >
-                가족방
-              </button>
-              <button
-                type="button"
-                onClick={() => activatePricingPlan('club_small_4900')}
-                className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[12px] font-medium cursor-pointer"
-              >
-                동호회방
-              </button>
-              <button
-                type="button"
-                onClick={() => activatePricingPlan('student_sub_900')}
-                className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[12px] font-medium cursor-pointer"
-              >
-                동창회방
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => activatePricingPlan('personal_year_39000')}
+            className="shrink-0 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[12.5px] font-bold cursor-pointer transition-colors"
+          >
+            연 39,000원 특판 선택 →
+          </button>
         </div>
 
-        {/* 2. 개인 유료 확장: 내 기기 통합 Pro */}
-        <div className="p-5 rounded-xl bg-white border border-slate-300 flex flex-col gap-4">
+        {/* 📊 4대 메뉴 좌/우(평생 무료 vs 👑 귀신 Pro) 한눈 비교 도표 */}
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <table className="w-full text-left border-collapse min-w-[640px]">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/90">
+                <th className="py-3 px-4 text-[12.5px] font-bold text-slate-700 w-[18%]">
+                  메뉴 영역
+                </th>
+                <th className="py-3 px-4 text-[12.5px] font-bold text-slate-800 w-[39%] border-l border-slate-200">
+                  🆓 평생 무료 <span className="font-normal text-slate-500">(발견 · 보기 · 함께 감상 · 기본 케어)</span>
+                </th>
+                <th className="py-3 px-4 text-[12.5px] font-bold text-teal-900 w-[43%] border-l border-slate-200 bg-teal-50/50">
+                  👑 귀신 Pro — 월 3,900원 / 연 39,000원 <span className="font-normal text-teal-700">(원본 추출 · 대용량/과거 정리 · 통합)</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 text-[12.5px] leading-relaxed">
+              <tr>
+                <td className="py-3.5 px-4 font-bold text-slate-900 align-top bg-slate-50/40">
+                  1. 👻 귀신비서
+                </td>
+                <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
+                  <div>• 보안프로그램 자동 절전·기상 · PC 4+1 케어</div>
+                  <div>• 미저장 문서·휴지통 3초 구출 · 1초 스마트 압축</div>
+                  <div>• <strong>사진 4대 정리 탭</strong> · Android 악성앱 구출</div>
+                  <div>• <strong>얼굴 인식키</strong> 인원 무제한 무료</div>
+                </td>
+                <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
+                  <div className="text-[11.5px] text-teal-800 font-medium">
+                    (발견 용량·건수 진단은 무료 노출 ➔ 정리 실행만 Pro)
+                  </div>
+                  <div>• <strong>🎬 대용량·불량 동영상 정리</strong> (중복·오촬영·4K 용량 도둑)</div>
+                  <div>• <strong>📄 중복·구버전·깨진 문서 정리</strong> (최종_진짜최종·0바이트 정리)</div>
+                </td>
+              </tr>
+              <tr>
+                <td className="py-3.5 px-4 font-bold text-slate-900 align-top bg-slate-50/40">
+                  2. 👻 귀신검색
+                </td>
+                <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
+                  <div>• 내 PC(C:/D:) + <strong>외장하드·USB·SD카드</strong> 무제한 1초 검색</div>
+                  <div>• <strong>사진 OCR·문서 미리보기 100% 선명 노출</strong> · 원본 열기</div>
+                  <div>• 동영상 00:17 장면 1초 점프 &amp; 재생 무제한</div>
+                  <div>• <strong>설치 이후 새로 들어오는 이미지 자동 라벨링</strong></div>
+                </td>
+                <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
+                  <div>• <strong>OCR·표 원클릭 복사 &amp; 커서 바로 꽂기</strong> · 📝 사진·표 OCR 창</div>
+                  <div>• <strong>다페이지 스캔 PDF 전체 오프라인 OCR 검색·추출</strong></div>
+                  <div>• <strong>동영상 3종</strong>: ±10~30초 무인코딩 자르기(MP4) · 증거 리포트 · 얼굴/번호판 자동 모자이크</div>
+                  <div>• <strong>클라우드(G:·MYBOX·OneDrive) · 사내 NAS</strong> 1초 통합 검색</div>
+                  <div>• <strong>과거 누적 파일 일괄 라벨링</strong> + 신규 문서·영상 라벨링 · 호버 3줄 말풍선</div>
+                </td>
+              </tr>
+              <tr>
+                <td className="py-3.5 px-4 font-bold text-slate-900 align-top bg-slate-50/40">
+                  3. 📸 사진 공유
+                </td>
+                <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
+                  <div>• 가족·동호회·동창회 <strong>총 15개 방 · 인원/장수 무제한 무료</strong></div>
+                  <div>• 카톡 1초 무가입 구경 · 인물/장소 1초 검색</div>
+                  <div>• <strong>고스트 캐스트(모니터 크게 보기)</strong> &amp; <strong>다 같이 보기(앨범 싱크)</strong> 무료</div>
+                </td>
+                <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
+                  <div>• <strong>공유방 고화질 원본 내 PC/폰 폴더 자동 동기화·백업 &amp; 일괄 저장</strong></div>
+                  <div className="text-[11.5px] text-slate-500">
+                    (함께 보고 검색하는 건 전원 무료, 원본 소장 원하는 분만 개별 Pro · 해지 후 기저장 원본 100% 보존)
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td className="py-3.5 px-4 font-bold text-slate-900 align-top bg-slate-50/40">
+                  4. 📱 내 기기 통합
+                </td>
+                <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
+                  <div>• 내 PC 1대 단독 사용 / 내 스마트폰 1대 단독 사용</div>
+                </td>
+                <td className="py-3.5 px-4 text-slate-800 align-top border-l border-slate-200 bg-teal-50/20 space-y-1">
+                  <div>• <strong>폰 + 집PC + 회사PC 무제한 1초 통합 검색 &amp; 원본 사진 자동 백업</strong></div>
+                  <div>• <strong>7일 통합 클립보드</strong> (PC↔PC 무버튼 · 폰↔PC 1~2탭 직송)</div>
+                  <div>• <strong>🎁 출시 예정 자동 포함</strong>: 자매 앱 🔑 귀신Key(월 1,900원) · Win+E 탐색기 말풍선 · 가족 15초 성장 숏폼 · 동적 GPS 추억 소환</div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* 👑 귀신 Pro 선택 액션 카드 */}
+        <div className="p-5 rounded-xl bg-white border border-teal-300/90 flex flex-col gap-3.5 shadow-xs">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-[16.5px] text-slate-900 font-bold">내 기기 통합 Pro</h3>
-                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">
-                  30일 무료체험
+                <h3 className="text-[16.5px] text-slate-900 font-bold">👑 귀신 Pro (단일 구독)</h3>
+                <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-semibold">
+                  단일 PC 1대 + 다기기 통합 + 귀신Key 자동 포함
                 </span>
               </div>
               <p className="text-[12.5px] text-slate-500 mt-0.5">
-                내 스마트폰과 여러 대의 PC를 연결하고 고급 검색 도구를 제한 없이 사용합니다.
+                신용카드 자동 체험 유도 없이, 필요하실 때 원클릭으로 선택·해지할 수 있습니다.
               </p>
             </div>
             <div className="text-right">
@@ -227,26 +280,20 @@ export const PricingModal: React.FC = () => {
             </div>
           </div>
 
-          <ul className="text-[13px] text-slate-600 space-y-1.5 leading-relaxed border-t border-slate-100 pt-3">
-            <li>• 폰으로 찍고 PC Ctrl+0 ➔ 1초 사진·표 OCR 엑셀 직행 및 귀신 라벨러 무제한</li>
-            <li>• 내 폰 · 집 PC · 회사 PC 대수 제한 없이 통합 1초 내용 검색 및 원본 사진 정리·백업</li>
-            <li>• 7일 통합 클립보드 보관함 (PC↔PC 무버튼 직결 · 폰↔PC 1탭 전송) 및 PC 상용구 동기화</li>
-          </ul>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => activatePricingPlan('personal_sub_3900')}
               className="py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[13px] font-semibold cursor-pointer transition-colors"
             >
-              월간 이용권 선택 (3,900원)
+              👑 귀신 Pro 월간 선택 (3,900원)
             </button>
             <button
               type="button"
               onClick={() => activatePricingPlan('personal_year_39000')}
               className="py-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-[13px] font-semibold cursor-pointer transition-colors"
             >
-              연간 이용권 선택 (39,000원 · 2개월 할인)
+              👑 귀신 Pro 연간 선택 (39,000원 · 10년 특판 대상)
             </button>
           </div>
         </div>
