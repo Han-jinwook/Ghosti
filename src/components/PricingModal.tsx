@@ -275,7 +275,7 @@ export const PricingModal: React.FC = () => {
                   2. 👻 귀신검색
                 </td>
                 <td className="py-3.5 px-4 text-slate-700 align-top border-l border-slate-200 space-y-1">
-                  <div>• 내 PC(C:/D:) + <strong>외장하드·USB·SD카드</strong> 무제한 1초 검색</div>
+                  <div>• 내 PC(로컬 OneDrive 포함) + <strong>외장하드·USB·SD카드</strong> 무제한 1초 검색</div>
                   <div>• <strong>사진 OCR·문서 미리보기 100% 선명 노출</strong> · 원본 열기</div>
                   <div>• 동영상 00:17 장면 1초 점프 &amp; 재생 무제한</div>
                   <div>• <strong>설치 이후 새로 들어오는 이미지 자동 라벨링</strong></div>
@@ -284,7 +284,7 @@ export const PricingModal: React.FC = () => {
                   <div>• <strong>OCR·표 원클릭 복사 &amp; 커서 바로 꽂기</strong> · 📝 사진·표 OCR 창</div>
                   <div>• <strong>다페이지 스캔 PDF 전체 오프라인 OCR 검색·추출</strong></div>
                   <div>• <strong>동영상 3종</strong>: ±10~30초 무인코딩 자르기(MP4) · 증거 리포트 · 얼굴/번호판 자동 모자이크</div>
-                  <div>• <strong>클라우드(G:·MYBOX·OneDrive) · 사내 NAS</strong> 1초 통합 검색</div>
+                  <div>• <strong>클라우드(G: · MYBOX · OneDrive 온라인 전용) · 사내 NAS</strong> 1초 통합 검색</div>
                   <div>• <strong>과거 누적 파일 일괄 라벨링</strong> + 신규 문서·영상 라벨링 · 호버 3줄 말풍선</div>
                 </td>
               </tr>
