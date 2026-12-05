@@ -46,8 +46,10 @@ import {
   ROOM_NAME_TEMPLATES_BY_LOUNGE,
   RenameSharedRoomModal,
   getRoomDoorplateAccent,
+  saveRoomDoorMeta,
   useCustomSharedRoomSlots,
 } from './customFamilyRoomSlots';
+import { requestPhotoShareProOrPrompt } from './loungeRoomPermissions';
 
 const PERSISTENT_BATCH_THUMB_CACHE = new Map<string, string>();
 const INFLIGHT_BATCH_THUMB_IDS = new Set<string>();
@@ -1722,7 +1724,11 @@ export const FreePhotoShareOverlays: React.FC = () => {
         loungeType={activeLoungeType}
         existingSlots={activeOwnRoomSlots}
         onClose={() => setShowAddFamilyRoomModal(false)}
-        onAddRoom={(customLabel) => {
+        onAddRoom={(customLabel, doorMeta) => {
+          // [멀린님 확정] 각 카테고리(가족·모임·동창회) 첫 1개 방은 평생 무료, 2번째 방부터 👑 귀신 Pro
+          if (activeOwnRoomSlots.length >= 1 && !requestPhotoShareProOrPrompt('추가 공유방 개설')) {
+            return;
+          }
           const targetLounge: 'family' | 'club' | 'student' =
             activeLoungeType === 'club'
               ? 'club'
@@ -1731,6 +1737,9 @@ export const FreePhotoShareOverlays: React.FC = () => {
               : 'family';
           const createdId = addActiveOwnRoomWithCustomLabel(customLabel);
           if (createdId) {
+            if (doorMeta) {
+              saveRoomDoorMeta(targetLounge, createdId, doorMeta);
+            }
             selectOwnSharedRoom(targetLounge, createdId);
             void updateMySharedPhotoRoomTitle({
               loungeType: targetLounge,

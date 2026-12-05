@@ -13,6 +13,8 @@ import {
 } from '../../store/slices/storeSharedRefs';
 import type { ClubSizeTier, FamilyRoomId, LoungeType, PricingPlanId } from '../../types/saysee';
 import { FaceMemberInlineBar } from '../../components/FaceMemberRegistryModal';
+import { jumpToGhostSecretary } from '../../components/GhostSecretaryFirstGuard';
+import { LoungeDoorBanner } from './LoungeDoorBanner';
 import { PcMasterQuickSendPanel } from '../../components/PricingModal';
 import { GhostiBrandLogo } from '../../components/GhostiBrandLogo';
 import { GhostCastLiveToolbar } from '../../components/GhostCastAndLiveSystem';
@@ -1356,6 +1358,15 @@ export const LoungeFeedContextBanner: React.FC = () => {
         {renderDeletedRoomNoticesBanner()}
         {renderMobileGuestPreviewBanner()}
         {renderJoinedRoomContextBanner()}
+        <LoungeDoorBanner
+          loungeType="family"
+          roomSlotId={activeFamilyRoom || '우리집'}
+          roomTitle={activeJoinedRoomMeta?.roomTitle || customFamilyRoomLabel}
+          isHost={!activeJoinedRoomMeta && !isGuestPreviewMode}
+          onOpenFacePassport={() => {
+            jumpToGhostSecretary();
+          }}
+        />
         {!activeJoinedRoomMeta && !isGuestPreviewMode && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -1420,6 +1431,12 @@ export const LoungeFeedContextBanner: React.FC = () => {
         {renderDeletedRoomNoticesBanner()}
         {renderMobileGuestPreviewBanner()}
         {renderJoinedRoomContextBanner()}
+        <LoungeDoorBanner
+          loungeType="club"
+          roomSlotId={activeFamilyRoom || '우리집'}
+          roomTitle={activeJoinedRoomMeta?.roomTitle || clubBannerTitle}
+          isHost={!activeJoinedRoomMeta && !isGuestPreviewMode}
+        />
         {/* 동호회·모임 전용 헤더 바 (동창회와 동일한 간판·초대장 열기/접기 및 후원 문구 통일) */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -1606,6 +1623,12 @@ export const LoungeFeedContextBanner: React.FC = () => {
           </button>
         </div>
       )}
+      <LoungeDoorBanner
+        loungeType="student"
+        roomSlotId={activeFamilyRoom || '우리집'}
+        roomTitle={activeJoinedRoomMeta?.roomTitle || alumniBannerTitle}
+        isHost={!activeJoinedRoomMeta && !isGuestPreviewMode}
+      />
       <AlumniRetroBannerAndTwoTrackBar
         onOpenWaitingRoom={() => {
           setDesktopTab('trash');

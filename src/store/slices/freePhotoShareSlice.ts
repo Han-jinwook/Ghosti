@@ -9,6 +9,8 @@ import {
   readGhostiAuthedJwtClaims,
 } from '../../services/supabaseClient';
 import { submitExternalMonsterChatQuery } from '../../services/monsterChatRouter';
+import { requestPhotoShareProOrPrompt } from '../../domains/free_photo_share/loungeRoomPermissions';
+import { loadCustomSharedRoomSlots } from '../../domains/free_photo_share/customFamilyRoomSlots';
 import {
   isMobileVoiceEnvironment,
   speakSetupMonsterTts,
@@ -1178,6 +1180,13 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
         window.dispatchEvent(new CustomEvent('openLoginModal'));
       }
       return;
+    }
+    if (showAddFamilyRoomModal) {
+      const curLounge = get().activeLoungeType;
+      const ownSlots = loadCustomSharedRoomSlots(curLounge);
+      if (ownSlots.length >= 1 && !requestPhotoShareProOrPrompt('추가 공유방 개설')) {
+        return;
+      }
     }
     set({ showAddFamilyRoomModal });
   },

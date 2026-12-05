@@ -8,6 +8,76 @@ export interface CustomFamilyRoomSlot {
   label: string;
 }
 
+export type ClubCategoryId =
+  | 'hiking'
+  | 'golf'
+  | 'sports'
+  | 'faith'
+  | 'hobby'
+  | 'local';
+
+export interface ClubCategoryOption {
+  id: ClubCategoryId;
+  emoji: string;
+  label: string;
+  shortLabel: string;
+}
+
+export const CLUB_CATEGORY_OPTIONS: ClubCategoryOption[] = [
+  { id: 'hiking', emoji: '⛰️', label: '등산/산악', shortLabel: '산악모임' },
+  { id: 'golf', emoji: '⛳', label: '골프', shortLabel: '골프모임' },
+  { id: 'sports', emoji: '⚽', label: '운동/레저', shortLabel: '운동모임' },
+  { id: 'faith', emoji: '⛪', label: '종교/신앙', shortLabel: '신앙모임' },
+  { id: 'hobby', emoji: '🎨', label: '취미/문화', shortLabel: '취미모임' },
+  { id: 'local', emoji: '🏫', label: '학부모/지역', shortLabel: '지역모임' },
+];
+
+export interface RoomDoorMeta {
+  clubCategory?: ClubCategoryId;
+  clubNotice?: string;
+  alumniSchool?: string;
+  alumniClass?: string;
+}
+
+const ROOM_DOOR_META_KEY = 'ghosti_room_door_meta_v1';
+
+export function loadRoomDoorMeta(
+  loungeType: LoungeType,
+  slotId: FamilyRoomId
+): RoomDoorMeta {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(
+      `${ROOM_DOOR_META_KEY}::${normalizePhotoShareLoungeKey(loungeType)}::${slotId}`
+    );
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as RoomDoorMeta;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveRoomDoorMeta(
+  loungeType: LoungeType,
+  slotId: FamilyRoomId,
+  patch: RoomDoorMeta
+): RoomDoorMeta {
+  const prev = loadRoomDoorMeta(loungeType, slotId);
+  const next: RoomDoorMeta = { ...prev, ...patch };
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(
+        `${ROOM_DOOR_META_KEY}::${normalizePhotoShareLoungeKey(loungeType)}::${slotId}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      /* ignore */
+    }
+  }
+  return next;
+}
+
 const CUSTOM_FAMILY_ROOM_SLOTS_KEY = 'ghosti_custom_family_room_slots_v1';
 const CUSTOM_FAMILY_ROOM_EVENT = 'ghosti_custom_family_rooms_changed';
 
@@ -388,7 +458,7 @@ export const AddFamilyRoomModal: React.FC<{
   loungeType?: LoungeType;
   existingSlots: CustomFamilyRoomSlot[];
   onClose: () => void;
-  onAddRoom: (customLabel: string) => void;
+  onAddRoom: (customLabel: string, doorMeta?: RoomDoorMeta) => void;
 }> = ({ open, loungeType = 'family', existingSlots, onClose, onAddRoom }) => {
   const loungeKey = normalizePhotoShareLoungeKey(loungeType);
   const accent = getRoomDoorplateAccent(loungeKey);
@@ -400,12 +470,18 @@ export const AddFamilyRoomModal: React.FC<{
   const [roomNameDraft, setRoomNameDraft] = useState<string>(
     () => availableTemplates[0] || `새 ${shortNoun}`
   );
+  const [clubCategoryDraft, setClubCategoryDraft] = useState<ClubCategoryId>('hiking');
+  const [alumniSchoolDraft, setAlumniSchoolDraft] = useState<string>('');
+  const [alumniClassDraft, setAlumniClassDraft] = useState<string>('');
 
   useEffect(() => {
     if (open) {
       const nextDefault =
         templates.find((t) => !existingSlots.some((s) => s.label === t)) || `새 ${shortNoun}`;
       setRoomNameDraft(nextDefault);
+      setClubCategoryDraft('hiking');
+      setAlumniSchoolDraft('');
+      setAlumniClassDraft('');
     }
   }, [open, existingSlots, loungeKey, shortNoun, templates]);
 
@@ -422,9 +498,22 @@ export const AddFamilyRoomModal: React.FC<{
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (loungeKey === 'student') {
+      const school = alumniSchoolDraft.trim();
+      const cls = alumniClassDraft.trim();
+      if (!school || !cls) return;
+      const formatted = `🎓 ${school} ${cls} 동창방`;
+      onAddRoom(formatted, { alumniSchool: school, alumniClass: cls });
+      onClose();
+      return;
+    }
     const trimmed = roomNameDraft.trim();
     if (!trimmed) return;
-    onAddRoom(trimmed);
+    if (loungeKey === 'club') {
+      onAddRoom(trimmed, { clubCategory: clubCategoryDraft });
+    } else {
+      onAddRoom(trimmed);
+    }
     onClose();
   };
 
@@ -461,50 +550,116 @@ export const AddFamilyRoomModal: React.FC<{
           </button>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <span className="text-[12px] font-semibold text-slate-600">
-            추천 이름 선택
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {templates.map((tpl) => {
-              const alreadyUsed = existingLabels.has(tpl);
-              const isSelected = roomNameDraft.trim() === tpl;
-              return (
-                <button
-                  key={tpl}
-                  type="button"
-                  disabled={alreadyUsed}
-                  onClick={() => setRoomNameDraft(tpl)}
-                  className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-colors ${
-                    alreadyUsed
-                      ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                      : isSelected
-                      ? `${accent.chipSelectedClass} cursor-pointer`
-                      : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-700 cursor-pointer'
-                  }`}
-                >
-                  {tpl}
-                </button>
-              );
-            })}
+        {loungeKey === 'club' && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-semibold text-slate-700">
+              모임 종목 필수 선택 <span className="text-emerald-600">*</span>
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {CLUB_CATEGORY_OPTIONS.map((opt) => {
+                const selected = clubCategoryDraft === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setClubCategoryDraft(opt.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold border transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'bg-white hover:bg-emerald-50 border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    {opt.emoji} {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
+
+        {loungeKey !== 'student' && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-semibold text-slate-600">
+              추천 이름 선택
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {templates.map((tpl) => {
+                const alreadyUsed = existingLabels.has(tpl);
+                const isSelected = roomNameDraft.trim() === tpl;
+                return (
+                  <button
+                    key={tpl}
+                    type="button"
+                    disabled={alreadyUsed}
+                    onClick={() => setRoomNameDraft(tpl)}
+                    className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-colors ${
+                      alreadyUsed
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                        : isSelected
+                        ? `${accent.chipSelectedClass} cursor-pointer`
+                        : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-700 cursor-pointer'
+                    }`}
+                  >
+                    {tpl}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 pt-1">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-semibold text-slate-700">
-              {shortNoun} 이름 직접 입력
-            </span>
-            <input
-              type="text"
-              value={roomNameDraft}
+          {loungeKey === 'student' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-semibold text-slate-700">
+                  학교명 필수 입력 <span className="text-indigo-600">*</span>
+                </span>
+                <input
+                  type="text"
+                  value={alumniSchoolDraft}
+                  onChange={(e) => setAlumniSchoolDraft(e.target.value)}
+                  placeholder="예: 성동고"
+                  maxLength={24}
+                  required
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-300 text-[13px] text-slate-900 focus:outline-none ${accent.inputFocusClass}`}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-semibold text-slate-700">
+                  졸업회차/학번 필수 입력 <span className="text-indigo-600">*</span>
+                </span>
+                <input
+                  type="text"
+                  value={alumniClassDraft}
+                  onChange={(e) => setAlumniClassDraft(e.target.value)}
+                  placeholder="예: 32회 / 94학번"
+                  maxLength={20}
+                  required
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-300 text-[13px] text-slate-900 focus:outline-none ${accent.inputFocusClass}`}
+                />
+              </label>
+              <div className="sm:col-span-2 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[12px] font-bold text-indigo-900">
+                대문 명패 미리보기: 🎓 {alumniSchoolDraft.trim() || '○○고'}{' '}
+                {alumniClassDraft.trim() || '32회'} 동창방
+              </div>
+            </div>
+          ) : (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-semibold text-slate-700">
+                {shortNoun} 이름 직접 입력
+              </span>
+              <input
+                type="text"
+                value={roomNameDraft}
               onChange={(e) => setRoomNameDraft(e.target.value)}
               maxLength={24}
               placeholder="추천 외에 원하는 방 이름을 자유롭게 입력하세요"
               className={`px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none ${accent.inputFocusClass}`}
               autoFocus
-            />
-          </label>
+              />
+            </label>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button
@@ -516,7 +671,11 @@ export const AddFamilyRoomModal: React.FC<{
             </button>
             <button
               type="submit"
-              disabled={!roomNameDraft.trim()}
+              disabled={
+                loungeKey === 'student'
+                  ? !alumniSchoolDraft.trim() || !alumniClassDraft.trim()
+                  : !roomNameDraft.trim()
+              }
               className={`px-4 py-2 rounded-xl disabled:opacity-40 text-[12.5px] font-bold cursor-pointer shadow-xs ${accent.submitBtnClass}`}
             >
               이 이름으로 {shortNoun} 추가
@@ -540,13 +699,21 @@ export const RenameSharedRoomModal: React.FC<{
     loungeType === 'club' ? 'club' : loungeType === 'student' ? 'student' : 'family';
   const accent = getRoomDoorplateAccent(safeLounge);
   const templates = ROOM_NAME_TEMPLATES_BY_LOUNGE[safeLounge];
+  const activeSlotId = useSaySeeStore((s) => s.activeFamilyRoom) || '우리집';
   const [nameDraft, setNameDraft] = useState<string>(currentName);
+  const [alumniSchoolDraft, setAlumniSchoolDraft] = useState<string>('');
+  const [alumniClassDraft, setAlumniClassDraft] = useState<string>('');
 
   useEffect(() => {
     if (open) {
       setNameDraft(currentName);
+      if (safeLounge === 'student') {
+        const meta = loadRoomDoorMeta('student', activeSlotId);
+        setAlumniSchoolDraft(meta.alumniSchool || '');
+        setAlumniClassDraft(meta.alumniClass || '');
+      }
     }
-  }, [open, currentName]);
+  }, [open, currentName, safeLounge, activeSlotId]);
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') return;
@@ -559,10 +726,25 @@ export const RenameSharedRoomModal: React.FC<{
 
   if (!open || typeof document === 'undefined') return null;
 
-  const trimmedPreview = nameDraft.trim() || currentName;
+  const trimmedPreview =
+    safeLounge === 'student'
+      ? `🎓 ${alumniSchoolDraft.trim() || '○○고'} ${alumniClassDraft.trim() || '32회'} 동창방`
+      : nameDraft.trim() || currentName;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (safeLounge === 'student') {
+      const school = alumniSchoolDraft.trim();
+      const cls = alumniClassDraft.trim();
+      if (!school || !cls) return;
+      saveRoomDoorMeta('student', activeSlotId, {
+        alumniSchool: school,
+        alumniClass: cls,
+      });
+      onSaveName(`🎓 ${school} ${cls} 동창방`);
+      onClose();
+      return;
+    }
     const clean = nameDraft.trim().slice(0, 28);
     if (!clean) return;
     onSaveName(clean);
@@ -614,46 +796,82 @@ export const RenameSharedRoomModal: React.FC<{
           </span>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <span className="text-[12px] font-semibold text-slate-600">
-            추천 이름 빠른 선택
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {templates.map((tpl) => {
-              const isSelected = nameDraft.trim() === tpl;
-              return (
-                <button
-                  key={tpl}
-                  type="button"
-                  onClick={() => setNameDraft(tpl)}
-                  className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-colors cursor-pointer ${
-                    isSelected
-                      ? accent.chipSelectedClass
-                      : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-700'
-                  }`}
-                >
-                  {tpl}
-                </button>
-              );
-            })}
+        {safeLounge !== 'student' && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-semibold text-slate-600">
+              추천 이름 빠른 선택
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {templates.map((tpl) => {
+                const isSelected = nameDraft.trim() === tpl;
+                return (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() => setNameDraft(tpl)}
+                    className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-colors cursor-pointer ${
+                      isSelected
+                        ? accent.chipSelectedClass
+                        : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    {tpl}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 pt-1">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-semibold text-slate-700">
-              원하는 공유방 이름 직접 입력
-            </span>
-            <input
-              type="text"
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              maxLength={28}
-              placeholder="추천 외에 어떤 이름이든 자유롭게 입력하세요"
-              className={`px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none ${accent.inputFocusClass}`}
-              autoFocus
-            />
-          </label>
+          {safeLounge === 'student' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-semibold text-slate-700">
+                  학교명 필수 입력 <span className="text-indigo-600">*</span>
+                </span>
+                <input
+                  type="text"
+                  value={alumniSchoolDraft}
+                  onChange={(e) => setAlumniSchoolDraft(e.target.value)}
+                  placeholder="예: 성동고"
+                  maxLength={24}
+                  required
+                  autoFocus
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-300 text-[13px] text-slate-900 focus:outline-none ${accent.inputFocusClass}`}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-semibold text-slate-700">
+                  졸업회차/학번 필수 입력 <span className="text-indigo-600">*</span>
+                </span>
+                <input
+                  type="text"
+                  value={alumniClassDraft}
+                  onChange={(e) => setAlumniClassDraft(e.target.value)}
+                  placeholder="예: 32회 / 94학번"
+                  maxLength={20}
+                  required
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-300 text-[13px] text-slate-900 focus:outline-none ${accent.inputFocusClass}`}
+                />
+              </label>
+            </div>
+          ) : (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-semibold text-slate-700">
+                원하는 공유방 이름 직접 입력
+              </span>
+              <input
+                type="text"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                maxLength={28}
+                placeholder="추천 외에 어떤 이름이든 자유롭게 입력하세요"
+                className={`px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 text-[13.5px] font-semibold outline-none ${accent.inputFocusClass}`}
+                autoFocus
+              />
+            </label>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button
@@ -665,7 +883,11 @@ export const RenameSharedRoomModal: React.FC<{
             </button>
             <button
               type="submit"
-              disabled={!nameDraft.trim()}
+              disabled={
+                safeLounge === 'student'
+                  ? !alumniSchoolDraft.trim() || !alumniClassDraft.trim()
+                  : !nameDraft.trim()
+              }
               className={`px-4 py-2 rounded-xl disabled:opacity-40 text-[12.5px] font-bold cursor-pointer shadow-xs ${accent.submitBtnClass}`}
             >
               이름 저장

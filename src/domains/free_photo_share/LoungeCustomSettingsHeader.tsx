@@ -24,6 +24,7 @@ import {
   writeHostRetainsHidePermission,
   resolveCurrentUserIdentityTokens,
   copyAuthenticatedRoomInviteFlow,
+  requestPhotoShareProOrPrompt,
 } from './loungeRoomPermissions';
 import { useCustomFamilyRoomSlots } from './customFamilyRoomSlots';
 import { getPhotoShareTheme } from './photoShareTheme';
@@ -1281,8 +1282,16 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
               {canAddMoreFamilyRooms && !activeJoinedRoomMeta && (
                 <button
                   type="button"
-                  onClick={() => setShowAddFamilyRoomModal(true)}
-                  title="가족방 추가 (최대 5개)"
+                  onClick={() => {
+                    if (
+                      familyRoomSlots.length >= 1 &&
+                      !requestPhotoShareProOrPrompt('추가 공유방 개설')
+                    ) {
+                      return;
+                    }
+                    setShowAddFamilyRoomModal(true);
+                  }}
+                  title="가족방 추가 (첫 1개 무료 · 추가 개설 Pro 최대 5개)"
                   aria-label="가족방 추가"
                   className="w-8 h-8 rounded-lg bg-white hover:bg-teal-50 border border-slate-300 hover:border-teal-500 text-slate-700 hover:text-teal-700 text-[16px] font-bold flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 >
