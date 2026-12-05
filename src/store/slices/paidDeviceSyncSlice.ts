@@ -258,7 +258,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
     }
     set({
       lastQuarantineToast:
-        '폰+PC 2대 기본 연결·썸네일 1초 검색·단발 텍스트 직송은 평생 무료입니다. 원본 백업·3대+ 연결·7일 보관함은 👑 귀신 Pro에서 이용하실 수 있습니다.',
+        '폰+PC 2대 기본 연결·썸네일 1초 검색·텍스트 클립보드 동기화는 평생 무료입니다. 원본 백업·원본 저장·3대+ 연결은 👑 귀신 Pro에서 이용하실 수 있습니다.',
     });
     get().openSubscriptionCheckout('personal_sub_3900');
     return false;

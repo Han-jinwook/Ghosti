@@ -302,7 +302,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
             <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
               {hidePricingForStore
                 ? '기본 연동 중 (2대 연결)'
-                : '🆓 기본 무료 (2대 연결 · 썸네일 검색 · 단발 텍스트)'}
+                : '🆓 기본 무료 (2대 연결 · 썸네일 검색 · 텍스트 복붙)'}
             </span>
           )}
         </div>

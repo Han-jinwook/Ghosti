@@ -3930,21 +3930,17 @@ export async function handleAuthedWorkAndDeviceAction({
   }
 
   if (action === 'device_pull_e2ee_clips') {
-    // [SSOT v5.3] 단발 텍스트 1:1 직송(최신 1건)은 평생 무료, 7일 통합 클립보드 보관함(최대 500건)은 👑 귀신 Pro 전용
-    const [entView, mailbox] = await Promise.all([
-      resolveDeviceEntitlementSoft(supabaseUrl, serviceKey, emailHash, reqHubCtx),
-      readStorageJson(
-        supabaseUrl,
-        serviceKey,
-        DEVICE_BUCKET,
-        `${emailHash}/clipboard_mailbox_v1.json`,
-        { items: [] }
-      ),
-    ]);
-    const isProClipboard = Boolean(entView?.unlimitedBindingUnlocked);
+    // [SSOT v5.3 확정 — 멀린님 승인] 텍스트 클립보드 동기화(7일)는 평생 무료 마중물 개방
+    const mailbox = await readStorageJson(
+      supabaseUrl,
+      serviceKey,
+      DEVICE_BUCKET,
+      `${emailHash}/clipboard_mailbox_v1.json`,
+      { items: [] }
+    );
     const nowMs = Date.now();
     const CLIPBOARD_TTL_MS = 7 * 24 * 3600 * 1000; // 7일(168시간) 보관 통일
-    const CLIPBOARD_MAX_ITEMS = isProClipboard ? 500 : 1;
+    const CLIPBOARD_MAX_ITEMS = 500;
     const cutoffMs = nowMs - CLIPBOARD_TTL_MS;
     const excludeDeviceId = String(body?.excludeDeviceId || '').trim();
     const items = (Array.isArray(mailbox.items) ? mailbox.items : [])
@@ -3973,9 +3969,9 @@ export async function handleAuthedWorkAndDeviceAction({
           ok: true,
           unchanged: true,
           items: [],
-          retentionDays: isProClipboard ? 7 : 1,
+          retentionDays: 7,
           maxItems: CLIPBOARD_MAX_ITEMS,
-          historyLimitedToLatest: !isProClipboard,
+          historyLimitedToLatest: false,
           canonicalUserId: userId,
           canonicalEmail: email,
         },
@@ -3986,9 +3982,9 @@ export async function handleAuthedWorkAndDeviceAction({
       body: {
         ok: true,
         items,
-        retentionDays: isProClipboard ? 7 : 1,
+        retentionDays: 7,
         maxItems: CLIPBOARD_MAX_ITEMS,
-        historyLimitedToLatest: !isProClipboard,
+        historyLimitedToLatest: false,
         canonicalUserId: userId,
         canonicalEmail: email,
       },
