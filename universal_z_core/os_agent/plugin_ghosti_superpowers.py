@@ -385,7 +385,7 @@ def _compute_feature_trials(feature_trials_ledger: Dict[str, Any], is_subscribed
 
 def _compute_cross_device_trial(cross_ledger: Dict[str, Any], linked_device_count: int, is_subscribed: bool) -> Dict[str, Any]:
     """
-    내 기기 통합 (월 3,900원) 30일 체험:
+    내 기기 통합 (월 4,900원) 30일 체험:
     - 2번째 기기 연결 완료 시점(linkedDeviceCount >= 2)부터 30일 카운트다운 자동 시작!
     """
     if is_subscribed:
@@ -436,7 +436,7 @@ def _compute_cross_device_trial(cross_ledger: Dict[str, Any], linked_device_coun
         "started_at": cross_ledger.get("startedAt"),
         "expires_at": cross_ledger.get("expiresAt"),
         "linked_device_count": linked_device_count,
-        "message": "내 기기 통합 무료체험 만료 (월 3,900원 구독 시 원격 검색·클립보드·우체통 무제한)",
+        "message": "내 기기 통합 무료체험 만료 (월 4,900원 구독 시 원격 검색·클립보드·우체통 무제한)",
     }
 
 
@@ -1051,7 +1051,7 @@ def consume_superpower_action(body: Dict[str, Any] | None = None) -> Dict[str, A
         }
 
     # Case C: 30일 무제한이 만료된 🔒 유료 티어 기능 ➔ 즉시 깔끔하게 유료 잠금(EXPIRED_LOCKED)
-    # [확정 ⑤] 2. 귀신검색 Pro(월 3,900원) 유료 기능별(사진·표 OCR, 귀신 라벨링) 특정 손실회피 성적표 반환
+    # [확정 ⑤] 2. 귀신검색 Pro(월 4,900원) 유료 기능별(사진·표 OCR, 귀신 라벨링) 특정 손실회피 성적표 반환
     # 실제 1회 이상 사용한 기능만 동적으로 노출 (0회 사용한 기능은 숨김 처리, 둘 다 0회면 1줄 기능 안내만 표시)
     ocr_cnt = 0
     lbl_cnt = 0
@@ -1072,9 +1072,9 @@ def consume_superpower_action(body: Dict[str, Any] | None = None) -> Dict[str, A
         tot_min = (ocr_cnt * 2) + (lbl_cnt * 3)
         h_str = f"{tot_min // 60}시간 " if tot_min >= 60 else ""
         m_str = f"{tot_min % 60}분"
-        score_msg = f"📊 [30일 무료체험 만료 성적표]\n그동안 {', '.join(report_lines)}으로 총 약 {h_str}{m_str}의 노가다 시간을 아끼셨습니다!\n커피 한 잔 값(월 3,900원)으로 무제한 해금되며, 기본 검색은 평생 무료입니다."
+        score_msg = f"📊 [30일 무료체험 만료 성적표]\n그동안 {', '.join(report_lines)}으로 총 약 {h_str}{m_str}의 노가다 시간을 아끼셨습니다!\n커피 한 잔 값(월 4,900원)으로 무제한 해금되며, 기본 검색은 평생 무료입니다."
     else:
-        score_msg = f"🔒 [{feature_name}] 30일 무료체험이 만료되었습니다. [내 기기 통합 Pro · 월 3,900원]에서 무제한 해금되며, 기본 검색은 평생 0원입니다."
+        score_msg = f"🔒 [{feature_name}] 30일 무료체험이 만료되었습니다. [내 기기 통합 Pro · 월 4,900원]에서 무제한 해금되며, 기본 검색은 평생 0원입니다."
 
     return {
         "ok": False,

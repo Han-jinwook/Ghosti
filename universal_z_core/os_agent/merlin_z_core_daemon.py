@@ -300,7 +300,7 @@ from plugins import plugin_paid_work_sdrive  # noqa: E402
 from plugins import plugin_paid_sync_ghostwin  # noqa: E402
 from plugins import plugin_webrtc_p2p_bridge  # noqa: E402
 
-CORE_VERSION = "2.17.70"
+CORE_VERSION = "2.17.71"
 _CLUB_VIDEO_STREAM_LOCK = threading.Lock()
 _ACTIVE_CLUB_VIDEO_STREAMS = 0
 

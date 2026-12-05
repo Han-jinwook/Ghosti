@@ -40,9 +40,9 @@ export const LOUNGE_TABS: Array<{
 export const PLAN_BADGE_LABELS: Record<PricingPlanId, string> = {
   free_trial: '무료 기본',
   personal_single_2900: '내 기기 (무료)',
-  personal_sub_3900: '내 기기 통합 Pro (월 3,900원)',
-  personal_year_35000: '내 기기 통합 Pro (연 39,000원)',
-  personal_year_39000: '내 기기 통합 Pro (연 39,000원)',
+  personal_sub_3900: '👑 귀신 Pro (월 4,900원)',
+  personal_year_35000: '👑 귀신 Pro (연 49,000원)',
+  personal_year_39000: '👑 귀신 Pro (연 49,000원)',
   family_home_5900: '가족 사진 공유 (무료)',
   family_home_year_59000: '가족 사진 공유 (무료)',
   family_three_8900: '가족 사진 공유 (무료)',

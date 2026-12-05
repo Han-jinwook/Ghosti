@@ -1558,7 +1558,7 @@ def clear_clipboard_history() -> int:
 
 def sync_offline_e2ee_mailbox(incoming_items: list[dict] | None = None) -> dict:
     """
-    [내 기기 통합 (월 3,900원) — 무버튼 양방향 클립보드 '암호화 우체통(E2EE Store-and-Forward)' 동기화]
+    [내 기기 통합 (월 4,900원) — 무버튼 양방향 클립보드 '암호화 우체통(E2EE Store-and-Forward)' 동기화]
     - 집 PC가 꺼져 있을 때 회사 PC나 스마트폰에서 복사(Ctrl+C / 캡처)한 최근 항목(텍스트 100개 + 스샷 10장)을
       종단간 암호화(E2EE) 우체통 버퍼에 보관했다가 PC 부팅 즉시 Ctrl+0 [복사검색] 리스트에 0.1초 만에 합류시킵니다.
     """
@@ -2227,7 +2227,7 @@ def build_loss_aversion_time_saved_report(total_actions_count: int = 412) -> dic
         "saved_time_label": time_str,
         "headline": "👻 [30일 무제한 무료체험 기간이 만료되었습니다!]",
         "body": f"지금까지 애기귀신과 함께 총 {cnt:,}번의 창 이동·복붙 노가다를 줄여 약 {time_str}의 소중한 시간을 아끼셨습니다!",
-        "cta_primary": "☕ 커피 한 잔 값(월 3,900원 / 연간 결제 시 월 3,250원꼴)으로 무제한 풀기",
+        "cta_primary": "☕ 커피 한 잔 값(월 4,900원 / 연간 결제 시 월 3,250원꼴)으로 무제한 풀기",
         "cta_secondary": "평생 무료 기본기만 계속 쓸게요",
     }
 

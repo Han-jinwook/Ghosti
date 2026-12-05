@@ -542,23 +542,23 @@ const SERVER_SUBSCRIPTION_PLANS = {
   personal_sub_3900: {
     canonicalId: 'personal_sub_3900',
     category: 'personal',
-    priceCoins: 3900,
+    priceCoins: 4900,
     durationDays: 30,
-    displayText: '귀신같이 [4. 내 기기 통합] 30일 이용권 (3,900C)',
+    displayText: '귀신같이 👑 귀신 Pro 30일 이용권 (4,900C)',
   },
   personal_year_39000: {
     canonicalId: 'personal_year_39000',
     category: 'personal',
-    priceCoins: 39000,
+    priceCoins: 49000,
     durationDays: 365,
-    displayText: '귀신같이 [4. 내 기기 통합] 연간 365일 이용권 (39,000C)',
+    displayText: '귀신같이 👑 귀신 Pro 연간 365일 이용권 (49,000C)',
   },
   personal_year_35000: {
     canonicalId: 'personal_year_39000',
     category: 'personal',
-    priceCoins: 39000,
+    priceCoins: 49000,
     durationDays: 365,
-    displayText: '귀신같이 [4. 내 기기 통합] 연간 365일 이용권 (39,000C)',
+    displayText: '귀신같이 👑 귀신 Pro 연간 365일 이용권 (49,000C)',
   },
   work_soho_9900: {
     canonicalId: 'work_soho_9900',
@@ -708,7 +708,7 @@ function computeEntitlementView(entRaw, activeDeviceCount) {
   const proUnlocked = Boolean(isPaidUnlimited || vipBetaOpen);
   const workSubscriptionUnlocked = Boolean(workPaidActive || workTrialActive);
   // [멀린님 확정 가격 동인]:
-  // - Pro(월 3,900원 / 연 39,000원 / VIP 베타 12/14~12/31 자동 개방) 활성 시: 기기통합 Pro + 사진·표 OCR + 귀신 라벨러 + 귀신키 전부 해금!
+  // - Pro(월 4,900원 / 연 49,000원 / VIP 베타 12/14~12/31 자동 개방) 활성 시: 기기통합 Pro + 사진·표 OCR + 귀신 라벨러 전부 해금!
   // - 귀신키 단독(월 1,900원) 활성 시: 오직 귀신키만 해금되며, 사진·표 OCR과 귀신 라벨러는 해금되지 않음(양방향 Pro 업그레이드 동인)!
   const ghostkeySubscriptionUnlocked = Boolean(ghostkeyPaidActive || ghostkeyTrialActive || proUnlocked);
   const ocrAndLabelerUnlocked = proUnlocked;
@@ -3219,7 +3219,7 @@ export async function handleAuthedWorkAndDeviceAction({
       }
     }
 
-    // [SSOT v5.3] 개인 30일 Opt-in 무료체험 전면 폐지 — 평생 무료 2대 기본 연결 + Pro(월 3,900원 / VIP 베타 12/14~12/31 자동 개방) 무제한
+    // [SSOT v5.3] 개인 30일 Opt-in 무료체험 전면 폐지 — 평생 무료 2대 기본 연결 + Pro(월 4,900원 / VIP 베타 12/14~12/31 자동 개방) 무제한
     let entitlement = computeEntitlementView(entRaw, safeDevices.length);
     let deviceLimitExceeded = false;
     if (

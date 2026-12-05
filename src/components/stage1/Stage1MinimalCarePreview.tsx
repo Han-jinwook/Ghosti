@@ -1276,7 +1276,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
         );
       } else {
         setVideoCleanupToast(
-          '👑 대용량·불량 동영상 휴지통 정리는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다. 요금제 안내 창을 열었어요.'
+          '👑 대용량·불량 동영상 휴지통 정리는 귀신 Pro(월 4,900원 / 연 49,000원) 전용 기능입니다. 요금제 안내 창을 열었어요.'
         );
         window.dispatchEvent(new CustomEvent('openPricingModal'));
       }
@@ -1457,7 +1457,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
         );
       } else {
         setDocCleanupToast(
-          '👑 중복·구버전·깨진 문서 휴지통 정리는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다. 요금제 안내 창을 열었어요.'
+          '👑 중복·구버전·깨진 문서 휴지통 정리는 귀신 Pro(월 4,900원 / 연 49,000원) 전용 기능입니다. 요금제 안내 창을 열었어요.'
         );
         window.dispatchEvent(new CustomEvent('openPricingModal'));
       }
