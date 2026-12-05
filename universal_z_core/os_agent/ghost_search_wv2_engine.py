@@ -279,8 +279,14 @@ def _is_windows_onedrive_local_known_folder(low_norm: str) -> bool:
     return False
 
 
+_WIN_CLOUD_PLACEHOLDER_MASK = 0x00001000 | 0x00040000 | 0x00400000  # OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS
+
+
 def _is_cloud_or_nas_path(fpath: str) -> bool:
-    """[SSOT v5.3] 물리 외장하드·USB·SD카드 및 Windows 기본 OneDrive 로컬 폴더는 무료, 외부 클라우드(G:·MYBOX·별도 OneDrive+.gsheet/.gdoc) 및 사내 NAS(UNC)는 Pro."""
+    """[SSOT v5.3 · 멀린님 확정 정공법]
+    - 물리 외장하드·USB·SD카드 및 내 PC 디스크 실물 점유 OneDrive 파일 = 평생 무료(False)
+    - OneDrive 온라인 전용(Files On-Demand 미다운로드) 파일, 외부 클라우드(G:·MYBOX·.gsheet/.gdoc), 사내 NAS(UNC) = 귀신 Pro(True)
+    """
     s = str(fpath or "").strip()
     if not s:
         return False
@@ -292,9 +298,14 @@ def _is_cloud_or_nas_path(fpath: str) -> bool:
     if len(low) >= 2 and low[0] == "g" and low[1] == ":":
         return True
     if "\\onedrive" in low:
-        if _is_windows_onedrive_local_known_folder(low):
-            return False
-        return True
+        try:
+            st = os.stat(s)
+            attrs = int(getattr(st, "st_file_attributes", 0) or 0)
+            return bool(attrs & _WIN_CLOUD_PLACEHOLDER_MASK)
+        except OSError:
+            if _is_windows_onedrive_local_known_folder(low):
+                return False
+            return True
     for mk in _CLOUD_PATH_MARKERS:
         if mk in low:
             return True
