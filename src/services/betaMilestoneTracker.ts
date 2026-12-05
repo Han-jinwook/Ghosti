@@ -1,14 +1,14 @@
 /**
  * 🎯 VIP 베타 참여자 자동 로그 집계 로거 (`2026-12-14 ~ 2026-12-31` Pro 1년 무료 자동 판별용)
- * - 판별 조건 3단계(5개 마일스톤):
+ * - 판별 조건 (총 6개 마일스톤 — SSOT v5.3 확정):
  *   1) login: 귀신같이 로그인 완료
  *   2) zcore_connected: PC 엔진(Merlin_Z_Core) 설치 및 연결 완료
- *   3) free1_secretary: 무료 1번 [1. 귀신비서] 1회 이상 실행
- *   4) free2_search: 무료 2번 [2. 귀신검색] 1회 이상 실행
- *   5) free3_photo_share: 무료 3번 [3. 사진 공유] 1회 이상 실행
+ *   3) free1_secretary: [1. 귀신비서] 1회 이상 실행
+ *   4) free2_search: [2. 귀신검색] 1회 이상 실행
+ *   5) device_integration: [3. 내 기기 통합] 1회 이상 진입·연결
+ *   6) free3_photo_share: [4. 사진 공유] 1회 이상 실행
  * - 계정별 1회성 로컬 락으로 중복 전송 0%, 완전 비차단(UI 영향 0ms).
  * - 1순위: MerlinHub 중앙 API (POST https://os.sundreamer.app/api/beta/ghosti-milestone)
- * - 2순위: Ghosti 서버 브릿지 폴백 (POST /.netlify/functions/hub-supabase-bridge)
  */
 import { zCoreBridge } from './zCoreBridge';
 
@@ -17,6 +17,7 @@ export type GhostiBetaMilestoneStep =
   | 'zcore_connected'
   | 'free1_secretary'
   | 'free2_search'
+  | 'device_integration'
   | 'free3_photo_share';
 
 const HUB_BETA_MILESTONE_URL = 'https://os.sundreamer.app/api/beta/ghosti-milestone';
@@ -26,6 +27,7 @@ const ALL_STEPS: GhostiBetaMilestoneStep[] = [
   'zcore_connected',
   'free1_secretary',
   'free2_search',
+  'device_integration',
   'free3_photo_share',
 ];
 

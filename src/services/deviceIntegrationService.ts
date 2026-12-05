@@ -1149,7 +1149,18 @@ export async function reconnectConnectedDevice(targetDeviceId: string): Promise<
   };
 }
 
+import {
+  getCachedOfflineEd25519License,
+  isWithinVipBetaOpenWindow,
+} from './proFeatureGate';
+
 export function isCurrentAccountSyncUnlocked(email?: string): boolean {
+  // [2026-12-05 멀린님 확정 SSOT v5.3]
+  // 개인 30일 무료체험 전면 폐지 ➔ 과거 DB 좀비 trialActive 참조 제거!
+  // 오직 1) 유료 Pro 구독(isPaidUnlimited), 2) 오프라인 Ed25519 인증키, 3) 2026-12-14~12-31 VIP 베타 자동 개방 3가지로만 판정
+  if (isWithinVipBetaOpenWindow() || getCachedOfflineEd25519License()?.active) {
+    return true;
+  }
   const snap = loadCachedDeviceIntegrationSnapshot(email);
   const ent = snap?.entitlement;
   if (!ent) return false;
@@ -1160,8 +1171,7 @@ export function isCurrentAccountSyncUnlocked(email?: string): boolean {
     }
     return true;
   }
-  if (ent.trialActive && ent.trialDaysLeft > 0) return true;
-  return Boolean(ent.unlimitedBindingUnlocked);
+  return false;
 }
 
 export function isCurrentAccountWorkShareUnlocked(email?: string): boolean {
@@ -1203,10 +1213,11 @@ export async function syncEntitlementToLocalPcEngine(
   if (typeof window === 'undefined' || !zCoreBridge.isConnected || isLocalPcBlockedByOtherAccount()) {
     return;
   }
-  const isSub = Boolean(entitlement?.isPaidUnlimited);
-  const isProTrial =
-    Boolean(entitlement?.trialActive && Number(entitlement?.trialDaysLeft || 0) > 0) ||
-    Boolean(entitlement?.ocrAndLabelerUnlocked);
+  const isVipBetaOpen = isWithinVipBetaOpenWindow();
+  const isOfflineLicActive = Boolean(getCachedOfflineEd25519License()?.active);
+  const isSub = Boolean(entitlement?.isPaidUnlimited) || isVipBetaOpen || isOfflineLicActive;
+  // [SSOT v5.3] 개인 30일 무료체험 전면 폐지 ➔ 과거 DB 좀비 trialActive로 PC 엔진이 Pro 해금되는 착시 차단
+  const isProTrial = false;
   const hubToken = (getSessionToken() || localStorage.getItem('merlin_session_token') || '').trim();
   const resolvedWorkEmail = resolveCurrentWorkAccountEmail(accountEmail);
   const cleanEmail = resolvedWorkEmail !== 'anonymous' ? resolvedWorkEmail : '';

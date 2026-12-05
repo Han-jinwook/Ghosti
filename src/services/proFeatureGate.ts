@@ -325,18 +325,34 @@ export function buildExpiredLossAversionSummary(
     usedParts.push(`🏷️ 귀신 라벨링 ${labelerCount}회`);
   }
 
+  const isStoreAppMode = (() => {
+    try {
+      return Boolean(useSaySeeStore.getState().isStoreAppMode);
+    } catch {
+      return false;
+    }
+  })();
+
   const totalCount = ocrCount + labelerCount;
   if (items.length === 0 || totalCount <= 0) {
     const featureLabel =
-      targetAction === 'feat_6_screen_ocr' ? '사진·표 OCR 창' : '귀신 라벨링';
+      targetAction === 'feat_6_screen_ocr'
+        ? '사진·표 OCR 복사·주입'
+        : targetAction === 'feat_video_cleanup_exec'
+        ? '대용량·불량 동영상 일괄 정리'
+        : targetAction === 'feat_doc_cleanup_exec'
+        ? '중복·구버전·깨진 문서 일괄 정리'
+        : '귀신 라벨링';
     return {
       hasScorecard: false,
       items: [],
       totalCount: 0,
       totalSavedMinutes: 0,
       totalSavedTimeText: '',
-      headline: `30일 무료체험이 종료되었습니다. ${featureLabel}은 내 기기 통합 Pro(월 3,900원) 구독 시 계속 이용할 수 있습니다.`,
-      detailLine: '기본 사진·동영상·문서 내용 검색과 귀신비서 정리는 평생 무료로 계속 이용하실 수 있습니다.',
+      headline: isStoreAppMode
+        ? '이 기능은 계정 권한 활성화 후 이용할 수 있습니다.'
+        : `${featureLabel}은 귀신 Pro(월 3,900원 / 연 39,000원) 구독 시 이용할 수 있습니다.`,
+      detailLine: '기본 사진·동영상·문서 내용 검색과 귀신비서 사진 4대 정리는 평생 무료로 이용하실 수 있습니다.',
     };
   }
 
@@ -349,9 +365,11 @@ export function buildExpiredLossAversionSummary(
     totalCount,
     totalSavedMinutes,
     totalSavedTimeText,
-    headline: `그동안 ${usedParts.join(' · ')}으로 총 ${totalSavedTimeText}의 수작업 시간을 아끼셨습니다!`,
+    headline: isStoreAppMode
+      ? '이 기능은 계정 권한 활성화 후 이용할 수 있습니다.'
+      : `귀신 Pro(월 3,900원 / 연 39,000원)로 사진·표 OCR과 귀신 라벨링을 무제한 이용하세요.`,
     detailLine:
-      '내 기기 통합 Pro(월 3,900원)를 구독하면 사진·표 OCR과 귀신 라벨링을 계속 무제한으로 사용할 수 있습니다. (기본 검색은 평생 무료)',
+      '기본 검색·미리보기·사진 4대 정리·사진 공유는 평생 무료로 계속 이용하실 수 있습니다.',
   };
 }
 
@@ -528,10 +546,10 @@ export async function evaluateProFeatureGate(options: {
     };
   }
 
-  // 이미 스토어에서 활성 구독(Pro) 또는 30일 무료체험이 확정된 경우 네트워크 왕복(최대 5초) 없이 0ms 즉시 통과시키고,
-  // Z-코어 사용 기록 동기화는 백그라운드로 비동기 처리해 연속 라벨링 지연을 0ms로 제거합니다.
-  if (ent?.isPaidUnlimited || ent?.trialActive) {
-    const fastBadge = ent.isPaidUnlimited ? 'Pro' : `체험 ${ent.trialDaysLeft}일 남음`;
+  // 이미 스토어에서 활성 유료 Pro 구독이 확정된 경우 네트워크 왕복 없이 0ms 즉시 통과
+  // (개인 30일 무료체험 전면 폐지 ➔ 과거 DB 좀비 trialActive 우회 원천 차단)
+  if (ent?.isPaidUnlimited) {
+    const fastBadge = 'Pro';
     verifiedGateCache.set(cacheKey, { at: nowMs, trialBadge: fastBadge });
     if (zCoreBridge.isConnected) {
       void fetch(getZCoreUrl('/api/superpower/consume-action'), {
@@ -556,12 +574,12 @@ export async function evaluateProFeatureGate(options: {
   }
 
   const resolveGracefulEntitlementFallback = (): ProFeatureGateResult | null => {
-    if (ent?.isPaidUnlimited || ent?.trialActive) {
+    if (ent?.isPaidUnlimited) {
       return {
         allowed: true,
         state: 'allowed',
         message: '',
-        trialBadge: ent.isPaidUnlimited ? 'Pro' : `체험 ${ent.trialDaysLeft}일 남음`,
+        trialBadge: 'Pro',
       };
     }
     if (cachedGate && Date.now() - cachedGate.at < VERIFIED_GATE_FALLBACK_TTL_MS) {
@@ -681,7 +699,7 @@ export async function evaluateProFeatureGate(options: {
     }
   }
 
-  if (!ent?.isPaidUnlimited && !ent?.trialActive) {
+  if (!ent?.isPaidUnlimited) {
     if (storeState.isStoreAppMode) {
       return {
         allowed: false,
@@ -709,7 +727,7 @@ export async function evaluateProFeatureGate(options: {
     allowed: true,
     state: 'allowed',
     message: '',
-    trialBadge: ent.isPaidUnlimited ? 'Pro' : `체험 ${ent.trialDaysLeft}일 남음`,
+    trialBadge: 'Pro',
   };
 }
 

@@ -3,6 +3,7 @@ import { useSaySeeStore } from '../store/useSaySeeStore';
 import type { PricingPlanId } from '../types/saysee';
 import { GhostiBrandLogo } from './GhostiBrandLogo';
 import { PcMasterQuickSendPanel } from './pricing/PricingAuxiliaryPanels';
+import { getEffectiveProAccessStatus } from '../services/proFeatureGate';
 
 export {
   MASTER_PASS_AUTO_SWITCH_TIERS,
@@ -68,6 +69,8 @@ export const PricingModal: React.FC = () => {
 
   if (!showProModal) return null;
 
+  const effectivePro = getEffectiveProAccessStatus();
+
   if (isStoreAppMode) {
     return (
       <div
@@ -117,7 +120,12 @@ export const PricingModal: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5">
               <GhostiBrandLogo size="desktop" />
               <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11.5px] font-medium">
-                현재 이용 중: {PLAN_LABELS[activePricingPlan]}
+                현재 이용 중:{' '}
+                {effectivePro.source === 'vip_beta'
+                  ? '🎁 VIP 베타 Pro (12/14~12/31 자동 개방)'
+                  : effectivePro.source === 'offline_license'
+                  ? effectivePro.badge
+                  : PLAN_LABELS[activePricingPlan]}
               </span>
               {activePricingPlan !== 'free_trial' && (
                 <button

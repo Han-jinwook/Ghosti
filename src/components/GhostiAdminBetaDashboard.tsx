@@ -7,6 +7,7 @@ interface BetaParticipantRow {
   zcore_version: string | null;
   free1_secretary_at: string | null;
   free2_search_at: string | null;
+  device_integration_at?: string | null;
   free3_photo_share_at: string | null;
   completedCount: number;
   all_completed_at: string | null;
@@ -84,22 +85,22 @@ export const GhostiAdminBetaDashboard: React.FC = () => {
 
   const totalCount = data?.totalParticipants ?? filteredRows.length;
   const qualifiedCount =
-    data?.qualifiedCount ?? filteredRows.filter((r) => r.completedCount >= 5 || Boolean(r.all_completed_at)).length;
+    data?.qualifiedCount ?? filteredRows.filter((r) => r.completedCount >= 6 || Boolean(r.all_completed_at)).length;
   const ratePct = totalCount > 0 ? Math.round((qualifiedCount / totalCount) * 100) : 0;
 
   const copyQualifiedEmails = async () => {
     const emails = filteredRows
-      .filter((r) => r.completedCount >= 5 || Boolean(r.all_completed_at))
+      .filter((r) => r.completedCount >= 6 || Boolean(r.all_completed_at))
       .map((r) => r.email)
       .filter(Boolean);
     if (emails.length === 0) {
-      setCopiedNotice('복사할 5/5 완주자 이메일이 아직 없습니다.');
+      setCopiedNotice('복사할 6/6 완주자 이메일이 아직 없습니다.');
       window.setTimeout(() => setCopiedNotice(''), 2500);
       return;
     }
     try {
       await navigator.clipboard.writeText(emails.join('\n'));
-      setCopiedNotice(`5/5 완주자 ${emails.length}명 이메일을 클립보드에 복사했습니다!`);
+      setCopiedNotice(`6/6 완주자 ${emails.length}명 이메일을 클립보드에 복사했습니다!`);
     } catch {
       setCopiedNotice('클립보드 복사에 실패했습니다.');
     }
@@ -162,7 +163,7 @@ export const GhostiAdminBetaDashboard: React.FC = () => {
             <div className="mt-1 text-2xl font-extrabold text-slate-900">{totalCount.toLocaleString()}명</div>
           </div>
           <div className="bg-white rounded-xl border border-emerald-200 p-4">
-            <div className="text-xs font-semibold text-emerald-700">5/5 전체 완주자 (Pro 1년 지급 대상)</div>
+            <div className="text-xs font-semibold text-emerald-700">6/6 전체 완주자 (Pro 1년 지급 대상)</div>
             <div className="mt-1 text-2xl font-extrabold text-emerald-600">{qualifiedCount.toLocaleString()}명</div>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">
@@ -203,7 +204,7 @@ export const GhostiAdminBetaDashboard: React.FC = () => {
                 onChange={(e) => setOnlyQualified(e.target.checked)}
                 className="accent-teal-600"
               />
-              <span>5/5 완주자만 보기</span>
+              <span>6/6 완주자만 보기</span>
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -245,7 +246,8 @@ export const GhostiAdminBetaDashboard: React.FC = () => {
                 <th className="py-3 px-3 font-bold text-center">2. PC 엔진</th>
                 <th className="py-3 px-3 font-bold text-center">3. 귀신비서</th>
                 <th className="py-3 px-3 font-bold text-center">4. 귀신검색</th>
-                <th className="py-3 px-3 font-bold text-center">5. 사진 공유</th>
+                <th className="py-3 px-3 font-bold text-center">5. 내 기기 통합</th>
+                <th className="py-3 px-3 font-bold text-center">6. 사진 공유</th>
                 <th className="py-3 px-3 font-bold text-center">완주 상태</th>
                 <th className="py-3 px-4 font-bold text-right">최종 활동</th>
               </tr>
@@ -253,19 +255,19 @@ export const GhostiAdminBetaDashboard: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {loading && filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                  <td colSpan={9} className="py-10 text-center text-slate-400">
                     실시간 참여 현황을 불러오는 중입니다...
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                  <td colSpan={9} className="py-10 text-center text-slate-400">
                     조건에 해당하는 베타 참여 기록이 아직 없습니다.
                   </td>
                 </tr>
               ) : (
                 filteredRows.map((row) => {
-                  const isDone = row.completedCount >= 5 || Boolean(row.all_completed_at);
+                  const isDone = row.completedCount >= 6 || Boolean(row.all_completed_at);
                   return (
                     <tr
                       key={row.email}
@@ -278,15 +280,16 @@ export const GhostiAdminBetaDashboard: React.FC = () => {
                       </td>
                       <td className="py-3 px-3 text-center">{renderStepCell(row.free1_secretary_at)}</td>
                       <td className="py-3 px-3 text-center">{renderStepCell(row.free2_search_at)}</td>
+                      <td className="py-3 px-3 text-center">{renderStepCell(row.device_integration_at)}</td>
                       <td className="py-3 px-3 text-center">{renderStepCell(row.free3_photo_share_at)}</td>
                       <td className="py-3 px-3 text-center whitespace-nowrap">
                         {isDone ? (
                           <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
-                            🏆 5/5 완주
+                            🏆 6/6 완주
                           </span>
                         ) : (
                           <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
-                            {row.completedCount}/5 진행 중
+                            {row.completedCount}/6 진행 중
                           </span>
                         )}
                       </td>

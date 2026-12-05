@@ -105,14 +105,14 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
           <div className="rounded-2xl bg-white border border-slate-300 shadow-md p-6 sm:p-8 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
               <div className="space-y-1">
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-900 text-[12px] font-semibold">
-                  선택형 확장 플랜 (카드 등록 없는 30일 무료체험)
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[12px] font-semibold">
+                  🔥 1차 선착순 100명 한정 — 1년 가격(39,000원)으로 10년(120개월) 귀신 Pro 보장
                 </span>
                 <h3 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight break-keep">
-                  다중 기기 연동과 사내 공용 폴더(S:)가 필요할 때만 선택하세요
+                  핵심 기능은 평생 무료 · 더 깊은 정리와 원본 통합이 필요할 때만 귀신 Pro
                 </h3>
                 <p className="text-[13px] text-slate-500 break-keep">
-                  단독 기기 기본 기능(귀신비서 · 귀신검색 · 사진 공유)은 평생 무료로 유지됩니다.
+                  체험판 종료나 자동 결제 걱정 없이 1. 귀신비서 · 2. 귀신검색 · 3. 내 기기 통합 기본 · 4. 사진 공유를 평생 무료로 이용하세요.
                 </p>
               </div>
               <button
@@ -120,57 +120,28 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                 onClick={() => onSelectFreeTab('secretary')}
                 className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-[12.5px] font-semibold cursor-pointer whitespace-nowrap"
               >
-                무료 3대 기능 먼저 체험하기 →
+                무료 핵심 기능 먼저 체험하기 →
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 gap-5">
               <div
-                className={`rounded-xl p-5 space-y-3 ${
-                  paidEntryType === 'pro'
-                    ? 'bg-blue-50/40 border-2 border-blue-600 shadow-sm'
-                    : 'bg-slate-50 border border-slate-300'
-                }`}
+                className="rounded-xl p-5 space-y-3 bg-blue-50/40 border-2 border-blue-600 shadow-sm"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[15px] font-bold text-slate-900">4. 내 기기 통합 Pro</span>
+                  <span className="text-[15px] font-bold text-slate-900">👑 귀신 Pro (단일 구독 · 전 메뉴 Pro 해금)</span>
                   <span className="px-2.5 py-0.5 rounded-md bg-blue-600 text-white text-[12px] font-semibold whitespace-nowrap">
-                    30일 무료체험 · 월 3,900원
+                    월 3,900원 · 연 39,000원 (1차 100명 10년 보장)
                   </span>
                 </div>
                 <div className="text-[16px] font-bold text-slate-900 break-keep">
-                  카톡 ‘나에게 보내기’ 끝, 내 모든 기기를 하나로
+                  대용량 영상·문서 정리, 사진·표 OCR 복사, 다기기 원본 백업·공유방 원본 동기화까지 한 번에
                 </div>
                 <p className="text-[13px] text-slate-600 leading-relaxed break-keep">
-                  폰으로 찍은 사진·영수증의 1초 사진·표 OCR 추출과 귀신 라벨러, 내 폰·집컴·회사컴 통합 검색·원본 백업, 7일 통합 클립보드 보관함(PC↔PC 무버튼 직결 · 폰↔PC 1~2탭 직송)을 함께 사용합니다.
+                  ① 1. 귀신비서 대용량·불량 동영상 &amp; 중복·구버전·깨진 문서 일괄 정리 · ② 2. 귀신검색 사진·표 OCR 복사/주입, 스캔 PDF 전수 OCR, 동영상 구간 자르기/자동 모자이크, 클라우드·NAS 통합 검색 · ③ 3. 내 기기 통합 다기기 무제한 연결, 타 기기 원본 끌어오기, 7일 통합 클립보드, 오프라인 Ed25519 인증키 · ④ 4. 사진 공유 고화질 원본 저장 &amp; 자동 동기화를 모두 포함합니다.
                 </p>
                 <p className="text-[12px] text-slate-500 break-keep">
-                  연간 결제 시 39,000원(2개월 무료) · 체험 종료 시 자동 결제 없이 원격 연동만 잠금 처리되며 로컬 원본은 100% 보존됩니다.
-                </p>
-              </div>
-
-              <div
-                id="work-share"
-                className={`rounded-xl p-5 space-y-3 ${
-                  paidEntryType === 'b2b'
-                    ? 'bg-blue-50/40 border-2 border-blue-600 shadow-sm'
-                    : 'bg-slate-50 border border-slate-300'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[15px] font-bold text-slate-900">5. 업무 공유 (공용 폴더 S:)</span>
-                  <span className="px-2.5 py-0.5 rounded-md bg-blue-600 text-white text-[12px] font-semibold whitespace-nowrap">
-                    30일 무료체험 · 월 9,900원~
-                  </span>
-                </div>
-                <div className="text-[16px] font-bold text-slate-900 break-keep">
-                  팀 PC를 공용 폴더(S: 드라이브) 하나로 연결
-                </div>
-                <p className="text-[13px] text-slate-600 leading-relaxed break-keep">
-                  별도 NAS 장비 없이 사내 대표 PC 폴더를 공유 드라이브(S:)로 연결해 계약서·견적서·현장 사진을 팀원들과 함께 검색하고 관리합니다(인당 과금 없는 대표 1인 정액제).
-                </p>
-                <p className="text-[12px] text-slate-500 break-keep">
-                  소호(~5인) 월 9,900원 · 소기업(~20인) 월 19,000원 · 중소기업(~50인) 월 29,000원 · 초대된 팀원 전원 무료.
+                  구독을 해지해도 이미 정리·저장된 내 PC·폰 원본 파일과 변경된 파일명은 100% 그대로 보존됩니다.
                 </p>
               </div>
             </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { X } from 'lucide-react';
 import {
   HubProvider,
@@ -87,6 +87,8 @@ import {
 import type { GiftProductItem } from '../services/merlin-hub-sdk/react';
 import { GhostiSubscriptionCheckoutModal } from './GhostiSubscriptionCheckoutModal';
 import { PENDING_SUB_CHECKOUT_STORAGE_KEY } from '../services/subscriptionPlanCatalog';
+import { getEffectiveProAccessStatus } from '../services/proFeatureGate';
+import { recordGhostiBetaMilestone } from '../services/betaMilestoneTracker';
 import type { PricingPlanId } from '../types/saysee';
 
 const GHOSTI_GIFT_PRODUCTS: GiftProductItem[] = [
@@ -195,6 +197,14 @@ export const GhostiTopRightHubAnchor: React.FC = () => {
   const hubSub = useHubSubscription('ghosti', true);
   const merlinAuth = useSaySeeStore((s) => s.merlinAuth);
   const ent = useSaySeeStore((s) => s.deviceEntitlement);
+  const isStoreAppMode = useSaySeeStore((s) => s.isStoreAppMode);
+  const [entRev, setEntRev] = useState(0);
+  useEffect(() => {
+    const onUpdated = () => setEntRev((n) => n + 1);
+    window.addEventListener('ghosti_pro_entitlement_updated', onUpdated);
+    return () => window.removeEventListener('ghosti_pro_entitlement_updated', onUpdated);
+  }, []);
+  const effectivePro = useMemo(() => getEffectiveProAccessStatus(), [ent, entRev]);
   const rawTier = String(merlinAuth?.tier || '').trim().toLowerCase();
   const isLogged = Boolean(merlinAuth?.email && String(merlinAuth.email).trim());
 
@@ -214,12 +224,18 @@ export const GhostiTopRightHubAnchor: React.FC = () => {
       const wDays = ent?.workTrialDaysLeft;
       fallbackLabel = typeof wDays === 'number' && wDays > 0 ? `팀 체험 D-${wDays}` : '팀 체험';
       fallbackVariant = 'trial';
-    } else if (hubSub.subscription?.proTrialActive || isProTrial || rawTier === 'trial' || rawTier === 'pro_trial') {
-      const days = hubSub.subscription?.proTrialDaysLeft ?? ent?.trialDaysLeft ?? ent?.ghostkeyTrialDaysLeft;
-      fallbackLabel = typeof days === 'number' && days > 0 ? `프로 체험 D-${days}` : '프로 체험';
-      fallbackVariant = 'trial';
-    } else if (hubSub.proUnlocked || isProPaid || isProAny || rawTier === 'pro' || rawTier === 'paid') {
+    } else if (hubSub.proUnlocked || isProPaid || rawTier === 'pro' || rawTier === 'paid') {
       fallbackLabel = 'PRO';
+      fallbackVariant = 'pro';
+    }
+  }
+
+  if (!fallbackLabel && effectivePro.isPro) {
+    if (effectivePro.source === 'offline_license') {
+      fallbackLabel = '오프라인 PRO';
+      fallbackVariant = 'pro';
+    } else if (effectivePro.source === 'vip_beta') {
+      fallbackLabel = 'VIP 베타 PRO';
       fallbackVariant = 'pro';
     }
   }
@@ -232,11 +248,13 @@ export const GhostiTopRightHubAnchor: React.FC = () => {
       <div className="rounded-full px-0.5 sm:px-1 py-0.5 border border-slate-200 bg-slate-50 transition-colors">
         <HubProfileWidget
           layout="row"
-          showTierBadge={true}
+          showTierBadge={!isStoreAppMode}
           subscriptionAppId="ghosti"
-          tierBadgeLabel={resolvedLabel}
-          tierBadgeVariant={resolvedVariant}
-          onTierBadgeClick={() => useSaySeeStore.getState().setShowProModal(true)}
+          tierBadgeLabel={isStoreAppMode ? null : resolvedLabel}
+          tierBadgeVariant={isStoreAppMode ? null : resolvedVariant}
+          onTierBadgeClick={() => {
+            if (!isStoreAppMode) useSaySeeStore.getState().setShowProModal(true);
+          }}
           onLoginClick={() => window.dispatchEvent(new CustomEvent('openLoginModal'))}
           onProfileClick={() => window.dispatchEvent(new CustomEvent('openProfileModal'))}
         />
@@ -258,6 +276,28 @@ export const GhostiSidebarBottomFamilyLauncher: React.FC<{
 
 const GhostiHubGlobalModals: React.FC = () => {
   const { user, isLoggedIn, balance, refreshSession, refreshBalance } = useHub();
+  const desktopTabForBeta = useSaySeeStore((s) => s.desktopTab);
+  const mobileTabForBeta = useSaySeeStore((s) => s.mobileTab);
+  const merlinEmailForBeta = useSaySeeStore((s) => s.merlinAuth?.email || '');
+
+  // [SSOT v5.3] VIP 베타 6대 마일스톤 전역 자동 집계 (로그인 · PC 엔진 · 1.귀신비서 · 2.귀신검색 · 3.내 기기 통합 · 4.사진 공유)
+  useEffect(() => {
+    const cleanEmail = String(merlinEmailForBeta || '').trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) return;
+    void recordGhostiBetaMilestone('login', { email: cleanEmail });
+    if (zCoreBridge.isConnected) {
+      void recordGhostiBetaMilestone('zcore_connected', { email: cleanEmail });
+    }
+    if (desktopTabForBeta === 'trash' || desktopTabForBeta === 'trial' || mobileTabForBeta === 'trash' || mobileTabForBeta === 'trial') {
+      void recordGhostiBetaMilestone('free1_secretary', { email: cleanEmail });
+    } else if (desktopTabForBeta === 'dashboard' || mobileTabForBeta === 'search') {
+      void recordGhostiBetaMilestone('free2_search', { email: cleanEmail });
+    } else if (desktopTabForBeta === 'sync') {
+      void recordGhostiBetaMilestone('device_integration', { email: cleanEmail });
+    } else if (desktopTabForBeta === 'share' || mobileTabForBeta === 'share') {
+      void recordGhostiBetaMilestone('free3_photo_share', { email: cleanEmail });
+    }
+  }, [merlinEmailForBeta, desktopTabForBeta, mobileTabForBeta]);
   const hideCoin = useIsCoinHiddenInStore();
 
   const [isLoginOpen, setIsLoginOpen] = useState(false);
