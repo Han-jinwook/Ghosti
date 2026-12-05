@@ -34,9 +34,9 @@ export { VideoScenePreviewModal } from './searchModals/VideoScenePreviewModal';
 const PLAN_LABELS: Record<PricingPlanId, string> = {
   free_trial: '무료 기본 (귀신비서 · 귀신검색 · 사진 공유)',
   personal_single_2900: '무료 기본 (내 기기)',
-  personal_sub_3900: '👑 귀신 Pro (월 3,900원)',
-  personal_year_35000: '👑 귀신 Pro (연 39,000원)',
-  personal_year_39000: '👑 귀신 Pro (연 39,000원)',
+  personal_sub_3900: '👑 귀신 Pro (월 4,900원)',
+  personal_year_35000: '👑 귀신 Pro (연 49,000원)',
+  personal_year_39000: '👑 귀신 Pro (연 49,000원)',
   family_home_5900: '사진 공유 · 가족 (무료)',
   family_home_year_59000: '사진 공유 · 가족 (무료)',
   family_three_8900: '사진 공유 · 가족 (무료)',
@@ -219,11 +219,11 @@ export const PricingModal: React.FC = () => {
                 🔥 1차 선착순 100명 한정 특판
               </span>
               <span className="text-[14px] font-extrabold text-amber-950">
-                1년 가격(39,000원)으로 10년(120개월) 귀신 Pro 보장
+                1년 가격(49,000원)으로 10년(120개월) 귀신 Pro 보장
               </span>
             </div>
             <p className="text-[12px] text-amber-900/80">
-              100명 마감 이후 창립 멤버는 <strong>월 3,900원 평생 요금 동결</strong> 혜택이 자동 적용됩니다. (VIP 베타 테스터 12/14~12/31 전 기능 오픈)
+              100명 마감 이후 창립 멤버는 <strong>월 4,900원 평생 요금 동결</strong> 혜택이 자동 적용됩니다. (VIP 베타 테스터 12/14~12/31 전 기능 오픈)
             </p>
           </div>
           <button
@@ -231,7 +231,7 @@ export const PricingModal: React.FC = () => {
             onClick={() => activatePricingPlan('personal_year_39000')}
             className="shrink-0 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[12.5px] font-bold cursor-pointer transition-colors"
           >
-            연 39,000원 특판 선택 →
+            연 49,000원 특판 선택 →
           </button>
         </div>
 
@@ -247,7 +247,7 @@ export const PricingModal: React.FC = () => {
                   🆓 평생 무료 <span className="font-normal text-slate-500">(발견 · 보기 · 함께 감상 · 기본 케어)</span>
                 </th>
                 <th className="py-3 px-4 text-[12.5px] font-bold text-teal-900 w-[43%] border-l border-slate-200 bg-teal-50/50">
-                  👑 귀신 Pro — 월 3,900원 / 연 39,000원 <span className="font-normal text-teal-700">(원본 추출 · 대용량/과거 정리 · 통합)</span>
+                  👑 귀신 Pro — 월 4,900원 / 연 49,000원 <span className="font-normal text-teal-700">(원본 추출 · 대용량/과거 정리 · 통합)</span>
                 </th>
               </tr>
             </thead>
@@ -337,8 +337,8 @@ export const PricingModal: React.FC = () => {
               </p>
             </div>
             <div className="text-right">
-              <span className="text-[20px] font-bold text-slate-900">월 3,900원</span>
-              <span className="text-[12px] text-slate-500 ml-1.5">(연 39,000원 · 2개월 할인)</span>
+              <span className="text-[20px] font-bold text-slate-900">월 4,900원</span>
+              <span className="text-[12px] text-slate-500 ml-1.5">(연 49,000원 · 2개월 할인)</span>
             </div>
           </div>
 
@@ -348,14 +348,14 @@ export const PricingModal: React.FC = () => {
               onClick={() => activatePricingPlan('personal_sub_3900')}
               className="py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[13px] font-semibold cursor-pointer transition-colors"
             >
-              👑 귀신 Pro 월간 선택 (3,900원)
+              👑 귀신 Pro 월간 선택 (4,900원)
             </button>
             <button
               type="button"
               onClick={() => activatePricingPlan('personal_year_39000')}
               className="py-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-[13px] font-semibold cursor-pointer transition-colors"
             >
-              👑 귀신 Pro 연간 선택 (39,000원 · 10년 특판 대상)
+              👑 귀신 Pro 연간 선택 (49,000원 · 10년 특판 대상)
             </button>
           </div>
         </div>

@@ -106,7 +106,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
               <div className="space-y-1">
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[12px] font-semibold">
-                  🔥 1차 선착순 100명 한정 — 1년 가격(39,000원)으로 10년(120개월) 귀신 Pro 보장
+                  🔥 1차 선착순 100명 한정 — 1년 가격(49,000원)으로 10년(120개월) 귀신 Pro 보장
                 </span>
                 <h3 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight break-keep">
                   핵심 기능은 평생 무료 · 더 깊은 정리와 원본 통합이 필요할 때만 귀신 Pro
@@ -131,7 +131,7 @@ export const ShowroomLowerSections: React.FC<ShowroomLowerSectionsProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[15px] font-bold text-slate-900">👑 귀신 Pro (단일 구독 · 전 메뉴 Pro 해금)</span>
                   <span className="px-2.5 py-0.5 rounded-md bg-blue-600 text-white text-[12px] font-semibold whitespace-nowrap">
-                    월 3,900원 · 연 39,000원 (1차 100명 10년 보장)
+                    월 4,900원 · 연 49,000원 (1차 100명 10년 보장)
                   </span>
                 </div>
                 <div className="text-[16px] font-bold text-slate-900 break-keep">

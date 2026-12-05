@@ -351,7 +351,7 @@ export function buildExpiredLossAversionSummary(
       totalSavedTimeText: '',
       headline: isStoreAppMode
         ? '이 기능은 계정 권한 활성화 후 이용할 수 있습니다.'
-        : `${featureLabel}은 귀신 Pro(월 3,900원 / 연 39,000원) 구독 시 이용할 수 있습니다.`,
+        : `${featureLabel}은 귀신 Pro(월 4,900원 / 연 49,000원) 구독 시 이용할 수 있습니다.`,
       detailLine: '기본 사진·동영상·문서 내용 검색과 귀신비서 사진 4대 정리는 평생 무료로 이용하실 수 있습니다.',
     };
   }
@@ -367,7 +367,7 @@ export function buildExpiredLossAversionSummary(
     totalSavedTimeText,
     headline: isStoreAppMode
       ? '이 기능은 계정 권한 활성화 후 이용할 수 있습니다.'
-      : `귀신 Pro(월 3,900원 / 연 39,000원)로 사진·표 OCR과 귀신 라벨링을 무제한 이용하세요.`,
+      : `귀신 Pro(월 4,900원 / 연 49,000원)로 사진·표 OCR과 귀신 라벨링을 무제한 이용하세요.`,
     detailLine:
       '기본 검색·미리보기·사진 4대 정리·사진 공유는 평생 무료로 계속 이용하실 수 있습니다.',
   };
@@ -713,12 +713,12 @@ export async function evaluateProFeatureGate(options: {
       state: 'expired',
       message:
         actionType === 'feat_6_screen_ocr'
-          ? '사진·표 OCR 복사·주입은 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다.'
+          ? '사진·표 OCR 복사·주입은 귀신 Pro(월 4,900원 / 연 49,000원) 전용 기능입니다.'
           : actionType === 'feat_video_cleanup_exec'
-          ? '대용량·불량 동영상 휴지통 정리는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다. (진단·미리보기는 평생 무료)'
+          ? '대용량·불량 동영상 휴지통 정리는 귀신 Pro(월 4,900원 / 연 49,000원) 전용 기능입니다. (진단·미리보기는 평생 무료)'
           : actionType === 'feat_doc_cleanup_exec'
-          ? '중복·구버전·깨진 문서 휴지통 정리는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다. (진단·미리보기는 평생 무료)'
-          : '귀신 라벨러는 귀신 Pro(월 3,900원 / 연 39,000원) 전용 기능입니다.',
+          ? '중복·구버전·깨진 문서 휴지통 정리는 귀신 Pro(월 4,900원 / 연 49,000원) 전용 기능입니다. (진단·미리보기는 평생 무료)'
+          : '귀신 라벨러는 귀신 Pro(월 4,900원 / 연 49,000원) 전용 기능입니다.',
       trialBadge: '',
     };
   }
