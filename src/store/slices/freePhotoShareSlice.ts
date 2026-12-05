@@ -1114,8 +1114,8 @@ export const createFreePhotoShareSlice: StateCreator<SaySeeStore, [], [], FreePh
       isGuestPreviewMode,
       guestJoinWallReason: null,
       lastQuarantineToast: isGuestPreviewMode
-        ? '[카톡 초대 링크 수신 미리보기 ON] 설치·로그인 없이 공유 사진방을 바로 구경하는 화면입니다. 내 사진 올리기·원본 일괄 저장·새 사진 알림을 누르면 무료 앱 설치 및 자동 입장 안내가 열립니다.'
-        : '[정식 멤버 화면 전환] 내 사진 올리기 · 고화질 원본 저장 · 새 사진 알림이 활성화되었습니다.',
+        ? '[카톡 초대 링크 수신 미리보기 ON] 설치·로그인 없이 공유 사진방을 바로 구경하는 화면입니다. 사진 올리기·이름/장소 1초 찾기·새 사진 알림을 누르면 무료 앱 설치 및 자동 입장 안내가 열립니다.'
+        : '[정식 멤버 화면 전환] 내 사진 올리기 · 이름/장소 1초 찾기 · 새 사진 알림이 활성화되었습니다.',
     }),
 
   triggerGuestJoinWall: (reason) =>

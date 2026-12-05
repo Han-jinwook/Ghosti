@@ -27,6 +27,12 @@ import {
 } from '../services/zCoreBridge';
 import { fetchSharedPhotoRoomTunnel } from '../services/sharedPhotoRoomSupabase';
 import { useCustomFamilyRoomSlots } from '../domains/free_photo_share/customFamilyRoomSlots';
+import {
+  hasPhotoShareProAccess,
+  isMyOwnOrLocalOriginalSharedPhoto,
+  requestPhotoShareProOrPrompt,
+  shareOrDownloadThumbnailAsJpg,
+} from '../domains/free_photo_share/loungeRoomPermissions';
 import type { PhotoItem } from '../types/saysee';
 
 type ContextTab = 'same-day' | 'similar-visual' | 'drill-down';
@@ -359,11 +365,30 @@ export const PhotoDetailModal: React.FC = () => {
         String(selectedPhoto.id || '').startsWith('shared_sb_'))
   );
 
+  const isMyOwnSharedOriginal = Boolean(
+    selectedPhoto &&
+      isMyOwnOrLocalOriginalSharedPhoto({
+        photo: selectedPhoto,
+        myEmail: merlinAuth?.email,
+        resolvedLocalPath: resolvedLocalPathByPhotoId[selectedPhoto.id],
+      })
+  );
+  const needsProForSharedOriginal = Boolean(
+    isSharedLounge && !isMyOwnSharedOriginal && !hasPhotoShareProAccess()
+  );
+
   const resolveSingleSharedOriginal = useCallback(
     async (mode: 'view' | 'save') => {
       if (!selectedPhoto) return;
       if (isGuestPreviewMode) {
-        triggerGuestJoinWall('고화질 원본 보기 및 저장');
+        triggerGuestJoinWall('📸 내 폰 사진도 이 방에 올리기');
+        return;
+      }
+      // [SSOT v5.3] 타 멤버가 올린 고화질 원본 저장·불러오기만 👑 귀신 Pro (본인 업로드·로컬 보유 원본은 무료)
+      if (
+        !isMyOwnSharedOriginal &&
+        !requestPhotoShareProOrPrompt(mode === 'save' ? '고화질 원본 저장' : '고화질 원본 불러오기')
+      ) {
         return;
       }
       setLoadingSingleOriginal(true);
@@ -521,6 +546,7 @@ export const PhotoDetailModal: React.FC = () => {
     [
       selectedPhoto,
       isGuestPreviewMode,
+      isMyOwnSharedOriginal,
       triggerGuestJoinWall,
       activeJoinedRoomMeta,
       getFamilyRoomDisplayName,
@@ -896,6 +922,27 @@ export const PhotoDetailModal: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
+            {isSharedLounge && (
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    const thumbSrc =
+                      resolvedOriginalUrlByPhotoId[selectedPhoto.id] ||
+                      selectedPhoto.thumbUrl ||
+                      selectedPhoto.fullUrl ||
+                      '';
+                    const res = await shareOrDownloadThumbnailAsJpg(thumbSrc, selectedPhoto.name);
+                    if (res.message) setActionNotice(res.message);
+                  })();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#FEE500] hover:bg-[#F5DC00] text-[#191919] border border-amber-300 text-[12px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                title="WebP 썸네일을 경량 JPG로 변환해 카카오톡·메신저에 무료로 낱장 전달합니다"
+              >
+                <span>💬 카톡·썸네일 전달</span>
+              </button>
+            )}
+
             {isSharedLounge && isThumbnailOnlySharedPhoto && (
               <button
                 type="button"
@@ -903,7 +950,13 @@ export const PhotoDetailModal: React.FC = () => {
                 onClick={() => void resolveSingleSharedOriginal('view')}
                 className="px-3 py-1.5 rounded-lg bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#FDBA74] text-[#9A3412] text-[12px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
               >
-                <span>{loadingSingleOriginal ? '원본 불러오는 중...' : '고화질 원본 보기'}</span>
+                <span>
+                  {loadingSingleOriginal
+                    ? '원본 불러오는 중...'
+                    : needsProForSharedOriginal && !useSaySeeStore.getState().isStoreAppMode
+                    ? '고화질 원본 보기 (Pro)'
+                    : '고화질 원본 보기'}
+                </span>
               </button>
             )}
 
@@ -914,7 +967,13 @@ export const PhotoDetailModal: React.FC = () => {
                 onClick={() => void resolveSingleSharedOriginal('save')}
                 className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
               >
-                <span>{loadingSingleOriginal ? '원본 저장 중...' : '원본 저장'}</span>
+                <span>
+                  {loadingSingleOriginal
+                    ? '원본 저장 중...'
+                    : needsProForSharedOriginal && !useSaySeeStore.getState().isStoreAppMode
+                    ? '원본 저장 (Pro)'
+                    : '원본 저장'}
+                </span>
               </button>
             ) : (
               <a
@@ -923,7 +982,15 @@ export const PhotoDetailModal: React.FC = () => {
                 onClick={(e) => {
                   if (isGuestPreviewMode) {
                     e.preventDefault();
-                    triggerGuestJoinWall('원본 저장');
+                    triggerGuestJoinWall('📸 내 폰 사진도 이 방에 올리기');
+                    return;
+                  }
+                  if (
+                    isSharedLounge &&
+                    !isMyOwnSharedOriginal &&
+                    !requestPhotoShareProOrPrompt('고화질 원본 저장')
+                  ) {
+                    e.preventDefault();
                     return;
                   }
                   setActionNotice(
@@ -932,7 +999,11 @@ export const PhotoDetailModal: React.FC = () => {
                 }}
                 className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
               >
-                <span>원본 저장</span>
+                <span>
+                  {needsProForSharedOriginal && !useSaySeeStore.getState().isStoreAppMode
+                    ? '원본 저장 (Pro)'
+                    : '원본 저장'}
+                </span>
               </a>
             )}
 

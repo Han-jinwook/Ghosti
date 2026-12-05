@@ -24,6 +24,10 @@ import {
   isCapacitorNativeMobileRuntime,
 } from '../../services/ghostiMobileCareBridge';
 import {
+  hasPhotoShareProAccess,
+  requestPhotoShareProOrPrompt,
+} from './loungeRoomPermissions';
+import {
   buildAndroidSafeAppProbeIntentUrl,
   buildShareRoomInviteHttpsUrl,
   buildShareRoomNativeSchemeUrl,
@@ -691,10 +695,14 @@ export const LoungeFeedContextBanner: React.FC = () => {
 
   const handleToggleOriginalSyncPower = (nextEnabled?: boolean) => {
     if (isGuestPreviewMode) {
-      triggerGuestJoinWall('고화질 원본 내 기기에 자동 저장');
+      triggerGuestJoinWall('📸 내 폰 사진도 이 방에 올리기');
       return;
     }
     const next = typeof nextEnabled === 'boolean' ? nextEnabled : !p2pOriginalSummoned;
+    // [SSOT v5.3] 원본 자동 동기화 ON 전환은 👑 귀신 Pro 전용 (끄기 OFF 및 기저장 원본 폴더 열기는 해지 후에도 항상 무료 보존)
+    if (next && !requestPhotoShareProOrPrompt('내 PC/폰 폴더 전체 원본 자동 동기화')) {
+      return;
+    }
     setP2pOriginalSummoned(next);
     if (next) {
       setShowStorageCheckBanner(true);
@@ -899,6 +907,11 @@ export const LoungeFeedContextBanner: React.FC = () => {
           <span className="text-[11.5px] font-bold text-slate-700 whitespace-nowrap">
             원본 동기화
           </span>
+          {!hasPhotoShareProAccess() && !useSaySeeStore.getState().isStoreAppMode && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold whitespace-nowrap">
+              Pro
+            </span>
+          )}
           <span
             className={`px-1.5 py-0.5 rounded text-[10.5px] font-extrabold whitespace-nowrap ${
               p2pOriginalSummoned
@@ -1133,9 +1146,9 @@ export const LoungeFeedContextBanner: React.FC = () => {
         </span>
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {[
-            { label: '내 폰 사진도 이 방에 올리기', reason: '내 폰 사진도 이 방에 올리기' },
-            { label: '고화질 원본 내 폰에 일괄 저장', reason: '고화질 원본 내 폰에 일괄 저장' },
-            { label: '새 사진 올라오면 알림 받기', reason: '새 사진 올라오면 카톡·푸시 알림 받기' },
+            { label: '📸 내 폰 사진도 이 방에 올리기', reason: '📸 내 폰 사진도 이 방에 올리기' },
+            { label: '🔍 이름·장소로 1초 만에 찾기', reason: '🔍 이름·장소로 1초 만에 찾기' },
+            { label: '🔔 새 사진 올라오면 알림 받기', reason: '🔔 새 사진 올라오면 알림 받기' },
           ].map((trig) => (
             <button
               key={trig.label}

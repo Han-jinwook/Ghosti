@@ -16,6 +16,7 @@ import {
   resolveAccountScopedNickname,
 } from '../../services/ghostSecretaryEngine';
 import { loadPassportFlowState } from '../../services/passportRegistrationFlow';
+import { getEffectiveProAccessStatus } from '../../services/proFeatureGate';
 
 export const HOST_HIDE_PERMISSION_STORAGE_KEY = 'ghosti_room_host_hide_perm_v1';
 export const KICKED_ROOM_MEMBERS_STORAGE_KEY = 'ghosti_kicked_room_members_v1';
@@ -249,4 +250,169 @@ export async function copyAuthenticatedRoomInviteFlow(opts: {
     window.prompt(opts.promptLabel, inviteUrl);
   }
   return true;
+}
+
+/**
+ * [4귀신 SSOT v5.3] 사진 공유방 Pro 권한 단일 판별 (1귀신 proFeatureGate SSOT 연동)
+ * - 유료 귀신 Pro / 오프라인 Ed25519 인증키 / VIP 베타(12/14~12/31) 통합 판별
+ */
+export function hasPhotoShareProAccess(): boolean {
+  return getEffectiveProAccessStatus().isPro;
+}
+
+/**
+ * [4귀신 SSOT v5.3] 공유방 사진이 '본인 직접 업로드' 또는 '이미 내 로컬 기기에 원본 파일 보유' 상태인지 판별
+ * - 본인이 올린 사진·이미 로컬에 보유한 원본은 Pro 게이팅 없이 무료로 보기/저장 허용
+ * - 타 멤버가 올린 고화질 원본을 내 폴더/폰으로 새로 저장·동기화할 때만 귀신 Pro 적용
+ */
+export function isMyOwnOrLocalOriginalSharedPhoto(opts: {
+  photo: {
+    id?: string;
+    fullPath?: string;
+    sharedUploaderEmail?: string;
+    uploaderLabel?: string;
+  };
+  myEmail?: string | null;
+  resolvedLocalPath?: string;
+}): boolean {
+  const { photo, myEmail, resolvedLocalPath } = opts;
+  if ((resolvedLocalPath && resolvedLocalPath.trim()) || (photo.fullPath && photo.fullPath.trim())) {
+    return true;
+  }
+  if (String(photo.id || '').startsWith('shared_added_')) {
+    return true;
+  }
+  const cleanMyEmail = String(myEmail || '').trim().toLowerCase();
+  const cleanUploaderEmail = String(photo.sharedUploaderEmail || '').trim().toLowerCase();
+  if (cleanMyEmail && cleanUploaderEmail && cleanMyEmail === cleanUploaderEmail) {
+    return true;
+  }
+  const rawUploader = String(photo.uploaderLabel || '').trim();
+  const cleanUploader = rawUploader.replace(/^[^\w가-힣]+/u, '').trim();
+  if (cleanUploader && cleanMyEmail) {
+    const myTokens = resolveCurrentUserIdentityTokens(cleanMyEmail).filter(
+      (t) => t !== '방장' && t !== '나'
+    );
+    if (myTokens.some((tok) => tok.toLowerCase() === cleanUploader.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * [4귀신 SSOT v5.3] 사진 공유방 Pro 전용 기능(고화질 원본 저장 · 원본 자동 동기화) 게이팅
+ * - 모바일 스토어 앱(isStoreAppMode)에서는 가격·결제·외부 Pro 유도 문구 0글자(Anti-Steering) 엄수
+ * - 해지 후에도 기저장 원본은 100% 로컬 보존
+ */
+export function requestPhotoShareProOrPrompt(featureLabel: string): boolean {
+  if (hasPhotoShareProAccess()) return true;
+  const st = useSaySeeStore.getState();
+  if (st.isStoreAppMode) {
+    st.showToast(
+      `${featureLabel} 기능은 계정 권한 활성화 후 이용할 수 있습니다. (무료 썸네일 열람·검색·낱장 전달은 제한 없이 이용 가능합니다)`
+    );
+    return false;
+  }
+  st.showToast(
+    `[👑 귀신 Pro 전용] ${featureLabel}은(는) 귀신 Pro에서 이용하실 수 있습니다. (해지 후에도 이미 저장한 원본은 100% 보존)`
+  );
+  st.setShowProModal(true);
+  return false;
+}
+
+/**
+ * [4귀신 SSOT v5.3] 썸네일 낱장 카톡 전달(WebP ➔ 경량 JPG 로컬 변환) 무료 유틸
+ * - 35~50KB WebP(720~800px) 썸네일을 브라우저/기기 로컬 Canvas에서 카톡 호환 경량 JPG로 즉시 변환
+ * - 모바일 Web Share API 지원 시 네이티브 공유 시트(카톡 등) 직결, 미지원 PC 브라우저는 JPG 즉시 저장
+ */
+export async function shareOrDownloadThumbnailAsJpg(
+  srcUrl: string,
+  originalName: string
+): Promise<{ ok: boolean; mode: 'share' | 'download' | 'cancelled' | 'error'; message: string }> {
+  const cleanSrc = String(srcUrl || '').trim();
+  if (!cleanSrc || typeof document === 'undefined' || typeof Image === 'undefined') {
+    return { ok: false, mode: 'error', message: '전달할 썸네일 이미지를 불러올 수 없습니다.' };
+  }
+  const baseName =
+    String(originalName || 'ghosti_photo')
+      .replace(/\.[a-z0-9]{2,5}$/i, '')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .slice(0, 60) || 'ghosti_photo';
+  const jpgFileName = `${baseName}_share.jpg`;
+
+  const blob = await new Promise<Blob | null>((resolve) => {
+    const img = new Image();
+    if (!cleanSrc.startsWith('data:') && !cleanSrc.startsWith('blob:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || 760;
+        const h = img.naturalHeight || img.height || 760;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = cleanSrc;
+  });
+
+  if (!blob || blob.size === 0) {
+    return { ok: false, mode: 'error', message: '썸네일 JPG 변환 중 오류가 발생했습니다.' };
+  }
+
+  try {
+    const jpgFile = new File([blob], jpgFileName, { type: 'image/jpeg' });
+    const navAny = navigator as Navigator & {
+      canShare?: (data?: ShareData) => boolean;
+      share?: (data?: ShareData) => Promise<void>;
+    };
+    if (navAny?.share && navAny?.canShare && navAny.canShare({ files: [jpgFile] })) {
+      await navAny.share({
+        files: [jpgFile],
+        title: baseName,
+      });
+      return {
+        ok: true,
+        mode: 'share',
+        message: `'${jpgFileName}' 경량 JPG 썸네일 공유 창을 열었습니다. (무료 낱장 전달)`,
+      };
+    }
+  } catch (err) {
+    const errName = (err as { name?: string } | null)?.name || '';
+    if (errName === 'AbortError') {
+      return { ok: true, mode: 'cancelled', message: '사진 공유를 취소했습니다.' };
+    }
+  }
+
+  try {
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = jpgFileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    return {
+      ok: true,
+      mode: 'download',
+      message: `'${jpgFileName}' 경량 JPG 썸네일(${Math.max(1, Math.round(blob.size / 1024))}KB)을 무료 저장했습니다. 카톡·메신저에 바로 첨부해 보세요!`,
+    };
+  } catch {
+    return { ok: false, mode: 'error', message: '경량 JPG 저장에 실패했습니다.' };
+  }
 }

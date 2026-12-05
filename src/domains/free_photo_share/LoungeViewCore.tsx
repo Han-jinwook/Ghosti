@@ -872,7 +872,9 @@ export const LoungeView: React.FC = () => {
                   동호회·모임 (사진 공유) — 주말 산악회 · 골프 · 취미 모임 {isStoreAppMode ? '(PC 마스터 연동 전 회원 무료 열람)' : '(기본 무료)'}
                 </h1>
                 <p className="font-body-sm text-[13px] text-zinc-400 mt-1">
-                  모임 총무(방장) PC 마스터 연동으로 회원 전원이 폰 용량 걱정 없이 <strong>가벼운 미리보기 탐색</strong>과 <strong>내 기기 원본 동기화 자체 해결</strong>을 누립니다.
+                  {isStoreAppMode
+                    ? '만료 없는 평생 무료 앨범 구경·1초 검색! 회원 전원이 폰 용량 걱정 없이 선명한 미리보기 탐색과 낱장 공유를 누립니다.'
+                    : '만료 없는 평생 무료 앨범 구경·1초 검색! 내 기기로 고화질 원본 저장·자동 동기화는 Pro로 이용하실 수 있습니다.'}
                 </p>
               </div>
               <button

@@ -1112,7 +1112,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
         </div>
       )}
 
-      {/* 🔔 모바일 웹 구경 중 비간섭 하단 슬림 바 — Step 3: 3대 본능 스위치 (새 사진 알림 / 사진 올리기 / 원본 일괄 저장) */}
+      {/* 🔔 모바일 웹 구경 중 비간섭 하단 슬림 바 — Step 3: SSOT v5.3 3대 본능 스위치 (새 사진 알림 / 사진 올리기 / 1초 찾기) */}
       {isGuestPreviewMode &&
         isMobileWebBrowser &&
         isSharedPhotoLounge(activeLoungeType) &&
@@ -1121,24 +1121,24 @@ export const FreePhotoShareOverlays: React.FC = () => {
             <div className="pointer-events-auto w-full max-w-md rounded-2xl bg-zinc-950/95 backdrop-blur-md border border-amber-400/50 px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] flex items-center justify-between gap-1.5">
               <button
                 type="button"
-                onClick={() => triggerGuestJoinWall('새 사진 올라오면 카톡·푸시 알림 받기')}
+                onClick={() => triggerGuestJoinWall('🔔 새 사진 올라오면 알림 받기')}
                 className="flex-1 py-1.5 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-label-sm text-[11.5px] font-semibold cursor-pointer truncate"
               >
-                새 사진 올라오면 알림 받기
+                🔔 새 사진 알림 받기
               </button>
               <button
                 type="button"
-                onClick={() => triggerGuestJoinWall('내 폰 사진도 이 방에 올리기')}
+                onClick={() => triggerGuestJoinWall('📸 내 폰 사진도 이 방에 올리기')}
                 className="py-1.5 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-teal-300 font-label-sm text-[11px] font-extrabold cursor-pointer shrink-0"
               >
-                사진 올리기
+                📸 사진 올리기
               </button>
               <button
                 type="button"
-                onClick={() => triggerGuestJoinWall('고화질 원본 내 폰에 일괄 저장')}
+                onClick={() => triggerGuestJoinWall('🔍 이름·장소로 1초 만에 찾기')}
                 className="py-1.5 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-emerald-300 font-label-sm text-[11px] font-extrabold cursor-pointer shrink-0"
               >
-                원본 저장
+                🔍 1초 찾기
               </button>
             </div>
           </div>
@@ -1180,7 +1180,7 @@ export const FreePhotoShareOverlays: React.FC = () => {
                     무료 『귀신같이』 모바일 앱으로 『{inviteMeta.roomTitle}』에 바로 입장하세요!
                   </h3>
                   <p className="text-[12px] text-slate-600 font-medium leading-relaxed break-keep">
-                    초대받은 멤버는 별도 구독 없이 참여할 수 있습니다. 무료 모바일 앱을 설치하면 보고 계시던 이 공유방으로 자동 입장되어 내 폰 사진 올리기·무압축 원본 일괄 저장·새 사진 알림을 바로 쓰실 수 있습니다.
+                    만료 없는 평생 무료 앨범 구경·1초 검색! 무료 모바일 앱을 설치하면 보고 계시던 이 공유방으로 자동 입장되어 내 폰 사진 올리기·이름/장소 1초 찾기·새 사진 알림을 바로 쓰실 수 있습니다.
                   </p>
                 </div>
 
@@ -1268,10 +1268,10 @@ export const FreePhotoShareOverlays: React.FC = () => {
                     선택하신 기능: [{guestJoinWallReason}]
                   </div>
                   <h3 className="font-headline-sm text-[17.5px] text-slate-900 font-extrabold leading-snug break-keep">
-                    내 사진 업로드 및 고화질 원본 저장은 이메일 로그인 후 바로 이용하실 수 있습니다!
+                    내 사진 업로드 및 공유방 참여는 이메일 로그인 후 바로 이용하실 수 있습니다!
                   </h3>
                   <p className="text-[12px] text-slate-600 font-medium break-keep">
-                    초대받으신 분은 평생 100% 무료입니다. 비로그인 상태에서는 방 구경만 가능하며, 10초 이메일 인증 후 『{inviteMeta.roomTitle}』 정식 멤버로 합류됩니다.
+                    만료 없는 평생 무료 앨범 구경·1초 검색! 내 기기로 고화질 원본 저장·자동 동기화는 Pro로 이용하실 수 있으며, 10초 이메일 인증 후 『{inviteMeta.roomTitle}』 정식 멤버로 합류됩니다.
                   </p>
                 </div>
 
