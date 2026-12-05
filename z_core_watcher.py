@@ -252,7 +252,7 @@ def scan_post_office_files(role: str = "all") -> Dict[str, str]:
             # 파일명 맨 앞 받는이 접두사(Ghosti_N귀신_ 또는 GhostiN_)를 최우선으로 판별
             fname_target_m = re.match(r"^(?:\(읽음\))?(?:Ghosti_([1-5])귀신_|Ghosti([1-4])_)", p.name, flags=re.IGNORECASE)
             fname_target = (fname_target_m.group(1) or fname_target_m.group(2)) if fname_target_m else ""
-            if prefix not in ("ghosti", "ghosti1", "ghosti2", "ghosti3", "ghosti4", "all"):
+            if prefix not in ("ghosti", "ghosti1", "ghosti2", "ghosti3", "ghosti4", "ghosti5", "all"):
                 continue
             # 외부 프로젝트 발신이 아닌 Ghosti 단독 발신은 무시하되, 내부 귀신 간 핀셋 공문(fname_target 지정 또는 Ghosti1~4 발신)은 수신 허용
             if sender == "ghosti" and not fname_target and prefix == "ghosti":
@@ -292,18 +292,20 @@ def scan_post_office_files(role: str = "all") -> Dict[str, str]:
                 and bool(re.search(r"(?:_4귀신_|_4호담당_|\[4귀신\s*수신\]|(?:받는이|수신)[^\n]*4귀신|(?:받는이|수신)[^\n]*4호담당)", p.name + "\n" + recipient_line))
                 and not explicit_r1_target
             )
-            if explicit_r2 and role != "all" and "2" not in (role or ""):
-                continue
-            if explicit_r3 and role != "all" and "3" not in (role or ""):
-                continue
             explicit_r5 = (fname_target == "5") or (
                 not fname_target
                 and bool(re.search(r"(?:_5귀신_|_5호담당_|\[5귀신\s*수신\]|(?:받는이|수신)[^\n]*5귀신|(?:받는이|수신)[^\n]*5호담당)", p.name + "\n" + recipient_line))
                 and not explicit_r1_target
             )
-            if explicit_r4 and role != "all" and "4" not in (role or ""):
+            # [2026-12-05 긴급 패치] role=="all"로 실행되더라도 2~5귀신 핀셋 공문은 절대 가로채지 않음!
+            # (role=="all"은 일반 Ghosti_..., ALL_..., Ghosti1_...만 담당)
+            if (explicit_r2 or fname_target == "2") and "2" not in (role or ""):
                 continue
-            if explicit_r5 and role != "all" and "5" not in (role or ""):
+            if (explicit_r3 or fname_target == "3") and "3" not in (role or ""):
+                continue
+            if (explicit_r4 or fname_target == "4") and "4" not in (role or ""):
+                continue
+            if (explicit_r5 or fname_target == "5") and "5" not in (role or ""):
                 continue
             if not is_primary and not explicit_r2 and not explicit_r3 and not explicit_r4 and not explicit_r5:
                 continue
