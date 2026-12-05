@@ -2982,14 +2982,95 @@ def _invoke_isolated_pdfium_worker(req_payload: Dict[str, Any], timeout_sec: flo
     return {"ok": False}
 
 
+_SCAN_PDF_DETECTED_PATHS: set[str] = set()
+_SCAN_PDF_OCR_STATE: Dict[str, Any] = {
+    "active": False,
+    "file_name": "",
+    "done_pages": 0,
+    "total_pages": 0,
+    "scanPdfCount": 0,
+    "pro_nudge": "",
+    "updated_at": 0.0,
+}
+
+
+def _record_scan_pdf_nudge_count(entry: Path) -> None:
+    """[SSOT v5.3] 무료 유저 PC의 글자층 없는 스캔 PDF 건수를 로컬 상태 파일에 기록(WV2/웹 UI 공유)."""
+    try:
+        key = str(entry.resolve()).lower()
+    except Exception:
+        key = str(entry).lower()
+    _SCAN_PDF_DETECTED_PATHS.add(key)
+    cnt = len(_SCAN_PDF_DETECTED_PATHS)
+    msg = f"※ 내 폴더에 글자층 없는 스캔 PDF 문서 {cnt}건이 있습니다 · 오프라인 OCR 본문 검색은 👑 귀신 Pro에서 지원합니다"
+    now_ts = time.time()
+    _SCAN_PDF_OCR_STATE.update({
+        "active": False,
+        "file_name": entry.name,
+        "scanPdfCount": cnt,
+        "pro_nudge": msg,
+        "updated_at": now_ts,
+    })
+    try:
+        base = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Ghosti" / "data"
+        base.mkdir(parents=True, exist_ok=True)
+        (base / "scan_pdf_nudge.json").write_text(
+            json.dumps({"scanPdfCount": cnt, "message": msg, "updatedAt": now_ts}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def _is_local_pro_entitled_ssot() -> bool:
+    """[SSOT v5.3] 로컬 구독 원장, 정식 Ed25519 오프라인 인증키, 또는 VIP 베타(2026-12-14~12-31 KST) Pro 권한 확인."""
+    now_ts = time.time()
+    if 1797174000.0 <= now_ts <= 1798729199.0:
+        return True
+    try:
+        import offline_ed25519_license as _oel
+
+        if _oel.is_offline_pro_license_active():
+            return True
+    except Exception:
+        pass
+    try:
+        lp = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Merlin" / "superpower_trial_ledger.json"
+        if lp.exists():
+            raw = json.loads(lp.read_text(encoding="utf-8", errors="ignore") or "{}")
+            if isinstance(raw, dict):
+                candidates = [raw] + [v for v in raw.values() if isinstance(v, dict)]
+                for item in candidates:
+                    if item.get("isSubscribed"):
+                        return True
+    except Exception:
+        pass
+    return False
+
+
+def get_scan_pdf_ocr_nudge_banner() -> Dict[str, Any]:
+    """[SSOT v5.3] 다페이지 스캔 PDF 오프라인 OCR 진행/1줄 넛지 배너 상태 반환."""
+    st = dict(_SCAN_PDF_OCR_STATE)
+    if _is_local_pro_entitled_ssot():
+        st["pro_nudge"] = ""
+        st["scanPdfCount"] = 0
+    return st
+
+
 def _run_ppocr_pdf_pages_ocr(
     entry: Path,
     max_pages: int = 6,
     max_chars: int = DOC_INDEX_MAX_CHARS,
 ) -> str:
-    """스캔 이미지·커스텀 폰트 PDF의 페이지를 격리 PDFium 워커(--pdf-worker) 또는 pypdf 이미지 추출로 PNG 변환 후 PP-OCRv5 Korean(ONNX)으로 정밀 판독합니다."""
+    """[SSOT v5.3] 스캔 이미지·커스텀 폰트 PDF의 페이지를 격리 PDFium 워커(--pdf-worker) + PP-OCRv5 Korean(ONNX)으로 유휴 속도조절 배치 판독합니다."""
     if not entry.exists():
         return ""
+    is_pro = _is_local_pro_entitled_ssot()
+    if not is_pro:
+        # 무료 유저: 스캔 PDF OCR 미실행, 감지 건수만 기록해 귀신검색창 1줄 넛지 배너 노출
+        _record_scan_pdf_nudge_count(entry)
+        return ""
+    effective_max_pages = max(int(max_pages), 120)
     tmp_dir = Path(tempfile.mkdtemp(prefix="merlin_pdf_ppocr_"))
     try:
         import ppocr_v5_worker
@@ -2999,11 +3080,12 @@ def _run_ppocr_pdf_pages_ocr(
             {
                 "mode": "render_pngs",
                 "path": str(entry),
-                "max_pages": max(1, int(max_pages)),
+                "max_pages": max(1, int(effective_max_pages)),
                 "out_dir": str(tmp_dir),
             },
-            timeout_sec=max(18.0, max_pages * 5.0),
+            timeout_sec=max(20.0, effective_max_pages * 3.5),
         )
+        total_pdf_pages = int(pw_res.get("total_pages") or 0) if isinstance(pw_res, dict) else 0
         if pw_res.get("ok") and isinstance(pw_res.get("pngs"), list):
             png_paths = [Path(p) for p in pw_res["pngs"] if Path(p).exists()]
         if not png_paths:
@@ -3012,7 +3094,8 @@ def _run_ppocr_pdf_pages_ocr(
                 from PIL import Image
 
                 reader = pypdf.PdfReader(str(entry))
-                for p_idx in range(min(len(reader.pages), max(1, int(max_pages)))):
+                total_pdf_pages = max(total_pdf_pages, len(reader.pages))
+                for p_idx in range(min(len(reader.pages), max(1, int(effective_max_pages)))):
                     page = reader.pages[p_idx]
                     for img_idx, im_obj in enumerate(getattr(page, "images", [])):
                         try:
@@ -3028,24 +3111,46 @@ def _run_ppocr_pdf_pages_ocr(
         if not png_paths:
             return ""
 
-        ocr_res_map = ppocr_v5_worker.invoke_ppocr_subprocess(
-            png_paths,
-            filter_video_ui=False,
-            timeout_sec=max(45.0, len(png_paths) * 14.0),
-        )
         page_texts: List[str] = []
         total_len = 0
-        for p_png in png_paths:
-            item = ocr_res_map.get(str(p_png.resolve())) or ocr_res_map.get(p_png.name) or {}
-            rec = _reconstruct_ocr_geometry_and_spots(item)
-            p_txt = str(rec.get("fullText") or item.get("smartText") or "").strip()
-            if p_txt:
-                page_texts.append(p_txt)
-                total_len += len(p_txt) + 2
-                if total_len >= max_chars:
-                    break
+        batch_size = 6
+        _SCAN_PDF_OCR_STATE.update({
+            "active": True,
+            "file_name": entry.name,
+            "done_pages": 0,
+            "total_pages": len(png_paths),
+            "updated_at": time.time(),
+        })
+        for b_start in range(0, len(png_paths), batch_size):
+            batch = png_paths[b_start : b_start + batch_size]
+            ocr_res_map = ppocr_v5_worker.invoke_ppocr_subprocess(
+                batch,
+                filter_video_ui=False,
+                timeout_sec=max(45.0, len(batch) * 14.0),
+            )
+            for p_png in batch:
+                item = ocr_res_map.get(str(p_png.resolve())) or ocr_res_map.get(p_png.name) or {}
+                rec = _reconstruct_ocr_geometry_and_spots(item)
+                p_txt = str(rec.get("fullText") or item.get("smartText") or "").strip()
+                if p_txt:
+                    page_texts.append(p_txt)
+                    total_len += len(p_txt) + 2
+                    if total_len >= max_chars:
+                        break
+            _SCAN_PDF_OCR_STATE.update({
+                "done_pages": min(len(png_paths), b_start + len(batch)),
+                "updated_at": time.time(),
+            })
+            if total_len >= max_chars:
+                break
+            # 유휴 속도조절: 다페이지 스캔 PDF 처리 시 배치 간 PC CPU 양보
+            if b_start + batch_size < len(png_paths):
+                time.sleep(0.35)
+        _SCAN_PDF_OCR_STATE["active"] = False
+        _SCAN_PDF_OCR_STATE["updated_at"] = time.time()
         return "\n\n".join(page_texts).strip()[:max_chars]
     except Exception:
+        _SCAN_PDF_OCR_STATE["active"] = False
         return ""
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -4537,7 +4642,7 @@ def _list_local_docs_unlocked() -> Dict[str, Any]:
                 "keywords": list(dict.fromkeys(kw_tokens)),
                 "date": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y.%m.%d"),
                 "modified": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
-                "sizeKB": max(1, round(st.st_size / 1024)),
+                "sizeKB": 0 if st.st_size == 0 else max(1, round(st.st_size / 1024)),
                 "size": int(st.st_size),
                 "deviceSource": _detect_folder_label(d),
             }
@@ -4546,6 +4651,50 @@ def _list_local_docs_unlocked() -> Dict[str, Any]:
             docs.append(doc_obj)
         except Exception:
             pass
+
+    # [6탭 중복 문서 정리 SSOT] 동일 바이트 크기(size > 0)가 2개 이상 겹치는 로컬 문서만
+    # 경량 스트리밍 SHA-256 contentHash 계산(캐시 적용, 무관 파일 I/O 0%)
+    try:
+        _size_buckets: Dict[int, List[dict]] = {}
+        for _d in docs:
+            _sz = int(_d.get("size") or 0)
+            if _sz > 0 and _d.get("path"):
+                _size_buckets.setdefault(_sz, []).append(_d)
+        _hash_cache = globals().setdefault("_DOCS_CONTENT_HASH_MEM_CACHE", {})
+        for _sz, _bucket in _size_buckets.items():
+            if len(_bucket) < 2:
+                continue
+            for _d in _bucket:
+                _p = str(_d.get("path") or "")
+                _hk = f"{_p.lower()}|{_sz}|{_d.get('modified') or ''}"
+                _cached_h = _hash_cache.get(_hk)
+                if _cached_h:
+                    _d["contentHash"] = _cached_h
+                    continue
+                try:
+                    _h = hashlib.sha256()
+                    _h.update(str(_sz).encode("ascii"))
+                    with open(_p, "rb") as _fp:
+                        if _sz <= 20 * 1024 * 1024:
+                            while True:
+                                _chunk = _fp.read(262144)
+                                if not _chunk:
+                                    break
+                                _h.update(_chunk)
+                        else:
+                            # 20MB 초과 초대용량 문서: 앞 1MB + 중간 1MB + 끝 1MB 샘플 해시
+                            _h.update(_fp.read(1048576))
+                            _fp.seek(_sz // 2)
+                            _h.update(_fp.read(1048576))
+                            _fp.seek(max(0, _sz - 1048576))
+                            _h.update(_fp.read(1048576))
+                    _digest = _h.hexdigest()[:20]
+                    _hash_cache[_hk] = _digest
+                    _d["contentHash"] = _digest
+                except Exception:
+                    pass
+    except Exception:
+        pass
 
     _flush_doc_text_cache_if_dirty()
 

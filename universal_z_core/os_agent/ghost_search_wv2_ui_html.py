@@ -1366,6 +1366,9 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="gallery-grid-pane" id="galleryGridPane" style="display:none;"></div>
     </main>
 
+    <!-- [SSOT v5.3] 무료 유저 스캔 PDF 1줄 넛지 배너 -->
+    <div id="scanPdfNudgeBar" style="display:none;padding:6px 14px;background:#FFFBEB;border-top:1px solid #FDE68A;color:#92400E;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+
     <!-- 하단 단축키 가이드 -->
     <footer class="bottom-hint-bar" id="bottomHintBar">
       <div class="kbd-group">
@@ -1812,7 +1815,7 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
     if (it.kind === 'image' && it.file_path) {
-      actions.push(`<button type="button" class="pv-btn" data-act="photo_ocr" data-idx="${idxAtCall}">📝 사진 글자 뽑기(OCR)</button>`);
+      actions.push(`<button type="button" class="pv-btn" data-act="photo_ocr" data-idx="${idxAtCall}">📝 사진 글자 뽑기(OCR)${state.ocrAllowed ? '' : ' (Pro)'}</button>`);
     }
     if (it.kind === 'video' && it.file_path) {
       actions.push(`<button type="button" class="pv-btn" data-act="video_ocr" data-idx="${idxAtCall}">✨ 영상 글자 통째 뽑기</button>`);
@@ -1821,12 +1824,16 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
       actions.push(`<button type="button" class="pv-btn" data-act="smart_unzip" data-idx="${idxAtCall}">📦 1초 안전 압축 풀기</button>`);
     }
     if (state.isInputContext && (it.snippet || it.file_path)) {
-      actions.push(`<button type="button" class="pv-btn paste" data-act="paste_to_cursor" data-idx="${idxAtCall}">⏎ 작업 커서에 바로 넣기</button>`);
+      actions.push(`<button type="button" class="pv-btn paste" data-act="paste_to_cursor" data-idx="${idxAtCall}">⏎ 작업 커서에 바로 넣기${state.ocrAllowed ? '' : ' (Pro)'}</button>`);
     }
+
+    const cloudProBadge = (it.is_cloud_or_nas && !state.ocrAllowed)
+      ? `<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:99px;font-size:10px;font-weight:700;background:#FEF3C7;color:#B45309;vertical-align:middle;">☁️ 클라우드·NAS (Pro)</span>`
+      : '';
 
     el.previewPane.innerHTML = `
       ${mediaBlock}
-      <div class="pv-title">${highlightText(it.name, state.query)}</div>
+      <div class="pv-title">${highlightText(it.name, state.query)}${cloudProBadge}</div>
       <div class="pv-path">${escapeHtml(it.file_path || (it.remote_device_name ? `📡 ${it.remote_device_name} 원격 파일` : ''))}${it.size_label ? ` · ${escapeHtml(it.size_label)}` : ''}${it.rel_time ? ` · ${escapeHtml(it.rel_time)}` : ''}</div>
       ${bodyBlock}
       <div class="pv-actions-grid">${actions.join('')}</div>
@@ -1881,8 +1888,8 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
       <textarea class="ocr-textarea" id="vidOcrText" readonly>👻 아기귀신이 영상 구간별 화면 글자(자막·발표자료·간판)를 싹 긁어오는 중이에요...</textarea>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="pv-btn" id="vidFrameCopyBtn">🖼️ 대표 장면 이미지 복사</button>
-        <button type="button" class="pv-btn paste" id="vidPasteBtn">⏎ 작업 중이던 커서에 바로 붙여넣기</button>
-        <button type="button" class="pv-btn primary" id="vidCopyAllBtn">📋 추출된 글자 전체 복사</button>
+        <button type="button" class="pv-btn paste" id="vidPasteBtn">⏎ 작업 중이던 커서에 바로 붙여넣기${state.ocrAllowed ? '' : ' (Pro)'}</button>
+        <button type="button" class="pv-btn primary" id="vidCopyAllBtn">📋 추출된 글자 전체 복사${state.ocrAllowed ? '' : ' (Pro)'}</button>
       </div>
     `;
     el.modalBackdrop.classList.add('open');
@@ -1972,9 +1979,29 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
     state.trialBadge = res.trial_badge || '';
     state.indexingBanner = res.indexing_banner || null;
     state.extDriveBanner = res.ext_drive_banner || null;
+    state.scanPdfNudge = String(res.scan_pdf_nudge || '').trim();
+    const nudgeEl = document.getElementById('scanPdfNudgeBar');
+    if (nudgeEl) {
+      if (state.scanPdfNudge && !state.ocrAllowed && !state.idleBar) {
+        nudgeEl.textContent = state.scanPdfNudge;
+        nudgeEl.style.display = 'block';
+      } else {
+        nudgeEl.textContent = '';
+        nudgeEl.style.display = 'none';
+      }
+    }
     if (!opts.keepSelection) state.selectedIdx = 0;
     renderMainResults();
   }
+
+  // [SSOT v5.3] 무료 유저 미리보기/모달 본문 마우스 드래그 Ctrl+C 복사 차단 (검색창 입력창 자체 복사는 예외 허용)
+  document.addEventListener('copy', (e) => {
+    if (state.ocrAllowed) return;
+    const active = document.activeElement;
+    if (active === el.searchInput) return;
+    e.preventDefault();
+    showToast('👑 미리보기 문구·표·OCR 복사는 귀신 Pro 전용 기능입니다');
+  });
 
   function scheduleSearch(val) {
     el.clearBtn.classList.toggle('visible', val.length > 0);

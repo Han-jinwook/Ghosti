@@ -2035,13 +2035,30 @@ def is_ghostkey_active_mode() -> bool:
 _TRIAL_BADGE_MEM_CACHE: dict = {"ts": 0.0, "mtime_ns": -1, "size": -1, "val": None}
 
 
+def _is_vip_beta_pro_window(now_ts: float | None = None) -> bool:
+    """[SSOT v5.3] 2026-12-14 00:00:00 KST ~ 2026-12-31 23:59:59 KST VIP 베타 기간 전원 자동 Pro 개방."""
+    ts = time.time() if now_ts is None else float(now_ts)
+    # 2026-12-14T00:00:00+09:00 = 1797174000, 2026-12-31T23:59:59+09:00 = 1798729199
+    return 1797174000.0 <= ts <= 1798729199.0
+
+
+def _has_offline_ed25519_pro_license(m_info: dict | None = None, now_ts: float | None = None) -> bool:
+    """[SSOT v5.3] 오프라인·폐쇄망 업무 PC용 Ed25519 Pro 인증키 활성 여부 확인 (정식 offline_ed25519_license SSOT 일원화)."""
+    try:
+        import offline_ed25519_license as _oel
+
+        if _oel.is_offline_pro_license_active():
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def get_trial_badge_summary() -> dict:
     """
-    [단일 SSOT — 30일 Opt-in 무료체험 실시간 상태 & UI①·UI②·UI③ 동적 배지 텍스트 산출]
-    - SUBSCRIBED: 유료 구독 중 (평생 무제한)
-    - ACTIVE_30D: 유저 동의 완료 후 30일 이내 (D-30 ~ D-1 · 차감 없음)
-    - EXPIRED_LOCKED: 30일 체험 만료 (유료 기능만 깔끔 잠금🔒 · 무료 기본기 평생 0원)
-    - NOT_STARTED: 아직 30일 체험 시작 전 (설치 시 몰래 카운트다운 0%)
+    [SSOT v5.3 — 평생 무료 + 일관된 은은한 (Pro) 페이월 (개인 30일 체험 폐지)]
+    - SUBSCRIBED: 👑 귀신 Pro 구독 중 (또는 VIP 베타 12/14~12/31 자동 Pro 개방)
+    - FREE_TIER: 평생 무료 기본기 0원 · Pro 기능은 은은한 (Pro) 표기만 노출
     """
     now_b = time.time()
     ledger_p = _MERLIN_APPDATA / "superpower_trial_ledger.json"
@@ -2066,48 +2083,27 @@ def get_trial_badge_summary() -> dict:
     res_badge: dict | None = None
     try:
         _, _, _, m_info = _read_unified_machine_trial_info()
-        if m_info.get("isSubscribed"):
+        if m_info.get("isSubscribed") or _is_vip_beta_pro_window(now_b) or _has_offline_ed25519_pro_license(m_info, now_b):
             res_badge = {
                 "status": "SUBSCRIBED",
                 "days_left": 9999,
-                "short_badge": "💎 내 기기 통합 무제한",
-                "ui1_hint": "💎 무제한 구독중 · 글자 입력 시 👻귀신검색창 전환",
-                "ui2_hint": "✨ 자율크기 · 💎 무제한 구독중",
-                "ui3_hint": "💎 무제한 구독중 · 단어칩 클릭 시 커서에 0.1초 입력!",
+                "short_badge": "👑 귀신 Pro",
+                "badge_text": "👑 귀신 Pro",
+                "ui1_hint": "👑 귀신 Pro · 글자 입력 시 👻귀신검색창 전환",
+                "ui2_hint": "👑 귀신 Pro",
+                "ui3_hint": "👑 귀신 Pro · 단어칩 클릭 시 커서에 0.1초 입력!",
             }
-        else:
-            start_ts = float(m_info.get("trialOptInTs") or m_info.get("startedAtTs") or 0.0)
-            if start_ts > 0.0:
-                elapsed = (now_b - start_ts) / 86400.0
-                if elapsed < 30.0:
-                    rem = max(1, min(30, int(round(30.0 - elapsed + 0.49))))
-                    res_badge = {
-                        "status": "ACTIVE_30D",
-                        "days_left": rem,
-                        "short_badge": f"🎁 30일 무제한(D-{rem}·차감없음)",
-                        "ui1_hint": f"🎁 30일 무제한 체험(D-{rem} · 차감없음) · 글자 입력 시 👻귀신검색창 전환",
-                        "ui2_hint": f"✨ 자율크기 · 🎁 30일 체험(D-{rem})",
-                        "ui3_hint": f"🎁 30일 무제한(D-{rem}) · 원하는 단어칩을 클릭하면 커서에 0.1초 입력!",
-                    }
-                else:
-                    res_badge = {
-                        "status": "EXPIRED_LOCKED",
-                        "days_left": 0,
-                        "short_badge": "🔒 체험만료 (무료기본기 평생0원)",
-                        "ui1_hint": "🔒 유료체험 만료(무료 기본기는 평생 0원) · 글자 입력 시 👻귀신검색창 전환",
-                        "ui2_hint": "✨ 귀신검색 평생 0원 · 🔒 고급도구 만료",
-                        "ui3_hint": "🔒 30일 무료체험 만료 · 구독 시 해제됩니다",
-                    }
     except Exception:
         pass
     if res_badge is None:
         res_badge = {
-            "status": "NOT_STARTED",
-            "days_left": 30,
-            "short_badge": "🎁 유료도구 30일 무료체험 가능",
-            "ui1_hint": "✨ 무료 초능력 평생 0원 · 🔒도구 첫 클릭 시 30일 체험 선택 · 글자 치면 검색창",
-            "ui2_hint": "✨ 자율크기 검색 평생 0원 · 🎁 30일 체험 미시작",
-            "ui3_hint": "🎁 30일 무제한 체험 · 원하는 단어칩을 클릭하면 커서에 0.1초 입력!",
+            "status": "FREE_TIER",
+            "days_left": 0,
+            "short_badge": "",
+            "badge_text": "",
+            "ui1_hint": "✨ 무료 기본기 평생 0원 · 글자 치면 검색창",
+            "ui2_hint": "",
+            "ui3_hint": "👑 귀신 Pro 전용 기능입니다",
         }
     _TRIAL_BADGE_MEM_CACHE["ts"] = now_b
     _TRIAL_BADGE_MEM_CACHE["mtime_ns"] = cur_mtime_ns
@@ -2319,48 +2315,26 @@ def normalize_feature_id(raw_key: str) -> str:
 
 def check_feature_quota_allowed(raw_feature_key: str, interactive_opt_in: bool = False) -> tuple[bool, str]:
     """
-    [평생 무료 기본기 vs 유료 티어(Opt-in 30일 무제한 체험 ➔ 만료 시 깔끔 잠금🔒 / 하루 3회 무료 없음)]:
+    [SSOT v5.3 — 평생 무료 기본기 vs 👑 귀신 Pro (개인 30일 체험 전면 폐지)]:
     - 평생 무료 기본기(FREE_FOREVER_FEATURES)는 무조건 True!
-    - 유료 티어 기능은 유료 구독자(SUBSCRIBED) 또는 명시적 동의 후 30일 이내(ACTIVE_30D)일 때만 True!
-    - 아직 동의 전(NOT_STARTED) 상태에서 OS 귀신창 버튼을 직접 누른 경우(interactive_opt_in=True),
-      몰래 시작하지 않고 1클릭 동의 모달을 띄워 유저가 동의한 즉시 30일 체험을 개시합니다.
-    - 30일 체험 만료(EXPIRED_LOCKED) 시에는 즉시 유료 잠금(False) 반환!
+    - Pro 기능은 유료 구독자(SUBSCRIBED) 또는 VIP 베타 기간(2026-12-14~12-31 KST)에만 True!
+    - 미구독 무료 유저는 30일 체험 팝업 없이 즉시 은은한 (Pro) 안내 반환.
     """
     feat_id = normalize_feature_id(raw_feature_key)
     if feat_id in FREE_FOREVER_FEATURES:
         return True, "FREE_FOREVER"
     try:
+        if _is_vip_beta_pro_window():
+            return True, "VIP_BETA_PRO"
         _, _, _, m_info = _read_unified_machine_trial_info()
-        if m_info.get("isSubscribed"):
+        if m_info.get("isSubscribed") or _has_offline_ed25519_pro_license(m_info):
             return True, "SUBSCRIBED"
-        if str(m_info.get("trialOptInStatus") or "").strip().upper() == "FREE_LOCKED":
-            return (
-                False,
-                "내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요.",
-            )
-        start_ts = float(m_info.get("trialOptInTs") or m_info.get("startedAtTs") or 0.0)
-        if start_ts > 0.0:
-            elapsed_days = (time.time() - start_ts) / 86400.0
-            if elapsed_days < 30.0:
-                rem_days = max(1, min(30, int(round(30.0 - elapsed_days + 0.49))))
-                return True, f"ACTIVE_D-{rem_days}"
-            return (
-                False,
-                "🔒 30일 무료체험이 만료되었습니다. [내 기기 통합(월 3,900원)] 구독 시 해제되며, 무료 기본기는 평생 0원입니다.",
-            )
-        if interactive_opt_in:
-            feat_label = SUPERPOWER_12_FEATURES.get(feat_id, "고급 초능력")
-            if _prompt_opt_in_trial_tk(feat_label):
-                opt_in_30d_unlimited_superpower_trial(True)
-                return True, "ACTIVE_D-30"
-            opt_in_30d_unlimited_superpower_trial(False)
-            return (
-                False,
-                "🎁 고급 도구는 [30일 무료체험 시작] 동의 후 언제든 쓰실 수 있어요. (무료 기본기는 평생 0원)",
-            )
-        return False, "TRIAL_NOT_STARTED"
+        return (
+            False,
+            "👑 귀신 Pro 전용 기능입니다 · 귀신같이 웹에서 확인하세요.",
+        )
     except Exception:
-        return False, "TRIAL_CHECK_ERROR"
+        return False, "PRO_CHECK_ERROR"
 
 
 def complete_feature_action_success(raw_feature_key: str) -> dict:

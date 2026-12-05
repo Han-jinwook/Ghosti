@@ -238,9 +238,119 @@ def _extract_drive_code(fpath: str, is_remote: bool = False) -> str:
     if is_remote and not fpath:
         return "REMOTE"
     s = str(fpath or "").strip()
+    if s.startswith("\\\\"):
+        return "NAS"
     if len(s) >= 2 and s[1] == ":" and s[0].isalpha():
         return s[0].upper()
     return "C"
+
+
+_CLOUD_EXTS = (".gsheet", ".gdoc", ".gslides", ".gdraw", ".gform")
+_CLOUD_PATH_MARKERS = (
+    "\\google drive\\",
+    "\\mybox\\",
+    "\\naver mybox\\",
+    "\\iclouddrive\\",
+    "\\dropbox\\",
+)
+_WINDOWS_ONEDRIVE_LOCAL_KNOWN_DIRS = (
+    "desktop",
+    "바탕 화면",
+    "documents",
+    "문서",
+    "pictures",
+    "사진",
+    "videos",
+    "동영상",
+)
+_IMAGE_LABEL_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".bmp", ".gif", ".jfif")
+
+
+def _is_windows_onedrive_local_known_folder(low_norm: str) -> bool:
+    """Windows 10/11 기본 Known Folder Move(OneDrive\\바탕 화면·문서·사진·동영상)는 100% 내 PC 기본 로컬 폴더(평생 무료)로 보호."""
+    user_prof = str(os.environ.get("USERPROFILE") or "").strip().replace("/", "\\").lower().rstrip("\\")
+    if not user_prof or not low_norm.startswith(user_prof + "\\"):
+        return False
+    rel = low_norm[len(user_prof) + 1 :]
+    parts = [p for p in rel.split("\\") if p]
+    if len(parts) >= 2 and parts[0].startswith("onedrive"):
+        if parts[1] in _WINDOWS_ONEDRIVE_LOCAL_KNOWN_DIRS:
+            return True
+    return False
+
+
+def _is_cloud_or_nas_path(fpath: str) -> bool:
+    """[SSOT v5.3] 물리 외장하드·USB·SD카드 및 Windows 기본 OneDrive 로컬 폴더는 무료, 외부 클라우드(G:·MYBOX·별도 OneDrive+.gsheet/.gdoc) 및 사내 NAS(UNC)는 Pro."""
+    s = str(fpath or "").strip()
+    if not s:
+        return False
+    if s.startswith("\\\\"):
+        return True
+    low = s.replace("/", "\\").lower()
+    if low.endswith(_CLOUD_EXTS):
+        return True
+    if len(low) >= 2 and low[0] == "g" and low[1] == ":":
+        return True
+    if "\\onedrive" in low:
+        if _is_windows_onedrive_local_known_folder(low):
+            return False
+        return True
+    for mk in _CLOUD_PATH_MARKERS:
+        if mk in low:
+            return True
+    return False
+
+
+def _get_scan_pdf_nudge_text(ocr_allowed: bool) -> str:
+    """[SSOT v5.3] 무료 유저용 글자층 없는 스캔 PDF 1줄 넛지 배너 문구 로드."""
+    if ocr_allowed:
+        return ""
+    try:
+        p = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Ghosti" / "data" / "scan_pdf_nudge.json"
+        if not p.exists():
+            return ""
+        data = json.loads(p.read_text(encoding="utf-8", errors="ignore") or "{}")
+        cnt = int(data.get("scanPdfCount") or 0)
+        if cnt <= 0:
+            return ""
+        return str(data.get("message") or f"※ 내 폴더에 글자층 없는 스캔 PDF 문서 {cnt}건이 있습니다 · 오프라인 OCR 본문 검색은 👑 귀신 Pro에서 지원합니다")
+    except Exception:
+        return ""
+
+
+def _get_installed_at_ts() -> float:
+    """로컬 설치 시점(installedAt) 타임스탬프 반환 (없으면 최초 1회 기록)."""
+    try:
+        base = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Ghosti" / "data"
+        base.mkdir(parents=True, exist_ok=True)
+        fp = base / "installed_at.json"
+        if fp.exists():
+            data = json.loads(fp.read_text(encoding="utf-8", errors="ignore") or "{}")
+            ts = float(data.get("installedAtTs") or 0.0)
+            if ts > 0.0:
+                return ts
+        now_ts = time.time()
+        fp.write_text(json.dumps({"installedAtTs": now_ts}, ensure_ascii=False), encoding="utf-8")
+        return now_ts
+    except Exception:
+        return 0.0
+
+
+def _is_free_new_image_label_target(fpath: str) -> bool:
+    """[SSOT v5.3] 설치(installedAt) 이후 신규 이미지 단일 라벨링은 무료 허용, 과거 누적·문서·영상 라벨링은 Pro."""
+    if not fpath or not os.path.exists(fpath):
+        return False
+    if not fpath.lower().endswith(_IMAGE_LABEL_EXTS):
+        return False
+    inst_ts = _get_installed_at_ts()
+    if inst_ts <= 0.0:
+        return False
+    try:
+        st = os.stat(fpath)
+        file_ts = max(float(st.st_ctime or 0.0), float(st.st_mtime or 0.0))
+        return file_ts >= inst_ts
+    except Exception:
+        return False
 
 
 class _Wv2WinProxy:
@@ -1420,6 +1530,7 @@ class _GhostSearchWv2Manager:
                     sz_val = 0
             snip = self.ui2._mask_sensitive_doc_text(make_context_snippet(raw_t, q, 90)) if raw_t else ""
             sub_parts = [p for p in (rel_t, parent_name, _format_file_size(sz_val)) if p]
+            is_cloud_nas = _is_cloud_or_nas_path(fp)
             out_items.append(
                 {
                     "kind": "doc" if kv == "text" else kv,
@@ -1437,6 +1548,7 @@ class _GhostSearchWv2Manager:
                     "is_archive": bool(
                         fp and fp.lower().endswith(getattr(self.ui2, "_UI2_ARCHIVE_EXTS", (".zip", ".7z", ".rar", ".tar", ".gz", ".tgz")))
                     ),
+                    "is_cloud_or_nas": is_cloud_nas,
                     "remote_only": bool(r.get("remote_only")),
                     "remote_device_name": str(r.get("remote_device_name") or ""),
                     "remote_thumb": str(r.get("remote_thumb_data_url") or ""),
@@ -1447,6 +1559,7 @@ class _GhostSearchWv2Manager:
 
         idx_banner_fn = ctx.get("get_indexing_progress_banner")
         ext_banner_fn = ctx.get("get_external_drive_banner")
+        ocr_ok = self._check_quota("ui3_photo_ocr")
         return {
             "ok": True,
             "idle_bar": False,
@@ -1458,11 +1571,12 @@ class _GhostSearchWv2Manager:
             "recent_searches": recents,
             "is_input_context": bool(ctx.get("is_input_context", True)),
             "sound_enabled": self._get_sound_enabled(),
-            "ocr_allowed": self._check_quota("ui3_photo_ocr"),
+            "ocr_allowed": ocr_ok,
             "labeler_allowed": self._check_quota("feat_ghost_labeler"),
             "trial_badge": self._get_trial_badge(next_stage),
             "indexing_banner": idx_banner_fn() if callable(idx_banner_fn) else None,
             "ext_drive_banner": ext_banner_fn() if callable(ext_banner_fn) else None,
+            "scan_pdf_nudge": _get_scan_pdf_nudge_text(ocr_ok),
         }
 
     def _get_sound_enabled(self) -> bool:
@@ -1603,7 +1717,9 @@ class _GhostSearchWv2Manager:
         if act == "open_file":
             if payload.get("remote_only") and not fpath:
                 dev = str(payload.get("remote_device_name") or "연결 기기")
-                return {"ok": False, "toast": f"📡 {dev}에 저장된 원격 파일입니다."}
+                return {"ok": False, "toast": f"📡 {dev}에 저장된 원격 파일입니다 · 원본 끌어오기는 귀신 Pro에서 지원합니다."}
+            if fpath and _is_cloud_or_nas_path(fpath) and not self._check_quota("ui3_photo_ocr"):
+                return {"ok": False, "toast": "☁️ 클라우드·사내 NAS 통합 검색 열기는 👑 귀신 Pro 전용입니다."}
             if not fpath or not os.path.exists(fpath):
                 return {"ok": False, "toast": "⚠️ 이미 삭제되었거나 이동된 파일입니다."}
             if callable(close_win):
@@ -1612,6 +1728,8 @@ class _GhostSearchWv2Manager:
             return {"ok": True}
 
         if act == "open_folder":
+            if fpath and _is_cloud_or_nas_path(fpath) and not self._check_quota("ui3_photo_ocr"):
+                return {"ok": False, "toast": "☁️ 클라우드·사내 NAS 통합 검색은 👑 귀신 Pro 전용입니다."}
             if not fpath or not os.path.exists(fpath):
                 return {"ok": False, "toast": "⚠️ 경로를 찾을 수 없습니다."}
             abs_p = os.path.normpath(os.path.abspath(fpath))
@@ -1621,6 +1739,8 @@ class _GhostSearchWv2Manager:
             return {"ok": True}
 
         if act == "copy_file":
+            if fpath and _is_cloud_or_nas_path(fpath) and not self._check_quota("ui3_photo_ocr"):
+                return {"ok": False, "toast": "☁️ 클라우드·사내 NAS 파일 복사는 👑 귀신 Pro 전용입니다."}
             cp_fn = self.ctx.get("daemon_copy_file")
             if fpath and os.path.exists(fpath) and callable(cp_fn) and cp_fn(fpath):
                 if callable(close_win):
@@ -1631,6 +1751,8 @@ class _GhostSearchWv2Manager:
             return {"ok": False, "toast": "⚠️ 파일 복사에 실패했습니다."}
 
         if act == "copy_text":
+            if not self._check_quota("ui3_photo_ocr"):
+                return {"ok": False, "toast": "👑 OCR·글자 원클릭 복사는 귀신 Pro 전용 기능입니다."}
             set_cb = self.ctx.get("daemon_set_clipboard")
             if txt and callable(set_cb):
                 set_cb(txt)
@@ -1642,6 +1764,8 @@ class _GhostSearchWv2Manager:
             return {"ok": False}
 
         if act == "copy_text_stay":
+            if not self._check_quota("ui3_photo_ocr"):
+                return {"ok": False, "toast": "👑 OCR·글자 원클릭 복사는 귀신 Pro 전용 기능입니다."}
             set_cb = self.ctx.get("daemon_set_clipboard")
             if txt and callable(set_cb):
                 set_cb(txt)
@@ -1653,6 +1777,8 @@ class _GhostSearchWv2Manager:
             return {"ok": ok_v}
 
         if act == "paste_to_cursor":
+            if not self._check_quota("ui3_photo_ocr"):
+                return {"ok": False, "toast": "👑 커서 바로 꽂기는 귀신 Pro 전용 기능입니다."}
             paste_fn = self.ctx.get("paste_to_target")
             if callable(paste_fn):
                 self.root.after(0, lambda: paste_fn(text_val=txt, file_path=fpath if not txt else ""))
@@ -1660,15 +1786,16 @@ class _GhostSearchWv2Manager:
 
         if act == "photo_ocr":
             if not self._check_quota("ui3_photo_ocr"):
-                return {"ok": False, "toast": "내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요."}
+                return {"ok": False, "toast": "👑 사진·표 OCR 창은 귀신 Pro 전용 기능입니다 · 귀신같이 웹에서 확인하세요."}
             if fpath and toast_q is not None:
                 toast_q.put((f"__UI3_OCR__|{fpath}", 8000))
             return {"ok": True}
 
         if act == "ghost_labeler":
             is_s = len(fpath) >= 2 and fpath[0].upper() == "S" and fpath[1] == ":"
-            if not is_s and not self._check_quota("feat_ghost_labeler"):
-                return {"ok": False, "toast": "내 기기 통합 Pro 전용 기능입니다 · 4번 메뉴에서 확인하세요."}
+            is_free_new_img = _is_free_new_image_label_target(fpath)
+            if not is_s and not is_free_new_img and not self._check_quota("feat_ghost_labeler"):
+                return {"ok": False, "toast": "👑 과거 파일·문서·영상 라벨링은 귀신 Pro 전용입니다 (신규 이미지 라벨링은 무료)."}
             q_sp = self.ctx.get("clicked_superpower_queue")
             if callable(close_win):
                 self.root.after(0, close_win)
