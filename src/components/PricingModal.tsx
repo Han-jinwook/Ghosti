@@ -298,7 +298,8 @@ export const PricingModal: React.FC = () => {
           </div>
         </div>
 
-        {/* 3. 팀·기업 유료 확장: 업무 공유 Team (S:) */}
+        {/* 3. 팀·기업 유료 확장: 업무 공유 Team (S:) — Wave 3 이연 (Wave 1 UI 비노출 · 코드 보존) */}
+        {false && (
         <div className="p-5 rounded-xl bg-white border border-slate-200 flex flex-col gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -395,6 +396,7 @@ export const PricingModal: React.FC = () => {
             </div>
           </div>
         </div>
+        )}
 
         {/* 4. 하단 코인 지갑 요약 */}
         <div className="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">

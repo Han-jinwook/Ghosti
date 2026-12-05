@@ -258,11 +258,11 @@
   "items": [
     {
       "content_id": "ghosti_item_101",
-      "title": "내 PC와 모바일에 1초 초능력을 — 귀신같이(Ghosti)",
+      "title": "내 PC와 모바일에 1초 핵심 도구을 — 귀신같이(Ghosti)",
       "hook_text": "아직도 일일이 폴더를 열어보며 찾고 계신가요?",
       "body_script": "광고 0%·클라우드 월세 0원! 은행 보안프로그램 안 지우고 재우기부터 문서·사진·영상 1초 소환까지 평생 무료로 해결합니다.",
       "image_urls": ["https://ghosti.sundreamer.app/assets/demo1.jpg"],
-      "tags": ["귀신같이", "PC초능력", "썬드리머", "생산성"]
+      "tags": ["귀신같이", "PC핵심 도구", "썬드리머", "생산성"]
     }
   ]
 }
@@ -566,7 +566,7 @@ exit
      - **`plugin_aggrofilter.py` (`/api/aggrofilter/*`)**: 어그로필터 전용 유튜브 자막 추출 플러그인. 크롬 확장팩(0개) 없이 **유저 본인의 로컬 기기 IP(가정용/모바일 IP)**로 유튜브 `captionTracks`/`TimedText`를 직접 추출하여 서버 IP 차단을 100% 우회.
 4. **PC vs 모바일 스토어 심사 100% 프리패스 분리 원칙**:
    - **PC 버전 (`Merlin_Z_Core_Setup.exe`)**: 구글/애플 앱스토어 심사 대상이 아닌 일반 윈도우 설치 프로그램이므로 시계 옆 트레이 상주(`pystray`), 윈도우 시작 시 자동실행(`HKCU\...\Run`), 무중단 자동 업데이트(`/self-update`), MS 코드 서명(`signtool.exe` Azure Trusted Signing)을 100% 탑재합니다.
-   - **모바일 버전 (1MB APK / iOS 앱)**: 스토어 심사 리젝 사유가 되는 자체 바이너리 교체(`self-update`)나 타사 앱 화면 해킹(`AccessibilityService` 유튜브 화면 읽기)을 절대 넣지 않습니다. 모바일 어그로필터는 **OS 표준 공유 시트(`[공유 📤 ➔ 어그로필터]`, `ACTION_SEND`) + 유저 스마트폰 로컬 IP(`LTE/5G/Wi-Fi`) 기반 공개 자막 트랙 추출**로 스토어 심사 통과율 100%를 보장합니다.
+   - **모바일 버전 (Capacitor 8 정식 앱(.aab/.ipa) + 1.8MB 자체 무료 웹 OTA / iOS 앱)**: 스토어 심사 리젝 사유가 되는 자체 바이너리 교체(`self-update`)나 타사 앱 화면 해킹(`AccessibilityService` 유튜브 화면 읽기)을 절대 넣지 않습니다. 모바일 어그로필터는 **OS 표준 공유 시트(`[공유 📤 ➔ 어그로필터]`, `ACTION_SEND`) + 유저 스마트폰 로컬 IP(`LTE/5G/Wi-Fi`) 기반 공개 자막 트랙 추출**로 스토어 심사 통과율 100%를 보장합니다.
 
 ---
 
