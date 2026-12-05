@@ -5047,9 +5047,27 @@ def _winrt_transcode_video_to_mp4(
     tmp_file = tmp_dir / tmp_name
     if profile_mode == "360p":
         profile_ps = (
+            "$null = [Windows.Storage.FileProperties.VideoProperties, Windows.Storage, ContentType = WindowsRuntime]\n"
+            "$vprops = Await ($vfile.Properties.GetVideoPropertiesAsync()) ([Windows.Storage.FileProperties.VideoProperties])\n"
+            "$srcW = [int]$vprops.Width\n"
+            "$srcH = [int]$vprops.Height\n"
+            "$orient = [int]$vprops.Orientation\n"
+            "if ($orient -eq 90 -or $orient -eq 270) { $tmp = $srcW; $srcW = $srcH; $srcH = $tmp }\n"
+            "$tw = 640; $th = 360\n"
+            "if ($srcW -gt 0 -and $srcH -gt 0) {\n"
+            "  if ($srcH -gt $srcW) {\n"
+            "    $tw = 360\n"
+            "    $th = [int]([Math]::Round(360.0 * $srcH / $srcW))\n"
+            "    $th = [Math]::Max(360, [Math]::Min(864, ($th - ($th % 2))))\n"
+            "  } else {\n"
+            "    $th = 360\n"
+            "    $tw = [int]([Math]::Round(360.0 * $srcW / $srcH))\n"
+            "    $tw = [Math]::Max(360, [Math]::Min(640, ($tw - ($tw % 2))))\n"
+            "  }\n"
+            "}\n"
             "$prof = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateMp4([Windows.Media.MediaProperties.VideoEncodingQuality]::Wvga)\n"
-            "$prof.Video.Width = 640\n"
-            "$prof.Video.Height = 360\n"
+            "$prof.Video.Width = $tw\n"
+            "$prof.Video.Height = $th\n"
             "$prof.Video.Bitrate = 650000\n"
             "if ($prof.Audio) { $prof.Audio.Bitrate = 64000 }\n"
         )
@@ -5481,7 +5499,7 @@ def _transcode_shared_360p_worker(
             "-i",
             str(src_path),
             "-vf",
-            "scale=-2:360:force_original_aspect_ratio=decrease",
+            "scale='if(gt(ih,iw),360,-2)':'if(gt(ih,iw),-2,360)'",
             "-c:v",
             "h264_mf",
             "-b:v",

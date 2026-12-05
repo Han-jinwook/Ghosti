@@ -756,7 +756,7 @@ export const LoungeIndexingWaitingRoom: React.FC = () => {
           <div className="p-6 rounded-2xl bg-[#18181B] border border-white/10 text-center text-[12.5px] text-zinc-400">
             {trashedRoomPhotos.length > 0
               ? `이 방의 사진이 모두 아래 [공유방 휴지통(${trashedRoomPhotos.length}장)]으로 이동되었습니다. 아래 휴지통에서 언제든 복원할 수 있습니다.`
-              : '아직 이 공유방에 올라온 사진이 없습니다. 앨범 화면에서 사진을 올리면 여기에 표시됩니다.'}
+              : '아직 올라온 사진이 없거나, 보안을 위해 14일 후 서버에서 자동 정리된 사진은 방장·기존 멤버 접속 시 다시 동기화됩니다.'}
           </div>
         ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">

@@ -34,6 +34,7 @@ import {
   isVideoFileName,
   requestPhotoShareProOrPrompt,
   shareOrDownloadThumbnailAsJpg,
+  supportsNativeFileShare,
 } from '../domains/free_photo_share/loungeRoomPermissions';
 import type { PhotoItem } from '../types/saysee';
 
@@ -323,6 +324,7 @@ export const PhotoDetailModal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ContextTab>('same-day');
   const [drillQuery, setDrillQuery] = useState('');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [hostOfflineCtaActive, setHostOfflineCtaActive] = useState(false);
   const [resolvedOriginalUrlByPhotoId, setResolvedOriginalUrlByPhotoId] = useState<Record<string, string>>({});
   const [resolvedLocalPathByPhotoId, setResolvedLocalPathByPhotoId] = useState<Record<string, string>>({});
   const [loadingSingleOriginal, setLoadingSingleOriginal] = useState(false);
@@ -586,6 +588,9 @@ export const PhotoDetailModal: React.FC = () => {
           }
         }
 
+        if (!isMyOwnSharedOriginal) {
+          setHostOfflineCtaActive(true);
+        }
         setActionNotice(
           isVideoFileName(selectedPhoto.name)
             ? getSharedVideoOfflineNotice(useSaySeeStore.getState().isStoreAppMode)
@@ -669,6 +674,7 @@ export const PhotoDetailModal: React.FC = () => {
       const nextPhoto = photoNavList[nextIdx];
       if (!nextPhoto) return;
       setActionNotice(null);
+      setHostOfflineCtaActive(false);
       setSelectedPhoto(nextPhoto, photoNavContext.keepGroup ? photoNavList : null);
     },
     [photoNavList, currentPhotoIdx, photoNavContext.keepGroup, setSelectedPhoto]
@@ -989,9 +995,15 @@ export const PhotoDetailModal: React.FC = () => {
                   })();
                 }}
                 className="px-3 py-1.5 rounded-lg bg-[#FEE500] hover:bg-[#F5DC00] text-[#191919] border border-amber-300 text-[12px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                title="WebP 썸네일을 경량 JPG로 변환해 카카오톡·메신저에 무료로 낱장 전달합니다"
+                title={
+                  supportsNativeFileShare()
+                    ? 'WebP 썸네일을 경량 JPG로 변환해 카카오톡·메신저에 무료로 낱장 전달합니다'
+                    : '이미지를 PC 클립보드에 복사해 카카오톡 대화창에 Ctrl+V로 바로 전송합니다'
+                }
               >
-                <span>💬 카톡·썸네일 전달</span>
+                <span>
+                  {supportsNativeFileShare() ? '💬 카톡·썸네일 전달' : '📋 카톡 붙여넣기용 복사'}
+                </span>
               </button>
             )}
 
@@ -1389,15 +1401,59 @@ export const PhotoDetailModal: React.FC = () => {
           </div>
 
           {actionNotice && (
-            <div className="px-3.5 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium flex items-center justify-between gap-2">
+            <div className="px-3.5 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 break-keep">{actionNotice}</span>
-              <button
-                type="button"
-                onClick={() => setActionNotice(null)}
-                className="text-xs text-slate-500 hover:text-slate-800 font-semibold px-2 py-0.5 rounded shrink-0 cursor-pointer"
-              >
-                닫기
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {hostOfflineCtaActive && isSharedLounge && !isMyOwnSharedOriginal && (
+                  (() => {
+                    const syncRoomKey =
+                      activeJoinedRoomMeta?.roomId ||
+                      `${activeLoungeType}_${activeFamilyRoom}`;
+                    const isSyncAlreadyOn =
+                      typeof window !== 'undefined' &&
+                      localStorage.getItem(`ghosti_club_auto_sync_v1::${syncRoomKey}`) === 'true';
+                    return isSyncAlreadyOn ? (
+                      <span className="text-[11px] font-bold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-1 rounded-md">
+                        ✅ 원본 동기화 ON (방장 PC가 켜지면 자동 저장)
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!requestPhotoShareProOrPrompt('원본 자동 동기화')) return;
+                          try {
+                            localStorage.setItem(`ghosti_club_auto_sync_v1::${syncRoomKey}`, 'true');
+                            window.dispatchEvent(
+                              new CustomEvent('ghosti:enable-room-original-sync', {
+                                detail: { roomKey: syncRoomKey },
+                              })
+                            );
+                          } catch {
+                            /* ignore */
+                          }
+                          setActionNotice(
+                            '원본 동기화가 켜져 있어 방장 PC가 켜지면 내 기기에 자동 저장됩니다.'
+                          );
+                          setHostOfflineCtaActive(false);
+                        }}
+                        className="text-[11px] font-bold text-white bg-teal-600 hover:bg-teal-700 px-2.5 py-1 rounded-md cursor-pointer"
+                      >
+                        🔄 방장 PC 켜지면 자동 받기(원본 동기화) 켜기
+                      </button>
+                    );
+                  })()
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionNotice(null);
+                    setHostOfflineCtaActive(false);
+                  }}
+                  className="text-xs text-slate-500 hover:text-slate-800 font-semibold px-2 py-0.5 rounded shrink-0 cursor-pointer"
+                >
+                  닫기
+                </button>
+              </div>
             </div>
           )}
         </div>

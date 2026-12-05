@@ -310,7 +310,7 @@ export function requestPhotoShareProOrPrompt(featureLabel: string): boolean {
   const st = useSaySeeStore.getState();
   if (st.isStoreAppMode) {
     st.showToast(
-      `${featureLabel} 기능은 계정 권한 활성화 후 이용할 수 있습니다. (무료 썸네일 열람·검색·낱장 전달은 제한 없이 이용 가능합니다)`
+      `${featureLabel} 기능은 계정 권한 활성화 후 이용할 수 있습니다. 지금 바로 무료 [💬 카톡·썸네일 전달]로 공유하실 수 있어요.`
     );
     return false;
   }
@@ -334,15 +334,45 @@ export function isVideoFileName(name?: string | null): boolean {
   return /\.(mp4|mov|m4v|webm|avi|mkv|wmv|3gp)$/i.test(String(name || '').trim());
 }
 
+export function isMobileShareCapableDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
+  if (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1) return true;
+  return false;
+}
+
+export function supportsNativeFileShare(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  // Windows 10/11 Chrome·Edge에서도 navigator.canShare({ files })가 true를 반환해 Nearby Share 트레이가 열리는 함정 방지
+  if (!isMobileShareCapableDevice()) return false;
+  const navAny = navigator as Navigator & {
+    canShare?: (data?: ShareData) => boolean;
+    share?: (data?: ShareData) => Promise<void>;
+  };
+  if (!navAny?.share || !navAny?.canShare) return false;
+  try {
+    const dummy = new File([new Uint8Array([1])], 't.jpg', { type: 'image/jpeg' });
+    return Boolean(navAny.canShare({ files: [dummy] }));
+  } catch {
+    return false;
+  }
+}
+
 /**
- * [4귀신 SSOT v5.3] 썸네일 낱장 카톡 전달(WebP ➔ 경량 JPG 로컬 변환) 무료 유틸
- * - 35~50KB WebP(720~800px) 썸네일을 브라우저/기기 로컬 Canvas에서 카톡 호환 경량 JPG로 즉시 변환
- * - 모바일 Web Share API 지원 시 네이티브 공유 시트(카톡 등) 직결, 미지원 PC 브라우저는 JPG 즉시 저장
+ * [4귀신 SSOT v5.3] 썸네일 낱장 카톡 전달 무료 유틸
+ * - 모바일(Web Share API 파일 공유 지원): 경량 JPG 변환 후 네이티브 공유 시트(카톡 등) 직결
+ * - PC 웹 브라우저: 720~800px 이미지를 PC 클립보드(image/png)에 즉시 복사하여 카톡 Ctrl+V 바로 전송
+ *   (클립보드 이미지 API 미지원 환경에서만 조용히 경량 JPG 폴백)
  */
 export async function shareOrDownloadThumbnailAsJpg(
   srcUrl: string,
   originalName: string
-): Promise<{ ok: boolean; mode: 'share' | 'download' | 'cancelled' | 'error'; message: string }> {
+): Promise<{
+  ok: boolean;
+  mode: 'share' | 'clipboard' | 'download' | 'cancelled' | 'error';
+  message: string;
+}> {
   const cleanSrc = String(srcUrl || '').trim();
   if (!cleanSrc || typeof document === 'undefined' || typeof Image === 'undefined') {
     return { ok: false, mode: 'error', message: '전달할 썸네일 이미지를 불러올 수 없습니다.' };
@@ -354,7 +384,7 @@ export async function shareOrDownloadThumbnailAsJpg(
       .slice(0, 60) || 'ghosti_photo';
   const jpgFileName = `${baseName}_share.jpg`;
 
-  const blob = await new Promise<Blob | null>((resolve) => {
+  const rendered = await new Promise<{ jpgBlob: Blob | null; pngBlob: Blob | null }>((resolve) => {
     const img = new Image();
     if (!cleanSrc.startsWith('data:') && !cleanSrc.startsWith('blob:')) {
       img.crossOrigin = 'anonymous';
@@ -368,47 +398,82 @@ export async function shareOrDownloadThumbnailAsJpg(
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(null);
+          resolve({ jpgBlob: null, pngBlob: null });
           return;
         }
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86);
+        canvas.toBlob(
+          (jpgB) => {
+            canvas.toBlob(
+              (pngB) => resolve({ jpgBlob: jpgB, pngBlob: pngB }),
+              'image/png'
+            );
+          },
+          'image/jpeg',
+          0.86
+        );
       } catch {
-        resolve(null);
+        resolve({ jpgBlob: null, pngBlob: null });
       }
     };
-    img.onerror = () => resolve(null);
+    img.onerror = () => resolve({ jpgBlob: null, pngBlob: null });
     img.src = cleanSrc;
   });
 
+  const blob = rendered.jpgBlob;
   if (!blob || blob.size === 0) {
-    return { ok: false, mode: 'error', message: '썸네일 JPG 변환 중 오류가 발생했습니다.' };
+    return { ok: false, mode: 'error', message: '썸네일 이미지 변환 중 오류가 발생했습니다.' };
   }
 
+  if (isMobileShareCapableDevice()) {
+    try {
+      const jpgFile = new File([blob], jpgFileName, { type: 'image/jpeg' });
+      const navAny = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean;
+        share?: (data?: ShareData) => Promise<void>;
+      };
+      if (navAny?.share && navAny?.canShare && navAny.canShare({ files: [jpgFile] })) {
+        await navAny.share({
+          files: [jpgFile],
+          title: baseName,
+        });
+        return {
+          ok: true,
+          mode: 'share',
+          message: `'${jpgFileName}' 경량 JPG 썸네일 공유 창을 열었습니다. (무료 낱장 전달)`,
+        };
+      }
+    } catch (err) {
+      const errName = (err as { name?: string } | null)?.name || '';
+      if (errName === 'AbortError') {
+        return { ok: true, mode: 'cancelled', message: '사진 공유를 취소했습니다.' };
+      }
+    }
+  }
+
+  // PC 웹 브라우저: 클립보드 이미지 복사(Ctrl+V로 PC 카톡 즉시 전송) 최우선
   try {
-    const jpgFile = new File([blob], jpgFileName, { type: 'image/jpeg' });
-    const navAny = navigator as Navigator & {
-      canShare?: (data?: ShareData) => boolean;
-      share?: (data?: ShareData) => Promise<void>;
-    };
-    if (navAny?.share && navAny?.canShare && navAny.canShare({ files: [jpgFile] })) {
-      await navAny.share({
-        files: [jpgFile],
-        title: baseName,
-      });
+    if (
+      rendered.pngBlob &&
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.write === 'function' &&
+      typeof ClipboardItem !== 'undefined'
+    ) {
+      await navigator.clipboard.write([
+        new ClipboardItem({ 'image/png': rendered.pngBlob }),
+      ]);
       return {
         ok: true,
-        mode: 'share',
-        message: `'${jpgFileName}' 경량 JPG 썸네일 공유 창을 열었습니다. (무료 낱장 전달)`,
+        mode: 'clipboard',
+        message:
+          '📋 클립보드에 복사되었습니다! PC 카카오톡 대화창에서 Ctrl+V로 바로 전송하세요.',
       };
     }
-  } catch (err) {
-    const errName = (err as { name?: string } | null)?.name || '';
-    if (errName === 'AbortError') {
-      return { ok: true, mode: 'cancelled', message: '사진 공유를 취소했습니다.' };
-    }
+  } catch {
+    /* 클립보드 이미지 API 미지원·권한 거부 시 아래 경량 JPG 폴백 */
   }
 
   try {
@@ -423,9 +488,9 @@ export async function shareOrDownloadThumbnailAsJpg(
     return {
       ok: true,
       mode: 'download',
-      message: `'${jpgFileName}' 경량 JPG 썸네일(${Math.max(1, Math.round(blob.size / 1024))}KB)을 무료 저장했습니다. 카톡·메신저에 바로 첨부해 보세요!`,
+      message: `'${jpgFileName}' 경량 JPG(${Math.max(1, Math.round(blob.size / 1024))}KB)를 준비했습니다. 카톡·메신저에 바로 첨부해 보세요!`,
     };
   } catch {
-    return { ok: false, mode: 'error', message: '경량 JPG 저장에 실패했습니다.' };
+    return { ok: false, mode: 'error', message: '경량 JPG 준비에 실패했습니다.' };
   }
 }
