@@ -206,11 +206,11 @@
 
       - **[2단계 👻 2. 귀신검색 (`[2귀신]`)]**: 귀신같이 1초 내용검색(`Ctrl+0` 귀신검색창), 동영상 자막·음성 구간 점프, 서류/도면 본문 초고속 색인, 사진·표 OCR 및 귀신 라벨러.
 
-      - **[3단계 📸 3. 사진 공유 (`[3귀신]`)]**: 가족·동호회·동창회 무제한 0원 공유방, 얼굴 인식키 자동 분류, 카톡 초대 & 14일 마중물.
+      - **[3단계 📱 3. 내 기기 통합 (`[3귀신]`)]**: 내 PC + 스마트폰 2대 기본 연결·`35~50KB` 썸네일 1초 통합 검색·단발 텍스트 직송 무료 마중물 개방, 원본 끌어오기·무화면 직송·폰 원본 자동 백업·3대+ 다기기 연결·7일 클립보드(`👑 귀신 Pro`).
 
-      - **[4단계 👑 4. 내 기기 통합 Pro (`[3귀신]`)]**: 내 PC + 스마트폰 기기 통합 검색, 양방향 1초 암호화 클립보드 연동.
+      - **[4단계 📸 4. 사진 공유 (`[4귀신]`)]**: 가족·동호회·동창회 총 15개 방·인원/장수 무제한 무료 공유, `35~50KB WebP` 선명 열람 & 낱장 카톡 전달 무료, 고스트 캐스트·다 같이 보기 무료, 원본 저장·자동 동기화(`👑 귀신 Pro`).
 
-      - **[5단계 🏢 5. 업무 공유 S: (`[4귀신]`)]**: 방장 PC `S:` 드라이브 마운트·브라우저 무관 팀원 `S:` 전수 미러링, 탐색기·`Ctrl+0` 3버튼 동시열기 충돌 토스트, 권한별 업무 라운지.
+      - **[5단계 🏢 5. 업무 공유 S: (`[5귀신]` — Wave 3 이연 · 동면 보관)]**: 방장 PC `S:` 드라이브 마운트·브라우저 무관 팀원 `S:` 전수 미러링, 탐색기·`Ctrl+0` 3버튼 동시열기 충돌 토스트, 권한별 업무 라운지 *(Wave 1~2 UI 완전 비노출 · 코드 보존)*.
 
    - 상세 가이드: [`docs/노션_무인QA_전사확장_가이드.md`](file:///d:/Ghosti/docs/노션_무인QA_전사확장_가이드.md)
 
@@ -341,21 +341,24 @@
 
    - `Secretary`로부터 이관받은 `⚡ 귀신창` 초능력 데몬 및 `👻 귀신검색창`의 단일 마스터 원본(SSOT)은 **`D:\Ghosti\universal_z_core\seq_paste_daemon.py`**, **`D:\Ghosti\universal_z_core\ghost_search_window_ui2.py`**, **`D:\Ghosti\universal_z_core\ghost_search_wv2_engine.py`**, **`D:\Ghosti\universal_z_core\ghost_search_wv2_ui_html.py`**로 일원화합니다 (`deploy_z_core_cluster.py` 실행 시 `D:\Ghosti\universal_z_core\` 마스터에서 하위 `os_agent/` · `core_power_agent/`로 단방향 동기화되며 `D:\Secretary\tools\` 역방향 덮어쓰기는 영구 폐지됨). PC에서는 별도 웹/브라우저 팝업 검색창을 두지 않고 `Ctrl+0` · `Ctrl+우클릭` · 웹 호출 버튼 모두 **단일 WebView2 네이티브 귀신검색창**으로 통일합니다.
 
-2. **실전 4귀신(`1귀신` / `2귀신` / `3귀신` / `4귀신`) 단일 본진(`D:\Ghosti`) + 파일 소유권 격리 매트릭스 (상호 간섭 0%)**:
+2. **실전 1~5귀신(`1~4귀신` 현역 + `5귀신` 동면) 단일 본진(`D:\Ghosti`) + 파일 소유권 격리 매트릭스 (상호 간섭 0%)**:
 
    - **👩 해나라 QA 라인**:
-     - **1번 창: `🎯 [1귀신]` (`D:\Ghosti` · `--role 1`) — 온보딩 + 1. 귀신비서 & Z-코어**:
-       * 담당 영역: 웹/모바일 온보딩 + 좌측 `👻 귀신비서` 사진정리·얼굴 인식키·브리핑·대화창·손보기 케어·Z-코어 데몬 + **모바일 운전모드 마이크 음성 검색·카톡 원탭 전송 (손타자 채팅 검색은 차단 후 방금 친 검색어를 담아 `2. 귀신검색` 탭 직행 안내)** (`[1귀신]` 노션 카드 전담).
-       * 전담 모듈: `src/components/GhostiShowroomLanding.tsx` (`OnboardingModal.tsx`), `src/components/stage1/Stage1MinimalCarePreview.tsx`, `src/components/MonsterStandardChatColumn.tsx`, `src/store/slices/assistantOnboardingSlice.ts`, `src/services/ai/facePassportWorker.ts`, `src/services/ai/onDeviceFacePassportEngine.ts`, `universal_z_core/os_agent/merlin_z_core_daemon.py`, `plugin_ghosti_os.py`, `plugin_ghosti_care_suite.py`.
+     - **1번 창: `🎯 [1귀신]` (`D:\Ghosti` · `--role 1`) — 온보딩 + 1. 귀신비서 + 구독·오프라인 인증키 총괄 & Z-코어**:
+       * 담당 영역: 웹/모바일 온보딩 + 좌측 `👻 귀신비서` 6대 정리 탭(무료 사진 4 + Pro 영상·문서 2)·얼굴 인식키·브리핑·대화창·손보기 케어·**`Ghosti 구독·권한 총괄(MerlinHub 연동 · PricingModal · VIP 베타 12/14~12/31 자동 Pro 오픈)`**·**`오프라인 업무 PC용 Ed25519 Pro 인증키 & 공공/기관 무료 보증서 PDF`**·Z-코어 데몬 + **모바일 운전모드 마이크 음성 검색·카톡 원탭 전송 (손타자 채팅 검색은 차단 후 방금 친 검색어를 담아 `2. 귀신검색` 탭 직행 안내)** (`[1귀신]` 노션 카드 전담).
+       * 전담 모듈: `src/components/GhostiShowroomLanding.tsx` (`OnboardingModal.tsx`), `src/components/PricingModal.tsx`, `src/components/stage1/Stage1MinimalCarePreview.tsx`, `src/components/MonsterStandardChatColumn.tsx`, `src/store/slices/assistantOnboardingSlice.ts`, `src/services/ai/facePassportWorker.ts`, `src/services/ai/onDeviceFacePassportEngine.ts`, `universal_z_core/os_agent/merlin_z_core_daemon.py`, `plugin_ghosti_os.py`, `plugin_ghosti_care_suite.py`.
      - **2번 창: `🎯 [2귀신]` (`D:\Ghosti` · `--role 2`) — 2. 귀신검색**:
-       * 담당 영역: **PC 리얼 `Ctrl+0`/`Ctrl+우클릭` WebView2 네이티브 귀신검색창(PC 웹 중복 검색창·크롬 팝업 폐지, `2. 귀신검색` 웹 수련장 런처 포함) · 모바일 `2. 귀신검색` 풀화면 탐색기(`MobileExplorerSearchPane.tsx`)** · 사진·동영상 글자뽑기·문서투시·표 OCR·귀신 라벨러·탐색기 1초 스마트 압축 (`[2귀신]` 노션 카드 전담 / **모바일 `1. 귀신비서` 채팅·음성 검색 라우터는 `[1귀신]` 전담 — `[2귀신]` 임의 수정 금지**).
-       * 전담 모듈: `src/domains/search/GhostSearchPane.tsx`, `src/domains/search/MobileExplorerSearchPane.tsx`, `src/components/stage1/Stage1MinimalSearchPreview.tsx`, `src/store/slices/searchSlice.ts`, `src/services/ai/aiVideoEngine.ts`, `src/services/ai/aiDocumentEngine.ts`, `universal_z_core/ghost_search_window_ui2.py`, `universal_z_core/ghost_search_wv2_engine.py`, `universal_z_core/ghost_search_wv2_ui_html.py`.
+       * 담당 영역: **PC 리얼 `Ctrl+0`/`Ctrl+우클릭` WebView2 네이티브 귀신검색창(PC 웹 중복 검색창·크롬 팝업 폐지, `2. 귀신검색` 웹 수련장 런처 포함) · 모바일 `2. 귀신검색` 풀화면 탐색기(`MobileExplorerSearchPane.tsx`)** · 사진·동영상 3종 추출(구간 자르기·증거 리포트·얼굴/번호판 자동 모자이크)·스캔 PDF OCR·표 OCR·귀신 라벨러(세로 쪼개기)·탐색기 1초 스마트 압축 (`[2귀신]` 노션 카드 전담 / **모바일 `1. 귀신비서` 채팅·음성 검색 라우터는 `[1귀신]` 전담 — `[2귀신]` 임의 수정 금지**).
+       * 전담 모듈: `src/domains/search/GhostSearchPane.tsx`, `src/domains/search/MobileExplorerSearchPane.tsx`, `src/components/stage1/Stage1MinimalSearchPreview.tsx`, `src/store/slices/searchSlice.ts`, `src/services/ai/aiVideoEngine.ts`, `src/services/ai/aiDocumentEngine.ts`, `universal_z_core/ghost_search_wv2_engine.py`, `universal_z_core/ghost_search_wv2_ui_html.py`.
    - **🧑 달나라 QA 라인**:
-     - **3번 창: `🎯 [3귀신]` (`D:\Ghosti` · `--role 3`) — 3. 사진 공유 + 4. 내 기기 통합 Pro (연결·환경설정 협업)**:
-       * 담당 영역: `📸 사진 공유` 무제한 0원 가족·동호회·동창회 공유방 + `👑 내 기기 통합 Pro` 기기 페어링·방 연결·과금 관문 (`[3귀신]` 노션 카드 전담 / 귀신Key 본질 기능인 연속복사·7일 클립보드·상용구는 `귀신Key`가 원소스·기획 주인이며 `3귀신`은 연결·환경설정으로 협업).
-       * 전담 모듈: `src/domains/free_photo_share/*`, `src/domains/paid_device_sync/*`, `src/store/slices/freePhotoShareSlice.ts`, `src/store/slices/paidDeviceSyncSlice.ts`, `universal_z_core/os_agent/plugins/plugin_paid_sync_ghostwin.py`.
-     - **4번 창: `🎯 [4귀신]` (`D:\Ghosti` · `--role 4`) — 5. 업무 공유 (`S:` 드라이브 · 공용 『멀린 3단 직통망』 엔진)**:
-       * 담당 영역: `🏢 업무 공유 (S:)` 24시간 방장 PC `S:` 드라이브 마운트·PC 웹 심플 설정 전용화(모바일 마이박스형 분리)·전사 공용 **『멀린 3단 직통망』**(`1단 사내망 LAN 직통 ➔ 2단 WebRTC DataChannel 1:1 기기 직통[허브 무저장 RAM 파이프/터널로는 1KB 위치 악수만 1회 중매, 실제 파일 본문은 기기 간 직통 · Render 대역폭 0 Byte] ➔ 3단 특수 방화벽 UDP 차단 1~2% 예외 시에만 동일 cloudflared / os.sundreamer.app 무저장 RAM 파이프로 본문 통과`)·팀원 브라우저 종료 시 4병렬 `SHA-256` 무인 전수 미러링·백업 PC 이중화·탐색기/`Ctrl+0` 순수 Win32 3버튼 충돌 토스트(`[창 닫기] / [읽기 전용으로 열기] / [다른 이름으로 새로 만들기]`)·탐색기 `S:` 삭제 윈도우 휴지통 자동 구출 가드·B2B 과금 게이트 (`[4귀신]` 노션 카드 전담 / `F7~F12` 팀 상용구는 `귀신Key`가 원소스·기획 주인이며 `4귀신`은 팀방 연결·권한으로 협업).
+     - **3번 창: `🎯 [3귀신]` (`D:\Ghosti` · `--role 3`) — 3. 내 기기 통합 단독 전담**:
+       * 담당 영역: `📱 3. 내 기기 통합` (폰+PC 2대 기본 연결·`35~50KB` 썸네일 통합 검색/열람/낱장 전달·단발 텍스트 직송 무료 마중물 개방 vs 원본 끌어오기·사진/4K 무화면 직송·폰 원본 자동 백업·3대+ 다기기 연결·7일 클립보드 `👑 귀신 Pro` 게이팅 · 모바일 QR 브릿지) (`[3귀신]` 노션 카드 전담 / 귀신Key 본질 기능인 연속복사·7일 클립보드·상용구는 `귀신Key`가 원소스·기획 주인이며 `3귀신`은 연결·환경설정으로 협업).
+       * 전담 모듈: `src/domains/paid_device_sync/*`, `src/store/slices/paidDeviceSyncSlice.ts`, `netlify/functions/lib/workAndDeviceBridgeOps.mjs`(`device_*` 영역), `universal_z_core/os_agent/plugins/plugin_paid_sync_ghostwin.py`.
+     - **4번 창: `🎯 [4귀신]` (`D:\Ghosti` · `--role 4`) — 4. 사진 공유 단독 전담**:
+       * 담당 영역: `📸 4. 사진 공유` (가족·동호회·동창회 총 15개 방 인원/장수 무제한 무료 공유 · `35~50KB WebP` 오브젝트 스토리지 14일 버퍼 · 낱장 카톡 전달 `WebP➔JPG` 무료 · 고스트 캐스트 & 다 같이 보기 무료 · 원본 저장 및 `[🔄 원본 동기화]` `👑 귀신 Pro` 게이팅 · 방장 오프라인 영상 정직 안내 · 모바일 초대 브릿지) (`[4귀신]` 노션 카드 전담).
+       * 전담 모듈: `src/domains/free_photo_share/*`, `src/store/slices/freePhotoShareSlice.ts`, `netlify/functions/lib/photoRoomBridgeOps.mjs`(`photo_*` 물리 분리 모듈).
+     - **5번 창: `🛌 [5귀신 — 동면 보관]` (`D:\Ghosti` · `--role 5`) — 5. 업무 공유 (`S:` 드라이브 · Wave 3 이연)**:
+       * 담당 영역: `🏢 5. 업무 공유 (S:)` (Wave 1~2 기간 UI 완전 비노출 · 코드 100% 보존 · 인계장 `docs/SESSION_HANDOVER_5.md` 동면 보관 · 향후 멀린님 기상 지시 시 `5귀신`으로 자각하여 `[5귀신]` 노션 카드 전담).
        * 전담 모듈: `src/domains/paid_work_share/*`, `src/services/webrtcP2pTransport.ts`, `src/store/slices/paidWorkShareSlice.ts`, `universal_z_core/os_agent/plugins/plugin_paid_work_sdrive.py`, `universal_z_core/os_agent/plugins/plugin_webrtc_p2p_bridge.py`.
    - **🔑 Door 2 귀신Key 전담 (`D:\Ghosti\ghostkey\` 통합 완료 · 2026-11-24 멀린님 확정)**:
      - **5번 창: `🔑 [귀신Key]` (`D:\Ghosti` · `"귀신키"` / `"귀신Key"` 한마디 체크인)**:

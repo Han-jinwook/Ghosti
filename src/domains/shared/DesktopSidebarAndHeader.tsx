@@ -194,7 +194,6 @@ const MOBILE_QUICK_MENUS: Array<{
 }> = [
   { id: 'personal', label: '내 기기', iconKind: 'secretary', defaultLounge: 'personal' },
   { id: 'photo_share', label: '사진 공유', iconKind: 'photo', defaultLounge: 'family' },
-  { id: 'work', label: '업무 공유', iconKind: 'work', defaultLounge: 'work' },
 ];
 
 const PHOTO_SHARE_GROUPS: Array<{ id: LoungeType; label: string }> = [
@@ -514,8 +513,32 @@ export const DesktopSidebarContainer: React.FC<{
                 </span>
               </button>
 
-              {/* 3. 사진 공유 */}
-              <div className="flex flex-col gap-0.5">
+              {/* 3. 내 기기 통합 */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDeviceIntegrationOpen(true);
+                  setActiveLoungeType('personal');
+                  setDesktopTab('sync');
+                  if (isMobileDrawer) setIsMobileDrawerOpen(false);
+                  else scrollAppToTop();
+                }}
+                className={mainBtnClass(isPhonePcIntegrationActive)}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className={dotClass(isPhonePcIntegrationActive)} />
+                  <span className={iconWrapClass(isPhonePcIntegrationActive)}>
+                    <SidebarLineIcon kind="sync" />
+                  </span>
+                  <span className="truncate">내 기기 통합</span>
+                </span>
+              </button>
+
+              {/* 4. 사진 공유 */}
+              <div className="flex flex-col gap-0.5 mt-1 pt-2 border-t border-slate-200/80">
+                <div className="px-2.5 pb-1 text-[11px] font-bold text-slate-500 tracking-tight">
+                  공유 앨범
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -602,51 +625,9 @@ export const DesktopSidebarContainer: React.FC<{
                 )}
               </div>
 
-              {/* 확장 섹션 */}
+              {/* 5. 업무 공유 — Wave 3 이연 (동면 보관 · UI 완전 비노출) */}
+              {false && (
               <div className="mt-3 pt-3 border-t border-slate-200/90 flex flex-col gap-1" aria-label="확장 메뉴">
-                <div className="px-2.5 pb-1 text-[11px] font-bold text-slate-500 tracking-tight">
-                  기기 · 팀 확장
-                </div>
-
-                {/* 4. 내 기기 통합 (단일 클릭 직결) */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsDeviceIntegrationOpen(true);
-                    setActiveLoungeType('personal');
-                    setDesktopTab('sync');
-                    if (isMobileDrawer) setIsMobileDrawerOpen(false);
-                    else scrollAppToTop();
-                  }}
-                  className={mainBtnClass(isPhonePcIntegrationActive)}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className={dotClass(isPhonePcIntegrationActive)} />
-                    <span className={iconWrapClass(isPhonePcIntegrationActive)}>
-                      <SidebarLineIcon kind="sync" />
-                    </span>
-                    <span className="truncate">내 기기 통합</span>
-                  </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    {isTrialActive ? (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-700 font-bold">
-                        체험중
-                      </span>
-                    ) : !isStoreAppMode ? (
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold ${
-                          isPhonePcIntegrationActive
-                            ? 'bg-[#FFF3E6] text-[#EA580C] border-[#FDBA74]'
-                            : 'bg-white/80 text-slate-500 border-slate-200/80'
-                        }`}
-                      >
-                        Pro
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-
-                {/* 5. 업무 공유 */}
                 <button
                   type="button"
                   onClick={() => {
@@ -667,20 +648,15 @@ export const DesktopSidebarContainer: React.FC<{
                     <span className="truncate">업무 공유 (S:)</span>
                   </span>
                   <span className="flex items-center gap-1.5 shrink-0">
-                    {!isStoreAppMode ? (
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold ${
-                          isWorkShareActive
-                            ? 'bg-[#FFF3E6] text-[#EA580C] border-[#FDBA74]'
-                            : 'bg-white/80 text-slate-500 border-slate-200/80'
-                        }`}
-                      >
+                    {!isStoreAppMode && isTrialActive ? null : !isStoreAppMode ? (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-md border font-bold bg-white/80 text-slate-500 border-slate-200/80">
                         Team
                       </span>
                     ) : null}
                   </span>
                 </button>
               </div>
+              )}
             </div>
           );
         })()}
@@ -906,7 +882,7 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
           </div>
 
           {/* 모바일 빠른 전환 */}
-          <nav className="grid grid-cols-3 lg:hidden gap-1">
+          <nav className="grid grid-cols-2 lg:hidden gap-1">
             {MOBILE_QUICK_MENUS.map((menu) => {
               const active = resolveQuickMenuId(activeLoungeType) === menu.id;
               return (

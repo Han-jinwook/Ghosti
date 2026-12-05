@@ -28,7 +28,7 @@
 
 ## 3. `D:\Ghosti` vs `D:\GhostKey` 역할 경계
 - **`D:\Ghosti` (본체 — `ghosti.sundreamer.app`)**:
-  - 좌측 5단 메뉴: `1. 👻 귀신비서` · `2. 👻 귀신검색` · `3. 📸 사진 공유` · `4. 📱 귀신 Pro (월 3,900원)` · `5. 💼 업무 공유 (공용 폴더 S: · 월 9,900원~)`.
+  - 좌측 5단 메뉴: `1. 👻 귀신비서` · `2. 👻 귀신검색` · `4. 📸 사진 공유` · `4. 📱 귀신 Pro (월 3,900원)` · `5. 💼 업무 공유 (공용 폴더 S: · 월 9,900원~)`.
   - 사이드바·온보딩 쇼룸·가이드 모달·요금제 모달·비서 대본집에서 `귀신창 / 귀신키 / 상용구` UI 및 설명 문구 100% 분리 제거 완료 (`GhostPhotoOcrTeleportModal` 독립 OCR 모달만 `2. 귀신검색`의 `📝 사진·표 OCR 창🔒` 용도로 유지).
 - **`D:\GhostKey` (자매 입력기 — `ghostkey.sundreamer.app`)**:
   - `MerlinHub SDK` SSO + `appId: 'ghostkey'` 브릿지 연동 + `ghostkey_sub_1900` / `ghostkey_year_19000` / `personal_sub_3900(Pro 통합 업그레이드)` 결제창 + `zCoreBridge.ts`(`5199` 연결 및 `POST /api/superpower/settings { "ghostkey_enabled": true }`) + 다국어(`ko`/`en`/`ja`) 입력기 온보딩 및 `F1~F6` 상용구 설정 전담.

@@ -259,21 +259,18 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
     },
     share: {
       label: '사진 공유',
-      title: '3. 사진 공유',
+      title: '4. 사진 공유',
       priceNote: '인원·장수 무제한 0원',
-      headline: '카톡 기간 만료 없는 평생 무료 원본 사진방',
-      subline: '카톡 기간 만료와 화질 저하 없이, 가족·모임·동창회 사진을 얼굴별로 원본 그대로 모아둡니다.',
+      headline: '만료 없는 평생 무료 앨범 구경·1초 검색',
+      subline: '카톡 기간 만료 없이 가족·모임·동창회 사진을 얼굴별로 선명하게 모으고 1초 만에 찾습니다. (고화질 원본 저장·자동 동기화는 Pro)',
     },
     paid: {
-      label: '확장 플랜',
-      title: paidEntryType === 'b2b' ? '5. 업무 공유 (공용 폴더 S:)' : '4. 내 기기 통합 Pro',
-      priceNote: '30일 무료체험',
-      headline:
-        paidEntryType === 'b2b'
-          ? '클라우드 월세 0원, 우리 팀 PC를 공용 폴더(S: 드라이브) 하나로'
-          : '카톡 ‘나에게 보내기’ 끝, 내 모든 기기를 하나로',
+      label: '내 기기 통합',
+      title: '3. 내 기기 통합',
+      priceNote: '2대 기본 연결 무료 · 귀신 Pro 확장',
+      headline: '카톡 ‘나에게 보내기’ 끝, 내 모든 기기를 하나로',
       subline:
-        '기본 3대 무료 기능은 평생 0원으로 유지되며, 다중 기기 연동과 사내 공용 폴더만 카드 없는 30일 무료체험으로 선택합니다.',
+        '폰 + PC 2대 기본 연결과 썸네일 통합 검색은 평생 무료이며, 원본 끌어오기·자동 백업·3대 이상 무제한 연결은 귀신 Pro로 확장합니다.',
     },
   };
 
@@ -579,17 +576,17 @@ export const GhostiShowroomLanding: React.FC<GhostiShowroomLandingProps> = ({
                         },
                         {
                           key: 'share',
-                          stat: '3. 가족 · 모임 앨범',
+                          stat: '4. 가족 · 모임 앨범',
                           title: '사진 공유',
-                          sub: '카톡 기간 만료 없는 원본 공유방',
+                          sub: '만료 없는 평생 무료 공유방 · 1초 검색',
                         },
                         ...(showPaidTab
                           ? [
                               {
                                 key: 'paid',
-                                stat: '선택형 확장 플랜',
-                                title: paidEntryType === 'b2b' ? '업무 공유 (S:)' : '내 기기 통합 Pro',
-                                sub: '다중 기기 연동 · 팀 공용 폴더',
+                                stat: '3. 폰 · PC 연결',
+                                title: '내 기기 통합',
+                                sub: '폰 · 다중 PC 통합 검색 · 클립보드',
                               },
                             ]
                           : []),

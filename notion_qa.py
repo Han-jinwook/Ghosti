@@ -234,7 +234,7 @@ def resolve_tester_name(title_text: str = "", track_name: str = "") -> str:
     if t in ("해나라", "달나라"):
         return t
     title = title_text or ""
-    if any(tag in title for tag in ("[3귀신", "[4귀신")) or "🟣" in title:
+    if any(tag in title for tag in ("[3귀신", "[4귀신", "[5귀신")) or "🟣" in title:
         return "달나라"
     return "해나라"
 
@@ -334,12 +334,15 @@ def _is_onboarding_card_for_role3(title_text: str) -> bool:
 
 def classify_ghosti_bug_role(title_text: str, body_text: str = "", app_select: str = "") -> str:
     """
-    멀린님 최종 확정 4귀신 × 2인 QA 체제 (`1귀신` / `2귀신` / `3귀신` / `4귀신`, 단일 본진 D:\\Ghosti) 노션 QA 카드 역할 자동 분류기:
-    - '1': 1귀신 (--role 1, 해나라) — `[1귀신]` (온보딩 + 1. 귀신비서 · Z-코어 · 사진정리 · 얼굴 인식키 · 손보기)
-    - '2': 2귀신 (--role 2, 해나라) — `[2귀신]` 및 `[귀신창]` (2. 귀신검색 · 동영상 글자뽑기 · 문서투시 · 귀신창)
-    - '3': 3귀신 (--role 3, 달나라) — `[3귀신]` (3. 사진공유 + 4. 내 기기 통합 Pro)
-    - '4': 4귀신 (--role 4, 달나라) — `[4귀신]` (5. 업무 공유 S:)
+    멀린님 최종 확정 1~5귀신 × 2인 QA 체제 (`1~4귀신` 현역 + `5귀신` 동면, 단일 본진 D:\\Ghosti) 노션 QA 카드 역할 자동 분류기:
+    - '1': 1귀신 (--role 1, 해나라) — `[1귀신]` (온보딩 + 1. 귀신비서 · 6대 정리 탭 · 얼굴 인식키 · 구독/오프라인 인증키 · Z-코어 총괄)
+    - '2': 2귀신 (--role 2, 해나라) — `[2귀신]` 및 `[귀신창]` (2. 귀신검색 · OCR · 동영상 3종 · 라벨러)
+    - '3': 3귀신 (--role 3, 달나라) — `[3귀신]` (3. 내 기기 통합)
+    - '4': 4귀신 (--role 4, 달나라) — `[4귀신]` (4. 사진 공유)
+    - '5': 5귀신 (--role 5, 달나라 · 동면) — `[5귀신]` (5. 업무 공유 S:)
     """
+    if "[5귀신" in title_text or "5귀신]" in title_text:
+        return "5"
     if "[4귀신" in title_text or "4귀신]" in title_text:
         return "4"
     if "[1귀신" in title_text or "1귀신]" in title_text:
@@ -358,8 +361,10 @@ def classify_ghosti_bug_role(title_text: str, body_text: str = "", app_select: s
     # 말머리가 구버전 '[귀신같이]'인 경우 키워드 폴백 분류
     combined = f"{title_text} {app_select}"
     if any(k in combined for k in ("업무 공유", "업무공유", "S:", "S드라이브", "B2B", "팀 드라이브")):
+        return "5"
+    if any(k in combined for k in ("사진 공유", "사진공유", "공유방", "패밀리", "동창회", "동호회", "가족방", "모임방")):
         return "4"
-    if any(k in combined for k in ("사진 공유", "사진공유", "공유방", "패밀리", "동창회", "동호회", "내 기기 통합", "내기기 통합")):
+    if any(k in combined for k in ("내 기기 통합", "내기기 통합", "기기 통합", "클립보드", "백업 폴더")):
         return "3"
     if any(k in combined for k in ("귀신창", "귀신검색", "동영상", "글자", "문서", "라벨러", "검색시", "검색창")):
         return "2"
@@ -377,14 +382,17 @@ def _matches_role_strict(title_text: str, app_select: str, role: str, target_sta
     - role == "all": 1~4귀신, 귀신창, 귀신같이 전체 감지
     """
     if role == "all":
+        # 동면 중인 5귀신 카드는 명시적 --role 5 호출이 아닐 때 자동 제외하여 오감지 차단
+        if "[5귀신" in title_text or "5귀신]" in title_text:
+            return False
         return True
     if "," in role:
-        sub_roles = [r.strip() for r in role.split(",") if r.strip() in ("1", "2", "3", "4")]
+        sub_roles = [r.strip() for r in role.split(",") if r.strip() in ("1", "2", "3", "4", "5")]
         if sub_roles:
             return any(_matches_role_strict(title_text, app_select, sr, target_status, page_id) for sr in sub_roles)
         return True
     has_explicit_1234 = any(
-        tag in title_text for tag in ("[1귀신", "1귀신]", "[2귀신", "2귀신]", "[3귀신", "3귀신]", "[4귀신", "4귀신]")
+        tag in title_text for tag in ("[1귀신", "1귀신]", "[2귀신", "2귀신]", "[3귀신", "3귀신]", "[4귀신", "4귀신]", "[5귀신", "5귀신]")
     )
     if role == "1":
         if "[1귀신" in title_text or "1귀신]" in title_text:
@@ -410,6 +418,12 @@ def _matches_role_strict(title_text: str, app_select: str, role: str, target_sta
         if has_explicit_1234 or "[귀신창" in title_text or app_select == "귀신창":
             return False
         return classify_ghosti_bug_role(title_text, "", app_select) == "4"
+    if role == "5":
+        if "[5귀신" in title_text or "5귀신]" in title_text:
+            return True
+        if has_explicit_1234 or "[귀신창" in title_text or app_select == "귀신창":
+            return False
+        return classify_ghosti_bug_role(title_text, "", app_select) == "5"
     return True
 
 

@@ -57,7 +57,7 @@ def _norm_role(raw: str) -> str:
     val = (raw or "").strip().lower()
     if "key" in val or "귀신키" in val:
         return "key"
-    for r in ("1", "2", "3", "4"):
+    for r in ("1", "2", "3", "4", "5"):
         if r in val:
             return r
     return val or "unknown"
@@ -67,7 +67,7 @@ def _role_badge(role: str) -> str:
     r = _norm_role(role)
     if r == "key":
         return "귀신Key"
-    if r in ("1", "2", "3", "4"):
+    if r in ("1", "2", "3", "4", "5"):
         return f"{r}귀신"
     return r
 

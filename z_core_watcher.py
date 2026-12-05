@@ -32,7 +32,7 @@ POST_OFFICE_DIR = Path(r"D:\Secretary\post_office")
 DOCTRINE_FILE = ROOT_DIR / "docs" / "멀린코딩강령_v20261020.md"
 HANDOVER_FILE = ROOT_DIR / "docs" / "SESSION_HANDOVER.md"
 ROLE_HANDOVER_FILES = {
-    str(i): ROOT_DIR / "docs" / f"SESSION_HANDOVER_{i}.md" for i in (1, 2, 3, 4)
+    str(i): ROOT_DIR / "docs" / f"SESSION_HANDOVER_{i}.md" for i in (1, 2, 3, 4, 5)
 }
 
 
@@ -95,7 +95,7 @@ def derive_session_title(explicit_title: str | None = None) -> str:
     if explicit_title and explicit_title.strip():
         return re.sub(r"^\d{1,2}-\d{1,2},?\s*(?:\d{1,2}:\d{2})?\s*-\s*", "", explicit_title.strip())
     role_for_title = _resolve_active_role()
-    if role_for_title in ("1", "2", "3", "4"):
+    if role_for_title in ("1", "2", "3", "4", "5"):
         return f"{role_for_title}귀신"
     target_handover = ROLE_HANDOVER_FILES.get(role_for_title) if role_for_title in ROLE_HANDOVER_FILES else HANDOVER_FILE
     if not target_handover or not target_handover.exists():
@@ -250,7 +250,7 @@ def scan_post_office_files(role: str = "all") -> Dict[str, str]:
             parts = p.name.split("_")
             sender = parts[1].strip("[]").lower() if len(parts) > 1 else ""
             # 파일명 맨 앞 받는이 접두사(Ghosti_N귀신_ 또는 GhostiN_)를 최우선으로 판별
-            fname_target_m = re.match(r"^(?:\(읽음\))?(?:Ghosti_([1-4])귀신_|Ghosti([1-4])_)", p.name, flags=re.IGNORECASE)
+            fname_target_m = re.match(r"^(?:\(읽음\))?(?:Ghosti_([1-5])귀신_|Ghosti([1-4])_)", p.name, flags=re.IGNORECASE)
             fname_target = (fname_target_m.group(1) or fname_target_m.group(2)) if fname_target_m else ""
             if prefix not in ("ghosti", "ghosti1", "ghosti2", "ghosti3", "ghosti4", "all"):
                 continue
@@ -296,9 +296,16 @@ def scan_post_office_files(role: str = "all") -> Dict[str, str]:
                 continue
             if explicit_r3 and role != "all" and "3" not in (role or ""):
                 continue
+            explicit_r5 = (fname_target == "5") or (
+                not fname_target
+                and bool(re.search(r"(?:_5귀신_|_5호담당_|\[5귀신\s*수신\]|(?:받는이|수신)[^\n]*5귀신|(?:받는이|수신)[^\n]*5호담당)", p.name + "\n" + recipient_line))
+                and not explicit_r1_target
+            )
             if explicit_r4 and role != "all" and "4" not in (role or ""):
                 continue
-            if not is_primary and not explicit_r2 and not explicit_r3 and not explicit_r4:
+            if explicit_r5 and role != "all" and "5" not in (role or ""):
+                continue
+            if not is_primary and not explicit_r2 and not explicit_r3 and not explicit_r4 and not explicit_r5:
                 continue
             if prefix == "all":
                 if (receipts_dir / f"{p.stem}.Ghosti.read").exists() or (receipts_dir / f"{p.name}.Ghosti.read").exists():
@@ -342,7 +349,7 @@ def _normalize_role_arg(raw_val: str) -> str:
     val = (raw_val or "").strip().lower()
     if val == "all":
         return "all"
-    normalized = ",".join(r for r in ("1", "2", "3", "4") if r in val)
+    normalized = ",".join(r for r in ("1", "2", "3", "4", "5") if r in val)
     return normalized
 
 
@@ -364,10 +371,10 @@ def _resolve_active_role() -> str:
                 return norm
         elif arg == "--track" and i + 1 < len(sys.argv):
             val = sys.argv[i + 1].strip().lower()
-            return {"free": "1", "sync": "2", "share": "3", "work": "4"}.get(val, "all")
+            return {"free": "1", "search": "2", "sync": "3", "share": "4", "work": "5"}.get(val, "all")
         elif arg.startswith("--track="):
             val = arg.split("=", 1)[1].strip().lower()
-            return {"free": "1", "sync": "2", "share": "3", "work": "4"}.get(val, "all")
+            return {"free": "1", "search": "2", "sync": "3", "share": "4", "work": "5"}.get(val, "all")
     return "all"
 
 
@@ -409,6 +416,7 @@ def auto_heal_agents_and_handover_files() -> None:
             "docs/SESSION_HANDOVER_2.md",
             "docs/SESSION_HANDOVER_3.md",
             "docs/SESSION_HANDOVER_4.md",
+            "docs/SESSION_HANDOVER_5.md",
         ):
             fpath = rdir / rel
             if not fpath.exists() or not fpath.is_file():

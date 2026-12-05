@@ -77,7 +77,6 @@ const MAIN_LOUNGE_MENUS: Array<{
 }> = [
   { id: 'personal', label: '귀신비서', defaultLounge: 'personal' },
   { id: 'photo_share', label: '사진 공유', defaultLounge: 'family' },
-  { id: 'work', label: '업무 공유 (S:)', defaultLounge: 'work' },
 ];
 
 const PHOTO_SHARE_GROUPS: Array<{ id: LoungeType; label: string }> = [

@@ -501,15 +501,17 @@ export const OnboardingModal: React.FC = () => {
             <div className="p-5 rounded-xl bg-white border border-slate-300 flex flex-col justify-between gap-4">
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[15px] font-bold text-slate-900">내 기기 통합 Pro · 업무 공유</span>
+                  <span className="text-[15px] font-bold text-slate-900">
+                    {isStoreAppMode ? '내 기기 통합 연동' : '👑 귀신 Pro (선택형 업그레이드)'}
+                  </span>
                   <span className="text-[12px] text-slate-500 font-medium">
-                    {isStoreAppMode ? '기기 연동' : '30일 무료체험'}
+                    {isStoreAppMode ? '기기 연동' : '평생 무료 + 원본 추출 Pro'}
                   </span>
                 </div>
                 <ul className="text-[12.5px] text-slate-600 space-y-2 leading-relaxed pt-1">
-                  <li>• 내 기기 통합 Pro: 스마트폰·다중 PC 통합 검색 및 실시간 클립보드 공유</li>
-                  <li>• 고급 검색 도구: 사진·표 OCR 추출 및 귀신 라벨러</li>
-                  <li>• 업무 공유 (S:): 팀 공용 드라이브 및 사내 문서 본문 검색</li>
+                  <li>• 3. 내 기기 통합: 폰·다중 PC 1초 통합 검색, 원본 자동 백업 및 7일 클립보드</li>
+                  <li>• 고급 추출 도구: 사진·표 OCR 복사, 다페이지 스캔 PDF 검색, 동영상 3종 추출</li>
+                  <li>• 4. 사진 공유 확장: 공유방 고화질 원본 내 폴더 자동 동기화 및 일괄 저장</li>
                 </ul>
               </div>
 
