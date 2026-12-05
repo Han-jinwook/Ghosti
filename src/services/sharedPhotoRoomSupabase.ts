@@ -29,11 +29,11 @@ import { resolveAccountScopedNickname } from './ghostSecretaryEngine';
 import { getZCoreUrl, zCoreBridge } from './zCoreBridge';
 
 /**
- * [2026-11-20 멀린님 확정 — 사진 공유방 14일(2주) 초대 골든타임 마중물 버퍼(TTL)]
- * - 서버 DB(ghosti_room_shared_photos)에는 초대 후 14일(2주) 동안만 13KB WebP 마중물 썸네일을 유지하여
- *   카톡 인앱 무가입 1초 프리뷰를 24시간 무중단 지원하고, 14일 경과분은 자동 만료·소거하여 영구 서버 누적 비용을 0원으로 방어합니다.
- * - 정식 합류 멤버의 기기에는 로컬 IndexedDB(계정 이메일 + room_id 격리)에 영구 보관되어 2주 뒤에도 0.05초 만에 전체 열람·검색되며,
- *   몇 달 뒤 다시 [💌 초대 링크 복사]를 누르면 로컬 보관함에서 빠진 13KB 썸네일이 1초 만에 서버 마중물 버퍼로 자동 재장전(Re-Seed)됩니다.
+ * [SSOT v5.3 — 사진 공유방 14일(2주) 초대 골든타임 마중물 버퍼(TTL) & 오브젝트 스토리지 분리]
+ * - 사진 열람 썸네일은 35~50KB WebP(장변 720~800px)로 생성하여 오브젝트 스토리지(ghosti-shared-photo-thumbs)에 저장하고,
+ *   Postgres DB(ghosti_room_shared_photos.thumb_webp_url)에는 짧은 Storage URL만 보관합니다(Base64 직접 적재 금지).
+ * - 14일 경과분은 DB 행과 스토리지 오브젝트를 함께 자동 만료·소거하여 영구 서버 누적 비용을 방어하며,
+ *   정식 합류 멤버는 로컬 IndexedDB에 영구 캐싱 후 재초대 시 1초 만에 재장전(Re-Seed)됩니다.
  */
 export const SHARED_PHOTO_SEED_BUFFER_TTL_DAYS = 14;
 export const SHARED_PHOTO_SEED_BUFFER_TTL_MS =
@@ -422,16 +422,62 @@ export function registerLocalPhotoPreviewDataUrl(photoId: string, dataUrl: strin
   localPreviewDataUrlCache.set(photoId, dataUrl);
 }
 
-async function resolveReadableImageSourceUrl(photo: PhotoItem): Promise<string> {
+async function resolveReadableImageSourceUrl(
+  photo: PhotoItem,
+  opts?: { preferHighRes?: boolean }
+): Promise<string> {
+  const preferHighRes = Boolean(opts?.preferHighRes);
   const cached = localPreviewDataUrlCache.get(photo.id);
-  if (cached && cached.startsWith('data:image/')) {
+  // preferHighRes일 때는 소형(<24KB, base64 ~32KB 미만) 그리드 프리뷰 캐시를 건너뛰어 720~800px 선명도를 보장
+  if (cached && cached.startsWith('data:image/') && (!preferHighRes || cached.length >= 32_000)) {
     return cached;
   }
-  const rawSrc = String(photo.thumbUrl || photo.fullUrl || '').trim();
+  const rawSrc = String(
+    preferHighRes ? photo.fullUrl || photo.thumbUrl || '' : photo.thumbUrl || photo.fullUrl || ''
+  ).trim();
   if (!rawSrc) return '';
   if (rawSrc.startsWith('data:image/')) return rawSrc;
 
   if (rawSrc.startsWith('http://127.0.0.1')) {
+    if (preferHighRes) {
+      const highResCandidates: string[] = [];
+      if (photo.fullUrl && photo.fullUrl.startsWith('http://127.0.0.1')) {
+        highResCandidates.push(photo.fullUrl);
+      }
+      const localPath = String(photo.fullPath || photo.name || '').trim();
+      if (localPath) {
+        const fileUrl = getZCoreUrl(`/__photos/file?path=${encodeURIComponent(localPath)}`);
+        if (!highResCandidates.includes(fileUrl)) {
+          highResCandidates.push(fileUrl);
+        }
+      }
+      if (!highResCandidates.includes(rawSrc)) {
+        highResCandidates.push(rawSrc);
+      }
+      for (const candidateUrl of highResCandidates) {
+        try {
+          const resp = await fetch(candidateUrl);
+          if (resp.ok) {
+            const blob = await resp.blob();
+            if (blob.size > 0) {
+              const asDataUrl = await new Promise<string>((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = () =>
+                  resolve(typeof reader.result === 'string' ? reader.result : '');
+                reader.onerror = () => resolve('');
+                reader.readAsDataURL(blob);
+              });
+              if (asDataUrl.startsWith('data:image/')) {
+                return asDataUrl;
+              }
+            }
+          }
+        } catch {
+          /* try next candidate or fallback to thumbs-batch */
+        }
+      }
+    }
+
     try {
       const batchRes = await fetch(getZCoreUrl('/__photos/thumbs-batch'), {
         method: 'POST',
@@ -482,7 +528,7 @@ async function resolveReadableImageSourceUrl(photo: PhotoItem): Promise<string> 
 
 /**
  * 선택한 사진(data:, blob:, http://127.0.0.1:5199 등)을 『방식 A』 표준인
- * 약 13KB 초경량 WebP 썸네일 Data URL로 압축합니다.
+ * 35~50KB WebP(장변 720~800px) 썸네일 Data URL로 압축합니다.
  * - 5~20MB 원본은 절대 업로드하지 않으며, 타 기기에서 깨지는 로컬/블롭 주소(`127.0.0.1`, `blob:`)가
  *   그대로 저장되지 않도록 반드시 `data:image/...` 포맷만 반환합니다.
  */
@@ -576,28 +622,39 @@ function dedupeSharedPhotosKeepHighestRes(items: PhotoItem[]): PhotoItem[] {
   return out;
 }
 
-export async function compressPhotoTo13KbWebpDataUrl(photo: PhotoItem): Promise<{
+function estimateDataUrlByteSize(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) return dataUrl.length;
+  const b64Len = dataUrl.length - (commaIdx + 1);
+  return Math.floor((b64Len * 3) / 4);
+}
+
+/**
+ * [SSOT v5.3] 공유방 열람용 35~50KB WebP(장변 720~800px) 썸네일 Data URL 생성
+ * - 오브젝트 스토리지 업로드 직전에 호출되며, Postgres DB에는 직접 넣지 않고 Storage URL로 치환 저장합니다.
+ */
+export async function compressPhotoTo35To50KbWebpDataUrl(photo: PhotoItem): Promise<{
   thumbWebpUrl: string;
   widthPx: number;
   heightPx: number;
   computedDhash64?: string;
 }> {
   const existingDh = photo.dhash && String(photo.dhash).trim().length === 16 ? String(photo.dhash).trim() : '';
-  const srcUrl = await resolveReadableImageSourceUrl(photo);
+  const srcUrl = await resolveReadableImageSourceUrl(photo, { preferHighRes: true });
   if (!srcUrl) {
     return { thumbWebpUrl: '', widthPx: 0, heightPx: 0, computedDhash64: existingDh || undefined };
   }
-  if (srcUrl.startsWith('data:image/') && srcUrl.length <= 24_000 && existingDh) {
+  if (/^https?:\/\//i.test(srcUrl) && srcUrl.includes('/ghosti-shared-photo-thumbs/') && existingDh) {
     return {
       thumbWebpUrl: srcUrl,
-      widthPx: photo.widthPx || 420,
-      heightPx: photo.heightPx || 420,
+      widthPx: photo.widthPx || 760,
+      heightPx: photo.heightPx || 760,
       computedDhash64: existingDh,
     };
   }
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
-    return srcUrl.startsWith('data:image/')
-      ? { thumbWebpUrl: srcUrl, widthPx: 420, heightPx: 420, computedDhash64: existingDh || undefined }
+    return srcUrl.startsWith('data:image/') || /^https?:\/\//i.test(srcUrl)
+      ? { thumbWebpUrl: srcUrl, widthPx: 760, heightPx: 760, computedDhash64: existingDh || undefined }
       : { thumbWebpUrl: '', widthPx: 0, heightPx: 0 };
   }
 
@@ -608,43 +665,43 @@ export async function compressPhotoTo13KbWebpDataUrl(photo: PhotoItem): Promise<
     }
     img.onload = () => {
       try {
-        const natW = img.naturalWidth || img.width || 420;
-        const natH = img.naturalHeight || img.height || 420;
+        const natW = img.naturalWidth || img.width || 760;
+        const natH = img.naturalHeight || img.height || 760;
         const finalDhash = existingDh || computeDhash64FromDrawable(img);
-        const maxEdge = 420;
-        const scale = Math.min(1, maxEdge / Math.max(natW, natH));
-        const targetW = Math.max(1, Math.round(natW * scale));
-        const targetH = Math.max(1, Math.round(natW > 0 ? natH * scale : 420));
 
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(
-            srcUrl.startsWith('data:image/')
-              ? { thumbWebpUrl: srcUrl, widthPx: natW, heightPx: natH, computedDhash64: finalDhash || undefined }
-              : { thumbWebpUrl: '', widthPx: 0, heightPx: 0 }
-          );
-          return;
-        }
-        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const encodeAt = (maxEdge: number, quality: number): string => {
+          const scale = Math.min(1, maxEdge / Math.max(natW, natH));
+          const targetW = Math.max(1, Math.round(natW * scale));
+          const targetH = Math.max(1, Math.round(natH * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return '';
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          let enc = canvas.toDataURL('image/webp', quality);
+          if (!enc.startsWith('data:image/webp')) {
+            enc = canvas.toDataURL('image/jpeg', quality);
+          }
+          return enc;
+        };
 
-        let encoded = canvas.toDataURL('image/webp', 0.62);
-        if (!encoded.startsWith('data:image/webp')) {
-          encoded = canvas.toDataURL('image/jpeg', 0.62);
-        }
-        if (encoded.length > 26_000) {
-          const smallerScale = Math.min(1, 320 / Math.max(natW, natH));
-          canvas.width = Math.max(1, Math.round(natW * smallerScale));
-          canvas.height = Math.max(1, Math.round(natH * smallerScale));
-          const ctx2 = canvas.getContext('2d');
-          if (ctx2) {
-            ctx2.drawImage(img, 0, 0, canvas.width, canvas.height);
-            encoded = canvas.toDataURL('image/webp', 0.52);
-            if (!encoded.startsWith('data:image/webp')) {
-              encoded = canvas.toDataURL('image/jpeg', 0.52);
-            }
+        // 장변 760px(720~800px 범위) 기준 35~50KB WebP 스윗스팟 수렴 (최대 52KB 상한)
+        const TARGET_MAX_BYTES = 52 * 1024;
+        const attempts: Array<[number, number]> = [
+          [760, 0.80],
+          [760, 0.72],
+          [760, 0.64],
+          [720, 0.62],
+          [720, 0.54],
+        ];
+        let encoded = '';
+        for (const [edge, q] of attempts) {
+          const cand = encodeAt(edge, q);
+          if (!cand) continue;
+          encoded = cand;
+          if (estimateDataUrlByteSize(cand) <= TARGET_MAX_BYTES) {
+            break;
           }
         }
         resolve({
@@ -656,7 +713,7 @@ export async function compressPhotoTo13KbWebpDataUrl(photo: PhotoItem): Promise<
       } catch {
         resolve(
           srcUrl.startsWith('data:image/')
-            ? { thumbWebpUrl: srcUrl, widthPx: 420, heightPx: 420, computedDhash64: existingDh || undefined }
+            ? { thumbWebpUrl: srcUrl, widthPx: 760, heightPx: 760, computedDhash64: existingDh || undefined }
             : { thumbWebpUrl: '', widthPx: 0, heightPx: 0 }
         );
       }
@@ -664,12 +721,41 @@ export async function compressPhotoTo13KbWebpDataUrl(photo: PhotoItem): Promise<
     img.onerror = () => {
       resolve(
         srcUrl.startsWith('data:image/')
-          ? { thumbWebpUrl: srcUrl, widthPx: 420, heightPx: 420 }
+          ? { thumbWebpUrl: srcUrl, widthPx: 760, heightPx: 760 }
           : { thumbWebpUrl: '', widthPx: 0, heightPx: 0 }
       );
     };
     img.src = srcUrl;
   });
+}
+
+/** 하위 호환 alias (신규 코드는 compressPhotoTo35To50KbWebpDataUrl 사용) */
+export const compressPhotoTo13KbWebpDataUrl = compressPhotoTo35To50KbWebpDataUrl;
+
+/**
+ * [SSOT v5.3] 35~50KB WebP 썸네일을 오브젝트 스토리지(ghosti-shared-photo-thumbs)에 업로드하고 공개 URL 반환
+ * - Postgres DB 컬럼에 대용량 Base64 직접 적재를 원천 차단합니다.
+ */
+async function uploadSharedPhotoThumbToObjectStorage(
+  roomId: string,
+  thumbDataUrl: string
+): Promise<string> {
+  const clean = String(thumbDataUrl || '').trim();
+  if (!clean) return '';
+  if (/^https?:\/\//i.test(clean)) return clean;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const res = await callGhostiServerBridge<{ publicUrl?: string }>('photo_upload_thumb_object', {
+      roomId,
+      thumbDataUrl: clean,
+    });
+    if (res.ok && res.publicUrl && /^https?:\/\//i.test(res.publicUrl)) {
+      return res.publicUrl;
+    }
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 220));
+    }
+  }
+  return '';
 }
 
 function dtoToPhotoItem(
@@ -1707,10 +1793,10 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
   const mobileOriginalUploadPairs: Array<{ localPhoto: PhotoItem; sharedPhotoId: string }> = [];
 
   for (const p of opts.photos) {
-    let compressed = await compressPhotoTo13KbWebpDataUrl(p);
+    let compressed = await compressPhotoTo35To50KbWebpDataUrl(p);
     if (!compressed.thumbWebpUrl) {
       await new Promise((r) => setTimeout(r, 250));
-      compressed = await compressPhotoTo13KbWebpDataUrl(p);
+      compressed = await compressPhotoTo35To50KbWebpDataUrl(p);
     }
     if (!compressed.thumbWebpUrl) continue;
     const itemUploaderNick =
@@ -1747,19 +1833,22 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
         (newPixels === oldPixels && newHasExif && newBytes > existingMatch.originalByteSize);
 
       if (isHigherQuality && !opts.preserveOriginalUploader) {
-        const upg = await callGhostiServerBridge<{ upgraded?: boolean }>('photo_upgrade_higher_quality', {
-          roomId: opts.roomId,
-          existingPhotoId: existingMatch.id,
-          thumbWebpUrl: compressed.thumbWebpUrl,
-          widthPx: newW,
-          heightPx: newH,
-          originalByteSize: newBytes,
-          hasOriginalExif: newHasExif,
-          uploaderNickname: itemUploaderNick,
-          shotDateDisplay: p.date || undefined,
-          shotPlaceDisplay: p.locationKo || undefined,
-          captionKo: p.captionKo || undefined,
-        });
+        const upg = await callGhostiServerBridge<{ upgraded?: boolean; thumbWebpUrl?: string }>(
+          'photo_upgrade_higher_quality',
+          {
+            roomId: opts.roomId,
+            existingPhotoId: existingMatch.id,
+            thumbWebpUrl: compressed.thumbWebpUrl,
+            widthPx: newW,
+            heightPx: newH,
+            originalByteSize: newBytes,
+            hasOriginalExif: newHasExif,
+            uploaderNickname: itemUploaderNick,
+            shotDateDisplay: p.date || undefined,
+            shotPlaceDisplay: p.locationKo || undefined,
+            captionKo: p.captionKo || undefined,
+          }
+        );
         if (upg.ok && upg.upgraded) {
           mobileOriginalUploadPairs.push({
             localPhoto: p,
@@ -1773,7 +1862,7 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
                 uploaderEmail: cleanEmail,
                 uploaderNickname: itemUploaderNick,
                 dhash64: cleanDh,
-                thumbWebpUrl: compressed.thumbWebpUrl,
+                thumbWebpUrl: upg.thumbWebpUrl || compressed.thumbWebpUrl,
                 captionKo: p.captionKo || '',
                 keywordsKo: kw,
                 facePersonNames: personNames,
@@ -1796,13 +1885,20 @@ export async function uploadPhotosToSupabaseSharedRoom(opts: {
       continue;
     }
 
+    // [SSOT v5.3] 35~50KB WebP 썸네일은 오브젝트 스토리지에 저장하고 DB에는 Storage URL만 적재 (Base64 DB 적재 원천 차단)
+    const storageThumbUrl = await uploadSharedPhotoThumbToObjectStorage(
+      opts.roomId,
+      compressed.thumbWebpUrl
+    );
+    if (!storageThumbUrl) continue;
+
     rowsToInsert.push({
       room_id: opts.roomId,
       uploader_user_id: validUuid,
       uploader_email: cleanEmail,
       uploader_nickname: itemUploaderNick,
       dhash_64: cleanDh || null,
-      thumb_webp_url: compressed.thumbWebpUrl,
+      thumb_webp_url: storageThumbUrl,
       caption_ko: p.captionKo || '',
       keywords_ko: kw,
       face_person_names: personNames,
@@ -2043,21 +2139,21 @@ export async function deleteSupabaseSharedRoomPhoto(photoItemId: string): Promis
     ? photoItemId.slice('shared_sb_'.length)
     : photoItemId;
   if (!/^[0-9a-f-]{36}$/i.test(rawUuid)) return false;
-  // 1) 서버 브릿지(serviceRole)로 즉시 숨김 마킹 보장 (RLS 차단 방지)
+  // 1) 서버 브릿지(serviceRole)로 DB 행 삭제 + Storage 오브젝트 동시 삭제 (고아 WebP 0% 보장)
   let bridgeOk = false;
   try {
-    const bridgeRes = await callGhostiServerBridge('photo_set_hidden_state', {
+    const bridgeRes = await callGhostiServerBridge('photo_delete_shared_photo', {
       photoId: rawUuid,
-      hidden: true,
     });
     bridgeOk = Boolean(bridgeRes.ok);
   } catch {
     /* fallback below */
   }
+  if (bridgeOk) return true;
   const authed = await ensureGhostiAuthedSupabaseClient();
-  if (!authed) return bridgeOk;
+  if (!authed) return false;
   const { error } = await authed.from('ghosti_room_shared_photos').delete().eq('id', rawUuid);
-  return !error || bridgeOk;
+  return !error;
 }
 
 /**
@@ -2540,7 +2636,7 @@ export async function upgradeHigherQualitySharedPhoto(opts: {
   if (!hasAuthenticatedHubAccountSession() || !opts.roomId || !opts.existingPhotoId) {
     return { ok: false, upgraded: false };
   }
-  const compressed = await compressPhotoTo13KbWebpDataUrl(opts.newPhoto);
+  const compressed = await compressPhotoTo35To50KbWebpDataUrl(opts.newPhoto);
   if (!compressed.thumbWebpUrl) {
     return { ok: false, upgraded: false };
   }

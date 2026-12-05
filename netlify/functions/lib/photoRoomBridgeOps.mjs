@@ -4,6 +4,129 @@
  */
 import crypto from 'node:crypto';
 
+const SHARED_PHOTO_THUMBS_BUCKET = 'ghosti-shared-photo-thumbs';
+const MAX_SHARED_THUMB_BYTES = 96 * 1024;
+let sharedThumbsBucketEnsured = false;
+
+async function ensureSharedPhotoThumbsBucket(supabaseUrl, serviceKey) {
+  if (sharedThumbsBucketEnsured) return true;
+  try {
+    const res = await fetch(`${supabaseUrl}/storage/v1/bucket`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        id: SHARED_PHOTO_THUMBS_BUCKET,
+        name: SHARED_PHOTO_THUMBS_BUCKET,
+        public: true,
+      }),
+    });
+    if (res.ok || res.status === 409) {
+      sharedThumbsBucketEnsured = true;
+      return true;
+    }
+    const txt = await res.text().catch(() => '');
+    if (/already\s*exists|duplicate/i.test(txt)) {
+      sharedThumbsBucketEnsured = true;
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function extractSharedThumbObjectPath(thumbUrl) {
+  const raw = String(thumbUrl || '').trim();
+  if (!raw || raw.startsWith('data:')) return '';
+  const marker = `/storage/v1/object/public/${SHARED_PHOTO_THUMBS_BUCKET}/`;
+  const idx = raw.indexOf(marker);
+  if (idx < 0) return '';
+  return raw.slice(idx + marker.length).split('?')[0].replace(/^\/+/, '');
+}
+
+export async function deleteSharedThumbObjectsFromStorage(supabaseUrl, serviceKey, thumbUrls) {
+  const paths = Array.from(
+    new Set(
+      (Array.isArray(thumbUrls) ? thumbUrls : [])
+        .map((u) => extractSharedThumbObjectPath(u))
+        .filter(Boolean)
+    )
+  );
+  if (paths.length === 0) return 0;
+  let removed = 0;
+  for (let i = 0; i < paths.length; i += 50) {
+    const chunk = paths.slice(i, i + 50);
+    const res = await fetch(
+      `${supabaseUrl}/storage/v1/object/${SHARED_PHOTO_THUMBS_BUCKET}`,
+      {
+        method: 'DELETE',
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ prefixes: chunk }),
+      }
+    ).catch(() => null);
+    if (res && res.ok) {
+      removed += chunk.length;
+    }
+  }
+  return removed;
+}
+
+async function uploadSharedThumbDataUrlToStorage(supabaseUrl, serviceKey, roomId, rawInput) {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) {
+    return { ok: false, reason: 'EMPTY_THUMB' };
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return { ok: true, publicUrl: trimmed, objectPath: extractSharedThumbObjectPath(trimmed), byteSize: 0 };
+  }
+  const match = trimmed.match(/^data:(image\/(?:webp|jpeg|jpg|png));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    return { ok: false, reason: 'INVALID_THUMB_DATA_URL' };
+  }
+  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  const ext = mimeType === 'image/webp' ? 'webp' : mimeType === 'image/png' ? 'png' : 'jpg';
+  const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+  if (!buf.length || buf.length > MAX_SHARED_THUMB_BYTES) {
+    return { ok: false, reason: `THUMB_SIZE_OUT_OF_RANGE (${buf.length} bytes)` };
+  }
+  const bucketReady = await ensureSharedPhotoThumbsBucket(supabaseUrl, serviceKey);
+  if (!bucketReady) {
+    return { ok: false, reason: 'STORAGE_BUCKET_UNAVAILABLE' };
+  }
+  const safeRoomId = String(roomId || 'shared')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 64);
+  const hash16 = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20);
+  const objectPath = `${safeRoomId}/${hash16}.${ext}`;
+  const uploadUrl = `${supabaseUrl}/storage/v1/object/${SHARED_PHOTO_THUMBS_BUCKET}/${objectPath}`;
+  const upRes = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      'Content-Type': mimeType,
+      'x-upsert': 'true',
+      'Cache-Control': 'public, max-age=1209600',
+    },
+    body: buf,
+  }).catch(() => null);
+  if (!upRes || !upRes.ok) {
+    const errTxt = upRes ? await upRes.text().catch(() => '') : 'NETWORK_ERROR';
+    return { ok: false, reason: `STORAGE_UPLOAD_FAILED: ${errTxt.slice(0, 140)}` };
+  }
+  const cleanBase = String(supabaseUrl || '').replace(/\/+$/, '');
+  const publicUrl = `${cleanBase}/storage/v1/object/public/${SHARED_PHOTO_THUMBS_BUCKET}/${objectPath}`;
+  return { ok: true, publicUrl, objectPath, byteSize: buf.length };
+}
+
 export async function handlePhotoRoomBridgeAction({
   action,
   body,
@@ -831,11 +954,21 @@ export async function handlePhotoRoomBridgeAction({
       memberTunnels: {},
     });
 
-    // 4) 공유방 썸네일 · 초대 토큰 · 멤버 · 방 레코드 순차 삭제 (각자 기기/PC 원본 파일은 0% 건드리지 않음)
-    await fetch(
-      `${supabaseUrl}/rest/v1/ghosti_room_shared_photos?room_id=eq.${encodeURIComponent(targetRoomId)}`,
-      { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
-    ).catch(() => {});
+    // 4) 공유방 썸네일(DB + 오브젝트 스토리지) · 초대 토큰 · 멤버 · 방 레코드 순차 삭제 (각자 기기/PC 원본 파일은 0% 건드리지 않음)
+    const delPhotosRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_room_shared_photos?room_id=eq.${encodeURIComponent(targetRoomId)}&select=thumb_webp_url`,
+      { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=representation' }) }
+    ).catch(() => null);
+    if (delPhotosRes && delPhotosRes.ok) {
+      const deletedPhotoRows = await delPhotosRes.json().catch(() => []);
+      if (Array.isArray(deletedPhotoRows) && deletedPhotoRows.length > 0) {
+        await deleteSharedThumbObjectsFromStorage(
+          supabaseUrl,
+          serviceKey,
+          deletedPhotoRows.map((r) => r?.thumb_webp_url)
+        ).catch(() => {});
+      }
+    }
     await fetch(
       `${supabaseUrl}/rest/v1/ghosti_room_invites?room_id=eq.${encodeURIComponent(targetRoomId)}`,
       { method: 'DELETE', headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }) }
@@ -944,6 +1077,87 @@ export async function handlePhotoRoomBridgeAction({
     return {
       status: patchRes.ok ? 200 : 500,
       body: { ok: patchRes.ok, photoId: rawPhotoId, hidden },
+    };
+  }
+
+  if (action === 'photo_delete_shared_photo') {
+    const rawPhotoId = String(body.photoId || '').trim().replace(/^shared_sb_/, '');
+    if (!rawPhotoId) {
+      return { status: 400, body: { ok: false, reason: 'MISSING_PHOTO_ID' } };
+    }
+    const photoRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_room_shared_photos?id=eq.${encodeURIComponent(
+        rawPhotoId
+      )}&select=id,room_id,uploader_email,thumb_webp_url&limit=1`,
+      { headers: srvHeaders(serviceKey) }
+    );
+    const photoRows = photoRes.ok ? await photoRes.json().catch(() => []) : [];
+    const targetPhoto = Array.isArray(photoRows) ? photoRows[0] : null;
+    if (!targetPhoto?.id) {
+      return { status: 404, body: { ok: false, reason: 'PHOTO_NOT_FOUND' } };
+    }
+    const uploaderEmail = String(targetPhoto.uploader_email || '').trim().toLowerCase();
+    let authorized = Boolean(uploaderEmail && uploaderEmail === email);
+    if (!authorized && targetPhoto.room_id) {
+      const roomRes = await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_lounge_rooms?room_id=eq.${encodeURIComponent(
+          String(targetPhoto.room_id)
+        )}&select=master_email&limit=1`,
+        { headers: srvHeaders(serviceKey) }
+      );
+      const roomRows = roomRes.ok ? await roomRes.json().catch(() => []) : [];
+      const masterEmail = String(roomRows?.[0]?.master_email || '').trim().toLowerCase();
+      if (masterEmail && masterEmail === email) {
+        authorized = true;
+      }
+    }
+    if (!authorized) {
+      return { status: 403, body: { ok: false, reason: 'FORBIDDEN' } };
+    }
+
+    const delRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_room_shared_photos?id=eq.${encodeURIComponent(rawPhotoId)}`,
+      {
+        method: 'DELETE',
+        headers: srvHeaders(serviceKey, { Prefer: 'return=minimal' }),
+      }
+    );
+    if (!delRes.ok) {
+      // DELETE 실패 시 숨김 폴백
+      await fetch(
+        `${supabaseUrl}/rest/v1/ghosti_room_shared_photos?id=eq.${encodeURIComponent(rawPhotoId)}`,
+        {
+          method: 'PATCH',
+          headers: srvHeaders(serviceKey, {
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal',
+          }),
+          body: JSON.stringify({ is_hidden_by_master: true }),
+        }
+      ).catch(() => {});
+    }
+
+    let purgedStorageObjectCount = 0;
+    const thumbUrl = String(targetPhoto.thumb_webp_url || '').trim();
+    if (thumbUrl) {
+      try {
+        purgedStorageObjectCount = await deleteSharedThumbObjectsFromStorage(
+          supabaseUrl,
+          serviceKey,
+          [thumbUrl]
+        );
+      } catch {
+        /* ignore storage delete failure */
+      }
+    }
+
+    return {
+      status: delRes.ok ? 200 : 500,
+      body: {
+        ok: delRes.ok,
+        photoId: rawPhotoId,
+        purgedStorageObjectCount,
+      },
     };
   }
 
@@ -1160,6 +1374,32 @@ export async function handlePhotoRoomBridgeAction({
     };
   }
 
+  if (action === 'photo_upload_thumb_object') {
+    const targetRoomId = String(body.roomId || '').trim();
+    const access = await verifyPhotoRoomAccess(targetRoomId);
+    if (!access.ok) {
+      return { status: 403, body: { ok: false, reason: 'FORBIDDEN' } };
+    }
+    const uploaded = await uploadSharedThumbDataUrlToStorage(
+      supabaseUrl,
+      serviceKey,
+      targetRoomId,
+      body.thumbDataUrl || body.thumbWebpUrl || ''
+    );
+    if (!uploaded.ok) {
+      return { status: 502, body: { ok: false, reason: uploaded.reason || 'UPLOAD_FAILED' } };
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        publicUrl: uploaded.publicUrl,
+        objectPath: uploaded.objectPath,
+        byteSize: uploaded.byteSize,
+      },
+    };
+  }
+
   if (action === 'photo_upgrade_higher_quality') {
     const targetRoomId = String(body.roomId || '').trim();
     const existingPhotoId = String(body.existingPhotoId || '').trim().replace(/^shared_sb_/, '');
@@ -1201,8 +1441,21 @@ export async function handlePhotoRoomBridgeAction({
     const cleanUpgraderNick = String(body.uploaderNickname || '').trim();
     const nowIso = new Date().toISOString();
     const nextSeedExpIso = new Date(Date.now() + 14 * 86_400_000).toISOString();
+    // [SSOT v5.3] Postgres DB 컬럼에 대용량 Base64 적재 절대 금지 ➔ 반드시 오브젝트 스토리지 URL로 변환 저장
+    const storageRes = await uploadSharedThumbDataUrlToStorage(
+      supabaseUrl,
+      serviceKey,
+      targetRoomId,
+      body.thumbWebpUrl || ''
+    );
+    if (!storageRes.ok || !storageRes.publicUrl) {
+      return {
+        status: 502,
+        body: { ok: false, upgraded: false, reason: storageRes.reason || 'STORAGE_UPLOAD_FAILED' },
+      };
+    }
     const patchBody = {
-      thumb_webp_url: String(body.thumbWebpUrl || ''),
+      thumb_webp_url: storageRes.publicUrl,
       width_px: newW,
       height_px: newH,
       original_byte_size: newBytes,
@@ -1228,7 +1481,14 @@ export async function handlePhotoRoomBridgeAction({
     );
     return {
       status: upRes.ok ? 200 : 500,
-      body: { ok: upRes.ok, upgraded: upRes.ok, photoId: existingPhotoId, widthPx: newW, heightPx: newH },
+      body: {
+        ok: upRes.ok,
+        upgraded: upRes.ok,
+        photoId: existingPhotoId,
+        widthPx: newW,
+        heightPx: newH,
+        thumbWebpUrl: storageRes.publicUrl,
+      },
     };
   }
 

@@ -12,6 +12,7 @@
  * 선택: MERLIN_HUB_URL (기본 https://os.sundreamer.app), MERLIN_HUB_CLIENT_ID, GHOSTI_ADMIN_PURGE_KEY
  */
 import crypto from 'node:crypto';
+import { deleteSharedThumbObjectsFromStorage } from './lib/photoRoomBridgeOps.mjs';
 import {
   handleAuthedWorkAndDeviceAction,
   handleDaemonWorkTunnelRefreshAction,
@@ -141,10 +142,11 @@ async function inspectOrPurgePhotoSeedBuffer(supabaseUrl, serviceKey, shouldPurg
   };
 
   let purgedCount = 0;
+  let purgedStorageObjectCount = 0;
   if (shouldPurge) {
     const delUrl = `${supabaseUrl}/rest/v1/ghosti_room_shared_photos?created_at=lt.${encodeURIComponent(
       cutoffIso
-    )}&select=id`;
+    )}&select=id,thumb_webp_url`;
     const delRes = await fetch(delUrl, {
       method: 'DELETE',
       headers: {
@@ -154,7 +156,16 @@ async function inspectOrPurgePhotoSeedBuffer(supabaseUrl, serviceKey, shouldPurg
     });
     if (delRes.ok) {
       const deletedRows = await delRes.json().catch(() => []);
-      purgedCount = Array.isArray(deletedRows) ? deletedRows.length : 0;
+      if (Array.isArray(deletedRows)) {
+        purgedCount = deletedRows.length;
+        if (deletedRows.length > 0) {
+          purgedStorageObjectCount = await deleteSharedThumbObjectsFromStorage(
+            supabaseUrl,
+            serviceKey,
+            deletedRows.map((r) => r?.thumb_webp_url)
+          ).catch(() => 0);
+        }
+      }
     }
   }
 
@@ -193,6 +204,7 @@ async function inspectOrPurgePhotoSeedBuffer(supabaseUrl, serviceKey, shouldPurg
     activeWithin14dRows,
     expiredOver14dRows,
     purgedCount,
+    purgedStorageObjectCount,
     distinctRoomCount: roomSet.size,
     oldestCreatedAt: safeRows.length > 0 ? safeRows[0]?.created_at || null : null,
     newestCreatedAt:
