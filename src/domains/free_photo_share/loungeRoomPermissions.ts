@@ -322,6 +322,19 @@ export function requestPhotoShareProOrPrompt(featureLabel: string): boolean {
 }
 
 /**
+ * [4귀신 SSOT v5.3] 사진 공유방 방장/원본 기기 오프라인 시 영상 정직 안내 문구 단일 SSOT
+ * - 즉시 재생 기만 문구 엄금 · 모바일 스토어 앱(isStoreAppMode)에서는 Pro 언급 0글자(Anti-Steering) 준수
+ */
+export function getSharedVideoOfflineNotice(isStoreAppMode?: boolean): string {
+  const syncLabel = isStoreAppMode ? '[원본 동기화]' : '[Pro 원본 동기화]';
+  return `원본 기기(PC)가 꺼져 있어 지금은 영상을 재생할 수 없어요. 원본 기기가 켜지면 바로 재생되며, 평소 ${syncLabel}를 켜두면 새 영상이 올라올 때 내 기기에 미리 저장해 두어 언제든 볼 수 있어요.`;
+}
+
+export function isVideoFileName(name?: string | null): boolean {
+  return /\.(mp4|mov|m4v|webm|avi|mkv|wmv|3gp)$/i.test(String(name || '').trim());
+}
+
+/**
  * [4귀신 SSOT v5.3] 썸네일 낱장 카톡 전달(WebP ➔ 경량 JPG 로컬 변환) 무료 유틸
  * - 35~50KB WebP(720~800px) 썸네일을 브라우저/기기 로컬 Canvas에서 카톡 호환 경량 JPG로 즉시 변환
  * - 모바일 Web Share API 지원 시 네이티브 공유 시트(카톡 등) 직결, 미지원 PC 브라우저는 JPG 즉시 저장

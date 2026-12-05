@@ -4,7 +4,7 @@ import {
   getPhotoAutoRotationStyle,
   usePhotoAutoRotationVersion,
 } from '../services/ai/photoOrientationStore';
-import { resolveLoungePhotoCorpus } from '../store/slices/storeSharedRefs';
+import { isMobileOrStoreRuntime, resolveLoungePhotoCorpus } from '../store/slices/storeSharedRefs';
 import {
   areValidCameraBurstPair,
   cosineSimilarity,
@@ -18,7 +18,7 @@ import {
   tryMakeCompactThumbDataUrl,
 } from '../services/deviceIntegrationService';
 import { recognizeDataUrlWithPaddleOcr } from '../services/ai/aiPaddleOcrEngine';
-import { copyTextSafeToClipboard } from '../services/proFeatureGate';
+import { copyTextSafeToClipboard, getEffectiveProAccessStatus } from '../services/proFeatureGate';
 import {
   getZCoreUrl,
   handleLocalPhotoImgError,
@@ -28,8 +28,10 @@ import {
 import { fetchSharedPhotoRoomTunnel } from '../services/sharedPhotoRoomSupabase';
 import { useCustomFamilyRoomSlots } from '../domains/free_photo_share/customFamilyRoomSlots';
 import {
+  getSharedVideoOfflineNotice,
   hasPhotoShareProAccess,
   isMyOwnOrLocalOriginalSharedPhoto,
+  isVideoFileName,
   requestPhotoShareProOrPrompt,
   shareOrDownloadThumbnailAsJpg,
 } from '../domains/free_photo_share/loungeRoomPermissions';
@@ -357,6 +359,11 @@ export const PhotoDetailModal: React.FC = () => {
     activeLoungeType === 'family' ||
     activeLoungeType === 'club' ||
     activeLoungeType === 'student';
+  const isRemoteShadowPhoto = Boolean(
+    selectedPhoto && String(selectedPhoto.id || '').startsWith('shadow-remote-')
+  );
+  const hasEffectivePro = Boolean(getEffectiveProAccessStatus().isPro);
+  const hidePricingForStore = Boolean(useSaySeeStore.getState().isStoreAppMode) || isMobileOrStoreRuntime();
   const isThumbnailOnlySharedPhoto = Boolean(
     isSharedLounge &&
       selectedPhoto &&
@@ -537,7 +544,9 @@ export const PhotoDetailModal: React.FC = () => {
         }
 
         setActionNotice(
-          '현재 원본을 보유한 가족 기기가 오프라인 상태여서 미리보기 화질로 표시됩니다. 연결 시 고화질 원본을 바로 볼 수 있습니다.'
+          isVideoFileName(selectedPhoto.name)
+            ? getSharedVideoOfflineNotice(useSaySeeStore.getState().isStoreAppMode)
+            : '현재 원본을 보유한 기기가 오프라인 상태여서 미리보기 화질로 표시됩니다. 원본 기기가 켜지면 고화질 원본을 바로 불러올 수 있습니다.'
         );
       } finally {
         setLoadingSingleOriginal(false);
@@ -922,7 +931,7 @@ export const PhotoDetailModal: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
-            {isSharedLounge && (
+            {(isSharedLounge || isRemoteShadowPhoto) && (
               <button
                 type="button"
                 onClick={() => {
@@ -973,6 +982,57 @@ export const PhotoDetailModal: React.FC = () => {
                     : needsProForSharedOriginal && !useSaySeeStore.getState().isStoreAppMode
                     ? '원본 저장 (Pro)'
                     : '원본 저장'}
+                </span>
+              </button>
+            ) : isRemoteShadowPhoto ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!hasEffectivePro) {
+                    if (hidePricingForStore) {
+                      setActionNotice(
+                        '고화질 원본 파일은 원본이 저장된 기기에서 확인하거나 [💬 카톡·썸네일 전달]로 선명한 JPG를 바로 공유할 수 있습니다.'
+                      );
+                    } else {
+                      setActionNotice(
+                        '타 기기 고화질 원본 끌어오기는 👑 귀신 Pro 전용입니다. (선명한 썸네일 열람·카톡 JPG 전달은 평생 무료!)'
+                      );
+                      useSaySeeStore.getState().setShowProModal(true);
+                    }
+                    return;
+                  }
+                  const rawFull = String(selectedPhoto.fullUrl || '').trim();
+                  const hasRealNonThumbUrl =
+                    Boolean(rawFull) &&
+                    !rawFull.startsWith('data:image/') &&
+                    rawFull !== String(selectedPhoto.thumbUrl || '').trim();
+                  if (hasRealNonThumbUrl) {
+                    const a = document.createElement('a');
+                    a.href = rawFull;
+                    a.download = selectedPhoto.name || 'ghosti_original.jpg';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setActionNotice(
+                      `'${selectedPhoto.name}' 원본(${(selectedPhoto.size / 1024 / 1024).toFixed(2)}MB) 다운로드를 시작했습니다.`
+                    );
+                    return;
+                  }
+                  // 섀도우 썸네일만 보유한 원격 사진은 WebP 썸네일을 MB 원본이라 속여 받지 않고,
+                  // [3. 내 기기 통합] 고화질 원본 백업(mirror) 동기화로 정직하게 연결
+                  const st = useSaySeeStore.getState();
+                  st.setPrivateSyncStrategy('mirror');
+                  setActionNotice(
+                    `'${selectedPhoto.name}' 고화질 원본을 내 기기 백업 폴더로 받아옵니다([3. 내 기기 통합] 원본 백업 실행).`
+                  );
+                  setSelectedPhoto(null);
+                  setDesktopTab('sync');
+                  void st.triggerSyncNow();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <span>
+                  {!hasEffectivePro && !hidePricingForStore ? '원본 저장 (Pro)' : '원본 저장'}
                 </span>
               </button>
             ) : (
@@ -1071,6 +1131,20 @@ export const PhotoDetailModal: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                // [SSOT v5.3] 사진·표 OCR 추출 및 PC 텔레포트 전송은 👑 귀신 Pro 전용
+                if (!hasEffectivePro) {
+                  if (hidePricingForStore) {
+                    setActionNotice(
+                      '사진 속 글자 추출·PC 전송 기능은 현재 기본 연동 상태에서는 지원되지 않습니다.'
+                    );
+                  } else {
+                    setActionNotice(
+                      '사진 속 글자 추출(OCR) 및 PC 전송은 👑 귀신 Pro 전용 기능입니다.'
+                    );
+                    useSaySeeStore.getState().setShowProModal(true);
+                  }
+                  return;
+                }
                 void (async () => {
                   const pieces: string[] = [];
                   let liveOcrText = '';
@@ -1197,7 +1271,9 @@ export const PhotoDetailModal: React.FC = () => {
               }}
               className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium transition-colors cursor-pointer"
             >
-              <span>PC로 텍스트 전송</span>
+              <span>
+                {!hasEffectivePro && !hidePricingForStore ? 'PC로 텍스트 전송 (Pro)' : 'PC로 텍스트 전송'}
+              </span>
             </button>
 
             <button

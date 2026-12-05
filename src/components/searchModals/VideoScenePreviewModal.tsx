@@ -11,6 +11,7 @@ import {
 } from '../../services/aiEngine';
 import { renderHighlightedDocText } from './docAndVideoFormatUtils';
 import { zCoreBridge } from '../../services/zCoreBridge';
+import { getSharedVideoOfflineNotice } from '../../domains/free_photo_share/loungeRoomPermissions';
 
 export const VideoScenePreviewModal: React.FC = () => {
   const {
@@ -23,7 +24,17 @@ export const VideoScenePreviewModal: React.FC = () => {
     showToast,
     activeQuery,
     hasExecutedUserSearch,
+    activeLoungeType,
+    isStoreAppMode,
   } = useSaySeeStore();
+  const isSharedPhotoRoomContext =
+    activeLoungeType === 'family' ||
+    activeLoungeType === 'club' ||
+    activeLoungeType === 'student';
+  const isRemoteSharedOfflineVideo =
+    isSharedPhotoRoomContext &&
+    !String(selectedVideoModal?.videoUrl || '').includes('127.0.0.1:5199') &&
+    !String(selectedVideoModal?.id || '').startsWith('mobile_vid_');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pendingSeekSecRef = useRef<number | null>(null);
   const autoPlayStartedRef = useRef<boolean>(false);
@@ -279,6 +290,9 @@ export const VideoScenePreviewModal: React.FC = () => {
           ? `${urlWithoutHash}#t=${seekTarget}`
           : urlWithoutHash;
       setResolvedVideoSrc(finalStreamUrl);
+      if (!finalStreamUrl) {
+        setVideoPlaybackError(true);
+      }
       if (
         videoRef.current &&
         videoRef.current.readyState >= 1 &&
@@ -790,15 +804,28 @@ export const VideoScenePreviewModal: React.FC = () => {
                     className="w-full h-full object-contain"
                   />
                 ) : null}
-                <div className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-3 px-4 text-center">
-                  <span className="px-3.5 py-1.5 rounded-full bg-black/80 border border-white/25 text-white text-[12.5px] font-medium">
-                    {videoPlaybackError
-                      ? '웹 브라우저에서 바로 재생하기 어려운 대용량·특수 형식(.wmv/.avi 등) 영상이에요.'
-                      : isResolvingVideo
-                      ? '원본 동영상을 불러오는 중...'
-                      : '동영상을 불러오는 중...'}
-                  </span>
+                <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-3 px-4 text-center">
+                  {(videoPlaybackError || (!resolvedVideoSrc && !isResolvingVideo)) &&
+                  isRemoteSharedOfflineVideo ? (
+                    <div className="max-w-md rounded-2xl bg-slate-950/90 border border-white/20 px-4 py-3.5 text-white shadow-xl flex flex-col gap-1.5">
+                      <span className="text-[12px] font-extrabold text-amber-300">
+                        원본 기기(PC) 오프라인 안내
+                      </span>
+                      <p className="text-[12.5px] leading-relaxed font-medium text-slate-100 break-keep">
+                        {getSharedVideoOfflineNotice(isStoreAppMode)}
+                      </p>
+                    </div>
+                  ) : (
+                    <span className="px-3.5 py-1.5 rounded-full bg-black/80 border border-white/25 text-white text-[12.5px] font-medium break-keep">
+                      {videoPlaybackError
+                        ? '웹 브라우저에서 바로 재생하기 어려운 대용량·특수 형식(.wmv/.avi 등) 영상이에요.'
+                        : isResolvingVideo
+                        ? '원본 동영상을 불러오는 중...'
+                        : '동영상을 불러오는 중...'}
+                    </span>
+                  )}
                   {videoPlaybackError &&
+                    !isRemoteSharedOfflineVideo &&
                     (selectedVideoModal.fullPath ||
                       String(selectedVideoModal.videoUrl || '').includes('127.0.0.1:5199')) && (
                       <button

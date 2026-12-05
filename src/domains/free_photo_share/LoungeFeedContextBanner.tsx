@@ -451,7 +451,7 @@ export const LoungeFeedContextBanner: React.FC = () => {
       roomTitle: `${clubBannerTitle}`,
       promptLabel: '모임방 초대 링크를 복사해 공유하세요:',
       formatCopyText: (clubInviteUrl) =>
-        `[${clubBannerTitle}] 이번 모임·라운딩 고화질 원본 사진과 영상이 모두 올라왔습니다! 설치·로그인 없이 바로 구경하세요 \n${clubInviteUrl}`,
+        `[${clubBannerTitle}] 이번 모임 사진이 올라왔습니다! 만료 없는 평생 무료 앨범 구경·1초 검색을 설치·로그인 없이 바로 체험해 보세요 \n${clubInviteUrl}`,
     });
     if (!ok) return;
     setClubInviteCopied(true);
