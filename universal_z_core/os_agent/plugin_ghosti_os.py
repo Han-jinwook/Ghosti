@@ -5029,14 +5029,34 @@ def _detect_video_codec_fast(
     return "avc1"
 
 
-def _winrt_transcode_video_to_mp4(src_path: Path, out_mp4: Path, timeout_sec: int = 120) -> bool:
-    """FFmpeg가 설치되지 않은 순정 Windows 10/11 PC에서 WinRT MediaTranscoder(하드웨어 가속 H.264 720p)로 WMV/AVI/HEVC 영상을 MP4로 변환합니다."""
+def _winrt_transcode_video_to_mp4(
+    src_path: Path,
+    out_mp4: Path,
+    timeout_sec: int = 120,
+    profile_mode: str = "720p",
+) -> bool:
+    """FFmpeg가 설치되지 않은 순정 Windows 10/11 PC에서 WinRT MediaTranscoder(하드웨어 가속 H.264)로 MP4를 생성합니다.
+    - profile_mode='720p': 기본 HD720p 스트리밍 캐시
+    - profile_mode='360p': 공유방 5분 이하 영상용 경량 360p(640x360, 650kbps) 하드웨어 프록시
+    """
     if os.name != "nt":
         return False
     tmp_dir = out_mp4.parent
     tmp_dir.mkdir(parents=True, exist_ok=True)
     tmp_name = f"tmp_winrt_{os.getpid()}_{threading.get_ident()}.mp4"
     tmp_file = tmp_dir / tmp_name
+    if profile_mode == "360p":
+        profile_ps = (
+            "$prof = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateMp4([Windows.Media.MediaProperties.VideoEncodingQuality]::Wvga)\n"
+            "$prof.Video.Width = 640\n"
+            "$prof.Video.Height = 360\n"
+            "$prof.Video.Bitrate = 650000\n"
+            "if ($prof.Audio) { $prof.Audio.Bitrate = 64000 }\n"
+        )
+    else:
+        profile_ps = (
+            "$prof = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateMp4([Windows.Media.MediaProperties.VideoEncodingQuality]::HD720p)\n"
+        )
     ps_code = (
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
         "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n"
@@ -5053,12 +5073,13 @@ def _winrt_transcode_video_to_mp4(src_path: Path, out_mp4: Path, timeout_sec: in
         "$vfile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($args[0])) ([Windows.Storage.StorageFile])\n"
         "$folder = Await ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($args[1])) ([Windows.Storage.StorageFolder])\n"
         "$mp4File = Await ($folder.CreateFileAsync($args[2], [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile])\n"
-        "$prof = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateMp4([Windows.Media.MediaProperties.VideoEncodingQuality]::HD720p)\n"
-        "$tc = New-Object Windows.Media.Transcoding.MediaTranscoder\n"
+        + profile_ps
+        + "$tc = New-Object Windows.Media.Transcoding.MediaTranscoder\n"
         "$tc.HardwareAccelerationEnabled = $true\n"
         "$prep = Await ($tc.PrepareFileTranscodeAsync($vfile, $mp4File, $prof)) ([Windows.Media.Transcoding.PrepareTranscodeResult])\n"
         "if ($prep.CanTranscode) { AwaitActProg ($prep.TranscodeAsync()) ([double]) }\n"
     )
+    min_valid_bytes = 4096 if profile_mode == "360p" else 8192
     ps_script = tmp_dir / f"winrt_tc_{os.getpid()}_{threading.get_ident()}.ps1"
     try:
         ps_script.write_text(ps_code, encoding="utf-8-sig")
@@ -5071,7 +5092,7 @@ def _winrt_transcode_video_to_mp4(src_path: Path, out_mp4: Path, timeout_sec: in
             timeout=timeout_sec,
             creationflags=0x08000000,
         )
-        if tmp_file.exists() and tmp_file.stat().st_size > 8192:
+        if tmp_file.exists() and tmp_file.stat().st_size > min_valid_bytes:
             tmp_file.replace(out_mp4)
             return True
     except Exception:
@@ -5366,8 +5387,8 @@ def _transcode_faststart_worker(
                 "-threads", thread_limit,
                 "-probesize", "2M", "-analyzeduration", "1500000",
                 "-i", str(src_path),
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "25",
-                "-maxrate", "3200k", "-bufsize", "6400k",
+                "-c:v", "h264_mf",
+                "-b:v", "2500k", "-maxrate", "2500k", "-bufsize", "5000k",
                 "-r", "30", "-g", "30",
                 "-pix_fmt", "yuv420p",
                 "-vf", "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'",
@@ -5436,13 +5457,20 @@ def _transcode_shared_360p_worker(
     done_evt: threading.Event,
     cache_key: str,
 ) -> None:
-    """[SSOT v5.3 4차] 5분 이하 공유 영상용 방장 로컬 전용 360p H.264 MP4 프록시 생성 워커 (중앙 서버 업로드 0 바이트)."""
+    """[SSOT v5.3 4차] 5분 이하 공유 영상용 방장 로컬 전용 360p H.264 MP4 프록시 생성 워커 (OS 하드웨어 인코더 h264_mf / WinRT MediaTranscoder · 중앙 서버 업로드 0 바이트)."""
     tmp_out = out_mp4.with_suffix(".tmp.mp4")
     try:
+        _VIDEO_STREAM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         ff = find_ffmpeg_exe()
         if not ff:
+            if os.name == "nt":
+                _winrt_transcode_video_to_mp4(
+                    src_path,
+                    out_mp4,
+                    timeout_sec=150,
+                    profile_mode="360p",
+                )
             return
-        _VIDEO_STREAM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         creationflags = 0x08000000 if os.name == "nt" else 0
         cmd = [
             ff,
@@ -5455,11 +5483,9 @@ def _transcode_shared_360p_worker(
             "-vf",
             "scale=-2:360:force_original_aspect_ratio=decrease",
             "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "28",
+            "h264_mf",
+            "-b:v",
+            "650k",
             "-maxrate",
             "650k",
             "-bufsize",
@@ -5485,6 +5511,13 @@ def _transcode_shared_360p_worker(
         )
         if res.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 4096:
             os.replace(tmp_out, out_mp4)
+        elif os.name == "nt":
+            _winrt_transcode_video_to_mp4(
+                src_path,
+                out_mp4,
+                timeout_sec=150,
+                profile_mode="360p",
+            )
     except Exception:
         pass
     finally:
@@ -5505,7 +5538,7 @@ def get_or_create_shared_360p_video_proxy(
 ) -> Path | None:
     """[SSOT v5.3 4차] 5분(300초) 이하 공유 영상에 대해 방장 로컬 전용 360p H.264 MP4 프록시를 생성·반환합니다.
     - 5분 초과 영상은 프록시를 생성하지 않고 None을 반환(원본 Range 스트리밍 폴백).
-    - ffmpeg 미설치 PC는 기존 faststart 캐시로 안전 폴백.
+    - Windows 순정 PC(FFmpeg 미설치)에서도 OS 내장 WinRT MediaTranscoder(HardwareAccelerationEnabled)로 360p 경량 MP4를 직접 생성합니다.
     """
     if file_path.suffix.lower() not in _VIDEO_EXTS:
         return None
@@ -5517,12 +5550,8 @@ def get_or_create_shared_360p_video_proxy(
             return None
 
         ff = find_ffmpeg_exe()
-        if not ff:
-            return get_or_create_faststart_video_cache(
-                file_path,
-                max_sync_sec=min(max_sync_sec, 4.0),
-                interactive=True,
-            )
+        if not ff and os.name != "nt":
+            return None
 
         st = file_path.stat()
         raw_sig = hashlib.sha1(
