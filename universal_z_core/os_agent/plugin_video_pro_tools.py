@@ -456,6 +456,118 @@ def _apply_pixel_mosaic(frame: Any, x: int, y: int, w: int, h: int, block_size: 
     frame[y1:y2, x1:x2] = cv2.resize(small, (rw, rh), interpolation=cv2.INTER_NEAREST)
 
 
+class _OnnxLicensePlateDetector:
+    """[SSOT v5.3] MIT 라이선스 ONNX 차량 번호판 AI 감지기 (license_plate_detector.onnx · 640x640 letterbox + NMS)."""
+
+    def __init__(self, model_path: Path, conf_thresh: float = 0.35, iou_thresh: float = 0.45) -> None:
+        import onnxruntime as ort
+
+        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        self.input_name = self.session.get_inputs()[0].name
+        self.conf_thresh = float(conf_thresh)
+        self.iou_thresh = float(iou_thresh)
+
+    @staticmethod
+    def _nms(boxes: List[Tuple[float, float, float, float]], scores: List[float], iou_thr: float) -> List[int]:
+        if not boxes:
+            return []
+        order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+        keep: List[int] = []
+        while order:
+            i = order.pop(0)
+            keep.append(i)
+            x1, y1, x2, y2 = boxes[i]
+            area_i = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+            nxt: List[int] = []
+            for j in order:
+                xx1 = max(x1, boxes[j][0])
+                yy1 = max(y1, boxes[j][1])
+                xx2 = min(x2, boxes[j][2])
+                yy2 = min(y2, boxes[j][3])
+                inter = max(0.0, xx2 - xx1) * max(0.0, yy2 - yy1)
+                area_j = max(0.0, boxes[j][2] - boxes[j][0]) * max(0.0, boxes[j][3] - boxes[j][1])
+                union = area_i + area_j - inter + 1e-6
+                if (inter / union) <= iou_thr:
+                    nxt.append(j)
+            order = nxt
+        return keep
+
+    def detect(self, frame_bgr: Any) -> List[Tuple[int, int, int, int]]:
+        import numpy as np
+
+        fh, fw = frame_bgr.shape[:2]
+        scale = min(640.0 / fw, 640.0 / fh)
+        nw, nh = int(round(fw * scale)), int(round(fh * scale))
+        pad_x = (640 - nw) // 2
+        pad_y = (640 - nh) // 2
+
+        try:
+            import cv2
+
+            resized = cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_LINEAR)
+            rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+        except Exception:
+            from PIL import Image
+
+            pil_im = Image.fromarray(frame_bgr[:, :, ::-1]).resize((nw, nh))
+            rgb = np.asarray(pil_im, dtype=np.uint8)
+
+        canvas = np.full((640, 640, 3), 114, dtype=np.uint8)
+        canvas[pad_y : pad_y + nh, pad_x : pad_x + nw] = rgb
+        blob = np.transpose(canvas.astype(np.float32) / 255.0, (2, 0, 1))[None, ...]
+
+        raw = self.session.run(None, {self.input_name: blob})[0]  # (1, 5, 8400)
+        preds = raw[0]
+        if preds.shape[0] == 5:
+            preds = preds.T  # (8400, 5) -> cx, cy, w, h, conf
+
+        confs = preds[:, 4]
+        mask = confs >= self.conf_thresh
+        sel = preds[mask]
+        if sel.shape[0] == 0:
+            return []
+
+        boxes_xyxy: List[Tuple[float, float, float, float]] = []
+        scores: List[float] = []
+        for row in sel:
+            cx, cy, bw, bh, sc = float(row[0]), float(row[1]), float(row[2]), float(row[3]), float(row[4])
+            x1 = (cx - bw * 0.5 - pad_x) / scale
+            y1 = (cy - bh * 0.5 - pad_y) / scale
+            x2 = (cx + bw * 0.5 - pad_x) / scale
+            y2 = (cy + bh * 0.5 - pad_y) / scale
+            # 번호판 경계 10% 여유 마진 확장
+            mx = (x2 - x1) * 0.10
+            my = (y2 - y1) * 0.10
+            boxes_xyxy.append((max(0.0, x1 - mx), max(0.0, y1 - my), min(float(fw), x2 + mx), min(float(fh), y2 + my)))
+            scores.append(sc)
+
+        keep = self._nms(boxes_xyxy, scores, self.iou_thresh)
+        out: List[Tuple[int, int, int, int]] = []
+        for idx in keep[:20]:
+            x1, y1, x2, y2 = boxes_xyxy[idx]
+            w_i = int(round(x2 - x1))
+            h_i = int(round(y2 - y1))
+            if w_i >= 10 and h_i >= 6:
+                out.append((int(round(x1)), int(round(y1)), w_i, h_i))
+        return out
+
+
+def _load_license_plate_detector() -> Tuple[str, Any]:
+    """1순위: MIT ONNX 번호판 AI 감지기, 미배치 시 2순위: OpenCV 형태학 폴백."""
+    here = Path(__file__).resolve().parent
+    for cand in (
+        here / "models" / "license_plate_detector.onnx",
+        here.parent / "models" / "license_plate_detector.onnx",
+        Path(os.environ.get("LOCALAPPDATA") or "") / "Merlin_Z_Core" / "models" / "license_plate_detector.onnx",
+    ):
+        if cand.is_file():
+            try:
+                return ("onnx_mit_plate", _OnnxLicensePlateDetector(cand))
+            except Exception:
+                pass
+    return ("opencv_morph", None)
+
+
 def _detect_license_plates_open_cv(frame: Any) -> List[Tuple[int, int, int, int]]:
     """Apache/MIT 라이선스 OpenCV 형태학적 윤곽선 기반 차량 번호판 후보 감지기."""
     import cv2
@@ -537,6 +649,7 @@ def apply_video_auto_mosaic(
     out_file = _unique_output_path(out_folder, f"{src.stem}_mosaic", ".mp4")
 
     det_kind, det_obj = _load_yunet_or_haar_face_detector(fw, fh) if mosaic_faces else ("none", None)
+    plate_kind, plate_obj = _load_license_plate_detector() if mosaic_plates else ("none", None)
     ffmpeg_bin = _find_lgpl_ffmpeg()
     ff_proc = None
     cv_writer = None
@@ -608,7 +721,8 @@ def apply_video_auto_mosaic(
                         _apply_pixel_mosaic(frame, fx, fy, fbw, fbh, block_size)
                         detected_boxes += 1
             if mosaic_plates:
-                for (px, py, pbw, pbh) in _detect_license_plates_open_cv(frame):
+                plate_boxes = plate_obj.detect(frame) if (plate_kind == "onnx_mit_plate" and plate_obj is not None) else _detect_license_plates_open_cv(frame)
+                for (px, py, pbw, pbh) in plate_boxes:
                     _apply_pixel_mosaic(frame, px, py, pbw, pbh, block_size)
                     detected_boxes += 1
 
@@ -639,5 +753,6 @@ def apply_video_auto_mosaic(
         "detections": detected_boxes,
         "encoder": encoder_used,
         "face_detector": det_kind,
+        "plate_detector": plate_kind,
         "message": f"🕵️ 얼굴·번호판 자동 모자이크 완료! ({out_file.name})",
     }
