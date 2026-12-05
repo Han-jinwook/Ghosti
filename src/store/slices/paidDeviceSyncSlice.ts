@@ -176,6 +176,8 @@ export interface PaidDeviceSyncSlice {
   deviceEntitlement: GhostiDeviceEntitlementView | null;
   syncedClipboardItems: GhostiSyncedClipItem[];
   thisDeviceRevoked: boolean;
+  deviceLimitExceeded: boolean;
+  freeDeviceLimit: number;
   lastRevokedPeerDevice: { deviceId: string; displayName: string } | null;
   lastPhoneBackupFolderPath: string | null;
   subscriptionCheckoutPlanId: PricingPlanId | null;
@@ -227,6 +229,8 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
   deviceEntitlement: loadCachedDeviceIntegrationSnapshot()?.entitlement || null,
   syncedClipboardItems: loadCachedSyncedClips(),
   thisDeviceRevoked: false,
+  deviceLimitExceeded: false,
+  freeDeviceLimit: 2,
   lastRevokedPeerDevice: null,
   lastPhoneBackupFolderPath: null,
   subscriptionCheckoutPlanId: null,
@@ -583,12 +587,16 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       entitlement: hb.entitlement ?? get().deviceEntitlement,
       revokedSelf: hb.revokedSelf,
     });
+    set({
+      deviceLimitExceeded: Boolean(hb.deviceLimitExceeded),
+      freeDeviceLimit: hb.freeDeviceLimit || 2,
+    });
     if (hb.deviceLimitExceeded) {
       const hidePricing = Boolean(get().isStoreAppMode) || isMobileOrStoreRuntime();
       set({
         lastQuarantineToast: hidePricing
-          ? `기본 연동은 최대 ${hb.freeDeviceLimit || 2}대까지 연결됩니다. 기존 기기 1대를 연결 해제한 뒤 다시 시도해 주세요.`
-          : `평생 무료는 폰+PC ${hb.freeDeviceLimit || 2}대까지 기본 연결됩니다. 기존 기기 1대를 해제하거나 👑 귀신 Pro로 3대 이상 무제한 연결할 수 있습니다.`,
+          ? `기본 연동은 최대 ${hb.freeDeviceLimit || 2}대까지 연결됩니다. 아래 목록에서 기존 기기 1대를 1클릭 해제한 뒤 바로 연결하세요.`
+          : `평생 무료는 폰+PC ${hb.freeDeviceLimit || 2}대까지 기본 연결됩니다. 아래 목록에서 옛날 기기 1대를 해제하거나 👑 귀신 Pro로 무제한 연결할 수 있습니다.`,
       });
     } else if (forceRefreshPairingCode && hb.pairingCode) {
       set({
@@ -637,9 +645,10 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
         errMsg =
           '일치하는 연결 번호가 없습니다. PC 화면에 표시된 6자리 숫자를 정확히 입력해 주세요.';
       } else if (reasonCode === 'PRO_DEVICE_LIMIT_REACHED') {
+        set({ deviceLimitExceeded: true });
         errMsg = hidePricing
-          ? '기본 연동은 최대 2대까지 연결됩니다. 기존 기기 1대를 연결 해제한 뒤 다시 연결해 주세요.'
-          : '평생 무료는 폰+PC 2대까지 기본 연결됩니다. 기존 기기 1대를 해제하거나 👑 귀신 Pro 구독으로 3대 이상 무제한 연결할 수 있습니다.';
+          ? '기본 연동은 최대 2대까지 연결됩니다. 연결된 기기 목록에서 기존 기기 1대를 해제한 뒤 바로 연결해 주세요.'
+          : '평생 무료는 폰+PC 2대까지 기본 연결됩니다. 연결된 기기 목록에서 옛날 기기 1대를 해제하거나 👑 귀신 Pro로 무제한 연결할 수 있습니다.';
         if (!hidePricing) {
           get().openSubscriptionCheckout('personal_sub_3900');
         }
@@ -660,6 +669,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       connectedDevices: res.devices,
       deviceEntitlement: res.entitlement,
       thisDeviceRevoked: false,
+      deviceLimitExceeded: false,
       lastRevokedPeerDevice: null,
       pcAgentPairedMobile: hasMobile && res.devices.length >= 2,
       syncState: { ...state.syncState, syncing: false },
@@ -716,6 +726,7 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
         connectedDevices: res.devices,
         deviceEntitlement: res.entitlement ?? state.deviceEntitlement,
         thisDeviceRevoked: res.revokedSelf ? true : state.thisDeviceRevoked,
+        deviceLimitExceeded: false,
         lastRevokedPeerDevice: res.revokedSelf
           ? null
           : { deviceId: targetDeviceId, displayName: targetName },
@@ -742,9 +753,13 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
       devicePairingCode6: hb.pairingCode ?? state.devicePairingCode6,
       deviceEntitlement: hb.entitlement ?? state.deviceEntitlement,
       thisDeviceRevoked: false,
+      deviceLimitExceeded: Boolean(hb.deviceLimitExceeded),
+      freeDeviceLimit: hb.freeDeviceLimit || 2,
       lastRevokedPeerDevice: null,
       pcAgentPairedMobile: hasMobile && hb.devices.length >= 2,
-      lastQuarantineToast: `이 기기가 다시 연결되었습니다(연결된 기기 ${hb.devices.length}대).`,
+      lastQuarantineToast: hb.deviceLimitExceeded
+        ? '기존 연결된 기기가 2대입니다. 목록에서 옛날 기기 1대를 해제한 뒤 다시 연결해 주세요.'
+        : `이 기기가 다시 연결되었습니다(연결된 기기 ${hb.devices.length}대).`,
     }));
     return true;
   },
@@ -1162,10 +1177,13 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
 
     if (!syncRes.ok) {
       const hidePricing = Boolean(get().isStoreAppMode) || isMobileOrStoreRuntime();
+      const isPcOffline = syncRes.reason === 'PC_TUNNEL_OFFLINE';
       set((state) => ({
         syncState: { ...state.syncState, syncing: false },
         deviceSyncProgress: null,
-        lastQuarantineToast: hidePricing
+        lastQuarantineToast: isPcOffline
+          ? '연결된 PC가 꺼져 있거나 절전 중입니다. PC를 켜면 자동으로 이어집니다.'
+          : hidePricing
           ? '동기화를 완료하지 못했습니다. 기기 연결 상태를 확인해 주세요.'
           : syncRes.message ||
             '동기화를 완료하지 못했습니다. 원본 백업·3대+ 연결은 👑 귀신 Pro에서 이용하실 수 있습니다.',

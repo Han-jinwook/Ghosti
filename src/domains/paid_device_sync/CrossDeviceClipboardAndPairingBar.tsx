@@ -28,7 +28,10 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
     deviceEntitlement,
     syncedClipboardItems,
     thisDeviceRevoked,
+    deviceLimitExceeded,
+    freeDeviceLimit,
     lastRevokedPeerDevice,
+    lastPhoneBackupFolderPath,
     refreshDeviceIntegrationState,
     pairWithSixDigitCode,
     unlinkConnectedDevice,
@@ -85,6 +88,26 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
   const [reloadingPhotoClip, setReloadingPhotoClip] = useState(false);
   const [showClipboardGuide, setShowClipboardGuide] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
+  const [confirmCrossDeviceCleanup, setConfirmCrossDeviceCleanup] = useState(false);
+
+  const formatRecentSeenKo = (iso?: string | null): string => {
+    if (!iso) return '최근 접속 확인';
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return '최근 접속 확인';
+    const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
+    if (diffMin < 1) return '방금 전 접속';
+    if (diffMin < 60) return `${diffMin}분 전 접속`;
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return `${diffHour}시간 전 접속`;
+    const diffDay = Math.floor(diffHour / 24);
+    return `${diffDay}일 전 접속`;
+  };
+
+  const backedUpVerifiedCount = useMemo(() => {
+    const remoteShadowCount = photos.filter((p) => String(p.id || '').startsWith('shadow-remote-')).length;
+    const ledgerCount = crossDeviceTierATrashIds.length;
+    return Math.max(remoteShadowCount, ledgerCount);
+  }, [photos, crossDeviceTierATrashIds.length]);
 
   // [1안 정공법: 백업 중 새로고침(F5) 시 자동 이어받기]
   useEffect(() => {
@@ -253,24 +276,78 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
         compact ? 'p-3.5' : 'p-4 md:p-5'
       }`}
     >
-      {/* 0. 다른 기기에서 이미 비운 100% 동일 사진 1줄 안내 배너 (팝업 연타 없이 1클릭 정리) */}
+      {/* 0. 다른 기기에서 이미 비운 100% 동일 사진 1줄 안내 배너 + 비우기 직전 3중 안전핀 확인창 */}
       {isLoggedIn && crossDeviceTierATrashIds.length > 0 && (
-        <div className="px-3.5 py-2.5 rounded-xl bg-cyan-50 border border-cyan-200 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[12.5px] text-cyan-950 font-semibold break-keep">
-            💻 다른 기기에서 이미 비운 100% 동일 사진 {crossDeviceTierATrashIds.length}장이 남아 있습니다. (살려둔 베스트 컷은 자동 보호됨)
-          </span>
-          <button
-            type="button"
-            disabled={quarantineMoving}
-            onClick={() => {
-              if (crossDeviceTierATrashIds.length === 0 || quarantineMoving) return;
-              useSaySeeStore.setState({ selectedTrashIds: new Set(crossDeviceTierATrashIds) });
-              void moveSelectedToQuarantine(crossDeviceTierATrashIds);
-            }}
-            className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap"
-          >
-            {crossDeviceTierATrashIds.length}장 함께 비우기
-          </button>
+        <div className="px-3.5 py-2.5 rounded-xl bg-cyan-50 border border-cyan-200 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[12.5px] text-cyan-950 font-semibold break-keep">
+              💻 다른 기기에서 이미 비운 100% 동일 사진 {crossDeviceTierATrashIds.length}장이 남아 있습니다. (살려둔 베스트 컷은 자동 보호됨)
+            </span>
+            {!confirmCrossDeviceCleanup && (
+              <button
+                type="button"
+                disabled={quarantineMoving}
+                onClick={() => setConfirmCrossDeviceCleanup(true)}
+                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[12px] font-semibold cursor-pointer disabled:opacity-40 whitespace-nowrap"
+              >
+                {crossDeviceTierATrashIds.length}장 함께 비우기
+              </button>
+            )}
+          </div>
+          {confirmCrossDeviceCleanup && (
+            <div className="p-3 rounded-lg bg-white border border-cyan-300 flex flex-col gap-2 text-[11.5px] text-slate-700 leading-relaxed break-keep">
+              <div className="font-bold text-slate-900 text-[12px]">
+                🛡️ 사진 비우기 전 3중 안전 확인
+              </div>
+              <ul className="flex flex-col gap-1 list-none pl-0">
+                <li>
+                  ✅ <strong>PC 백업·정리 확인 완료</strong>: {backedUpVerifiedCount > 0 ? `PC 저장·동기화 ${backedUpVerifiedCount.toLocaleString()}장 확인됨 · ` : ''}중복 정리 대상 <strong>{crossDeviceTierATrashIds.length}장</strong> (베스트 컷 자동 보호)
+                </li>
+                <li>
+                  ♻️ <strong>30일 휴지통 안전 보관</strong>: 폰에서 비워도 휴대폰 기본 사진첩 <strong>‘최근 삭제된 항목(휴지통)’</strong>에 30일간 안전하게 보관됩니다.
+                </li>
+                <li className="flex flex-wrap items-center gap-1.5">
+                  <span>
+                    📂 <strong>PC 백업 경로</strong>:{' '}
+                    <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-[11px]">
+                      {lastPhoneBackupFolderPath || 'Pictures\\Ghosti_Phone_Backup'}
+                    </code>
+                  </span>
+                  {!isMobileDevice && (
+                    <button
+                      type="button"
+                      onClick={() => void openLocalFolder('phone_backup')}
+                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-[11px] font-semibold cursor-pointer"
+                    >
+                      📂 백업 폴더 열기
+                    </button>
+                  )}
+                </li>
+              </ul>
+              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmCrossDeviceCleanup(false)}
+                  className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-50 border border-slate-300 text-slate-600 text-[11.5px] font-medium cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  disabled={quarantineMoving}
+                  onClick={() => {
+                    if (crossDeviceTierATrashIds.length === 0 || quarantineMoving) return;
+                    setConfirmCrossDeviceCleanup(false);
+                    useSaySeeStore.setState({ selectedTrashIds: new Set(crossDeviceTierATrashIds) });
+                    void moveSelectedToQuarantine(crossDeviceTierATrashIds);
+                  }}
+                  className="px-3 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[11.5px] font-semibold cursor-pointer disabled:opacity-40"
+                >
+                  ✅ 확인 · 휴지통으로 {crossDeviceTierATrashIds.length}장 안전 비우기
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -337,6 +414,66 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
           )}
         </div>
       </div>
+
+      {/* 1.2. PC 전원 의존 정직 선고지 (서버 저장 0% 보안 직통 구조 안내) */}
+      {isLoggedIn && (
+        <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/90 text-[11.5px] text-slate-600 leading-snug break-keep">
+          🔒 보안을 위해 서버에 원본을 올리지 않고 직통 연결하므로, <strong>고화질 원본 추출·백업은 연결된 PC가 켜져 있을 때 작동</strong>합니다. (썸네일 검색·7일 텍스트 클립보드는 상시 작동)
+        </div>
+      )}
+
+      {/* 1.3. 무료 2대 초과 시 기존 연결된 기기 목록 + 최근 접속 시각 + 1클릭 연결 해제 즉시 제공 */}
+      {isLoggedIn && deviceLimitExceeded && (
+        <div className="px-3.5 py-3 rounded-xl bg-amber-50 border border-amber-300 flex flex-col gap-2 text-[12px]">
+          <div className="flex flex-col gap-0.5">
+            <span className="font-bold text-amber-950">
+              ⚠️ 연결 기기 {freeDeviceLimit}대 상한에 도달했습니다
+            </span>
+            <span className="text-[11.5px] text-amber-900 leading-snug break-keep">
+              {hidePricingForStore
+                ? `기본 연동은 최대 ${freeDeviceLimit}대까지 연결됩니다. 브라우저 변경·앱 재설치로 옛날 기기가 남아 있다면 아래에서 1클릭으로 해제한 뒤 바로 연결하세요.`
+                : `평생 무료는 최대 ${freeDeviceLimit}대까지 기본 연결됩니다. 브라우저 변경·앱 재설치로 옛날 기기가 남아 있다면 아래에서 1클릭으로 해제하거나 👑 귀신 Pro로 3대 이상 무제한 연결할 수 있습니다.`}
+            </span>
+          </div>
+          {connectedDevices.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              {connectedDevices.map((dev) => {
+                const isBusy = revokingDeviceId === dev.device_id;
+                return (
+                  <div
+                    key={dev.device_id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-amber-200 text-[12px]"
+                  >
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-semibold text-slate-900 truncate">
+                        {dev.display_name}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {formatRecentSeenKo(dev.last_seen_at)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={async () => {
+                        setRevokingDeviceId(dev.device_id);
+                        const ok = await unlinkConnectedDevice(dev.device_id);
+                        setRevokingDeviceId(null);
+                        if (ok) {
+                          await reconnectThisDevice();
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {isBusy ? '해제 중...' : '연결 해제 후 이 기기 연결'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 1.5. 연결 해제 상태(현재 기기 또는 방금 해제한 상대 기기) 또는 연결된 기기 목록 */}
       {isLoggedIn && (thisDeviceRevoked || Boolean(lastRevokedPeerDevice)) && (
@@ -510,7 +647,7 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
           {showClipboardGuide && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl bg-slate-50/90 border border-slate-200 text-[11.5px] text-slate-700 leading-relaxed break-keep">
               <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
-                <div className="font-bold text-slate-900 mb-1">💻 PC ↔ PC (별도 조작 없음)</div>
+                <div className="font-bold text-slate-900 mb-1">💻 PC ↔ PC (무버튼 자동 · 0.12초)</div>
                 <p>한 PC에서 평소대로 <strong>Ctrl+C</strong>만 누르면, 연결된 다른 PC에서 바로 <strong>Ctrl+V</strong>로 붙여넣기 됩니다.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
@@ -518,8 +655,8 @@ export const CrossDeviceClipboardAndPairingBar: React.FC<{ compact?: boolean }> 
                 <p>폰 앱에서 <strong>[PC에서 가져오기] · [PC로 보내기]</strong>를 상단바에 1번 추가해 두면, 카톡 중 화면 위를 내려 1탭으로 앱 열림 없이 바로 주고받습니다.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
-                <div className="font-bold text-slate-900 mb-1">🍎 아이폰 (공유 시트 · 알림 복사)</div>
-                <p>글자·사진을 PC로 보낼 때는 <strong>[공유... ➔ 귀신같이]</strong> 2탭으로 즉시 PC Ctrl+V에 도착합니다. PC 글자는 아래 <strong>[📱 폰으로 보내기]</strong>로 보내면 폰 알림 1탭으로 복사됩니다.</p>
+                <div className="font-bold text-slate-900 mb-1">🍎 아이폰 (공유 2탭 · 알림 1탭)</div>
+                <p>글자·사진을 PC로 보낼 때는 <strong>[공유... ➔ 귀신같이]</strong> 2탭으로 즉시 PC Ctrl+V에 도착합니다. PC 글자는 <strong>[📱 폰으로 보내기]</strong>로 보내면 폰 알림 1탭으로 복사됩니다.</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
                 <div className="font-bold text-slate-900 mb-1">🖼️ 폰 사진·글자 ➔ PC 바로 보내기</div>

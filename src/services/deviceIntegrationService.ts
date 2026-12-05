@@ -3249,7 +3249,7 @@ export async function executeRealDeviceSyncNow(opts: {
         ok: false,
         reason: 'PC_TUNNEL_OFFLINE',
         message:
-          '연결된 내 PC가 켜져 있지 않습니다. 내 PC에서 귀신같이를 켜두면 외부 클라우드 경유 없이 내 PC 백업 폴더로 바로 저장됩니다.',
+          '연결된 PC가 꺼져 있거나 절전 중입니다. PC를 켜면 자동으로 이어집니다. (보안을 위해 서버에 원본을 올리지 않고 직통 연결합니다)',
         mergedCatalog: [],
         totalCatalogCount: 0,
         remotePhotosToMerge: [],
