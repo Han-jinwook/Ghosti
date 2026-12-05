@@ -1369,6 +1369,9 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
     <!-- [SSOT v5.3] 무료 유저 스캔 PDF 1줄 넛지 배너 -->
     <div id="scanPdfNudgeBar" style="display:none;padding:6px 14px;background:#FFFBEB;border-top:1px solid #FDE68A;color:#92400E;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
 
+    <!-- [클레임 리스크 1번] 동영상 Pro 작업 진행 상태 1줄 배너 -->
+    <div id="videoProStatusBar" style="display:none;padding:6px 14px;background:#F0FDFA;border-top:1px solid #99F6E4;color:#0F766E;font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+
     <!-- 하단 단축키 가이드 -->
     <footer class="bottom-hint-bar" id="bottomHintBar">
       <div class="kbd-group">
@@ -1967,8 +1970,54 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
       remote_device_name: item.remote_device_name || '',
     });
     if (res && res.toast) showToast(res.toast);
+    if (act === 'video_trim' || act === 'video_evidence_report' || act === 'video_auto_mosaic') {
+      if (res && res.started) startVideoProStatusPoll();
+    }
     if (act === 'smart_unzip' && res && res.ok) {
       setTimeout(() => runSearch(state.query, { keepSelection: true }), 900);
+    }
+  }
+
+  let videoProPollTimer = null;
+  function setVideoProButtonsDisabled(disabled) {
+    if (!el.previewPane) return;
+    el.previewPane.querySelectorAll('button[data-act="video_trim"],button[data-act="video_evidence_report"],button[data-act="video_auto_mosaic"]').forEach((btn) => {
+      btn.disabled = Boolean(disabled);
+      btn.style.opacity = disabled ? '0.55' : '';
+      btn.style.cursor = disabled ? 'not-allowed' : '';
+    });
+  }
+  async function pollVideoProStatusOnce() {
+    const bar = document.getElementById('videoProStatusBar');
+    try {
+      const data = await postApi('/api/video-pro-status', {});
+      if (data && data.active && Array.isArray(data.jobs) && data.jobs.length > 0) {
+        const j = data.jobs[0];
+        const pctStr = j.percent > 0 ? `${j.percent}%` : `${j.elapsed_sec}초 경과`;
+        if (bar) {
+          bar.textContent = `⏳ ${j.label} (${j.file_name}) · ${pctStr}`;
+          bar.style.display = 'block';
+        }
+        setVideoProButtonsDisabled(true);
+        return true;
+      }
+    } catch (_) {}
+    if (bar) {
+      bar.textContent = '';
+      bar.style.display = 'none';
+    }
+    setVideoProButtonsDisabled(false);
+    if (videoProPollTimer) {
+      clearInterval(videoProPollTimer);
+      videoProPollTimer = null;
+    }
+    return false;
+  }
+  function startVideoProStatusPoll() {
+    setVideoProButtonsDisabled(true);
+    pollVideoProStatusOnce();
+    if (!videoProPollTimer) {
+      videoProPollTimer = setInterval(pollVideoProStatusOnce, 800);
     }
   }
 
@@ -2016,13 +2065,13 @@ GHOST_SEARCH_WV2_HTML_TEMPLATE = r"""<!DOCTYPE html>
     renderMainResults();
   }
 
-  // [SSOT v5.3] 무료 유저 미리보기/모달 본문 마우스 드래그 Ctrl+C 복사 차단 (검색창 입력창 자체 복사는 예외 허용)
+  // [SSOT v5.3 + 클레임 리스크 3번] 무료 유저 미리보기/모달 본문 마우스 드래그 Ctrl+C 복사 차단 + 무료 대안 병기
   document.addEventListener('copy', (e) => {
     if (state.ocrAllowed) return;
     const active = document.activeElement;
     if (active === el.searchInput) return;
     e.preventDefault();
-    showToast('👑 미리보기 문구·표·OCR 복사는 귀신 Pro 전용 기능입니다');
+    showToast('👑 미리보기 문구·표·OCR 복사는 귀신 Pro 전용입니다 · 무료로 [▶ 원본 열기]는 언제든 가능해요');
   });
 
   function scheduleSearch(val) {

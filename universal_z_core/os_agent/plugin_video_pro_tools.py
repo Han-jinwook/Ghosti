@@ -615,6 +615,7 @@ def apply_video_auto_mosaic(
     block_size: int = 16,
     output_dir: Optional[str] = None,
     bypass_pro_check: bool = False,
+    progress_cb: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """[Pro ③] YuNet 얼굴 + Apache/MIT 번호판 자동 모자이크 (Windows 하드웨어 인코더 h264_mf 우선, GPL libx264 미사용)."""
     if not bypass_pro_check and not _is_video_pro_entitled():
@@ -636,6 +637,7 @@ def apply_video_auto_mosaic(
     fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
     if fps <= 0.1:
         fps = 30.0
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     fw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1280)
     fh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 720)
 
@@ -726,6 +728,11 @@ def apply_video_auto_mosaic(
             elif cv_writer is not None:
                 cv_writer.write(frame)
             processed += 1
+            if callable(progress_cb) and (processed == 1 or processed % 5 == 0):
+                try:
+                    progress_cb(processed, total_frames)
+                except Exception:
+                    pass
     finally:
         plate_obj = None
         det_obj = None
@@ -751,5 +758,5 @@ def apply_video_auto_mosaic(
         "encoder": encoder_used,
         "face_detector": det_kind,
         "plate_detector": plate_kind,
-        "message": f"🕵️ 얼굴·번호판 자동 모자이크 완료! ({out_file.name})",
+        "message": f"🕵️ 얼굴·번호판 자동 모자이크 완료! ({out_file.name}) · 공유·게시 전 저장된 영상을 반드시 한 번 재생해 가림 상태를 확인해 주세요.",
     }

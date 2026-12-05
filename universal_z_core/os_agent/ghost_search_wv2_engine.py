@@ -1840,9 +1840,53 @@ class _GhostSearchWv2Manager:
                     matched.append(sec_f)
         return matched if matched else fallback[:4]
 
+    def _get_video_pro_status(self) -> dict[str, Any]:
+        """[클레임 리스크 1번] 동영상 Pro 도구 실시간 진행 상태 반환."""
+        lock = getattr(self, "_video_pro_lock", None)
+        if lock is None:
+            return {"active": False, "jobs": []}
+        now_t = time.time()
+        with lock:
+            jobs_map = getattr(self, "_video_pro_jobs", {}) or {}
+            out_jobs = []
+            for j in jobs_map.values():
+                elapsed = max(0, int(now_t - float(j.get("started_at") or now_t)))
+                pct = int(j.get("percent") or 0)
+                out_jobs.append({
+                    "act": j.get("act", ""),
+                    "file_path": j.get("file_path", ""),
+                    "file_name": j.get("file_name", ""),
+                    "percent": pct,
+                    "elapsed_sec": elapsed,
+                    "label": j.get("label", "동영상 처리 중..."),
+                })
+            return {"active": len(out_jobs) > 0, "jobs": out_jobs}
+
     def _handle_video_pro_tool(self, act: str, fpath: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """[SSOT v5.3 / 3단계] 동영상 3종 Pro 도구 백그라운드 실행 및 완료 토스트·탐색기 안내."""
+        """[SSOT v5.3 / 3단계 + 클레임 리스크 1·2번] 동영상 3종 Pro 도구 연타 방지 락 · 진행률 표시 · 완료 면책 안내."""
         toast_q = self.ctx.get("toast_queue")
+        if not hasattr(self, "_video_pro_lock"):
+            self._video_pro_lock = threading.Lock()
+            self._video_pro_jobs: dict[str, dict[str, Any]] = {}
+
+        job_key = f"{act}::{os.path.normcase(os.path.abspath(fpath))}"
+        labels = {
+            "video_trim": "✂️ 무인코딩 구간 자르기 진행 중",
+            "video_evidence_report": "📄 동영상 증거 리포트(PDF) 생성 중",
+            "video_auto_mosaic": "🕵️ 얼굴·번호판 자동 모자이크 처리 중",
+        }
+        with self._video_pro_lock:
+            if job_key in self._video_pro_jobs:
+                return {"ok": False, "busy": True, "toast": "⏳ 이미 처리 중인 작업입니다. 완료될 때까지 잠시만 기다려 주세요."}
+            self._video_pro_jobs[job_key] = {
+                "act": act,
+                "file_path": fpath,
+                "file_name": Path(fpath).name,
+                "percent": 0,
+                "started_at": time.time(),
+                "label": labels.get(act, "동영상 처리 중"),
+            }
+
         ocr_preview = str(payload.get("video_ocr_preview") or "")
         q_str = str(payload.get("query") or "")
         if not ocr_preview:
@@ -1856,6 +1900,12 @@ class _GhostSearchWv2Manager:
         req_center = float(payload.get("center_sec") or 0.0)
         if req_center <= 0.5 and matched_ts:
             req_center = matched_ts[0]
+
+        def _on_progress(done_f: int, total_f: int) -> None:
+            pct = min(99, int(round((done_f / float(total_f)) * 100.0))) if total_f > 0 else 0
+            with self._video_pro_lock:
+                if job_key in self._video_pro_jobs:
+                    self._video_pro_jobs[job_key]["percent"] = pct
 
         def _worker() -> None:
             try:
@@ -1883,10 +1933,11 @@ class _GhostSearchWv2Manager:
                         mosaic_faces=bool(payload.get("mosaic_faces", True)),
                         mosaic_plates=bool(payload.get("mosaic_plates", True)),
                         bypass_pro_check=True,
+                        progress_cb=_on_progress,
                     )
                 msg = str(res.get("message") or ("완료되었습니다." if res.get("ok") else "처리에 실패했습니다."))
                 if toast_q is not None:
-                    toast_q.put((msg, 3800))
+                    toast_q.put((msg, 5200 if act == "video_auto_mosaic" else 3800))
                 out_p = str(res.get("output_path") or "").strip()
                 if res.get("ok") and out_p and os.path.exists(out_p):
                     subprocess.Popen(
@@ -1897,14 +1948,12 @@ class _GhostSearchWv2Manager:
             except Exception as e:
                 if toast_q is not None:
                     toast_q.put((f"⚠️ 동영상 처리 오류: {e}", 3200))
+            finally:
+                with self._video_pro_lock:
+                    self._video_pro_jobs.pop(job_key, None)
 
         threading.Thread(target=_worker, daemon=True).start()
-        labels = {
-            "video_trim": "✂️ 무인코딩 구간 자르기를 시작했습니다...",
-            "video_evidence_report": "📄 동영상 증거 리포트(PDF)를 생성 중입니다...",
-            "video_auto_mosaic": "🕵️ 얼굴·번호판 자동 모자이크를 처리 중입니다...",
-        }
-        return {"ok": True, "toast": labels.get(act, "동영상 처리를 시작했습니다...")}
+        return {"ok": True, "started": True, "toast": f"{labels.get(act, '동영상 처리 중')}..."}
 
     def _launch_os_file_worker(self, target_p: str, text_hint: str = "") -> None:
         ext_l = Path(target_p).suffix.lower()
@@ -2081,6 +2130,8 @@ class _GhostSearchWv2Manager:
                     out = mgr.handle_video_ocr_rpc(payload)
                 elif parsed.path == "/api/action":
                     out = mgr.handle_action_rpc(payload)
+                elif parsed.path == "/api/video-pro-status":
+                    out = mgr._get_video_pro_status()
                 elif parsed.path == "/api/win-drag-start":
                     mgr.root.after(0, mgr.start_native_drag_move)
                     out = {"ok": True}
