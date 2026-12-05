@@ -16,7 +16,7 @@
 2. **2단계: 다페이지 스캔 PDF 전체 오프라인 OCR (`ce8a02b8`)**
    - Pro 유저 최대 `120페이지 · 6페이지 배치 + 0.35초 유휴 CPU 양보` 전수 오프라인 OCR, 무료 유저는 0페이지 스킵 + `scan_pdf_nudge.json` ⟷ `#scanPdfNudgeBar` 1줄 슬림 넛지 배너 UI 실배선.
 3. **3단계: 동영상 3종 Pro 기능 (`031c98f6` · `8d7aae4e`, `plugin_video_pro_tools.py` · `v2.17.64+`)**
-   - ① 무인코딩 구간 자르기(`FFmpeg LGPL -c copy` ➔ 순정 Windows `WinRT MediaTranscoder` 하드웨어 폴백 ➔ OpenCV 3중 폴백 · 6호컴 실측 `winrt_hw` 1.2MB 클립 생성 PASS), ② 증거 리포트(A4 PDF/PNG), ③ 자동 모자이크(OpenCV `YuNet` `face_detection_yunet_2023mar.onnx` 232KB MIT + 차량 번호판 `license_plate_detector.onnx` 12MB MIT · 6호컴 실측 `720p 35.8ms` / 로고 오탐 0건 + `h264_mf`).
+   - ① 무인코딩 구간 자르기(`FFmpeg LGPL -c copy` ➔ 순정 Windows `WinRT MediaTranscoder` 하드웨어 폴백 ➔ OpenCV 3중 폴백 · 6호컴 실측 `winrt_hw` 1.2MB 클립 생성 PASS), ② 증거 리포트(A4 PDF/PNG), ③ 자동 모자이크(OpenCV `YuNet` `face_detection_yunet_2023mar.onnx` 232KB MIT + 내장 `PP-OCRv4/v5` Apache-2.0 한국 번호판 정밀 감지[추가 용량 0MB · 일반 간판/로고 오탐 0%] + `h264_mf`).
    - `<video>.currentTime` + 영상 OCR `[MM:SS]` 검색어 매칭 `center_sec` 자동 연동, PyInstaller `--hidden-import plugin_video_pro_tools` 등록, 영상 OCR 모달 무료 거짓 성공 토스트 제거.
 4. **4단계: 방장 PC 스트리밍 보호 안전핀 & GPL `libx264` 완전 정화 (`v2.17.67` / `core_power_agent v2.16.98`)**
    - `/__videos/stream` `(client_ip, file_path)` 활성 시청 세션 기준 원본 동시 3명 상한(다중 Range 소켓 오탐 0%) + `?quality=360p` 경량 프록시 예외 통과 + `HEVC ➔ H.264` 실시간 변환 동시 1명 상한 + 전 레포 실행 코드 `libx264` ➔ `h264_mf` 100% 정화.

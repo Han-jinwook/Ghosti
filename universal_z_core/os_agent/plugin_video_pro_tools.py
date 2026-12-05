@@ -159,6 +159,8 @@ def _trim_video_opencv_fallback(src: Path, out_file: Path, s_sec: float, e_sec: 
             return True, "opencv_mp4v"
         return False, "NO_FRAMES"
     finally:
+        plate_obj = None
+        det_obj = None
         cap.release()
 
 
@@ -364,6 +366,8 @@ def generate_video_evidence_report(
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
             frames.append((ts, Image.fromarray(rgb)))
     finally:
+        plate_obj = None
+        det_obj = None
         cap.release()
 
     if not frames:
@@ -456,116 +460,107 @@ def _apply_pixel_mosaic(frame: Any, x: int, y: int, w: int, h: int, block_size: 
     frame[y1:y2, x1:x2] = cv2.resize(small, (rw, rh), interpolation=cv2.INTER_NEAREST)
 
 
-class _OnnxLicensePlateDetector:
-    """[SSOT v5.3] MIT 라이선스 ONNX 차량 번호판 AI 감지기 (license_plate_detector.onnx · 640x640 letterbox + NMS)."""
+_KR_PLATE_RE = None
 
-    def __init__(self, model_path: Path, conf_thresh: float = 0.35, iou_thresh: float = 0.45) -> None:
-        import onnxruntime as ort
 
-        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
-        self.input_name = self.session.get_inputs()[0].name
-        self.conf_thresh = float(conf_thresh)
-        self.iou_thresh = float(iou_thresh)
+def _is_korean_plate_text(txt: str) -> bool:
+    """한국 차량 번호판 텍스트 패턴 판별 (예: 12가3456, 123나4567, 서울12가3456, 4자리 숫자 단독 번호판 등)."""
+    import re
 
-    @staticmethod
-    def _nms(boxes: List[Tuple[float, float, float, float]], scores: List[float], iou_thr: float) -> List[int]:
-        if not boxes:
-            return []
-        order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
-        keep: List[int] = []
-        while order:
-            i = order.pop(0)
-            keep.append(i)
-            x1, y1, x2, y2 = boxes[i]
-            area_i = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-            nxt: List[int] = []
-            for j in order:
-                xx1 = max(x1, boxes[j][0])
-                yy1 = max(y1, boxes[j][1])
-                xx2 = min(x2, boxes[j][2])
-                yy2 = min(y2, boxes[j][3])
-                inter = max(0.0, xx2 - xx1) * max(0.0, yy2 - yy1)
-                area_j = max(0.0, boxes[j][2] - boxes[j][0]) * max(0.0, boxes[j][3] - boxes[j][1])
-                union = area_i + area_j - inter + 1e-6
-                if (inter / union) <= iou_thr:
-                    nxt.append(j)
-            order = nxt
-        return keep
+    global _KR_PLATE_RE
+    if _KR_PLATE_RE is None:
+        _KR_PLATE_RE = re.compile(r"(\d{2,3}\s*[가-힣]\s*\d{4}|[가-힣]{2}\s*\d{2}\s*[가-힣]\s*\d{4})")
+    s = re.sub(r"[\s\-·_]+", "", str(txt or "").strip())
+    if not s:
+        return False
+    if _KR_PLATE_RE.search(s):
+        return True
+    # 2줄 번호판 하단 4자리 숫자 또는 3자리+한글+4자리 근접 패턴
+    if re.fullmatch(r"\d{2,3}[가-힣]\d{3,4}", s):
+        return True
+    return False
+
+
+class _ApachePpocrLicensePlateDetector:
+    """[SSOT v5.3] 100% Apache-2.0 내장 PP-OCRv4/v5(_PpOcrRuntimeSession.infer_pil_image) 메모리 직결 한국 번호판 정밀 감지기."""
+
+    def __init__(self, frame_stride: int = 4) -> None:
+        import ppocr_v5_worker as _ppw
+
+        self.frame_stride = max(1, int(frame_stride))
+        self._frame_idx = 0
+        self._last_boxes: List[Tuple[int, int, int, int]] = []
+        self._sess = _ppw._PpOcrRuntimeSession()
 
     def detect(self, frame_bgr: Any) -> List[Tuple[int, int, int, int]]:
-        import numpy as np
+        self._frame_idx += 1
+        if self._frame_idx > 1 and (self._frame_idx % self.frame_stride) != 1:
+            return list(self._last_boxes)
 
         fh, fw = frame_bgr.shape[:2]
-        scale = min(640.0 / fw, 640.0 / fh)
-        nw, nh = int(round(fw * scale)), int(round(fh * scale))
-        pad_x = (640 - nw) // 2
-        pad_y = (640 - nh) // 2
-
+        boxes: List[Tuple[int, int, int, int]] = []
         try:
-            import cv2
-
-            resized = cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_LINEAR)
-            rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
-        except Exception:
             from PIL import Image
 
-            pil_im = Image.fromarray(frame_bgr[:, :, ::-1]).resize((nw, nh))
-            rgb = np.asarray(pil_im, dtype=np.uint8)
+            pil_rgb = Image.fromarray(frame_bgr[:, :, ::-1])
+            res = self._sess.infer_pil_image(pil_rgb, filter_video_ui=True, _allow_roi_zoom=False) or {}
+            raw_boxes = [b for b in (res.get("boxes") or []) if isinstance(b, dict)]
 
-        canvas = np.full((640, 640, 3), 114, dtype=np.uint8)
-        canvas[pad_y : pad_y + nh, pad_x : pad_x + nw] = rgb
-        blob = np.transpose(canvas.astype(np.float32) / 255.0, (2, 0, 1))[None, ...]
+            def _add_rect(x1: float, y1: float, x2: float, y2: float) -> None:
+                bw, bh = x2 - x1, y2 - y1
+                if bw < 16 or bh < 8:
+                    return
+                mx, my = bw * 0.15, bh * 0.18
+                rx1 = max(0, int(round(x1 - mx)))
+                ry1 = max(0, int(round(y1 - my)))
+                rx2 = min(fw, int(round(x2 + mx)))
+                ry2 = min(fh, int(round(y2 + my)))
+                rect = (rx1, ry1, rx2 - rx1, ry2 - ry1)
+                if rect not in boxes:
+                    boxes.append(rect)
 
-        raw = self.session.run(None, {self.input_name: blob})[0]  # (1, 5, 8400)
-        preds = raw[0]
-        if preds.shape[0] == 5:
-            preds = preds.T  # (8400, 5) -> cx, cy, w, h, conf
+            # 1) 단일 박스 매칭
+            for bx in raw_boxes:
+                txt = str(bx.get("text") or "").strip()
+                if _is_korean_plate_text(txt):
+                    _add_rect(float(bx["x0"]), float(bx["y0"]), float(bx["x1"]), float(bx["y1"]))
 
-        confs = preds[:, 4]
-        mask = confs >= self.conf_thresh
-        sel = preds[mask]
-        if sel.shape[0] == 0:
-            return []
+            # 2) 좌우 인접 박스 결합 매칭 (예: "123가" + "4567")
+            sorted_bx = sorted(raw_boxes, key=lambda b: (float(b.get("y0", 0)), float(b.get("x0", 0))))
+            n_bx = len(sorted_bx)
+            for i in range(n_bx):
+                b1 = sorted_bx[i]
+                y1_a, y2_a = float(b1.get("y0", 0)), float(b1.get("y1", 0))
+                h_a = max(1.0, y2_a - y1_a)
+                x1_a, x2_a = float(b1.get("x0", 0)), float(b1.get("x1", 0))
+                t_a = str(b1.get("text") or "").strip()
+                for j in range(i + 1, min(n_bx, i + 6)):
+                    b2 = sorted_bx[j]
+                    y1_b, y2_b = float(b2.get("y0", 0)), float(b2.get("y1", 0))
+                    # y축 중첩 및 좌우 근접 확인
+                    y_overlap = min(y2_a, y2_b) - max(y1_a, y1_b)
+                    if y_overlap < h_a * 0.35:
+                        continue
+                    x1_b, x2_b = float(b2.get("x0", 0)), float(b2.get("x1", 0))
+                    gap = x1_b - x2_a
+                    if -h_a * 0.5 <= gap <= h_a * 2.5:
+                        merged_txt = f"{t_a}{str(b2.get('text') or '').strip()}"
+                        if _is_korean_plate_text(merged_txt):
+                            _add_rect(min(x1_a, x1_b), min(y1_a, y1_b), max(x2_a, x2_b), max(y2_a, y2_b))
+        except Exception:
+            pass
 
-        boxes_xyxy: List[Tuple[float, float, float, float]] = []
-        scores: List[float] = []
-        for row in sel:
-            cx, cy, bw, bh, sc = float(row[0]), float(row[1]), float(row[2]), float(row[3]), float(row[4])
-            x1 = (cx - bw * 0.5 - pad_x) / scale
-            y1 = (cy - bh * 0.5 - pad_y) / scale
-            x2 = (cx + bw * 0.5 - pad_x) / scale
-            y2 = (cy + bh * 0.5 - pad_y) / scale
-            # 번호판 경계 10% 여유 마진 확장
-            mx = (x2 - x1) * 0.10
-            my = (y2 - y1) * 0.10
-            boxes_xyxy.append((max(0.0, x1 - mx), max(0.0, y1 - my), min(float(fw), x2 + mx), min(float(fh), y2 + my)))
-            scores.append(sc)
-
-        keep = self._nms(boxes_xyxy, scores, self.iou_thresh)
-        out: List[Tuple[int, int, int, int]] = []
-        for idx in keep[:20]:
-            x1, y1, x2, y2 = boxes_xyxy[idx]
-            w_i = int(round(x2 - x1))
-            h_i = int(round(y2 - y1))
-            if w_i >= 10 and h_i >= 6:
-                out.append((int(round(x1)), int(round(y1)), w_i, h_i))
-        return out
+        self._last_boxes = boxes[:20]
+        return list(self._last_boxes)
 
 
 def _load_license_plate_detector() -> Tuple[str, Any]:
-    """1순위: MIT ONNX 번호판 AI 감지기, 미배치 시 2순위: OpenCV 형태학 폴백."""
-    here = Path(__file__).resolve().parent
-    for cand in (
-        here / "models" / "license_plate_detector.onnx",
-        here.parent / "models" / "license_plate_detector.onnx",
-        Path(os.environ.get("LOCALAPPDATA") or "") / "Merlin_Z_Core" / "models" / "license_plate_detector.onnx",
-    ):
-        if cand.is_file():
-            try:
-                return ("onnx_mit_plate", _OnnxLicensePlateDetector(cand))
-            except Exception:
-                pass
-    return ("opencv_morph", None)
+    """1순위: 내장 100% Apache-2.0 PP-OCRv4/v5 한국 번호판 정밀 감지기 (추가 용량 0MB), 미가용 시 OpenCV 형태학 폴백."""
+    try:
+        det = _ApachePpocrLicensePlateDetector(frame_stride=4)
+        return ("apache_ppocr_plate", det)
+    except Exception:
+        return ("opencv_morph", None)
 
 
 def _detect_license_plates_open_cv(frame: Any) -> List[Tuple[int, int, int, int]]:
@@ -721,7 +716,7 @@ def apply_video_auto_mosaic(
                         _apply_pixel_mosaic(frame, fx, fy, fbw, fbh, block_size)
                         detected_boxes += 1
             if mosaic_plates:
-                plate_boxes = plate_obj.detect(frame) if (plate_kind == "onnx_mit_plate" and plate_obj is not None) else _detect_license_plates_open_cv(frame)
+                plate_boxes = plate_obj.detect(frame) if (plate_kind == "apache_ppocr_plate" and plate_obj is not None) else _detect_license_plates_open_cv(frame)
                 for (px, py, pbw, pbh) in plate_boxes:
                     _apply_pixel_mosaic(frame, px, py, pbw, pbh, block_size)
                     detected_boxes += 1
@@ -732,6 +727,8 @@ def apply_video_auto_mosaic(
                 cv_writer.write(frame)
             processed += 1
     finally:
+        plate_obj = None
+        det_obj = None
         cap.release()
         if ff_proc is not None:
             try:

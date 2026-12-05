@@ -313,6 +313,7 @@ def build_with_pyinstaller(console: bool = False) -> Dict[str, Any]:
         *(["--add-data", f"{assets_dir};assets"] if assets_dir.exists() else []),
         *(["--add-data", f"{baby_ghost_sounds_dir};baby_ghost_sounds"] if baby_ghost_sounds_dir.exists() else []),
         *(["--add-data", f"{ocr_models_dir};models/ocr"] if ocr_models_dir.exists() else []),
+        *(["--add-data", f"{THIS_DIR / 'models' / 'face_detection_yunet_2023mar.onnx'};models"] if (THIS_DIR / "models" / "face_detection_yunet_2023mar.onnx").exists() else []),
         *vc_dll_args,
         "--collect-binaries", "onnxruntime",
         "--collect-all", "pypdfium2_raw",
