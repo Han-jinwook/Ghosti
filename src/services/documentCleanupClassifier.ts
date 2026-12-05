@@ -12,6 +12,9 @@ export interface DocumentCleanupCandidate {
   sizeBytes: number;
   quarantineKey: string;
   keptPeerName?: string;
+  keptPeerFolder?: string;
+  candidateFolder?: string;
+  isSameFolderDuplicate?: boolean;
 }
 
 const KEPT_DOCS_STORAGE_KEY = 'ghosti_kept_doc_ids_v1';
@@ -114,6 +117,21 @@ function getParentDirLower(filePath: string): string {
   const norm = filePath.replace(/\\/g, '/');
   const idx = norm.lastIndexOf('/');
   return idx > 0 ? norm.slice(0, idx).toLowerCase() : '';
+}
+
+function formatCompactFolderPath(filePath?: string): string {
+  const norm = String(filePath || '').replace(/\\/g, '/').trim();
+  const idx = norm.lastIndexOf('/');
+  if (idx <= 0) return '(루트)';
+  const dir = norm.slice(0, idx);
+  const parts = dir.split('/').filter(Boolean);
+  if (parts.length <= 2) return parts.join('/');
+  return `…/${parts.slice(-2).join('/')}`;
+}
+
+function isCopyLikeFileName(fileName: string): boolean {
+  const { stem } = splitStemAndExt(fileName);
+  return /(\(\d+\)|[-–\s](복사본|사본|copy)(\s*\(\d+\))?)$/i.test(stem.trim());
 }
 
 function splitStemAndExt(fileName: string): { stem: string; ext: string } {
@@ -242,28 +260,40 @@ export function classifyDocumentCleanupCandidates(
 
   for (const [, group] of hashGroups) {
     if (group.length < 2) continue;
-    // 최신 수정시각 우선, 같으면 경로 길이가 짧은 원본 우선 보존
+    // 보존 우선순위: 1) (1)/복사본/copy 꼬리표가 없는 원본 파일명 2) 최신 수정시각 3) 경로가 짧은 파일
     const sorted = [...group].sort((a, b) => {
+      const aCopy = isCopyLikeFileName(a.fileName || '') ? 1 : 0;
+      const bCopy = isCopyLikeFileName(b.fileName || '') ? 1 : 0;
+      if (aCopy !== bCopy) return aCopy - bCopy;
       const dtDiff = parseDocTimestampMs(b) - parseDocTimestampMs(a);
       if (dtDiff !== 0) return dtDiff;
       return String(a.path || '').length - String(b.path || '').length;
     });
     const keeper = sorted[0];
+    const keeperDirLower = getParentDirLower(String(keeper.path || ''));
+    const keeperFolder = formatCompactFolderPath(keeper.path);
     for (let i = 1; i < sorted.length; i++) {
       const dup = sorted[i];
       const qKey = getDocQuarantineKey(dup);
       assignedKeys.add(qKey);
       if (keptSet.has(dup.id) || keptSet.has(qKey)) continue;
+      const dupDirLower = getParentDirLower(String(dup.path || ''));
+      const dupFolder = formatCompactFolderPath(dup.path);
+      const sameFolder = Boolean(keeperDirLower && keeperDirLower === dupDirLower);
       out.push({
         doc: dup,
         reason: 'duplicate_hash',
-        reasonLabel: '내용 100% 중복',
+        reasonLabel: sameFolder ? '같은 폴더 중복' : '다른 폴더 중복',
         reasonDetail: `보존됨: ${keeper.fileName}`,
         reasonTone: 'amber',
-        defaultSelected: true,
+        // [비서·멀린님 확정 B안] 같은 폴더 내 100% 중복만 기본 체크, 다른 폴더 간 중복은 백업 오삭제 방지를 위해 기본 체크 해제
+        defaultSelected: sameFolder,
         sizeBytes: getDocSizeBytes(dup),
         quarantineKey: qKey,
         keptPeerName: keeper.fileName,
+        keptPeerFolder: keeperFolder,
+        candidateFolder: dupFolder,
+        isSameFolderDuplicate: sameFolder,
       });
     }
   }

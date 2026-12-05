@@ -884,7 +884,7 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                     <span>로컬 실행 중 · 파일 외부 전송: 0 bytes</span>
                   </button>
                   {showZeroBytesInfo && (
-                    <div className="absolute right-0 top-full mt-2 w-72 p-3.5 rounded-xl bg-white border border-slate-200 shadow-xl z-50 text-left space-y-1.5">
+                    <div className="absolute right-0 top-full mt-2 w-80 p-3.5 rounded-xl bg-white border border-slate-200 shadow-xl z-50 text-left space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[12px] font-extrabold text-emerald-800">
                           🔒 Zero-Cloud 로컬 실행 보증
@@ -897,10 +897,21 @@ export const DesktopTopHeaderAndLoungeBar: React.FC<{
                           ✕
                         </button>
                       </div>
-                      <p className="text-[11.5px] text-slate-600 leading-relaxed break-keep">
-                        귀신같이 PC 엔진(<code>Merlin Z-Core</code>)은 모든 사진·문서·동영상 분석과 검색을 <strong>100% 내 PC 내부</strong>에서만 처리하며, 원본 파일을 외부 클라우드 서버로 단 1바이트도 전송하지 않습니다.
-                      </p>
-                      <p className="text-[11px] font-semibold text-emerald-700 leading-relaxed break-keep pt-1 border-t border-slate-100">
+                      <div className="text-[11.5px] text-slate-700 leading-relaxed space-y-1.5 break-keep">
+                        <div>
+                          <strong className="text-emerald-800">① 무통신 0 bytes 보장 영역</strong>
+                          <p className="text-slate-600 mt-0.5">
+                            내 PC 문서·사진·동영상 색인, <code>Ctrl+0</code> 귀신검색, 6대 정리 진단·실행 시 원본 파일·본문은 외부 서버로 단 1바이트도 전송되지 않습니다.
+                          </p>
+                        </div>
+                        <div>
+                          <strong className="text-slate-800">② 사용자 직접 요청 시 최소 암호화 통신</strong>
+                          <p className="text-slate-600 mt-0.5">
+                            AI 자유 질문 텍스트, 사진 공유방 썸네일 직접 업로드, 로그인·구독 상태 확인 시에만 해당 요청 데이터에 한해 암호화 통신합니다.
+                          </p>
+                        </div>
+                      </div>
+                      <p className="text-[11px] font-semibold text-emerald-700 leading-relaxed break-keep pt-1.5 border-t border-slate-100">
                         직접 인터넷 랜선을 뽑거나 비행기 모드를 켜고 1초 검색·보안 절전을 테스트해 보세요.
                       </p>
                     </div>

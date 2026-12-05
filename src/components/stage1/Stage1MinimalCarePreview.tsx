@@ -3044,7 +3044,7 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                     )}
                   </div>
                   <p className="text-[12px] text-slate-500 leading-relaxed break-keep">
-                    0바이트 깨진 문서와 내용 100% 중복 복제본은 기본 체크되며, <strong>같은 폴더의 ‘최종·진짜최종·v1/v2’ 구버전 문서는 최신 1개를 자동 보호하고 이전 버전은 안전을 위해 기본 체크 해제</strong>되어 있습니다.
+                    0바이트 깨진 문서와 <strong>같은 폴더 내 100% 중복 복제본</strong>만 기본 체크되며, <strong>다른 폴더 간 중복(백업본 보호) 및 ‘최종·진짜최종·v1/v2’ 이전 버전은 오삭제 방지를 위해 기본 체크 해제</strong>되어 있습니다. (완전 삭제가 아닌 휴지통 이동 · 즉시 되돌리기 지원)
                   </p>
                 </div>
 
@@ -3178,6 +3178,14 @@ export const Stage1MinimalCarePreview: React.FC = () => {
                           <div className="text-[11px] text-indigo-700/90 mt-0.5 truncate" title={cand.reasonDetail}>
                             {cand.reasonDetail}
                           </div>
+                          {cand.reason === 'duplicate_hash' && cand.keptPeerFolder && cand.candidateFolder && (
+                            <div
+                              className="text-[10.5px] text-amber-800 bg-amber-50/90 border border-amber-200/80 rounded px-1.5 py-0.5 mt-1 truncate"
+                              title={`보존: ${cand.keptPeerFolder} ⇄ 정리 후보: ${cand.candidateFolder}`}
+                            >
+                              보존 {cand.keptPeerFolder} ⇄ 후보 {cand.candidateFolder}
+                            </div>
+                          )}
                           <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                             <span>{cand.doc.modified || cand.doc.date}</span>
                             <span>·</span>

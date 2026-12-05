@@ -561,6 +561,20 @@ export const PricingModal: React.FC = () => {
           )}
         </div>
 
+        {/* 4.5. 전자상거래법 대응 중도 해지·환불·원본 보존 투명 안내 */}
+        <div className="px-4 py-3 rounded-xl bg-slate-50/90 border border-slate-200 text-[11.5px] text-slate-600 leading-relaxed space-y-1 break-keep">
+          <div className="font-bold text-slate-800">🛡️ 안심 구독 · 환불 및 데이터 보존 안내</div>
+          <div>
+            • <strong>결제 후 7일 이내 미사용 시</strong> 원결제 수단으로 100% 즉시 취소·환불이 가능합니다.
+          </div>
+          <div>
+            • <strong>사용 후 중도 해지 시</strong> 잔여 기간을 일할 계산해 환불해 드리며, <strong>원결제 수단 환불</strong> 또는 <strong>패밀리 코인 즉시 전환</strong> 중 원하시는 방식을 선택하실 수 있습니다.
+          </div>
+          <div>
+            • 구독을 해지해도 핵심 평생 무료 기능과 내 PC·폰에 이미 저장된 원본 파일·변경 파일명은 <strong>100% 영구 보존</strong>됩니다.
+          </div>
+        </div>
+
         {/* 4. 하단 코인 지갑 요약 */}
         <div className="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
           <div className="flex flex-wrap items-center gap-2 text-slate-600">

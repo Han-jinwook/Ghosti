@@ -531,7 +531,7 @@ export const BrowserSpeedBoostCard: React.FC<BrowserSpeedBoostCardProps> = ({ zC
               </div>
               <div className="text-[11.5px] leading-relaxed">
                 • <strong>로그인 · 쿠키 · 즐겨찾기(북마크)는 100% 안전하게 유지됩니다.</strong><br />
-                • 저장하지 않은 글이 없다면 바로 진행해 주세요.
+                • ⚠️ 열린 탭 주소는 자동 복구되지만, <strong>작성 중인 글(블로그·문서·댓글)이나 진행 중인 결제창</strong>은 먼저 저장·완료한 뒤 실행해 주세요.
               </div>
               <div className="flex items-center gap-2 pt-0.5">
                 <button
@@ -553,17 +553,24 @@ export const BrowserSpeedBoostCard: React.FC<BrowserSpeedBoostCardProps> = ({ zC
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-keep-dark="true"
-                onClick={handlePrimaryClick}
-                disabled={!zConnected || executing || !hasAnySelected}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-emerald-400/50 text-white font-semibold text-[12px] transition cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                <span>⚡</span>
-                <span>{executing ? '가볍게 만드는 중...' : '선택한 항목으로 가볍게 만들기'}</span>
-              </button>
+            <div className="flex flex-col gap-2">
+              {cleanBrowsers && (
+                <div className="px-3 py-2 rounded-lg bg-amber-50/90 border border-amber-200 text-[11.5px] text-amber-900 leading-relaxed break-keep">
+                  ⚠️ 열린 탭 주소는 자동 복구되지만, <strong>작성 중인 글(블로그·문서·댓글)이나 진행 중인 결제창</strong>은 먼저 저장·완료한 뒤 실행해 주세요.
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-keep-dark="true"
+                  onClick={handlePrimaryClick}
+                  disabled={!zConnected || executing || !hasAnySelected}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0f1b33] hover:bg-[#172848] border border-emerald-400/50 text-white font-semibold text-[12px] transition cursor-pointer shadow-xs disabled:opacity-50"
+                >
+                  <span>⚡</span>
+                  <span>{executing ? '가볍게 만드는 중...' : '선택한 항목으로 가볍게 만들기'}</span>
+                </button>
+              </div>
             </div>
           )}
         </>
