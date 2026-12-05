@@ -152,6 +152,7 @@ import { isPaidSubscriptionPlanId } from '../../services/subscriptionPlanCatalog
 import type { SaySeeStore } from '../useSaySeeStore';
 
 let remoteShadowHydratedEmail = '';
+let freeStrategyNormalizedEmail = '';
 
 export interface PaidDeviceSyncSlice {
   // [4대 라운지 & 24시간 GPU 클라우드 서버 도우미 스펙 + 1차 출시용 모바일 스토어 클린 모드(isStoreAppMode)]
@@ -902,10 +903,35 @@ export const createPaidDeviceSyncSlice: StateCreator<SaySeeStore, [], [], PaidDe
           ? null
           : state.lastRevokedPeerDevice;
 
+      // [SSOT v5.3] 무료 확정 계정 최초 1회 로드 시 과거 localStorage 잔재 'mirror'를 기본 'shadow'로 안전 보정
+      // (이후 사용자가 명시적으로 'mirror'를 선택한 경우는 덮어쓰지 않고 triggerSyncNow에서 Pro 게이팅)
+      let nextSyncState = state.syncState;
+      const isProNow = Boolean(
+        nextEnt?.unlimitedBindingUnlocked || getEffectiveProAccessStatus().isPro
+      );
+      if (
+        emailNow &&
+        nextEnt &&
+        !isProNow &&
+        freeStrategyNormalizedEmail !== emailNow
+      ) {
+        freeStrategyNormalizedEmail = emailNow;
+        if (state.syncState.privateSyncStrategy === 'mirror') {
+          nextSyncState = { ...state.syncState, privateSyncStrategy: 'shadow' };
+          saveSyncPrefs(
+            nextSyncState.mode,
+            nextSyncState.wifiOnly,
+            'shadow',
+            nextSyncState.chargingOnly
+          );
+        }
+      }
+
       return {
         photos: nextPhotos,
         localDocuments: nextDocs,
         searchResults: nextSearchResults,
+        syncState: nextSyncState,
         subscribedLounges: nextSubscribed,
         connectedDevices: effectiveDevices,
         devicePairingCode6:

@@ -4,15 +4,20 @@
 > - **메뉴 순서 & 역할 1:1 단일화**: 기존 `3귀신(사진 공유 + 내 기기 통합)`이 **`3귀신`(`3. 📱 내 기기 통합` 단독 전담)**과 **`4귀신`(`4. 📸 사진 공유` 단독 전담, `SESSION_HANDOVER_4.md`)**으로 완전 분리되었으며, 기존 `업무 공유`는 **`5귀신`(`SESSION_HANDOVER_5.md`, 동면 보관)**으로 이동했습니다.
 > - **백엔드 충돌 0% 분리 완료**: 사진 공유 백엔드 핸들러(`photo_*`)는 `netlify/functions/lib/photoRoomBridgeOps.mjs`(`4귀신` 소관)로 물리 분리되었으므로, `3귀신`은 `src/domains/paid_device_sync/`, `src/store/slices/paidDeviceSyncSlice.ts`, `netlify/functions/lib/workAndDeviceBridgeOps.mjs`(`device_*` 영역)만 안전하게 전담합니다.
 
-- **최종 갱신 일시**: 2026-12-05 20:10 (KST · 3·4귀신 역할 분리 완료)
+- **최종 갱신 일시**: 2026-12-05 21:30 (KST · Wave 1 `3. 내 기기 통합` SSOT v5.3 1~4단계 비서 코드 검수 최종 합격·배포 완결)
 - **담당 역할**: `[3귀신]` (**`3. 📱 내 기기 통합` 단독 전담** — 폰+PC 2대 기본 연결·단발 텍스트 1:1 직송·타 기기 `35~50KB WebP` 썸네일 1초 통합 검색/열람/낱장 전달 무료 마중물 개방 vs 타 기기 고화질 원본 끌어오기·사진/4K 영상 무화면 직송(`Ctrl+V`)·폰 원본 사진 PC 자동 백업 & 폰 비우기·3대+ 다기기 무제한 연결·7일 통합 클립보드 보관함 `👑 귀신 Pro` 익스포트 게이팅 · 모바일 QR 브릿지 · 양대 스토어 앱 내 기기 연동)
 - **세션 창 제목**: `3귀신`
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · `[3귀신-*]` 내 기기 통합 카드 전담)
-- **최신 배포 버전**: **Merlin Z-Core `v2.17.60`** · 양대 스토어 **`v1.0.191`** *(자체 무료 웹 OTA ~1.8MB 탑재 — 순수 웹 수정 시 네이티브 버전 상향 불필요)*
+- **최신 배포 버전**: **Merlin Z-Core `v2.17.63`** (`core_power_agent v2.16.97`) · 양대 스토어 **`v1.0.191`** *(자체 무료 웹 OTA ~1.8MB 탑재 — 순수 웹 수정 시 네이티브 버전 상향 불필요)*
 
 ---
 
 ## 최근 완료 내역 (`3. 📱 내 기기 통합` 소관 핵심 요약)
+0. **`[멀린님 확정 · 비서 1~4단계 전수 코드 검수 PASS]` Wave 1 `SSOT v5.3` `3. 📱 내 기기 통합` 무료 마중물 개방 & `👑 귀신 Pro` 게이팅 전 레이어 완결 (`a3788ef0`, `d9027262`, `e0e399be`, `Z-Core v2.17.63`)**:
+   - **1단계 (`a3788ef0`)**: [CrossDeviceClipboardAndPairingBar.tsx](file:///d:/Ghosti/src/domains/paid_device_sync/CrossDeviceClipboardAndPairingBar.tsx) 개인 30일 무료체험 UI 전면 제거, `getEffectiveProAccessStatus()`(`proFeatureGate.ts`) 단일 SSOT 연동, 모바일 스토어 Anti-Steering 분기 및 구 메뉴번호(`[4.]➔[3.]`)·[DeviceIntegrationBeforeAfterShowcase.tsx](file:///d:/Ghosti/src/domains/paid_device_sync/DeviceIntegrationBeforeAfterShowcase.tsx) `13KB`/`F1~F6 상용구` 잔재 전수 정화.
+   - **2단계 (`d9027262`)**: [workAndDeviceBridgeOps.mjs](file:///d:/Ghosti/netlify/functions/lib/workAndDeviceBridgeOps.mjs) VIP 베타(`12/14~12/31`) 자동 Pro 개방(`vipBetaOpen`), 과거 DB 좀비 `trialActive` 비활성화, 무료 2대 기본 연결 상한(`FREE_DEVICE_INTEGRATION_LIMIT = 2` · 3대째 `402 PRO_DEVICE_LIMIT_REACHED`), 무료 마중물(단발 텍스트 1:1 직송 · `device_pull_e2ee_clips` 무료 최신 1건/Pro 7일 500건 · 직통 터널/섀도우 카탈로그) 개방 및 `mirror` 원본 백업·사진/4K 무화면 직송 Pro 유지.
+   - **3단계 (`e0e399be`)**: [paidDeviceSyncSlice.ts](file:///d:/Ghosti/src/store/slices/paidDeviceSyncSlice.ts) 낙관적 30일 체험 주입 제거, 단발 텍스트 및 타 기기 섀도우 F5 자동 복원 무료 개방, `triggerSyncNow` `shadow`(무료) vs `mirror`(Pro) 분기 및 `!syncRes.ok` `hidePricing` Anti-Steering 최우선 방어 적용.
+   - **4단계 (`Z-Core v2.17.63`)**: [deviceIntegrationService.ts](file:///d:/Ghosti/src/services/deviceIntegrationService.ts) 백그라운드 무료 마중물 8개 지점 개방 + `tryMakeShadowViewThumbDataUrl`(`780➔720➔640px`, `<= 72,000자` ≈ `35~50KB WebP`) 실물 인코더 상향, 양쪽 Z-Core `plugin_paid_sync_ghostwin.py` `45,000`자 중간 절단 버그 제거(`85,000`자 무절단), [PhotoDetailModal.tsx](file:///d:/Ghosti/src/components/PhotoDetailModal.tsx) `shadow-remote-*` 무료 카톡 JPG 전달 개방 + 거짓 원본 다운로드 차단/Pro 게이팅 + `PC로 텍스트 전송` OCR Pro 게이팅 완결 (`tsc --noEmit` · `vite build` · `py_compile` ALL PASS).
 1. **`[멀린님 확정]` `3. 내 기기 통합` `[백업 폴더 변경]` Win32 공용 탐색기 SSOT · `사진\·문서\·영상\` 자동 분류 · 모바일 PDF 백업 & 원격 미리보기 엑박 차단 (`[3귀신-105.멀린]`, `Z-Core v2.17.57`, 모바일 `v1.0.189`)**:
    - `POST /__sync/pick-backup-folder`를 Win32 네이티브 공용 탐색기(`_pick_folder_dialog_win32`)로 통일하고 `%LOCALAPPDATA%\Merlin_Z_Core\phone_backup_custom_dirs.json` 계정별 영속 저장 및 `사진\`·`문서\`·`영상\` 3종 하위 폴더 자동 분류 적용.
    - PC 로그인+Z-코어 연결 시 `[스마트폰 백업 폴더]`와 `[백업 폴더 변경]` 항시 노출, 모바일 PDF/문서 원본 백업 추가, 만료 `blob:` 캐시 정리로 엑박 0% 차단.
@@ -34,6 +39,6 @@
 
 ---
 
-## 다음 체크인 시 1순위 대기 과제 (`Wave 1` 본 개발 — 멀린님 지시 시 착수)
-- [ ] `python z_core_watcher.py --watch --role 3` 기동 및 달나라님 `[3귀신-*]` 내 기기 통합 노션 QA 카드 대응.
-- [ ] `SSOT v5.3` 기준 `3. 📱 내 기기 통합` 무료 마중물(2대 기본 연결·`35~50KB WebP` 섀도우 카탈로그 검색/열람/낱장 전달·단발 텍스트 직송) 개방 및 `[원본 끌어오기]`·사진/4K 무화면 직송·폰 원본 자동 백업·3대+ 연결·7일 클립보드 `(Pro)` 익스포트 게이팅(30일 체험 제거 & 모바일 Anti-Steering 검증) 구현.
+## 다음 체크인 시 1순위 대기 과제 (`Wave 1` 본 개발 완료 — QA & 후속 대응 대기)
+- [x] `SSOT v5.3` 기준 `3. 📱 내 기기 통합` 무료 마중물 개방 & `👑 귀신 Pro` 게이팅 1~4단계 전 과정 구현 및 비서 최종 코드 검수 합격(PASS) 완료!
+- [ ] `python z_core_watcher.py --watch --role 3` 기동 유지 및 달나라님 `[3귀신-*]` 내 기기 통합 노션 QA 카드 대응.

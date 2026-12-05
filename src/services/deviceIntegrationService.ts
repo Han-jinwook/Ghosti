@@ -2676,8 +2676,8 @@ export async function captureAndPushCurrentOsClipboard(opts: {
 }
 
 export function broadcastRemoteMonitorCast(packet: RemoteMonitorCastPacket): void {
-  if (!activePairChannel) return;
-  if (!isCurrentAccountSyncUnlocked()) return;
+  // [SSOT v5.3] 고스트 캐스트는 평생 무료 마중물 개방
+  if (!activePairChannel || thisDeviceRevokedLocally) return;
   void activePairChannel.send({
     type: 'broadcast',
     event: 'MONITOR_CAST_REMOTE',
@@ -2725,6 +2725,83 @@ export function pushTeleportPhotoToPcVanguard(opts: {
     activePairReconnectTrigger();
   }
   return Boolean(activePairChannel);
+}
+
+function encodeCanvasShadowViewThumb(img: HTMLImageElement): string | undefined {
+  // [SSOT v5.3] 35~50KB WebP (장변 720~800px) — 모바일/PC 전체화면 열람 시 카톡 압축본 수준 선명도 확보
+  // Base64 Data URL 길이 <= 72,000자 ≈ 바이너리 약 52KB 이하
+  const MAX_DATA_URL_LEN = 72_000;
+  const attempts: Array<{ maxSide: number; quality: number }> = [
+    { maxSide: 780, quality: 0.76 },
+    { maxSide: 720, quality: 0.66 },
+    { maxSide: 640, quality: 0.56 },
+    { maxSide: 520, quality: 0.48 },
+  ];
+  for (const { maxSide, quality } of attempts) {
+    const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+    const w = Math.max(1, Math.round((img.width || 720) * scale));
+    const h = Math.max(1, Math.round((img.height || 540) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.drawImage(img, 0, 0, w, h);
+    try {
+      const webp = canvas.toDataURL('image/webp', quality);
+      if (webp.startsWith('data:image/webp') && webp.length <= MAX_DATA_URL_LEN) {
+        return webp;
+      }
+    } catch {
+      /* fallback to jpeg */
+    }
+    try {
+      // iOS Safari/WKWebView WebP 인코딩 미지원 폴백
+      const jpeg = canvas.toDataURL('image/jpeg', quality);
+      if (jpeg.startsWith('data:image/jpeg') && jpeg.length <= MAX_DATA_URL_LEN) {
+        return jpeg;
+      }
+    } catch {
+      /* try smaller dimensions */
+    }
+  }
+  return undefined;
+}
+
+export async function tryMakeShadowViewThumbDataUrl(srcUrl?: string): Promise<string | undefined> {
+  if (!srcUrl || typeof document === 'undefined') return undefined;
+  // 이미 720~800px 급 선명 섀도우 Data URL(24KB~72KB)이라면 재인코딩 없이 그대로 재사용
+  if (srcUrl.startsWith('data:image/') && srcUrl.length >= 24_000 && srcUrl.length <= 72_000) {
+    return srcUrl;
+  }
+  const loadOnce = (useCors: boolean) =>
+    new Promise<string | undefined>((resolve) => {
+      const img = new Image();
+      if (useCors && !srcUrl.startsWith('data:') && !srcUrl.startsWith('blob:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      const timeout = window.setTimeout(() => resolve(undefined), 2800);
+      img.onload = () => {
+        window.clearTimeout(timeout);
+        try {
+          resolve(encodeCanvasShadowViewThumb(img));
+        } catch {
+          resolve(undefined);
+        }
+      };
+      img.onerror = () => {
+        window.clearTimeout(timeout);
+        resolve(undefined);
+      };
+      img.src = srcUrl;
+    });
+
+  const first = await loadOnce(true);
+  if (first) return first;
+  if (!srcUrl.startsWith('data:') && !srcUrl.startsWith('blob:')) {
+    return loadOnce(false);
+  }
+  return undefined;
 }
 
 function encodeCanvasCompactThumb(img: HTMLImageElement): string | undefined {
@@ -3266,13 +3343,23 @@ export async function executeRealDeviceSyncNow(opts: {
       // 최신 120장만 즉시 경량 썸네일 생성하고 나머지는 메타데이터·키워드·OCR만 0.01초로 즉시 포함해 1~2초 내 100% 완료!
       const MAX_INLINE_THUMB_ENCODE = ident.deviceKind === 'pc_master' ? 120 : 240;
       await runWithConcurrency(photosToPack, 16, async ({ photo: p, shaKey, sig }, i) => {
-        const rawThumb = (p.thumbUrl || p.fullUrl || '').trim();
+        // [SSOT v5.3] 고화질 원본(fullUrl)을 최우선 입력으로 사용해 720~800px / 35~50KB WebP 선명 썸네일 생성
+        const preferredHighResSrc = (p.fullUrl || p.thumbUrl || '').trim();
+        const fallbackThumbSrc = (p.thumbUrl || '').trim();
         let thumbWebp = packedThumbCache.get(shaKey);
         if (!thumbWebp) {
-          if (rawThumb.startsWith('data:image/') && rawThumb.length <= 28_000) {
-            thumbWebp = rawThumb;
+          if (
+            preferredHighResSrc.startsWith('data:image/') &&
+            preferredHighResSrc.length >= 24_000 &&
+            preferredHighResSrc.length <= 72_000
+          ) {
+            thumbWebp = preferredHighResSrc;
           } else if (i < MAX_INLINE_THUMB_ENCODE) {
-            thumbWebp = await tryMakeCompactThumbDataUrl(rawThumb);
+            thumbWebp =
+              (await tryMakeShadowViewThumbDataUrl(preferredHighResSrc)) ||
+              (fallbackThumbSrc && fallbackThumbSrc !== preferredHighResSrc
+                ? await tryMakeShadowViewThumbDataUrl(fallbackThumbSrc)
+                : undefined);
           }
           if (thumbWebp) {
             if (packedThumbCache.size > 600) packedThumbCache.clear();
@@ -4440,8 +4527,8 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
         }
       })
         .on('broadcast', { event: 'E2EE_CLIPBOARD_PUSH' }, async ({ payload }) => {
+          // [SSOT v5.3] 단발 텍스트 1:1 직송 실시간 수신은 평생 무료 마중물 개방
           if (disposed || thisDeviceRevokedLocally || !payload?.cipherB64 || !payload?.ivB64) return;
-          if (!isCurrentAccountSyncUnlocked(normEmail)) return;
           const senderId = String(payload.senderDeviceId || '');
           if (senderId === ident.deviceId) return;
           const hash = String(payload.clipHash || '');
@@ -4564,8 +4651,8 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
           }
         })
         .on('broadcast', { event: 'MONITOR_CAST_REMOTE' }, ({ payload }) => {
-          if (disposed || !payload) return;
-          if (!isCurrentAccountSyncUnlocked(normEmail)) return;
+          // [SSOT v5.3] 고스트 캐스트는 평생 무료 마중물 개방
+          if (disposed || thisDeviceRevokedLocally || !payload) return;
           const pkt = payload as RemoteMonitorCastPacket;
           if (opts.onRemoteMonitorCast) {
             opts.onRemoteMonitorCast(pkt);
@@ -4694,10 +4781,10 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
     isBaselineOnly = false,
     isUserGesture = false
   ): Promise<'PUSHED' | 'EMPTY' | 'SKIPPED'> => {
+    // [SSOT v5.3] 단발 텍스트 1:1 직송은 평생 무료 마중물 개방
     if (disposed || checkingOsClip || thisDeviceRevokedLocally || !hasAuthenticatedHubAccountSession()) {
       return 'SKIPPED';
     }
-    if (!isBaselineOnly && !isCurrentAccountSyncUnlocked(normEmail)) return 'SKIPPED';
     checkingOsClip = true;
     try {
       const res = await captureAndPushCurrentOsClipboard({
@@ -4719,8 +4806,8 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
   };
 
   const syncRemoteMailboxToUi = async (injectToOs: boolean): Promise<void> => {
+    // [SSOT v5.3] 단발 텍스트 1:1 직송 수신은 평생 무료 개방 (백엔드가 무료=최신 1건, Pro=7일 500건 자동 분기)
     if (disposed || thisDeviceRevokedLocally || !hasAuthenticatedHubAccountSession()) return;
-    if (!isCurrentAccountSyncUnlocked(normEmail)) return;
     const pulled = await pullDelayedE2eeClipboardMailbox({
       email: normEmail,
       userId: opts.userId,
@@ -4791,12 +4878,12 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
   }
 
   const flushPendingNativeMobileClips = async (): Promise<void> => {
+    // [SSOT v5.3] 모바일 상단바/공유 시트 단발 텍스트 PC 직송은 평생 무료 마중물 개방
     if (
       disposed ||
       thisDeviceRevokedLocally ||
       !isCapacitorNativeMobileRuntime() ||
-      !hasAuthenticatedHubAccountSession() ||
-      !isCurrentAccountSyncUnlocked(normEmail)
+      !hasAuthenticatedHubAccountSession()
     ) {
       return;
     }
@@ -5039,7 +5126,8 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       // (실시간 브로드캐스트 또는 활성 연결 -> 해제 전환 시에만 1회 안내)
       void prewarmAccountE2eeKey(normEmail, opts.userId);
       pushNativeClipboardAuthContext();
-      if (ident.deviceKind === 'pc_master' && isCurrentAccountSyncUnlocked(normEmail)) {
+      // [SSOT v5.3] 타 기기 35~50KB WebP 썸네일 1초 통합 검색용 PC 직통 터널은 평생 무료 개방
+      if (ident.deviceKind === 'pc_master' && !effectiveRevoked) {
         void ensureAndRegisterLocalPcSyncTunnel(normEmail);
       }
       if (!wasUnlockedBeforeBootHb && isCurrentAccountSyncUnlocked(normEmail)) {
@@ -5214,8 +5302,9 @@ export function startDeviceIntegrationRealtimeRuntime(opts: {
       // + PC에서 [지금 일치시키기] 요청 시 WebSocket 브로드캐스트가 지연되더라도 5초 이내 100% 감지하도록 보조 폴링
       let checkingRemoteTunnelReq = false;
       const checkPendingPcRemoteBackupRequest = async () => {
+        // [SSOT v5.3] PC 원격 섀도우 동기화 요청 감지는 평생 무료 개방 (mirror 요청은 triggerSyncNow·서버에서 Pro 게이팅)
         if (disposed || thisDeviceRevokedLocally || checkingRemoteTunnelReq) return;
-        if (!hasAuthenticatedHubAccountSession() || !isCurrentAccountSyncUnlocked(normEmail)) return;
+        if (!hasAuthenticatedHubAccountSession()) return;
         checkingRemoteTunnelReq = true;
         try {
           const tunInfo = await callGhostiServerBridge<{

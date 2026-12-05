@@ -1155,9 +1155,15 @@ def exchange_device_sync_catalog_p2p(data: Dict[str, Any] | None = None) -> Dict
             if not item_id:
                 continue
             prev = by_id.get(item_id) or {}
-            thumb = str(raw.get("thumbWebp") or prev.get("thumbWebp") or "")
-            if len(thumb) > 45_000:
-                thumb = thumb[:45_000]
+            prev_thumb = str(prev.get("thumbWebp") or "")
+            raw_thumb = str(raw.get("thumbWebp") or "")
+            # [SSOT v5.3] 35~50KB WebP (장변 720~800px) Base64 길이(48k~72k자) 수용 + 중간 절단 금지(깨진 Data URL 원천 차단)
+            if raw_thumb and len(raw_thumb) <= 85_000:
+                thumb = raw_thumb
+            elif prev_thumb and len(prev_thumb) <= 85_000:
+                thumb = prev_thumb
+            else:
+                thumb = ""
             by_id[item_id] = {
                 "id": item_id,
                 "kind": "doc" if raw.get("kind") == "doc" else "photo",
