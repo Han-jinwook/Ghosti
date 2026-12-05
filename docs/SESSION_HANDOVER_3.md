@@ -4,7 +4,7 @@
 > - **메뉴 순서 & 역할 1:1 단일화**: 기존 `3귀신(사진 공유 + 내 기기 통합)`이 **`3귀신`(`3. 📱 내 기기 통합` 단독 전담)**과 **`4귀신`(`4. 📸 사진 공유` 단독 전담, `SESSION_HANDOVER_4.md`)**으로 완전 분리되었으며, 기존 `업무 공유`는 **`5귀신`(`SESSION_HANDOVER_5.md`, 동면 보관)**으로 이동했습니다.
 > - **백엔드 충돌 0% 분리 완료**: 사진 공유 백엔드 핸들러(`photo_*`)는 `netlify/functions/lib/photoRoomBridgeOps.mjs`(`4귀신` 소관)로 물리 분리되었으므로, `3귀신`은 `src/domains/paid_device_sync/`, `src/store/slices/paidDeviceSyncSlice.ts`, `netlify/functions/lib/workAndDeviceBridgeOps.mjs`(`device_*` 영역)만 안전하게 전담합니다.
 
-- **최종 갱신 일시**: 2026-12-05 23:29 (KST · `3. 내 기기 통합` 클레임 예방 TOP 4 비서 코드 검수 100% PASS · 배포 완결)
+- **최종 갱신 일시**: 2026-12-06 01:39 (KST · 체크아웃 완료 · 감시병 종료 `0 task running`)
 - **담당 역할**: `[3귀신]` (**`3. 📱 내 기기 통합` 단독 전담** — 폰+PC 2대 기본 연결·텍스트 클립보드 동기화(7일)·타 기기 `35~50KB WebP` 썸네일 1초 통합 검색/열람/낱장 전달·고스트 캐스트 무료 마중물 개방 vs 타 기기 고화질 원본 끌어오기·사진/4K 영상 무화면 직송(`Ctrl+V`)·폰 원본 사진 PC 자동 백업 & 폰 비우기·3대+ 다기기 무제한 연결 `👑 귀신 Pro` 익스포트 게이팅 · 모바일 QR 브릿지 · 양대 스토어 앱 내 기기 연동)
 - **세션 창 제목**: `3귀신`
 - **QA 담당 테스터**: **달나라님** (`노션 담당 = 달나라` 고정 · `[3귀신-*]` 내 기기 통합 카드 전담)
@@ -13,11 +13,14 @@
 ---
 
 ## 최근 완료 내역 (`3. 📱 내 기기 통합` 소관 핵심 요약)
-0-1. **`[멀린님 확정 · 비서 100% PASS]` `3. 📱 내 기기 통합` 7일 텍스트 클립보드 평생 무료 개방 (`dc7f8648`) & 출시 전 클레임 예방 TOP 4 전 항목 코드·문구 반영**:
+0-2. **`[멀린님 확정]` `[3귀신]` 노션 QA 보드 전수 정비 및 오늘자(2026-12-06) 당일 우선순위 순번 재부여 완결**:
+   - 폐기된 구 체험 카드 2장 보관, 기존 `[3귀신-6]`·`[3귀신-7]`·`[3귀신-8]` 본문 `[3. 내 기기 통합]` 및 3중 안전 확인창 현행화, 신규 4장(`SSOT v5.3` 무료 마중물·`720~800px` 썸네일·Pro 게이팅/Anti-Steering·2대 초과 1클릭 해제·클레임 예방 TOP 4 안전핀, 1카드 2항목 이하) 생성 완료.
+   - 당일 순번 재부여 완료: `[3귀신-1.멀린]`(`테스트 중`) · `[3귀신-105.멀린]`(`재테스트 대기`, 101번대 보존) · `[3귀신-2]`~`[3귀신-8]`(`테스트 미션`, 담당 `달나라`).
+0-1. **`[멀린님 확정 · 비서 100% PASS]` `3. 📱 내 기기 통합` 7일 텍스트 클립보드 평생 무료 개방 (`dc7f8648`) & 출시 전 클레임 예방 TOP 4 전 항목 코드·문구 반영 (`344d5126`)**:
    - **7일 텍스트 클립보드 평생 무료 개방 (`dc7f8648`)**: `device_pull_e2ee_clips` 1건 제한 제거(무료/Pro 불문 7일 최대 500건 전체 개방), 비서·`1귀신` 동기화 공유 완료.
-   - **클레임 예방 TOP 4 전 항목 실물 코드 구현**: ① 상단 PC 전원 의존·서버 무저장 1줄 선고지 + `PC_TUNNEL_OFFLINE` 친절 안내, ② 사진 비우기 직전 **3중 안전핀 확인창**(`backedUpVerifiedCount` 실물 카운트 + 30일 휴지통 보관 고지 + PC 백업 경로 및 `[📂 백업 폴더 열기]` 연동), ③ OS별 클립보드 작동 방식 명확 병기(`PC↔PC 무버튼 자동 0.12초` / `안드로이드 상단바 1탭` / `아이폰 공유 2탭·알림 1탭`), ④ `deviceLimitExceeded` 시 기기 목록 + 최근 접속 시각 + `[연결 해제 후 이 기기 연결]` 1클릭 동선(`hidePricingForStore` Anti-Steering 준수).
+   - **클레임 예방 TOP 4 전 항목 실물 코드 구현 (`344d5126`)**: ① 상단 PC 전원 의존·서버 무저장 1줄 선고지 + `PC_TUNNEL_OFFLINE` 친절 안내, ② 사진 비우기 직전 **3중 안전핀 확인창**(`backedUpVerifiedCount` 실물 카운트 + 30일 휴지통 보관 고지 + PC 백업 경로 및 `[📂 백업 폴더 열기]` 연동), ③ OS별 클립보드 작동 방식 명확 병기(`PC↔PC 무버튼 자동 0.12초` / `안드로이드 상단바 1탭` / `아이폰 공유 2탭·알림 1탭`), ④ `deviceLimitExceeded` 시 기기 목록 + 최근 접속 시각 + `[연결 해제 후 이 기기 연결]` 1클릭 동선(`hidePricingForStore` Anti-Steering 준수).
 0. **`[멀린님 확정 · 비서 1~4단계 전수 코드 검수 PASS]` Wave 1 `SSOT v5.3` `3. 📱 내 기기 통합` 무료 마중물 개방 & `👑 귀신 Pro` 게이팅 전 레이어 완결 (`a3788ef0`, `d9027262`, `e0e399be`, `e519c5b5`, `Z-Core v2.17.63`)**:
-   - **1단계 (`a3788ef0`)**: [CrossDeviceClipboardAndPairingBar.tsx](file:///d:/Ghosti/src/domains/paid_device_sync/CrossDeviceClipboardAndPairingBar.tsx) 개인 30일 무료체험 UI 전면 제거, `getEffectiveProAccessStatus()`(`proFeatureGate.ts`) 단일 SSOT 연동, 모바일 스토어 Anti-Steering 분기 및 구 메뉴번호(`[4.]➔[3.]`)·[DeviceIntegrationBeforeAfterShowcase.tsx](file:///d:/Ghosti/src/domains/paid_device_sync/DeviceIntegrationBeforeAfterShowcase.tsx) `13KB`/`F1~F6 상용구` 잔재 전수 정화.
+   - **1단계 (`a3788ef0`)**: [CrossDeviceClipboardAndPairingBar.tsx](file:///d:/Ghosti/src/domains/paid_device_sync/CrossDeviceClipboardAndPairingBar.tsx) 폐기 체험 UI 전면 제거, `getEffectiveProAccessStatus()`(`proFeatureGate.ts`) 단일 SSOT 연동, 모바일 스토어 Anti-Steering 분기 및 [DeviceIntegrationBeforeAfterShowcase.tsx](file:///d:/Ghosti/src/domains/paid_device_sync/DeviceIntegrationBeforeAfterShowcase.tsx) 구문구 전수 정화.
    - **2단계 (`d9027262`)**: [workAndDeviceBridgeOps.mjs](file:///d:/Ghosti/netlify/functions/lib/workAndDeviceBridgeOps.mjs) VIP 베타(`12/14~12/31`) 자동 Pro 개방(`vipBetaOpen`), 과거 DB 좀비 `trialActive` 비활성화, 무료 2대 기본 연결 상한(`FREE_DEVICE_INTEGRATION_LIMIT = 2` · 3대째 `402 PRO_DEVICE_LIMIT_REACHED`), 무료 마중물(단발 텍스트 1:1 직송 · `device_pull_e2ee_clips` 무료 최신 1건/Pro 7일 500건 · 직통 터널/섀도우 카탈로그) 개방 및 `mirror` 원본 백업·사진/4K 무화면 직송 Pro 유지.
    - **3단계 (`e0e399be`)**: [paidDeviceSyncSlice.ts](file:///d:/Ghosti/src/store/slices/paidDeviceSyncSlice.ts) 낙관적 30일 체험 주입 제거, 단발 텍스트 및 타 기기 섀도우 F5 자동 복원 무료 개방, `triggerSyncNow` `shadow`(무료) vs `mirror`(Pro) 분기 및 `!syncRes.ok` `hidePricing` Anti-Steering 최우선 방어 적용.
    - **4단계 (`Z-Core v2.17.63`)**: [deviceIntegrationService.ts](file:///d:/Ghosti/src/services/deviceIntegrationService.ts) 백그라운드 무료 마중물 8개 지점 개방 + `tryMakeShadowViewThumbDataUrl`(`780➔720➔640px`, `<= 72,000자` ≈ `35~50KB WebP`) 실물 인코더 상향, 양쪽 Z-Core `plugin_paid_sync_ghostwin.py` `45,000`자 중간 절단 버그 제거(`85,000`자 무절단), [PhotoDetailModal.tsx](file:///d:/Ghosti/src/components/PhotoDetailModal.tsx) `shadow-remote-*` 무료 카톡 JPG 전달 개방 + 거짓 원본 다운로드 차단/Pro 게이팅 + `PC로 텍스트 전송` OCR Pro 게이팅 완결 (`tsc --noEmit` · `vite build` · `py_compile` ALL PASS).
