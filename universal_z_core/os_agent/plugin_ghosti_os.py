@@ -7530,6 +7530,26 @@ def _resolve_shared_room_sync_dir(
         return fallback
 
 
+_SHARED_ROOM_MIN_FREE_BYTES = 3 * 1024 * 1024 * 1024  # 최소 3GB 마지노선 (Windows OS 안정성 기준)
+
+
+def _check_target_drive_free_space(
+    target_dir: Path,
+    required_file_bytes: int = 0,
+) -> tuple[bool, int, float]:
+    r"""실제 저장 대상 폴더(C:\, D:\ 외장하드 등) 드라이브의 물리 여유 공간을 실측하여 3GB 마지노선을 검사합니다."""
+    probe = target_dir
+    try:
+        while not probe.exists() and probe.parent != probe:
+            probe = probe.parent
+        usage = shutil.disk_usage(str(probe))
+        free_bytes = int(usage.free)
+        min_needed = max(_SHARED_ROOM_MIN_FREE_BYTES, max(0, int(required_file_bytes)) + 512 * 1024 * 1024)
+        return (free_bytes >= min_needed, free_bytes, round(free_bytes / (1024 * 1024 * 1024), 1))
+    except Exception:
+        return (True, -1, -1.0)
+
+
 def pick_shared_room_sync_folder(data: Dict[str, Any] | None = None) -> Dict[str, Any]:
     """[원본 동기화 저장 경로 변경] 수기 텍스트 입력 대신 Windows 네이티브 탐색기 폴더 선택창을 띄워 정확한 경로를 지정합니다."""
     payload = data or {}
@@ -7570,10 +7590,13 @@ def pick_shared_room_sync_folder(data: Dict[str, Any] | None = None) -> Dict[str
             }
             _save_room_sync_registry_unlocked(reg)
 
+    _, picked_free_bytes, picked_free_gb = _check_target_drive_free_space(resolved_dir)
     return {
         "ok": True,
         "cancelled": False,
         "selectedDir": str(resolved_dir),
+        "freeBytes": picked_free_bytes,
+        "freeGb": picked_free_gb,
     }
 
 
@@ -7971,6 +7994,15 @@ def receive_shared_room_uploaded_original(data: Dict[str, Any] | None = None) ->
 
     # 1단계: 원본 동기화 토글이 현재 OFF여도 터널 중계 및 추후 동기화 ON 즉시 복원을 위해 캐시 보관소에 항상 안전 저장
     cache_dir = _room_originals_cache_root() / (room_id or "_global")
+    cache_ok, cache_free_bytes, cache_free_gb = _check_target_drive_free_space(cache_dir, byte_len)
+    if not cache_ok:
+        return {
+            "ok": False,
+            "reason": "DISK_SPACE_LOW",
+            "error": "DISK_SPACE_LOW",
+            "freeBytes": cache_free_bytes,
+            "freeGb": cache_free_gb,
+        }
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_dest = cache_dir / f"{canonical_stem}{ext}"
     tmp_cache = cache_dest.with_name(f".{cache_dest.name}.tmp")
@@ -8458,6 +8490,24 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
     target_dir = _resolve_shared_room_sync_dir(
         room_label, custom_dir, room_id, create_if_missing=should_create_dir
     )
+    est_total_bytes = sum(
+        max(0, int(it.get("originalByteSize") or 0))
+        for it in items
+        if isinstance(it, dict)
+    )
+    has_enough_space, target_free_bytes, target_free_gb = _check_target_drive_free_space(
+        target_dir, min(est_total_bytes, 2 * 1024 * 1024 * 1024)
+    )
+    if sync_enabled and not open_explorer and not has_enough_space:
+        return {
+            "ok": False,
+            "reason": "DISK_SPACE_LOW",
+            "syncEnabled": False,
+            "downloadDir": str(target_dir),
+            "freeBytes": target_free_bytes,
+            "freeGb": target_free_gb,
+            "opened": False,
+        }
 
     if room_id:
         with _ROOM_SYNC_REG_LOCK:
@@ -8488,6 +8538,8 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
             "ok": True,
             "syncEnabled": False,
             "downloadDir": str(target_dir),
+            "freeBytes": target_free_bytes,
+            "freeGb": target_free_gb,
             "opened": False,
             "fileCount": 0,
             "savedCount": 0,
@@ -8538,6 +8590,8 @@ def sync_and_open_shared_room_originals(data: Dict[str, Any] | None = None) -> D
         "ok": True,
         "syncEnabled": sync_enabled,
         "downloadDir": str(target_dir),
+        "freeBytes": target_free_bytes,
+        "freeGb": target_free_gb,
         "opened": open_explorer,
         "fileCount": file_count,
         "savedCount": stats["saved"],

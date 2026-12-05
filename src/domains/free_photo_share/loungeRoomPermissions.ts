@@ -334,6 +334,55 @@ export function isVideoFileName(name?: string | null): boolean {
   return /\.(mp4|mov|m4v|webm|avi|mkv|wmv|3gp)$/i.test(String(name || '').trim());
 }
 
+/**
+ * [4귀신 SSOT] 공유방 원본 자동 동기화 localStorage 키 단일화
+ * - LoungeFeedContextBanner.tsx ⇄ PhotoDetailModal.tsx 양쪽 스위치가 100% 동일 키를 공유합니다.
+ */
+export function getRoomOriginalSyncStorageKey(opts: {
+  activeLoungeType: LoungeType;
+  activeFamilyRoom?: FamilyRoomId | string | null;
+  activeJoinedRoomId?: string | null;
+  activeSharedRoomId?: string | null;
+}): { primaryKey: string; legacyKey: string } {
+  const familyKey = (opts.activeFamilyRoom || '우리집') as FamilyRoomId;
+  const stableSuffix =
+    String(opts.activeJoinedRoomId || '').trim() ||
+    String(opts.activeSharedRoomId || '').trim() ||
+    getPrewarmedRoomInviteTokenSync(opts.activeLoungeType, familyKey)?.roomId ||
+    (opts.activeLoungeType === 'family' ? familyKey : 'main');
+  return {
+    primaryKey: `ghosti_room_original_sync_v1::${opts.activeLoungeType}::${stableSuffix}`,
+    legacyKey: `ghosti_room_original_sync_v1::${opts.activeLoungeType}::${
+      opts.activeLoungeType === 'family' ? familyKey : 'main'
+    }`,
+  };
+}
+
+export function readRoomOriginalSyncEnabled(opts: {
+  activeLoungeType: LoungeType;
+  activeFamilyRoom?: FamilyRoomId | string | null;
+  activeJoinedRoomId?: string | null;
+  activeSharedRoomId?: string | null;
+}): boolean {
+  if (typeof window === 'undefined') return false;
+  const { primaryKey, legacyKey } = getRoomOriginalSyncStorageKey(opts);
+  for (const k of [primaryKey, legacyKey]) {
+    try {
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      if (raw === 'true') return true;
+      const parsed = JSON.parse(raw) as { enabled?: boolean } | null;
+      if (parsed && typeof parsed.enabled === 'boolean') return parsed.enabled;
+    } catch {
+      /* ignore */
+    }
+  }
+  return false;
+}
+
+export const SHARED_ROOM_MIN_FREE_BYTES = 3 * 1024 * 1024 * 1024; // 3GB 마지노선 (Windows OS 안정성 기준)
+export const BROWSER_STORAGE_ESTIMATE_MIN_QUOTA_BYTES = 8 * 1024 * 1024 * 1024; // 샌드박스 오탐 방지 최소 쿼터 기준(8GB)
+
 export function isMobileShareCapableDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';

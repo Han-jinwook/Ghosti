@@ -335,6 +335,13 @@ export const LoungeCustomSettingsHeader: React.FC = () => {
     const clean = memberName.trim();
     const cleanEmail = (memberEmail || '').trim().toLowerCase();
     if (!clean && !cleanEmail) return;
+    if (typeof window !== 'undefined') {
+      const targetLabel = clean || cleanEmail;
+      const confirmed = window.confirm(
+        `${targetLabel} 님을 공유방에서 내보내시겠습니까?\n\n새 사진 열람·접근은 즉시 차단되며, 이미 상대 기기에 저장된 파일은 삭제되지 않습니다.`
+      );
+      if (!confirmed) return;
+    }
     if (cleanEmail) {
       setServerRoomMembers((prev) =>
         prev.filter((m) => m.memberEmail.toLowerCase() !== cleanEmail)

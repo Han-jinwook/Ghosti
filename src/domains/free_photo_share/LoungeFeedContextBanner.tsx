@@ -24,6 +24,9 @@ import {
   isCapacitorNativeMobileRuntime,
 } from '../../services/ghostiMobileCareBridge';
 import {
+  BROWSER_STORAGE_ESTIMATE_MIN_QUOTA_BYTES,
+  SHARED_ROOM_MIN_FREE_BYTES,
+  getRoomOriginalSyncStorageKey,
   hasPhotoShareProAccess,
   requestPhotoShareProOrPrompt,
 } from './loungeRoomPermissions';
@@ -104,15 +107,13 @@ export const LoungeFeedContextBanner: React.FC = () => {
 
   const { getDisplayName: getFamilyRoomDisplayName } = useCustomFamilyRoomSlots();
   const customFamilyRoomLabel = getFamilyRoomDisplayName(activeFamilyRoom || '우리집');
-  const stableRoomKeySuffix =
-    activeJoinedRoomMeta?.roomId ||
-    activeSharedRoomId ||
-    getPrewarmedRoomInviteTokenSync(activeLoungeType, activeFamilyRoom)?.roomId ||
-    (activeLoungeType === 'family' ? activeFamilyRoom || '우리집' : 'main');
-  const legacyRoomSyncStorageKey = `ghosti_room_original_sync_v1::${activeLoungeType}::${
-    activeLoungeType === 'family' ? activeFamilyRoom || '우리집' : 'main'
-  }`;
-  const roomSyncStorageKey = `ghosti_room_original_sync_v1::${activeLoungeType}::${stableRoomKeySuffix}`;
+  const { primaryKey: roomSyncStorageKey, legacyKey: legacyRoomSyncStorageKey } =
+    getRoomOriginalSyncStorageKey({
+      activeLoungeType,
+      activeFamilyRoom,
+      activeJoinedRoomId: activeJoinedRoomMeta?.roomId,
+      activeSharedRoomId,
+    });
   const defaultRoomFolderLabel =
     activeJoinedRoomMeta?.roomTitle ||
     (activeLoungeType === 'family'
@@ -124,6 +125,8 @@ export const LoungeFeedContextBanner: React.FC = () => {
   const [p2pOriginalSummoned, setP2pOriginalSummoned] = useState(false);
   const [showStorageCheckBanner, setShowStorageCheckBanner] = useState(false);
   const [estimatedFreeStorageGb, setEstimatedFreeStorageGb] = useState<string | null>(null);
+  const [diskSpaceLowNotice, setDiskSpaceLowNotice] = useState<string | null>(null);
+  const hasRealZCoreFreeBytesRef = useRef<boolean>(false);
   const [downloadDirPath, setDownloadDirPath] = useState(
     `내 PC [사진]\\Ghosti_Shared_Rooms\\${defaultRoomFolderLabel}`
   );
@@ -420,20 +423,38 @@ export const LoungeFeedContextBanner: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!showStorageCheckBanner || typeof navigator === 'undefined' || !navigator.storage?.estimate) {
+    if (
+      !showStorageCheckBanner ||
+      hasRealZCoreFreeBytesRef.current ||
+      typeof navigator === 'undefined' ||
+      !navigator.storage?.estimate
+    ) {
       return;
     }
     let cancelled = false;
     void navigator.storage
       .estimate()
       .then((est) => {
-        if (cancelled) return;
+        if (cancelled || hasRealZCoreFreeBytesRef.current) return;
         const quota = typeof est.quota === 'number' ? est.quota : 0;
         const usage = typeof est.usage === 'number' ? est.usage : 0;
         if (quota > usage && quota > 0) {
-          const freeGb = (quota - usage) / (1024 * 1024 * 1024);
+          const freeBytes = quota - usage;
+          const freeGb = freeBytes / (1024 * 1024 * 1024);
           if (freeGb >= 0.1) {
             setEstimatedFreeStorageGb(`${freeGb.toFixed(1)}GB`);
+          }
+          // iOS Safari / 시크릿 모드(quota <= 1~2GB 샌드박스 제한) 오탐 차단을 위해 quota > 8GB일 때만 3GB 가드 작동
+          if (
+            quota > BROWSER_STORAGE_ESTIMATE_MIN_QUOTA_BYTES &&
+            freeBytes < SHARED_ROOM_MIN_FREE_BYTES &&
+            p2pOriginalSummoned
+          ) {
+            setP2pOriginalSummoned(false);
+            persistRoomSyncSetting(false, downloadDirPath);
+            setDiskSpaceLowNotice(
+              `저장 드라이브 여유 공간이 부족해(${freeGb.toFixed(1)}GB 남음) 원본 동기화를 잠시 멈췄어요. 여유 공간을 확보하거나 [저장 폴더 변경]으로 다른 드라이브를 지정해 주세요.`
+            );
           }
         }
       })
@@ -441,7 +462,27 @@ export const LoungeFeedContextBanner: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [showStorageCheckBanner]);
+  }, [showStorageCheckBanner, p2pOriginalSummoned]);
+
+  // PhotoDetailModal 오프라인 배너의 [방장 PC 켜지면 자동 받기(원본 동기화) 켜기] 버튼과 스위치 즉시 동기화
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onExternalEnableSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ storageKey?: string }>).detail;
+      if (detail?.storageKey && detail.storageKey !== roomSyncStorageKey && detail.storageKey !== legacyRoomSyncStorageKey) {
+        return;
+      }
+      if (!hasPhotoShareProAccess()) return;
+      setP2pOriginalSummoned(true);
+      setShowStorageCheckBanner(true);
+      persistRoomSyncSetting(true, downloadDirPath);
+      void callZCoreSharedRoomOriginals({ openExplorer: false, syncEnabledOverride: true });
+    };
+    window.addEventListener('ghosti:enable-room-original-sync', onExternalEnableSync);
+    return () => {
+      window.removeEventListener('ghosti:enable-room-original-sync', onExternalEnableSync);
+    };
+  }, [roomSyncStorageKey, legacyRoomSyncStorageKey, downloadDirPath]);
 
   const handleCopyClubInviteHook = async () => {
     const ok = await copyAuthenticatedRoomInviteFlow({
@@ -629,13 +670,36 @@ export const LoungeFeedContextBanner: React.FC = () => {
       if (resp.ok) {
         const data = (await resp.json().catch(() => null)) as {
           ok?: boolean;
+          reason?: string;
           downloadDir?: string;
+          freeBytes?: number;
+          freeGb?: number;
           fileCount?: number;
           savedCount?: number;
           alreadySyncedCount?: number;
           pendingHostCount?: number;
           waitingForHostPc?: boolean;
         } | null;
+        if (data && typeof data.freeBytes === 'number' && data.freeBytes >= 0) {
+          hasRealZCoreFreeBytesRef.current = true;
+          const realGb =
+            typeof data.freeGb === 'number' && data.freeGb >= 0
+              ? data.freeGb
+              : Number((data.freeBytes / (1024 * 1024 * 1024)).toFixed(1));
+          setEstimatedFreeStorageGb(`${realGb.toFixed(1)}GB`);
+          if (data.reason === 'DISK_SPACE_LOW' || data.freeBytes < SHARED_ROOM_MIN_FREE_BYTES) {
+            if (activeRoomSyncKeyRef.current === reqSyncKey) {
+              setP2pOriginalSummoned(false);
+              setShowStorageCheckBanner(true);
+              persistRoomSyncSetting(false, data.downloadDir || downloadDirPath);
+              setDiskSpaceLowNotice(
+                `저장 드라이브 여유 공간이 부족해(${realGb.toFixed(1)}GB 남음) 원본 동기화를 잠시 멈췄어요. 여유 공간을 확보하거나 [저장 폴더 변경]으로 다른 드라이브를 지정해 주세요.`
+              );
+            }
+            return { ok: false, downloadDir: data.downloadDir };
+          }
+          setDiskSpaceLowNotice(null);
+        }
         if (data?.ok) {
           if (activeRoomSyncKeyRef.current !== reqSyncKey) {
             return { ok: true, downloadDir: data.downloadDir };
@@ -762,10 +826,27 @@ export const LoungeFeedContextBanner: React.FC = () => {
         ok?: boolean;
         cancelled?: boolean;
         selectedDir?: string;
+        freeBytes?: number;
+        freeGb?: number;
         error?: string;
       } | null;
       if (data?.cancelled) return;
       if (data?.ok && data.selectedDir) {
+        if (typeof data.freeBytes === 'number' && data.freeBytes >= 0) {
+          hasRealZCoreFreeBytesRef.current = true;
+          const pickedGb =
+            typeof data.freeGb === 'number' && data.freeGb >= 0
+              ? data.freeGb
+              : Number((data.freeBytes / (1024 * 1024 * 1024)).toFixed(1));
+          setEstimatedFreeStorageGb(`${pickedGb.toFixed(1)}GB`);
+          if (data.freeBytes >= SHARED_ROOM_MIN_FREE_BYTES) {
+            setDiskSpaceLowNotice(null);
+          } else {
+            setDiskSpaceLowNotice(
+              `선택한 드라이브의 여유 공간이 부족합니다(${pickedGb.toFixed(1)}GB 남음 · 최소 3GB 필요). 다른 드라이브를 선택해 주세요.`
+            );
+          }
+        }
         setDownloadDirPath(data.selectedDir);
         persistRoomSyncSetting(p2pOriginalSummoned, data.selectedDir);
         if (p2pOriginalSummoned) {
@@ -953,6 +1034,21 @@ export const LoungeFeedContextBanner: React.FC = () => {
     if (!showStorageCheckBanner) return null;
     return (
       <div className="px-4 py-3.5 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs flex flex-col gap-3">
+        {diskSpaceLowNotice && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[12px] font-semibold flex flex-wrap items-center justify-between gap-2">
+            <span className="break-keep">⚠️ {diskSpaceLowNotice}</span>
+            {!isNativeAppRuntime && (
+              <button
+                type="button"
+                disabled={pickingOriginalDir}
+                onClick={handlePickSyncFolderDialog}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11.5px] font-bold cursor-pointer shrink-0 disabled:opacity-60"
+              >
+                저장 폴더 변경
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
             <span

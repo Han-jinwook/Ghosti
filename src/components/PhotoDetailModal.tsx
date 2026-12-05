@@ -28,10 +28,13 @@ import {
 import { fetchSharedPhotoRoomTunnel } from '../services/sharedPhotoRoomSupabase';
 import { useCustomFamilyRoomSlots } from '../domains/free_photo_share/customFamilyRoomSlots';
 import {
+  getRoomOriginalSyncStorageKey,
   getSharedVideoOfflineNotice,
   hasPhotoShareProAccess,
   isMyOwnOrLocalOriginalSharedPhoto,
   isVideoFileName,
+  readHostRetainsHidePermission,
+  readRoomOriginalSyncEnabled,
   requestPhotoShareProOrPrompt,
   shareOrDownloadThumbnailAsJpg,
   supportsNativeFileShare,
@@ -615,14 +618,37 @@ export const PhotoDetailModal: React.FC = () => {
   const isHiddenInLounge = Boolean(
     selectedPhoto && (sharedRoomSoftDeletedMap[selectedPhoto.id] || selectedPhoto.quarantined)
   );
+  const currentSharedRoomIdForPerm =
+    selectedPhoto?.sharedRoomId ||
+    activeJoinedRoomMeta?.roomId ||
+    useSaySeeStore.getState().activeSharedRoomId ||
+    '';
+  const hostRetainsHidePerm = readHostRetainsHidePermission(currentSharedRoomIdForPerm);
+  const isMyUploadedPhotoByEmail = Boolean(
+    selectedPhoto &&
+      merlinAuth?.email &&
+      selectedPhoto.sharedUploaderEmail &&
+      selectedPhoto.sharedUploaderEmail.toLowerCase() === merlinAuth.email.trim().toLowerCase()
+  );
+  const sharedUploadedAtMs = selectedPhoto?.sharedAddedAt
+    ? Date.parse(selectedPhoto.sharedAddedAt)
+    : selectedPhoto?.mtimeMs || 0;
+  const isUploadedWithin24h =
+    !Number.isFinite(sharedUploadedAtMs) ||
+    sharedUploadedAtMs <= 0 ||
+    Date.now() - sharedUploadedAtMs <= 24 * 60 * 60 * 1000;
+  const isMyUploadExpired24h = Boolean(
+    isSharedLounge &&
+      activeJoinedRoomMeta &&
+      isMyUploadedPhotoByEmail &&
+      !isUploadedWithin24h &&
+      !isHiddenInLounge
+  );
   const canHideOrDeleteInSharedLounge = Boolean(
     isSharedLounge &&
       selectedPhoto &&
-      (!activeJoinedRoomMeta ||
-        (Boolean(merlinAuth?.email) &&
-          Boolean(selectedPhoto.sharedUploaderEmail) &&
-          selectedPhoto.sharedUploaderEmail?.toLowerCase() ===
-            merlinAuth.email.trim().toLowerCase()))
+      ((!activeJoinedRoomMeta && (hostRetainsHidePerm || isUploadedWithin24h)) ||
+        (Boolean(activeJoinedRoomMeta) && isMyUploadedPhotoByEmail && isUploadedWithin24h))
   );
 
   const photoNavContext = useMemo(() => {
@@ -1170,6 +1196,14 @@ export const PhotoDetailModal: React.FC = () => {
               </>
             )}
 
+            {isMyUploadExpired24h && (
+              <span className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-500 text-[11.5px] font-medium break-keep">
+                {hostRetainsHidePerm
+                  ? '업로드 후 24시간이 지나 직접 삭제할 수 없습니다 (방장에게 목록 숨김을 요청할 수 있습니다)'
+                  : '공유 기록 보호를 위해 업로드 후 24시간 이내에만 올린 분이 직접 삭제할 수 있습니다'}
+              </span>
+            )}
+
             <button
               type="button"
               onClick={() =>
@@ -1406,12 +1440,14 @@ export const PhotoDetailModal: React.FC = () => {
               <div className="flex items-center gap-1.5 shrink-0">
                 {hostOfflineCtaActive && isSharedLounge && !isMyOwnSharedOriginal && (
                   (() => {
-                    const syncRoomKey =
-                      activeJoinedRoomMeta?.roomId ||
-                      `${activeLoungeType}_${activeFamilyRoom}`;
-                    const isSyncAlreadyOn =
-                      typeof window !== 'undefined' &&
-                      localStorage.getItem(`ghosti_club_auto_sync_v1::${syncRoomKey}`) === 'true';
+                    const syncOpts = {
+                      activeLoungeType,
+                      activeFamilyRoom,
+                      activeJoinedRoomId: activeJoinedRoomMeta?.roomId,
+                      activeSharedRoomId: useSaySeeStore.getState().activeSharedRoomId,
+                    };
+                    const { primaryKey: syncStorageKey } = getRoomOriginalSyncStorageKey(syncOpts);
+                    const isSyncAlreadyOn = readRoomOriginalSyncEnabled(syncOpts);
                     return isSyncAlreadyOn ? (
                       <span className="text-[11px] font-bold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-1 rounded-md">
                         ✅ 원본 동기화 ON (방장 PC가 켜지면 자동 저장)
@@ -1422,10 +1458,23 @@ export const PhotoDetailModal: React.FC = () => {
                         onClick={() => {
                           if (!requestPhotoShareProOrPrompt('원본 자동 동기화')) return;
                           try {
-                            localStorage.setItem(`ghosti_club_auto_sync_v1::${syncRoomKey}`, 'true');
+                            const prevRaw = localStorage.getItem(syncStorageKey);
+                            let prevDir = '';
+                            if (prevRaw) {
+                              try {
+                                const parsed = JSON.parse(prevRaw) as { dir?: string } | null;
+                                if (parsed?.dir) prevDir = parsed.dir;
+                              } catch {
+                                /* ignore */
+                              }
+                            }
+                            localStorage.setItem(
+                              syncStorageKey,
+                              JSON.stringify({ enabled: true, dir: prevDir })
+                            );
                             window.dispatchEvent(
                               new CustomEvent('ghosti:enable-room-original-sync', {
-                                detail: { roomKey: syncRoomKey },
+                                detail: { storageKey: syncStorageKey },
                               })
                             );
                           } catch {
