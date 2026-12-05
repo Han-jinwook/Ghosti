@@ -32,7 +32,8 @@
 
 ## 🎯 다음 과제 (`1귀신` Wave 1 배포/QA 스탠바이)
 - [ ] **Z-Core `v2.17.62` 정식 코드서명 빌드(`Merlin_Z_Core_Setup.exe` / `Merlin_Z_Core.zip`) 및 배포** (2·3·4귀신 Z-Core 변경 합류 시 일괄 1회 빌드)
-- [ ] **`MerlinHub` 오프라인 `Ed25519` 인증키 발급 API 연동** (`.env.local` 운영 개인키 전달 및 발급 테스트) & VIP 베타 6대 마일스톤(`device_integration`) 회신 확인
+- [ ] **VIP 베타 6대 마일스톤(`device_integration`) `MerlinHub` 반영 회신 확인**
+- **📌 [Keep — 범위 집중(Edge) 결정 (`2026-12-05` 멀린님 확정)]**: 오프라인·폐쇄망 업무 PC용 `Ed25519` 인증키(엔진 로컬 검증 + 웹 등록 UI)는 구현 완료 상태로 **Keep(보관)**만 유지하고 Wave 1에서 선제 영업·확장하지 않음. 완전 폐쇄망용 트레이 네이티브 등록 창 및 `MerlinHub` 발급 API는 실제 기관/기업에서 도입 요청이 들어올 때 착수.
 
 ---
 
