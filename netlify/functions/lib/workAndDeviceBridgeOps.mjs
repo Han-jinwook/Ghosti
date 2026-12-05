@@ -633,8 +633,13 @@ const SERVER_SUBSCRIPTION_PLANS = {
   },
 };
 
+const VIP_BETA_OPEN_START_MS = Date.parse('2026-12-14T00:00:00+09:00');
+const VIP_BETA_OPEN_END_MS = Date.parse('2026-12-31T23:59:59+09:00');
+const FREE_DEVICE_INTEGRATION_LIMIT = 2;
+
 function computeEntitlementView(entRaw, activeDeviceCount) {
   const nowMs = Date.now();
+  const vipBetaOpen = nowMs >= VIP_BETA_OPEN_START_MS && nowMs <= VIP_BETA_OPEN_END_MS;
   const ent = {
     planId: entRaw?.planId || 'free_trial',
     trialOptInStartedAt: entRaw?.trialOptInStartedAt || null,
@@ -648,16 +653,9 @@ function computeEntitlementView(entRaw, activeDeviceCount) {
     ghostkeyTrialOptInStartedAt: entRaw?.ghostkeyTrialOptInStartedAt || null,
     ghostkeyPaidExpiresAt: entRaw?.ghostkeyPaidExpiresAt || null,
   };
-  let trialActive = false;
-  let trialDaysLeft = 0;
-  if (ent.trialOptInStartedAt) {
-    const startMs = Date.parse(ent.trialOptInStartedAt);
-    if (Number.isFinite(startMs)) {
-      const remainMs = startMs + 30 * 24 * 3600 * 1000 - nowMs;
-      trialDaysLeft = remainMs > 0 ? Math.ceil(remainMs / (24 * 3600 * 1000)) : 0;
-      trialActive = remainMs > 0;
-    }
-  }
+  // [SSOT v5.3] 개인 본체 30일 Opt-in 무료체험 전면 폐지 — 과거 DB trialOptInStartedAt 좀비 착시 원천 차단
+  const trialActive = false;
+  const trialDaysLeft = 0;
   const paidExpMs = ent.paidExpiresAt ? Date.parse(ent.paidExpiresAt) : NaN;
   const isPersonalPaidPlan =
     ent.planId === 'personal_sub_3900' ||
@@ -702,16 +700,16 @@ function computeEntitlementView(entRaw, activeDeviceCount) {
     ? Math.max(1, Math.ceil((gkExpMs - nowMs) / (24 * 3600 * 1000)))
     : 0;
 
-  const trialExpired = Boolean(ent.trialOptInStartedAt && !trialActive && !isPaidUnlimited);
+  const trialExpired = false;
   const workTrialExpired = Boolean(ent.workTrialOptInStartedAt && !workTrialActive && !workPaidActive);
   const ghostkeyTrialExpired = Boolean(
     ent.ghostkeyTrialOptInStartedAt && !ghostkeyTrialActive && !ghostkeyPaidActive && !isPaidUnlimited
   );
-  const proUnlocked = Boolean(isPaidUnlimited || trialActive);
+  const proUnlocked = Boolean(isPaidUnlimited || vipBetaOpen);
   const workSubscriptionUnlocked = Boolean(workPaidActive || workTrialActive);
   // [멀린님 확정 가격 동인]:
-  // - Pro(월 3,900원 / 본체 30일 체험) 활성 시: 기기통합 + 사진·표 OCR + 귀신 라벨러 + 귀신키 전부 해금!
-  // - 귀신키 단독(월 1,900원 / 귀신키 30일 체험) 활성 시: 오직 귀신키만 해금되며, 사진·표 OCR과 귀신 라벨러는 해금되지 않음(양방향 Pro 업그레이드 동인)!
+  // - Pro(월 3,900원 / 연 39,000원 / VIP 베타 12/14~12/31 자동 개방) 활성 시: 기기통합 Pro + 사진·표 OCR + 귀신 라벨러 + 귀신키 전부 해금!
+  // - 귀신키 단독(월 1,900원) 활성 시: 오직 귀신키만 해금되며, 사진·표 OCR과 귀신 라벨러는 해금되지 않음(양방향 Pro 업그레이드 동인)!
   const ghostkeySubscriptionUnlocked = Boolean(ghostkeyPaidActive || ghostkeyTrialActive || proUnlocked);
   const ocrAndLabelerUnlocked = proUnlocked;
   const workSeatLimit = resolveWorkPlanSeatLimit(ent.workPlanId, workPaidActive, workTrialActive);
@@ -719,6 +717,8 @@ function computeEntitlementView(entRaw, activeDeviceCount) {
   return {
     ...ent,
     activeDeviceCount,
+    freeDeviceLimit: FREE_DEVICE_INTEGRATION_LIMIT,
+    vipBetaOpen,
     trialActive,
     trialDaysLeft,
     trialExpired,
@@ -959,11 +959,11 @@ async function loadMergedEntitlementRaw(supabaseUrl, serviceKey, email, emailHas
   });
 }
 
-async function assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, hubCtx = null) {
+async function resolveDeviceEntitlementSoft(supabaseUrl, serviceKey, emailHash, hubCtx = null) {
   const nowMs = Date.now();
   const cached = deviceSyncUnlockCache.get(emailHash);
   if (cached && cached.expiresAtMs > nowMs) {
-    return { ok: true, entitlement: cached.entitlement };
+    return cached.entitlement;
   }
   const entRaw = await loadHubCentralEntitlementRaw({
     hubUrl: hubCtx?.hubUrl || process.env.MERLIN_HUB_URL || 'https://os.sundreamer.app',
@@ -979,19 +979,33 @@ async function assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, hubC
       entitlement: view,
       expiresAtMs: nowMs + DEVICE_SYNC_UNLOCK_CACHE_TTL_MS,
     });
+  } else {
+    deviceSyncUnlockCache.delete(emailHash);
+  }
+  return view;
+}
+
+async function assertDeviceSyncUnlocked(
+  supabaseUrl,
+  serviceKey,
+  emailHash,
+  hubCtx = null,
+  customMessage = ''
+) {
+  const view = await resolveDeviceEntitlementSoft(supabaseUrl, serviceKey, emailHash, hubCtx);
+  if (view.unlimitedBindingUnlocked) {
     return { ok: true, entitlement: view };
   }
-  deviceSyncUnlockCache.delete(emailHash);
   return {
     ok: false,
     response: {
       status: 402,
       body: {
         ok: false,
-        reason: view.trialExpired ? 'TRIAL_EXPIRED' : 'TRIAL_OPT_IN_REQUIRED',
-        message: view.trialExpired
-          ? '30일 무료체험이 종료되었습니다. 월 3,900원 이용권 결제 후 내 기기 통합을 계속 이용할 수 있습니다.'
-          : '내 기기 통합(2대+ 연동)은 30일 무료체험 시작 또는 이용권 구독 후 이용할 수 있습니다.',
+        reason: 'PRO_SUBSCRIPTION_REQUIRED',
+        message:
+          customMessage ||
+          '이 기능은 👑 귀신 Pro 전용입니다. (폰+PC 2대 기본 연결 · 썸네일 1초 검색 · 단발 텍스트 직송은 평생 무료입니다)',
         entitlement: view,
       },
     },
@@ -3205,24 +3219,34 @@ export async function handleAuthedWorkAndDeviceAction({
       }
     }
 
-    // 명시적 동의(explicitTrialOptIn) 시 MerlinHub 중앙 원장(/api/subscriptions/trial/start)으로 30일 무료체험(D-30) 즉시 개시
-    if (body.explicitTrialOptIn && !entRaw.trialOptInStartedAt) {
-      const started = await startHubCentralTrial({
-        hubUrl,
-        hubToken,
-        hubClientSecret,
-        userId,
-        email,
-        productCode: 'ghosti_pro',
-      });
-      if (started) {
-        Object.assign(entRaw, started);
-      } else {
-        entRaw.trialOptInStartedAt = new Date().toISOString();
+    // [SSOT v5.3] 개인 30일 Opt-in 무료체험 전면 폐지 — 평생 무료 2대 기본 연결 + Pro(월 3,900원 / VIP 베타 12/14~12/31 자동 개방) 무제한
+    let entitlement = computeEntitlementView(entRaw, safeDevices.length);
+    let deviceLimitExceeded = false;
+    if (
+      !revokedSelf &&
+      !isMobileWebSkip &&
+      !entitlement.unlimitedBindingUnlocked &&
+      safeDevices.length > FREE_DEVICE_INTEGRATION_LIMIT
+    ) {
+      const allowedTopIds = new Set(
+        safeDevices.slice(0, FREE_DEVICE_INTEGRATION_LIMIT).map((d) => d.device_id)
+      );
+      if (!allowedTopIds.has(deviceId)) {
+        deviceLimitExceeded = true;
+        await fetch(
+          `${supabaseUrl}/rest/v1/ghosti_devices?device_id=eq.${encodeURIComponent(deviceId)}&owner_email=eq.${encodeURIComponent(email)}`,
+          {
+            method: 'PATCH',
+            headers: srvHeaders(serviceKey, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+          }
+        ).catch(() => null);
+        const trimmed = safeDevices.filter((d) => d.device_id !== deviceId);
+        safeDevices.length = 0;
+        safeDevices.push(...trimmed);
+        entitlement = computeEntitlementView(entRaw, safeDevices.length);
       }
     }
-
-    const entitlement = computeEntitlementView(entRaw, safeDevices.length);
     if (entitlement.unlimitedBindingUnlocked) {
       deviceSyncUnlockCache.set(emailHash, {
         entitlement,
@@ -3237,6 +3261,8 @@ export async function handleAuthedWorkAndDeviceAction({
         ok: true,
         deviceId,
         revokedSelf,
+        deviceLimitExceeded,
+        freeDeviceLimit: FREE_DEVICE_INTEGRATION_LIMIT,
         devices: safeDevices,
         pairingCode,
         entitlement,
@@ -3296,18 +3322,6 @@ export async function handleAuthedWorkAndDeviceAction({
       email,
     });
     const preView = computeEntitlementView(entPre, 2);
-    if (preView.trialExpired && !preView.isPaidUnlimited) {
-      return {
-        status: 402,
-        body: {
-          ok: false,
-          reason: 'TRIAL_EXPIRED',
-          message:
-            '30일 무료체험이 만료되었습니다. 월 3,900원 이용권 결제 후 새 기기를 연결할 수 있습니다.',
-          entitlement: preView,
-        },
-      };
-    }
 
     const nowIso = new Date().toISOString();
     const targetDisplayName = String(
@@ -3333,19 +3347,40 @@ export async function handleAuthedWorkAndDeviceAction({
     }
     const pcDeviceIdToRestore = String(found.pc_device_id || '').trim();
 
-    // 새 QR 코드를 스캔하더라도 이 기기(targetDevId)가 이미 활성 연결 상태였다면 alreadyPaired=true로 정확히 판정
+    // 새 QR 코드를 스캔하더라도 이 기기(targetDevId)가 이미 활성 연결 상태였다면 alreadyPaired=true로 정확히 판정 + 무료 2대 상한 검사
     let deviceAlreadyActive = false;
+    let activeDeviceCountBeforePair = 0;
     try {
       const exDevRes = await fetch(
-        `${supabaseUrl}/rest/v1/ghosti_devices?device_id=eq.${encodeURIComponent(targetDevId)}&owner_email=eq.${encodeURIComponent(email)}&revoked_at=is.null&select=device_id&limit=1`,
+        `${supabaseUrl}/rest/v1/ghosti_devices?owner_email=eq.${encodeURIComponent(email)}&revoked_at=is.null&select=device_id`,
         { headers: srvHeaders(serviceKey) }
       );
       const exDevRows = exDevRes.ok ? await exDevRes.json().catch(() => []) : [];
-      deviceAlreadyActive = Array.isArray(exDevRows) && exDevRows.length > 0;
+      if (Array.isArray(exDevRows)) {
+        activeDeviceCountBeforePair = exDevRows.length;
+        deviceAlreadyActive = exDevRows.some((d) => d?.device_id === targetDevId);
+      }
     } catch {
       /* ignore */
     }
     const effectiveAlreadyPaired = Boolean(alreadyPaired || deviceAlreadyActive);
+    if (
+      !effectiveAlreadyPaired &&
+      !preView.unlimitedBindingUnlocked &&
+      activeDeviceCountBeforePair >= FREE_DEVICE_INTEGRATION_LIMIT
+    ) {
+      return {
+        status: 402,
+        body: {
+          ok: false,
+          reason: 'PRO_DEVICE_LIMIT_REACHED',
+          freeDeviceLimit: FREE_DEVICE_INTEGRATION_LIMIT,
+          message:
+            '평생 무료는 폰+PC 2대까지 기본 연결됩니다. 기존 기기 1대를 연결 해제하거나 👑 귀신 Pro 구독으로 3대 이상 무제한 연결할 수 있습니다.',
+          entitlement: preView,
+        },
+      };
+    }
 
     const [, , , entRaw] = await Promise.all([
       fetch(`${supabaseUrl}/rest/v1/ghosti_devices?on_conflict=device_id`, {
@@ -3390,27 +3425,11 @@ export async function handleAuthedWorkAndDeviceAction({
       Promise.resolve(entPre),
     ]);
 
-    const [, listRes] = await Promise.all([
-      !entRaw.trialOptInStartedAt && !preView.isPaidUnlimited
-        ? (async () => {
-            const started = await startHubCentralTrial({
-              hubUrl,
-              hubToken,
-              hubClientSecret,
-              userId,
-              email,
-              productCode: 'ghosti_pro',
-            });
-            if (started) Object.assign(entRaw, started);
-            else entRaw.trialOptInStartedAt = nowIso;
-            return true;
-          })()
-        : Promise.resolve(true),
-      fetch(
-        `${supabaseUrl}/rest/v1/ghosti_devices?owner_email=eq.${encodeURIComponent(email)}&revoked_at=is.null&order=created_at.asc`,
-        { headers: srvHeaders(serviceKey) }
-      ),
-    ]);
+    // [SSOT v5.3] 페어링 시 30일 무료체험 자동 개시 폐지 (평생 무료 2대 연결 즉시 개방)
+    const listRes = await fetch(
+      `${supabaseUrl}/rest/v1/ghosti_devices?owner_email=eq.${encodeURIComponent(email)}&revoked_at=is.null&order=created_at.asc`,
+      { headers: srvHeaders(serviceKey) }
+    );
     const devices = listRes.ok ? await listRes.json().catch(() => []) : [];
     let safeDevices = Array.isArray(devices) ? devices : [];
     // 네이티브 모바일 앱이 방금 페어링된 경우, 같은 폰의 직전(10분 이내) 모바일 웹 임시 기기가 중복 남아있으면 자동 정리
@@ -3828,17 +3847,14 @@ export async function handleAuthedWorkAndDeviceAction({
     );
     try {
       await prevLock.catch(() => {});
-      const [gate, mailbox] = await Promise.all([
-        assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
-        readStorageJson(
-          supabaseUrl,
-          serviceKey,
-          DEVICE_BUCKET,
-          `${emailHash}/clipboard_mailbox_v1.json`,
-          { items: [] }
-        ),
-      ]);
-      if (!gate.ok) return gate.response;
+      // [SSOT v5.3] 단발 텍스트 1:1 직송은 평생 무료 마중물 개방
+      const mailbox = await readStorageJson(
+        supabaseUrl,
+        serviceKey,
+        DEVICE_BUCKET,
+        `${emailHash}/clipboard_mailbox_v1.json`,
+        { items: [] }
+      );
 
       const nowMs = Date.now();
       const CLIPBOARD_TTL_MS = 7 * 24 * 3600 * 1000; // 7일(168시간) 보관 통일
@@ -3914,8 +3930,9 @@ export async function handleAuthedWorkAndDeviceAction({
   }
 
   if (action === 'device_pull_e2ee_clips') {
-    const [gate, mailbox] = await Promise.all([
-      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
+    // [SSOT v5.3] 단발 텍스트 1:1 직송(최신 1건)은 평생 무료, 7일 통합 클립보드 보관함(최대 500건)은 👑 귀신 Pro 전용
+    const [entView, mailbox] = await Promise.all([
+      resolveDeviceEntitlementSoft(supabaseUrl, serviceKey, emailHash, reqHubCtx),
       readStorageJson(
         supabaseUrl,
         serviceKey,
@@ -3924,10 +3941,10 @@ export async function handleAuthedWorkAndDeviceAction({
         { items: [] }
       ),
     ]);
-    if (!gate.ok) return gate.response;
+    const isProClipboard = Boolean(entView?.unlimitedBindingUnlocked);
     const nowMs = Date.now();
     const CLIPBOARD_TTL_MS = 7 * 24 * 3600 * 1000; // 7일(168시간) 보관 통일
-    const CLIPBOARD_MAX_ITEMS = 500;
+    const CLIPBOARD_MAX_ITEMS = isProClipboard ? 500 : 1;
     const cutoffMs = nowMs - CLIPBOARD_TTL_MS;
     const excludeDeviceId = String(body?.excludeDeviceId || '').trim();
     const items = (Array.isArray(mailbox.items) ? mailbox.items : [])
@@ -3956,8 +3973,9 @@ export async function handleAuthedWorkAndDeviceAction({
           ok: true,
           unchanged: true,
           items: [],
-          retentionDays: 7,
+          retentionDays: isProClipboard ? 7 : 1,
           maxItems: CLIPBOARD_MAX_ITEMS,
+          historyLimitedToLatest: !isProClipboard,
           canonicalUserId: userId,
           canonicalEmail: email,
         },
@@ -3968,8 +3986,9 @@ export async function handleAuthedWorkAndDeviceAction({
       body: {
         ok: true,
         items,
-        retentionDays: 7,
+        retentionDays: isProClipboard ? 7 : 1,
         maxItems: CLIPBOARD_MAX_ITEMS,
+        historyLimitedToLatest: !isProClipboard,
         canonicalUserId: userId,
         canonicalEmail: email,
       },
@@ -4040,8 +4059,8 @@ export async function handleAuthedWorkAndDeviceAction({
     if (!cipherB64 || !ivB64 || !clipHash || cipherB64.length > 128000) {
       return { status: 400, body: { ok: false, reason: 'INVALID_E2EE_PHONE_PUSH_PAYLOAD' } };
     }
-    const [gate, inbox, mailbox, tokenStore] = await Promise.all([
-      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
+    // [SSOT v5.3] PC ➔ 폰 단발 텍스트 알림 1탭 복사는 평생 무료 마중물 개방
+    const [inbox, mailbox, tokenStore] = await Promise.all([
       readStorageJson(
         supabaseUrl,
         serviceKey,
@@ -4064,7 +4083,6 @@ export async function handleAuthedWorkAndDeviceAction({
         { items: [] }
       ),
     ]);
-    if (!gate.ok) return gate.response;
 
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
@@ -4181,17 +4199,14 @@ export async function handleAuthedWorkAndDeviceAction({
   }
 
   if (action === 'device_pull_phone_push_inbox') {
-    const [gate, inbox] = await Promise.all([
-      assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx),
-      readStorageJson(
-        supabaseUrl,
-        serviceKey,
-        DEVICE_BUCKET,
-        `${emailHash}/phone_push_inbox_v1.json`,
-        { items: [] }
-      ),
-    ]);
-    if (!gate.ok) return gate.response;
+    // [SSOT v5.3] PC ➔ 폰 단발 텍스트 알림 1탭 복사는 평생 무료 마중물 개방
+    const inbox = await readStorageJson(
+      supabaseUrl,
+      serviceKey,
+      DEVICE_BUCKET,
+      `${emailHash}/phone_push_inbox_v1.json`,
+      { items: [] }
+    );
     const nowMs = Date.now();
     const sinceMs = Math.max(0, Number(body.sinceMs || 0));
     const callerDeviceId = String(body.callerDeviceId || '').trim();
@@ -4393,13 +4408,32 @@ export async function handleAuthedWorkAndDeviceAction({
   // 원본 사진과 경량 검색 썸네일 카탈로그는 모두 내 PC Z-코어 직통 터널(/__sync/catalog-exchange, /__sync/push-original)로만 직접 오갑니다.
   // 서버는 오직 내 PC의 아웃바운드 터널 주소+256-bit 접근 키 중매(device_register_sync_tunnel / device_get_sync_tunnel)만 수행합니다.
   if (action === 'device_register_sync_tunnel') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
-    if (!gate.ok) return gate.response;
+    // [SSOT v5.3] 타 기기 35~50KB WebP 썸네일 1초 검색용 직통 터널은 평생 무료 개방,
+    // 폰 원본 사진 PC 자동 백업(requestedStrategy === 'mirror') 원격 트리거만 👑 귀신 Pro 게이팅
+    const requestedStrategy =
+      body.requestedStrategy === 'mirror'
+        ? 'mirror'
+        : body.requestedStrategy === 'shadow'
+        ? 'shadow'
+        : undefined;
+    const entView =
+      requestedStrategy === 'mirror'
+        ? await (async () => {
+            const gate = await assertDeviceSyncUnlocked(
+              supabaseUrl,
+              serviceKey,
+              emailHash,
+              reqHubCtx,
+              '폰 원본 사진 PC 자동 백업은 👑 귀신 Pro 전용 기능입니다. (썸네일 1초 통합 검색은 평생 무료)'
+            );
+            return gate.ok ? gate.entitlement : gate.response;
+          })()
+        : await resolveDeviceEntitlementSoft(supabaseUrl, serviceKey, emailHash, reqHubCtx);
+    if (entView && entView.status === 402) return entView;
     const tunnelUrl = String(body.tunnelUrl || '').trim().replace(/\/+$/, '');
     const deviceTunnelKey = String(body.deviceTunnelKey || '').trim();
     const hostDeviceId = String(body.deviceId || '').trim().slice(0, 80);
     const hostDeviceName = String(body.deviceName || actorNick || '내 PC').trim().slice(0, 48);
-    const requestedStrategy = body.requestedStrategy === 'mirror' ? 'mirror' : body.requestedStrategy === 'shadow' ? 'shadow' : undefined;
     const triggerRemoteBackupAtMs = Number(body.triggerRemoteBackupAtMs || 0) || undefined;
     if (!tunnelUrl || !ALLOWED_WORK_TUNNEL_URL_RE.test(tunnelUrl)) {
       return { status: 400, body: { ok: false, reason: 'INVALID_TUNNEL_URL' } };
@@ -4501,20 +4535,22 @@ export async function handleAuthedWorkAndDeviceAction({
     ]);
     return {
       status: saved ? 200 : 502,
-      body: { ok: Boolean(saved), tunnelUrl, updatedAt, entitlement: gate.entitlement },
+      body: { ok: Boolean(saved), tunnelUrl, updatedAt, entitlement: entView },
     };
   }
 
   if (action === 'device_get_sync_tunnel') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
-    if (!gate.ok) return gate.response;
-    const rec = await readStorageJson(
-      supabaseUrl,
-      serviceKey,
-      DEVICE_BUCKET,
-      `${emailHash}/p2p_sync_tunnel_v1.json`,
-      null
-    );
+    // [SSOT v5.3] 타 기기 35~50KB WebP 썸네일 1초 통합 검색용 직통 터널 조회 평생 무료 개방
+    const [entView, rec] = await Promise.all([
+      resolveDeviceEntitlementSoft(supabaseUrl, serviceKey, emailHash, reqHubCtx),
+      readStorageJson(
+        supabaseUrl,
+        serviceKey,
+        DEVICE_BUCKET,
+        `${emailHash}/p2p_sync_tunnel_v1.json`,
+        null
+      ),
+    ]);
     return {
       status: 200,
       body: {
@@ -4527,14 +4563,14 @@ export async function handleAuthedWorkAndDeviceAction({
         requestedStrategy: rec?.requestedStrategy || undefined,
         triggerRemoteBackupAtMs: Number(rec?.triggerRemoteBackupAtMs || 0) || undefined,
         updatedAt: rec?.updatedAt || null,
-        entitlement: gate.entitlement,
+        entitlement: entView,
       },
     };
   }
 
   if (action === 'device_sync_shadow_catalog') {
-    const gate = await assertDeviceSyncUnlocked(supabaseUrl, serviceKey, emailHash, reqHubCtx);
-    if (!gate.ok) return gate.response;
+    // [SSOT v5.3] 타 기기 섀도우 썸네일 카탈로그 동기화 평생 무료 개방
+    const entView = await resolveDeviceEntitlementSoft(supabaseUrl, serviceKey, emailHash, reqHubCtx);
     return {
       status: 200,
       body: {
@@ -4543,7 +4579,7 @@ export async function handleAuthedWorkAndDeviceAction({
         items: [],
         totalCatalogCount: 0,
         hasCallerDeviceItems: true,
-        entitlement: gate.entitlement,
+        entitlement: entView,
       },
     };
   }
